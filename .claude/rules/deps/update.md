@@ -42,6 +42,7 @@ paths:
 | PostgreSQL                             | `compose.yaml` のタグとダイジェスト、`CLAUDE.md` の前提の表、規約の検証と URL |
 | コンパイラー、clang-format、clang-tidy | `Dockerfile` だけ                                                             |
 | GoogleTest                             | `cmake/GhostUnitTest.cmake` の URL とハッシュ、出典の URL                     |
+| nlohmann/json                          | `cmake/GhostJson.cmake` の URL とハッシュ、出典の URL                         |
 | action                                 | workflow の `uses:`、`.github/workflows/actions.lock`                         |
 | CI の `just`                           | `scripts/install-just.sh` のバージョン、ハッシュ、出典の URL                  |
 | CI のランナー                          | すべての workflow の `runs-on`、`CLAUDE.md` の前提の表、GitHub Actions の規約 |
@@ -69,4 +70,5 @@ paths:
 - [Go のリリースの履歴](https://go.dev/doc/devel/release) と [脆弱性の一覧](https://pkg.go.dev/vuln/): Go を上げるとき
 - [PostgreSQL のバージョンの決まり](https://www.postgresql.org/support/versioning/) と [リリースノート](https://www.postgresql.org/docs/18/release.html): PostgreSQL を上げるとき
 - [GoogleTest のリリース](https://github.com/google/googletest/releases) と [curl の脆弱性の一覧](https://curl.se/docs/security.html): テストのライブラリを上げるとき
+- [nlohmann/json のリリース](https://github.com/nlohmann/json/releases): JSON のライブラリを上げるとき
 - [GitHub Advisory Database](https://github.com/advisories): 脆弱性に対応するとき
