@@ -31,5 +31,8 @@ add_subdirectory(libs/router)
 add_subdirectory(libs/server)
 add_subdirectory(libs/sim)
 add_subdirectory(libs/app)
+if(BUILD_TESTING)
+  add_subdirectory(tests/scenario)
+endif()
 
 ghost_check_modules()
