@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCSVの形の誤り(t *testing.T) {
 	runInvalidCases(t, map[string]invalidCase{
@@ -64,5 +67,36 @@ func TestCSVの形の誤り(t *testing.T) {
 				`products.csv:3:id: ":" を含む: gems:10`,
 			},
 		},
+		"ヘッダーの前の空行": {
+			edits: []edit{{"products.csv", "id,paid", "\nid,paid"}},
+			want:  []string{"products.csv:1: 空行がある"},
+		},
+		"ヘッダーのあとの空行": {
+			edits: []edit{{"products.csv", "gems_2,2", "\ngems_2,2"}},
+			want:  []string{"products.csv:2: 空行がある"},
+		},
+		"行の間に続く空行と、そのあとの誤り": {
+			edits: []edit{{"products.csv", "gems_10,1", "\n\ngems_10,0"}},
+			want: []string{
+				"products.csv:3: 空行がある",
+				"products.csv:4: 空行がある",
+				"products.csv:5:paid_gems: 1 以上ではない: 0",
+			},
+		},
+		"末尾の余分な空行": {
+			edits: []edit{{"products.csv", "gems_10,1\n", "gems_10,1\n\n"}},
+			want:  []string{"products.csv:4: 空行がある"},
+		},
+		"引用符の中の空行のあとの空行": {
+			edits: []edit{{"quests.csv", "はじまりの森,1\n", "\"森\n\n奥\",1\n\n"}},
+			want:  []string{"quests.csv:5: 空行がある"},
+		},
 	})
+}
+
+func Test引用符の中の空行は値として読む(t *testing.T) {
+	got := generateMasterSQL(t, copyMaster(t, edit{"quests.csv", "はじまりの森", "\"\n森\n\n奥\n\""}))
+	if want := "(1, '\n森\n\n奥\n', 1)"; !strings.Contains(got, want) {
+		t.Errorf("%q がない:\n%s", want, got)
+	}
 }

@@ -59,6 +59,9 @@ func parseTable(t table, data []byte) ([]row, []error) {
 	reader.FieldsPerRecord = -1
 
 	names := t.columnNames()
+	if errs := checkBlankLines(file, data, reader.InputOffset()); len(errs) > 0 {
+		return nil, errs
+	}
 	header, err := reader.Read()
 	if err != nil {
 		return nil, []error{syntaxProblem(file, fmt.Errorf("ヘッダーを読めない: %w", err))}
@@ -70,6 +73,7 @@ func parseTable(t table, data []byte) ([]row, []error) {
 	rows := []row{}
 	var errs []error
 	for {
+		errs = append(errs, checkBlankLines(file, data, reader.InputOffset())...)
 		record, err := reader.Read()
 		if errors.Is(err, io.EOF) {
 			return rows, errs
@@ -105,6 +109,17 @@ func parseCell(c column, s string) (any, error) {
 		return nil, errors.New("空欄にできない")
 	}
 	return nil, nil
+}
+
+// checkBlankLines は、行の始まりの位置 offset から続く空行を探す。
+// encoding/csv は空行を黙って読み飛ばすので、1 行を読む前に毎回確かめる。引用符の中の空行は、値なので対象にならない。
+func checkBlankLines(file string, data []byte, offset int64) []error {
+	var errs []error
+	for i := offset; i < int64(len(data)) && data[i] == '\n'; i++ {
+		line := bytes.Count(data[:i], []byte("\n")) + 1
+		errs = append(errs, fmt.Errorf("%s:%d: 空行がある", file, line))
+	}
+	return errs
 }
 
 // checkEncoding は、encoding/csv がそのまま通すか、黙って直す文字を探す。

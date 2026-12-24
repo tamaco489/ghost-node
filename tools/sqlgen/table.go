@@ -1,6 +1,6 @@
 package main
 
-// table は、CSV と DB の表の形と、1 つの表の中で確かめる条件。
+// table は、DB の表の形と、マスターならその CSV の形と、1 つの表の中で確かめる条件。
 type table struct {
 	name       string
 	columns    []column

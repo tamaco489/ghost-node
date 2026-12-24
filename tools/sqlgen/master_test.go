@@ -2,34 +2,39 @@ package main
 
 import (
 	"flag"
-	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
 var update = flag.Bool("update", false, "ゴールデンファイルを、今の出力で書き換える")
 
-func generate(t *testing.T, masterDir string) string {
+func generateMasterSQL(t *testing.T, masterDir string) string {
 	t.Helper()
-	outputDir := filepath.Join(t.TempDir(), "generated")
-	if err := generateMaster(masterDir, outputDir); err != nil {
+	master, err := masterOutput(masterDir, "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	return readFile(t, filepath.Join(outputDir, masterFileName))
+	var b strings.Builder
+	if err := master.write(&b); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
 }
 
-func TestGenerateMaster(t *testing.T) {
-	const golden = "testdata/master.golden.sql"
-	got := generate(t, testMasterDir)
+// assertGolden は、got がゴールデンファイルと同じことを確かめる。
+func assertGolden(t *testing.T, path, got string) {
+	t.Helper()
 	if *update {
-		writeFile(t, golden, got)
+		writeFile(t, path, got)
 	}
-	if want := readFile(t, golden); got != want {
+	if want := readFile(t, path); got != want {
 		t.Errorf("出力がゴールデンファイルと違う\ngot:\n%s\nwant:\n%s", got, want)
 	}
-	if again := generate(t, testMasterDir); again != got {
-		t.Error("2 回目の出力が 1 回目と違う")
-	}
+}
+
+func TestWriteMaster(t *testing.T) {
+	assertGolden(t, "testdata/master.golden.sql", generateMasterSQL(t, testMasterDir))
 }
 
 func TestCSVを1文字変えるとバージョンが変わる(t *testing.T) {
@@ -41,8 +46,8 @@ func TestCSVを1文字変えるとバージョンが変わる(t *testing.T) {
 		}
 		return match[1]
 	}
-	before := find(generate(t, testMasterDir))
-	after := find(generate(t, copyMaster(t, edit{"products.csv", "gems_2,2", "gems_2,3"})))
+	before := find(generateMasterSQL(t, testMasterDir))
+	after := find(generateMasterSQL(t, copyMaster(t, edit{"products.csv", "gems_2,2", "gems_2,3"})))
 	if before == after {
 		t.Errorf("バージョンが変わらない: %s", before)
 	}

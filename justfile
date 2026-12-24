@@ -37,9 +37,9 @@ tidy:
 go-lint:
     golangci-lint run
 
-# Go のテストを動かす
+# Go のテストを動かす (db/schema/ だけの変更ではキャッシュが無効にならないので、毎回動かす)
 go-test:
-    go -C tools/sqlgen test ./...
+    go -C tools/sqlgen test -count=1 ./...
 
 # go.mod と go.sum の依存に過不足がないかを確かめる
 go-mod-check:
@@ -49,11 +49,11 @@ go-mod-check:
 go-fix-check:
     go -C tools/sqlgen fix -diff ./...
 
-# マスターの CSV から、投入用の SQL を生成する
+# マスターとユーザー 5 万人の、投入用の SQL を生成する (手元の Go で動く)
 db-gen:
     scripts/db-gen.sh
 
-# マスターの SQL を 2 回生成し、出力が同じになるかを確かめる
+# マスターとユーザーの SQL を 2 回生成し、出力が同じになるかを確かめる
 db-gen-check:
     scripts/db-gen-check.sh
 

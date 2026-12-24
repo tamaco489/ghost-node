@@ -78,24 +78,28 @@ func runInvalidCases(t *testing.T, cases map[string]invalidCase) {
 	}
 }
 
-// assertRejected は、want の誤りだけを返し、前に生成したファイルが変わらないことを確かめる。
+// assertRejected は、want の誤りだけを返し、前に生成したファイルがどちらも変わらないことを確かめる。
 func assertRejected(t *testing.T, masterDir string, want []string) {
 	t.Helper()
 	outputDir := t.TempDir()
-	path := filepath.Join(outputDir, masterFileName)
-	writeFile(t, path, "前の内容")
+	names := []string{masterFileName, usersFileName}
+	for _, name := range names {
+		writeFile(t, filepath.Join(outputDir, name), "前の内容")
+	}
 
-	err := generateMaster(masterDir, outputDir)
+	err := generate(masterDir, outputDir)
 	if err == nil {
 		t.Fatal("誤りのある CSV で成功した")
 	}
 	if got := strings.Split(err.Error(), "\n"); !slices.Equal(got, want) {
 		t.Errorf("誤りが違う\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if got := readFile(t, path); got != "前の内容" {
-		t.Errorf("前に生成したファイルが変わった: %q", got)
+	for _, name := range names {
+		if got := readFile(t, filepath.Join(outputDir, name)); got != "前の内容" {
+			t.Errorf("前に生成した %s が変わった: %q", name, got)
+		}
 	}
-	if got := fileNames(t, outputDir); !slices.Equal(got, []string{masterFileName}) {
+	if got := fileNames(t, outputDir); !slices.Equal(got, names) {
 		t.Errorf("余分なファイルが残った: %q", got)
 	}
 }
