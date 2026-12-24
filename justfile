@@ -24,6 +24,14 @@ test-unit-tsan:
 test-db:
     scripts/test-db.sh asan
 
+# 使い捨ての PostgreSQL とサーバーを起動し、シナリオテストを ASan と UBSan 付きで動かす
+test-scenario:
+    scripts/test-scenario.sh asan
+
+# 使い捨ての PostgreSQL とサーバーを起動し、シナリオテストを TSan 付きで動かす
+test-scenario-tsan:
+    scripts/test-scenario.sh tsan
+
 # C++ のコードを整形する
 fmt:
     scripts/toolchain-run.sh scripts/format.sh fix

@@ -1,0 +1,16 @@
+# テストのクライアントは、ghost:: のモジュールを使わない。HTTP の解析などをサーバーと共有すると、
+# 同じ誤り方をして、誤りを見逃す
+find_package(CURL REQUIRED)
+
+ghost_add_scenario_test(
+  SOURCES
+  main.cpp
+  support/error_response.cpp
+  support/http_client.cpp
+  support/metrics.cpp
+  error_response.test.cpp
+  health.test.cpp
+  metrics.test.cpp
+  LIBS
+  CURL::libcurl
+  nlohmann_json::nlohmann_json)
