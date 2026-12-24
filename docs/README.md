@@ -9,7 +9,7 @@ An HTTP server written in C++ that serves as a target for load testing tools.
 Its behavior is known in advance. Putting load on it and comparing the results with what the tool reports shows whether the load testing tool measures correctly.
 
 > [!NOTE]
-> This project is under development. The server accepts connections, but it has no endpoints yet.
+> This project is under development. The only endpoints are a health check and metrics.
 
 ## Goals
 
@@ -48,7 +48,14 @@ just up         # start PostgreSQL and the server, and wait until they accept co
 just down       # stop both (data is kept)
 ```
 
-The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for administration. It has no endpoints yet, so it returns 404 for every path. Run `just server-logs` to see its logs. Run `just` to list the other commands.
+The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for administration. Run `just server-logs` to see its logs. Run `just` to list the other commands.
+
+| Endpoint         | Port           | Details                                                                                                              |
+| ---------------- | -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health` | Load           | Returns `{"status":"ok"}`                                                                                            |
+| `GET /metrics`   | Administration | Returns the request counts, request durations, and connection counts of the load port, in the Prometheus text format |
+
+Other paths return 404. In the metrics, a request whose connection closed before the response was fully written is counted with `status="499"`.
 
 ## Asking Claude
 
