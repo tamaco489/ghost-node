@@ -6,7 +6,7 @@ paths:
   - "**/compose*.{yml,yaml}"
   - "cmake/**/*"
   - ".github/workflows/actions.lock"
-  - "scripts/install-just.sh"
+  - "scripts/install-*.sh"
 ---
 
 # 依存の更新の規約
@@ -45,6 +45,7 @@ paths:
 | nlohmann/json                          | `cmake/GhostJson.cmake` の URL とハッシュ、出典の URL                         |
 | action                                 | workflow の `uses:`、`.github/workflows/actions.lock`                         |
 | CI の `just`                           | `scripts/install-just.sh` のバージョン、ハッシュ、出典の URL                  |
+| golangci-lint                          | `.tool-versions` のバージョン、`scripts/install-golangci-lint.sh` のハッシュ  |
 | CI のランナー                          | すべての workflow の `runs-on`、`CLAUDE.md` の前提の表、GitHub Actions の規約 |
 
 ### 上げ方
