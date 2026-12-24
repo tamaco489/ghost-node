@@ -5,3 +5,9 @@ self-hosted-runner:
   # DOC: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
   labels:
     - ubuntu-26.04
+paths:
+  # Issue のステータスの status_changed を actionlint 1.7.12 が知らないため、この 1 件だけを無視する。対応したら消す
+  # DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issues
+  .github/workflows/claude-implement.yaml:
+    ignore:
+      - 'invalid activity type "status_changed" for "issues" Webhook event'
