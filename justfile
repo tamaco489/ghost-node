@@ -36,6 +36,35 @@ fmt-check:
 tidy:
     scripts/toolchain-run.sh scripts/tidy.sh
 
+# Go のコードの書式と lint を検査する
+[working-directory('tools/sqlgen')]
+go-lint:
+    golangci-lint run
+
+# Go のテストを動かす (db/schema/ だけの変更ではキャッシュが無効にならないので、毎回動かす)
+go-test:
+    go -C tools/sqlgen test -count=1 ./...
+
+# go.mod と go.sum の依存に過不足がないかを確かめる
+go-mod-check:
+    go -C tools/sqlgen mod tidy -diff
+
+# Go のコードに古い書き方がないかを確かめる
+go-fix-check:
+    go -C tools/sqlgen fix -diff ./...
+
+# マスターとユーザー 5 万人の、投入用の SQL を生成する (手元の Go で動く)
+db-gen:
+    scripts/db-gen.sh
+
+# マスターとユーザーの SQL を 2 回生成し、出力が同じになるかを確かめる
+db-gen-check:
+    scripts/db-gen-check.sh
+
+# テーブルを作り直し、SQL を生成してデータを入れる。最初は all を使う (サーバーは止めておく): master、users、all
+db-load target="":
+    scripts/db-load.sh {{ quote(target) }}
+
 # PostgreSQL だけを起動し、接続できるまで待つ
 db-up:
     scripts/db-up.sh
@@ -52,13 +81,17 @@ db-down:
 db-psql:
     docker compose exec db psql --no-psqlrc -h 127.0.0.1 -U ghost_node -d ghost_node
 
-# サーバーをビルドして起動する (PostgreSQL は起動しないが、POSTGRES_PASSWORD は要る)
+# サーバーをビルドして起動し、接続できるまで待つ (PostgreSQL は起動しないが、POSTGRES_PASSWORD は要る)
 server-up:
-    docker compose up --build --detach server
+    docker compose up --build --wait server
 
-# サーバーをビルドして前面で動かし、サーバーの終了コードで終わる (ポートは開かないが、POSTGRES_PASSWORD は要る)
-server-run:
-    docker compose run --build --rm server
+# サーバーのログを表示する
+server-logs:
+    docker compose logs --no-color server
+
+# サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (動いているサーバーは止まる)
+server-check:
+    scripts/server-check.sh
 
 # サーバーを止めて、コンテナを消す
 server-down:

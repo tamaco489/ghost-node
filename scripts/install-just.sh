@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # GitHub Actions の x64 のランナーに just を入れ、続くステップで使えるようにする。
-# .github/workflows/ci-cpp.yaml から呼ぶ。手元では使わない。
+# .github/workflows/ の ci-cpp.yaml と ci-go.yaml から呼ぶ。手元では使わない。
 # 使い方: scripts/install-just.sh
 set -euo pipefail
 
