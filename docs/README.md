@@ -32,3 +32,5 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 | Database    | PostgreSQL 18                                                     |
 | Environment | Linux containers (run through Docker Compose, including on macOS) |
 | Testing     | GoogleTest, libcurl                                               |
+| Linting     | clang-format, clang-tidy, golangci-lint, actionlint, zizmor       |
+| CI          | GitHub Actions                                                    |

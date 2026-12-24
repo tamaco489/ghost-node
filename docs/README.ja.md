@@ -25,10 +25,12 @@
 
 ## 使う技術
 
-| 項目       | 内容                                                       |
-| ---------- | ---------------------------------------------------------- |
-| 言語       | C++20 (データを SQL に変換するツールだけは Go)             |
-| 通信       | HTTP/1.1 の REST と JSON                                   |
-| DB         | PostgreSQL 18                                              |
-| 動かす環境 | Linux のコンテナ (macOS でも、Docker Compose で動かします) |
-| テスト     | GoogleTest、libcurl                                        |
+| 項目       | 内容                                                        |
+| ---------- | ----------------------------------------------------------- |
+| 言語       | C++20 (データを SQL に変換するツールだけは Go)              |
+| 通信       | HTTP/1.1 の REST と JSON                                    |
+| DB         | PostgreSQL 18                                               |
+| 動かす環境 | Linux のコンテナ (macOS でも、Docker Compose で動かします)  |
+| テスト     | GoogleTest、libcurl                                         |
+| 検査       | clang-format、clang-tidy、golangci-lint、actionlint、zizmor |
+| CI         | GitHub Actions                                              |
