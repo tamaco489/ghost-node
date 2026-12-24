@@ -22,5 +22,23 @@ TEST(SystemClockTest, ReturnsCurrentSystemTime) {
   EXPECT_LE(actual, after + kTolerance);
 }
 
+TEST(JapanDateTest, ChangesAtFifteenOClockUtc) {
+  using namespace std::chrono_literals;
+  constexpr Clock::TimePoint kMidnight =
+      std::chrono::sys_days{2026y / 1 / 1} + 15h;
+
+  EXPECT_TRUE(japan_date(kMidnight - 1ms) == 2026y / 1 / 1);
+  EXPECT_TRUE(japan_date(kMidnight) == 2026y / 1 / 2);
+}
+
+TEST(JapanDateTest, ChangesAtFifteenOClockUtcBefore1970) {
+  using namespace std::chrono_literals;
+  constexpr Clock::TimePoint kMidnight =
+      std::chrono::sys_days{1969y / 12 / 30} + 15h;
+
+  EXPECT_TRUE(japan_date(kMidnight - 1ms) == 1969y / 12 / 30);
+  EXPECT_TRUE(japan_date(kMidnight) == 1969y / 12 / 31);
+}
+
 }  // namespace
 }  // namespace ghost::sim
