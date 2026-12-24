@@ -22,6 +22,7 @@ include(GhostJson)
 include(GhostModule)
 include(GhostUnitTest)
 
+add_subdirectory(libs/auth)
 add_subdirectory(libs/db)
 add_subdirectory(libs/http)
 add_subdirectory(libs/metrics)
