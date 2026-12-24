@@ -55,9 +55,10 @@ function(ghost_add_unit_test module)
   target_link_libraries(
     ${target} PRIVATE ghost::${module} ghost::build_options GTest::gtest_main
                       ${arg_LIBS})
+  # TIMEOUT: 終わらない待ちを早く見つける。既定は 1500 秒
   # --gtest_fail_if_no_test_linked: ビルドの最後にテストの一覧を取るとき、0 件なら失敗させる
   gtest_discover_tests(
     ${target}
     DISCOVERY_EXTRA_ARGS --gtest_fail_if_no_test_linked
-    PROPERTIES LABELS unit)
+    PROPERTIES LABELS unit TIMEOUT 120)
 endfunction()

@@ -26,6 +26,7 @@ add_subdirectory(libs/http)
 add_subdirectory(libs/metrics)
 add_subdirectory(libs/net)
 add_subdirectory(libs/router)
+add_subdirectory(libs/server)
 add_subdirectory(libs/sim)
 add_subdirectory(libs/app)
 
