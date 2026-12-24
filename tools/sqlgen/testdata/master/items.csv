@@ -1,0 +1,7 @@
+id,name,category,rarity,max_stack,stamina_recovery
+10,木片 \ :name,material,1,200,
+1,鉄の剣,weapon,1,1,
+2,旅人's 盾,armor,5,1,
+11,"粘土
+(2 行目)",material,1,99,
+20,水薬,consumable,1,99,1

@@ -32,6 +32,10 @@ fmt-check:
 tidy:
     scripts/toolchain-run.sh scripts/tidy.sh
 
+# マスターの CSV から、投入用の SQL を生成する
+db-gen:
+    scripts/db-gen.sh
+
 # PostgreSQL だけを起動し、接続できるまで待つ
 db-up:
     scripts/db-up.sh
