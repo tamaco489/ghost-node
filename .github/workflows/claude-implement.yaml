@@ -153,7 +153,7 @@ jobs:
             --max-turns 60
             --strict-mcp-config
             --permission-mode default
-            --allowedTools "Edit(/src/**),Edit(/tests/**),Edit(/db/**),Edit(/tools/**),Edit(/scripts/**),Edit(/docs/**)"
+            --allowedTools "Edit(/libs/**),Edit(/tests/**),Edit(/db/**),Edit(/tools/**),Edit(/scripts/**),Edit(/docs/**)"
             --allowedTools "Read(/${{ runner.temp }}/claude-plugins/plugins/gh-flow/**),Edit(/${{ runner.temp }}/claude-pr/body.md)"
             --allowedTools "Bash(gh pr create --draft --base main --body-file ${{ runner.temp }}/claude-pr/body.md *)"
             --allowedTools "Bash(git push origin feature/issue-${{ github.event.issue.number }}/*),Bash(git push origin fix/issue-${{ github.event.issue.number }}/*),Bash(git push origin docs/issue-${{ github.event.issue.number }}/*),Bash(git push origin refactor/issue-${{ github.event.issue.number }}/*),Bash(git push origin chore/issue-${{ github.event.issue.number }}/*),Bash(git push origin add/issue-${{ github.event.issue.number }}/*),Bash(git push origin remove/issue-${{ github.event.issue.number }}/*),Bash(git push origin test/issue-${{ github.event.issue.number }}/*),Bash(git push origin ci/issue-${{ github.event.issue.number }}/*)"

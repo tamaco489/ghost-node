@@ -133,7 +133,7 @@ jobs:
             --max-turns 40
             --strict-mcp-config
             --permission-mode default
-            --allowedTools "Edit(/src/**),Edit(/tests/**),Edit(/db/**),Edit(/tools/**),Edit(/scripts/**),Edit(/docs/**)"
+            --allowedTools "Edit(/libs/**),Edit(/tests/**),Edit(/db/**),Edit(/tools/**),Edit(/scripts/**),Edit(/docs/**)"
             --disallowedTools "Edit(/.github/**),Edit(/**/.claude/**),Edit(/**/CLAUDE.md),Edit(/.git/**)"
             --disallowedTools "Edit(/*.*),Edit(/Dockerfile),Edit(/justfile),Edit(/LICENSE)"
             --disallowedTools "Read(/.git/config)"
