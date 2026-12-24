@@ -58,12 +58,16 @@ std::int64_t Random::uniform(std::string_view name, std::int64_t min,
                                    value % count);
 }
 
-bool Random::chance(std::string_view name, double rate) {
+double Random::fraction(std::string_view name) {
   const auto [stream, seed] = select(name);
   const std::scoped_lock lock(stream.mutex);
   stream.sync(seed);
   // 上位の 53 ビットを、0 以上 1 未満の double に誤差なく変える
-  return static_cast<double>(stream.engine() >> 11U) * 0x1.0p-53 < rate;
+  return static_cast<double>(stream.engine() >> 11U) * 0x1.0p-53;
+}
+
+bool Random::chance(std::string_view name, double rate) {
+  return fraction(name) < rate;
 }
 
 void Random::Stream::sync(const Seed& seed) {
