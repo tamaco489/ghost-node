@@ -1,0 +1,17 @@
+# Claude Code の個人設定
+.claude/settings.local.json
+
+# Claude Code のサブエージェントが作る、作業用のコピー (git worktree)
+.claude/worktrees/
+
+# macOS
+.DS_Store
+
+# 環境ごとの実際の値と秘密
+.env
+
+# 作業用の一時ファイル
+/tmp/
+
+# マスターの CSV から生成した SQL
+/db/generated/
