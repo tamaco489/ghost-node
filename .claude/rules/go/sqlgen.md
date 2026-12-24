@@ -8,12 +8,13 @@ paths:
 
 ## 対象
 
-- CSV を読み、DB に入れる SQL のファイルを生成する `tools/sqlgen/`
+- DB に入れる SQL のファイルを生成する `tools/sqlgen/`。マスターは CSV から、ユーザーは固定のシードの乱数から作る
 - 生成した SQL の投入は `.claude/rules/db/load.md` も読む
 
 ## 特性
 
 - `go.mod` は `tools/sqlgen/` に置く。直下から動かすときは `go -C tools/sqlgen run .` のように書く。`-C` は `go` の直後に置き、相対パスは `tools/sqlgen/` からになる
+- `just db-gen` は、コンテナではなく、手元の Go で動く。`.tool-versions` のバージョンの Go が要る
 - DB には接続しない。SQL のファイルを書くだけなので、パラメーターは使えない
 
 ## 守ること
