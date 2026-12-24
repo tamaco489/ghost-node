@@ -1,0 +1,7 @@
+# actionlint の設定。リポジトリの直下で actionlint を実行すると、自動で読み込まれる
+# DOC: https://github.com/rhysd/actionlint/blob/main/docs/config.md
+self-hosted-runner:
+  # GitHub が用意するランナーだが、actionlint 1.7.12 が知らないため足す。対応したら消す
+  # DOC: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+  labels:
+    - ubuntu-26.04
