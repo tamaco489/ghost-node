@@ -18,10 +18,12 @@ if(BUILD_TESTING)
 endif()
 
 include(GhostBuildOptions)
+include(GhostJson)
 include(GhostModule)
 include(GhostUnitTest)
 
 add_subdirectory(libs/http)
+add_subdirectory(libs/router)
 add_subdirectory(libs/sim)
 add_subdirectory(libs/app)
 
