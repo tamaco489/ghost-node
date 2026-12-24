@@ -53,6 +53,7 @@
 | `.claude/rules/claude/rules.md`                 | 規約の書き方                                                | `.claude/rules/`                                                         |
 | `.claude/rules/claude/agents.md`                | エージェントの書き方とレビューの流れ                        | `.claude/agents/`                                                        |
 | `.claude/rules/claude/skills.md`                | スキルの書き方                                              | `.claude/skills/`                                                        |
+| `.claude/rules/claude/retrospective.md`         | スキルの振り返り                                            | `.claude/skills/`                                                        |
 | `.claude/rules/docs/writing.md`                 | README と `docs/` の書き方                                  | `docs/`、README                                                          |
 
 `docs/` は規約ではなく現状の説明を持つ。**構成や前提を変えたら一緒に更新する。** 英語 (`.md`) と日本語 (`.ja.md`) の両方をそろえる。
