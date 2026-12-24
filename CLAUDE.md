@@ -7,27 +7,41 @@
 
 ## 前提
 
-| 項目       | 内容                                                                 |
-| ---------- | -------------------------------------------------------------------- |
-| 言語       | C++20。マスターの CSV を SQL に変換するスクリプトだけは Go           |
-| 通信       | HTTP/1.1 の REST と JSON                                             |
-| DB         | PostgreSQL 18.7                                                      |
-| 動かす環境 | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない |
-| テスト     | GoogleTest。HTTP のクライアントは libcurl                            |
-| ポート     | 負荷用 18080、管理用 19090                                           |
-| コマンド   | `justfile` にまとめる                                                |
+| 項目       | 内容                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| 言語       | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) だけは Go                          |
+| 通信       | HTTP/1.1 の REST と JSON                                                                     |
+| DB         | PostgreSQL 18.7                                                                              |
+| 動かす環境 | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                         |
+| テスト     | GoogleTest。HTTP のクライアントは libcurl                                                    |
+| 検査       | C++ は clang-format と clang-tidy、Go は golangci-lint、ワークフローは actionlint と zizmor  |
+| CI         | `ubuntu-26.04` の上で、手元と同じ Dockerfile をビルドして使う。action は lockfile で固定する |
+| ポート     | 負荷用 18080、管理用 19090                                                                   |
+| コマンド   | `justfile` にまとめる                                                                        |
 
 **この表にない技術 (ビルドの道具、JSON や DB 接続のライブラリなど) はまだ決まっていない。** 勝手に選ばず、ユーザーに確かめる。決まったらこの表を更新する。
 
 ## 規約
 
-規約は `.claude/rules/` にあり、すべて読み込まれる。**このファイルには規約を再掲しない。** 規約を足したらこの表にも足す。
+規約は `.claude/rules/` にある。**このファイルには規約を再掲しない。** 規約を足したらこの表にも足す。
 
-| ファイル                         | 内容                                                         |
-| -------------------------------- | ------------------------------------------------------------ |
-| `.claude/rules/code/comments.md` | コードのコメントの書き方 (出典の `DOC:`)                     |
-| `.claude/rules/code/justfile.md` | justfile とシェルの書き方 (長い処理は `scripts/` に切り出す) |
-| `.claude/rules/github/labels.md` | ラベルの一覧                                                 |
+- 「常に」の規約は、毎回読み込まれる
+- それ以外は `paths` に合うファイルを Read で開いたときに読み込まれる。新しいファイルを作る前や、シェルで編集する前は、対象の規約を Read で開く
+
+| ファイル                                 | 内容                                           | 読み込まれるとき                                       |
+| ---------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
+| `.claude/rules/code/comments.md`         | コードのコメントの書き方 (出典の `DOC:`)       | 常に                                                   |
+| `.claude/rules/code/justfile.md`         | justfile とシェルの書き方                      | 常に                                                   |
+| `.claude/rules/github/labels.md`         | ラベルの一覧                                   | 常に                                                   |
+| `.claude/rules/cpp/common.md`            | C++ の寿命、資源、並行処理、時刻と乱数、エラー | `src/`、`tests/`                                       |
+| `.claude/rules/cpp/network.md`           | ソケット、イベントループ、HTTP                 | `src/`                                                 |
+| `.claude/rules/cpp/postgresql.md`        | サーバーからの SQL、トランザクション、接続     | `src/`、`db/schema/`                                   |
+| `.claude/rules/cpp/test.md`              | GoogleTest、libcurl、サニタイザー              | `tests/`                                               |
+| `.claude/rules/go/sqlgen.md`             | SQL を生成するツール                           | `tools/sqlgen/`                                        |
+| `.claude/rules/db/load.md`               | データの投入、PostgreSQL のコンテナ、Compose   | `db/`、`scripts/db-*.sh`、`compose.yaml`、`Dockerfile` |
+| `.claude/rules/github-actions/common.md` | 権限、action の固定、外から来る値              | `.github/workflows/`、`.github/actions/`               |
+| `.claude/rules/github-actions/ci.md`     | CI の環境、テスト、キャッシュ                  | `ci-*.yaml`                                            |
+| `.claude/rules/github-actions/cd.md`     | 配るときの権限と順番                           | `cd-*.yaml`                                            |
 
 ## ドキュメント
 
