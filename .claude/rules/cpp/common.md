@@ -87,7 +87,7 @@ paths:
 
 ビルドの道具が決まっていないため、コマンドはまだない。決まったら `just` のレシピと一緒にここへ書く。次のことは、道具によらず守る。
 
-- 書式は clang-format、静的解析は clang-tidy に任せる。どちらも設定ファイルを直下に置き、版は Dockerfile で決める
+- 書式は clang-format、静的解析は clang-tidy に任せる。どちらも設定ファイルを直下に置き、バージョンは Dockerfile で決める
 - 警告は `-Wall -Wextra` に、少なくとも `-Wshadow`、`-Wconversion`、`-Wsign-conversion`、`-Wnon-virtual-dtor` を足す
 - clang-tidy は `bugprone-*`、`concurrency-*`、`performance-*` から始める
 - 指摘を抑えるときは `NOLINTNEXTLINE(<チェック名>)` のように名前を書き、理由を付ける

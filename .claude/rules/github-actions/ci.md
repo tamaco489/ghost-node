@@ -14,7 +14,7 @@ paths:
 
 ### ビルドの環境
 
-- C++ は、手元と同じ Dockerfile を CI でもビルドし、そのコンテナの中でビルドとテストをする。コンパイラー、clang-format、clang-tidy の版は Dockerfile だけに書く
+- C++ は、手元と同じ Dockerfile を CI でもビルドし、そのコンテナの中でビルドとテストをする。コンパイラー、clang-format、clang-tidy のバージョンは Dockerfile だけに書く
 - macOS のランナーと、OS の matrix は使わない
 - コンテナの中か外かは `just` のレシピに閉じ込め、workflow に `docker` のコマンドを並べない
 
@@ -43,7 +43,7 @@ paths:
 ### Go
 
 - `actions/setup-go` には、`go-version-file` と `cache-dependency-path` の両方に `tools/sqlgen/go.mod` を書く。`go.mod` が直下にないので、書かないとキャッシュが効かず、警告だけで進む
-- golangci-lint の版を固定する。対象の Go 以上の版でビルドされたものを使う
+- golangci-lint のバージョンを固定する。対象の Go 以上のバージョンでビルドされたものを使う
 
 ### キャッシュ
 

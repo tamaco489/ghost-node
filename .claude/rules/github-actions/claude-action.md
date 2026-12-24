@@ -63,7 +63,7 @@ paths:
 ## 公式ドキュメント
 
 - [Claude Code の GitHub Actions](https://code.claude.com/docs/en/github-actions): 起動のしかたと、認証を変えるとき
-- claude-code-action の [安全](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md) と [使い方](https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md): 起動の条件、許可、入力を変えるとき。使っている版のタグのページを読む
+- claude-code-action の [安全](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md) と [使い方](https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md): 起動の条件、許可、入力を変えるとき。使っているバージョンのタグのページを読む
 - [許可のモード](https://code.claude.com/docs/en/permission-modes): `--permission-mode` を変えるとき
 - [環境変数](https://code.claude.com/docs/en/env-vars): 秘密を消す設定を変えるとき
 - [起動するイベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows): `on` を変えるとき

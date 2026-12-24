@@ -27,12 +27,12 @@ paths:
 
 ### action の固定
 
-- `uses:` は `actions/checkout@v7.0.1` のように完全な版のタグで書き、`.github/workflows/actions.lock` で固定する。action が内側で使う action も固定される
+- `uses:` は `actions/checkout@v7.0.1` のように完全なバージョンのタグで書き、`.github/workflows/actions.lock` で固定する。action が内側で使う action も固定される
 - lockfile は `gh actions-lock` で作り、手で編集しない。`uses:` を変えたら実行し、一緒にコミットする
 - `--accept-moved` は、タグの中身が変わった理由を確かめるまで使わない
 - lockfile の対象にならない再利用 workflow は完全な SHA、イメージは `@sha256:` で固定する
 - 新しい action を足す前に、`just` のレシピか `run` の 1 行で済まないかを確かめる
-- 版は、書くときに最新のリリースを確かめる
+- バージョンは、書くときに最新のリリースを確かめる
 
 ### 権限と機密情報
 
@@ -54,7 +54,7 @@ paths:
 ### 書き方
 
 - ファイル名は `ci-<対象>.yaml`、`cd-<対象>.yaml`、`claude-<すること>.yaml` のどれかにする。規約の `paths` と、`labels.md` の `ci` と `cd` の対象に合わせるため
-- ランナーは `ubuntu-26.04` のように版を書く。`ubuntu-latest` は中身が変わる。self-hosted は公開リポジトリでは使わない
+- ランナーは `ubuntu-26.04` のようにバージョンを書く。`ubuntu-latest` は中身が変わる。self-hosted は公開リポジトリでは使わない
 - すべてのジョブに `timeout-minutes` を書く。既定は 360 分
 - `defaults.run.shell: bash` を書く。書かないと `pipefail` が付かず、パイプの途中の失敗が消える
 - workflow、ジョブ、ステップに `name` を付ける

@@ -21,7 +21,7 @@ color: red
 
 - `.claude/rules/container/docker.md`
 - `scripts/db-*.sh` を直すとき: `.claude/rules/db/load.md` と `.claude/rules/code/justfile.md`
-- イメージの版を変えるとき: `.claude/rules/deps/update.md`
+- イメージのバージョンを変えるとき: `.claude/rules/deps/update.md`
 
 ## 完了の条件
 

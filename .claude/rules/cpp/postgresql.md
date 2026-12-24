@@ -41,7 +41,7 @@ paths:
 
 ## 公式ドキュメント
 
-使っている版 (PostgreSQL 18) のページを読む。
+使っているバージョン (PostgreSQL 18) のページを読む。
 
 - [明示的なロック](https://www.postgresql.org/docs/18/explicit-locking.html): ロックを取る処理を書くとき
 - [トランザクションの分離](https://www.postgresql.org/docs/18/transaction-iso.html): 読んだ値で更新するとき
