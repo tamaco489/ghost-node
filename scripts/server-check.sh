@@ -12,26 +12,48 @@ fi
 
 cd "$(dirname "$0")/.."
 
-# コンテナの中のポート $1 に、ホストからつないで応答を確かめる
-check_response() {
+body_file="$(mktemp)"
+trap 'rm -f "$body_file"' EXIT
+
+# コンテナの中のポート $1 のパス $2 に、ホストからつないで、ステータスが $3 かを確かめる
+# 本文は body_file に、確かめた場所は checked に残す
+check_status() {
   local address status
-  echo "ポート $1 を確かめる"
+  checked="ポート $1 の $2"
+  echo "$checked を確かめる"
   address="$(docker compose port server "$1")"
   status="$(curl --silent --show-error --noproxy '*' --max-time 5 \
-    --output /dev/null --write-out '%{http_code}' "http://$address/")"
-  # ルートがないので、404 が正しい応答になる
-  if [ "$status" != 404 ]; then
-    echo "ポート $1 の応答が 404 ではない: $status" >&2
+    --output "$body_file" --write-out '%{http_code}' "http://$address$2")"
+  if [ "$status" != "$3" ]; then
+    echo "$checked の応答が $3 ではない: $status" >&2
     exit 1
   fi
-  echo "ポート $1: $status"
+  echo "$checked: $status"
 }
 
-docker compose up --build --wait server
+# 直前に確かめた応答の本文に、$1 と同じ行があるかを確かめる
+check_body_line() {
+  if ! grep --quiet --line-regexp --fixed-strings -- "$1" "$body_file"; then
+    echo "$checked の本文に次の行がない: $1" >&2
+    cat "$body_file" >&2
+    exit 1
+  fi
+}
+
+# 件数を 0 から数えるため、動いていても作り直す
+docker compose up --build --force-recreate --wait server
 container="$(docker compose ps --quiet server)"
 
-check_response 18080
-check_response 19090
+# ルートのないパスは、どちらのポートでも 404 になる
+check_status 18080 / 404
+check_status 19090 / 404
+check_status 18080 /v1/health 200
+check_body_line '{"status":"ok"}'
+# 負荷用のポートの分だけを数える
+check_status 19090 /metrics 200
+check_body_line 'ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="200"} 1'
+check_body_line 'ghost_node_http_requests_total{method="GET",endpoint="unmatched",status="404"} 1'
+check_body_line 'ghost_node_http_connections_accepted_total 2'
 
 docker stop "$container"
 exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$container")"

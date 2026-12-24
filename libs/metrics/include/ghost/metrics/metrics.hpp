@@ -36,6 +36,7 @@ class Metrics {
   // endpoint は、照合したパスの形 (/items/{id} など) か unmatched。
   // status は、応答を書き終える前に切れたら 499。
   // duration は、最初のバイトを読んでから応答を書き終えるまでの 0 以上の長さ。
+  // 続けて届いたリクエストは、前の応答を書き終えたあとから測る。
   void count_request(std::string_view method, std::string_view endpoint,
                      int status, std::chrono::steady_clock::duration duration);
 

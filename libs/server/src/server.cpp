@@ -10,16 +10,22 @@ namespace ghost::server {
 
 class Server::Impl {
  public:
-  Impl(const ServerOptions& options, Router load, Router admin)
+  Impl(const ServerOptions& options, Router load, Router admin,
+       metrics::Metrics& metrics)
       : stop_timeout_(options.stop_timeout),
-        load_(loop_, workers_, options.load, std::move(load),
-              [this] { stop_if_drained(); }),
-        admin_(loop_, workers_, options.admin, std::move(admin),
-               [this] { stop_if_drained(); }),
+        load_(
+            loop_, workers_, options.load, std::move(load),
+            [this] { stop_if_drained(); }, &metrics),
+        admin_(
+            loop_, workers_, options.admin, std::move(admin),
+            [this] { stop_if_drained(); }, nullptr),
         workers_(options) {}
 
   [[nodiscard]] std::uint16_t load_port() const { return load_.port(); }
   [[nodiscard]] std::uint16_t admin_port() const { return admin_.port(); }
+  [[nodiscard]] metrics::ConnectionCounts load_connections() const {
+    return load_.connections();
+  }
 
   void run() {
     try {
@@ -66,13 +72,17 @@ class Server::Impl {
   WorkerGroups workers_;
 };
 
-Server::Server(const ServerOptions& options, Router load, Router admin)
-    : impl_(
-          std::make_unique<Impl>(options, std::move(load), std::move(admin))) {}
+Server::Server(const ServerOptions& options, Router load, Router admin,
+               metrics::Metrics& metrics)
+    : impl_(std::make_unique<Impl>(options, std::move(load), std::move(admin),
+                                   metrics)) {}
 Server::~Server() = default;
 
 std::uint16_t Server::load_port() const { return impl_->load_port(); }
 std::uint16_t Server::admin_port() const { return impl_->admin_port(); }
+metrics::ConnectionCounts Server::load_connections() const {
+  return impl_->load_connections();
+}
 void Server::run() { impl_->run(); }
 void Server::request_stop() { impl_->request_stop(); }
 bool Server::has_running_work() const { return impl_->has_running_work(); }

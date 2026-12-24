@@ -130,6 +130,8 @@ struct Connection {
   std::size_t consumed = 0;
   std::string unsent;
   std::size_t sent = 0;
+  // 送信待ちがなくなった時刻。on_sent で知らせたら空にする
+  std::optional<EventLoop::Clock::time_point> sent_at;
 
   Phase phase = Phase::kNone;
   TimerId deadline;
@@ -145,6 +147,8 @@ struct Connection {
   bool deliverable = false;
   // on_receive を呼んでいる途中
   bool delivering = false;
+  // on_sent を呼んでいる途中
+  bool notifying = false;
   // 書き終えたら送信側を閉じる
   bool finishing = false;
   bool write_shut = false;
@@ -211,7 +215,10 @@ class TcpServer::Impl final : public IoHandler {
     // on_receive の途中なら、戻ったあとに deliver が続きを決める
     if (finished && !connection->delivering && !connection->pending().empty()) {
       connection->deliverable = true;
-      schedule_advance(*connection);
+      // on_sent の途中なら、戻ったあとに必ず deliver に進む
+      if (!connection->notifying) {
+        schedule_advance(*connection);
+      }
     }
     settle(*connection);
   }
@@ -339,6 +346,12 @@ class TcpServer::Impl final : public IoHandler {
   }
 
   void handle_connection(Connection& connection, std::uint32_t events) {
+    // 前の回までに書き終えた分を先に知らせる。このあとで切断に気づいても、
+    // 書き終える前に切れたことにはならない
+    notify_sent(connection);
+    if (!connection.is_open()) {
+      return;
+    }
     // 書く前に読む。相手が切ったことを、応答を書き終える前に知るため
     if ((events & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR)) != 0 &&
         !receive(connection, events)) {
@@ -397,8 +410,24 @@ class TcpServer::Impl final : public IoHandler {
                                             : CloseReason::kCompleted);
   }
 
-  // 次のデータを渡せる間、上の層に渡す。
+  // 書き終えた分があれば知らせる。
+  void notify_sent(Connection& connection) {
+    // 書く前に FIN を受けていれば、間に合っていない。このあとの通知で閉じる。
+    // 送信側だけを閉じて応答を待つ相手には、わざと対応しない。続けて届いた
+    // リクエストがあっても、上の層は知らせを待ったままなので、次に進まない
+    if (!connection.sent_at || connection.read_after_fin) {
+      return;
+    }
+    const auto sent_at = *connection.sent_at;
+    connection.sent_at.reset();
+    connection.notifying = true;
+    handler_.on_sent(id_of(connection), sent_at);
+    connection.notifying = false;
+  }
+
+  // 書き終えた分を知らせ、次のデータを渡せる間、上の層に渡す。
   void deliver(Connection& connection) {
+    notify_sent(connection);
     while (connection.deliverable && connection.is_open() &&
            !connection.finishing && !connection.send_failed &&
            connection.current_phase() == Phase::kReceiving) {
@@ -410,20 +439,28 @@ class TcpServer::Impl final : public IoHandler {
       if (result.used > data.size()) {
         throw std::logic_error("on_receive が、渡した量より多く使った");
       }
-      // 中で finish か close を呼んだら、もう渡すものはない
-      if (connection.finishing || !connection.is_open()) {
+      if (!connection.is_open()) {
         return;
       }
-      connection.consumed += result.used;
-      connection.deliverable = result.used > 0 && !connection.pending().empty();
-      const bool completed =
-          !result.partial && (result.used > 0 || connection.partial);
-      connection.partial = result.partial;
-      if (completed) {
-        // 次のデータの期限は、ここから数え直す
-        connection.phase = Phase::kNone;
-        connection.receive_start.reset();
+      // 中で finish を呼んだら、もう渡すものはない
+      if (!connection.finishing) {
+        use_received(connection, result);
       }
+      notify_sent(connection);
+    }
+  }
+
+  static void use_received(Connection& connection,
+                           const ReceiveResult& result) {
+    connection.consumed += result.used;
+    connection.deliverable = result.used > 0 && !connection.pending().empty();
+    const bool completed =
+        !result.partial && (result.used > 0 || connection.partial);
+    connection.partial = result.partial;
+    if (completed) {
+      // 次のデータの期限は、ここから数え直す
+      connection.phase = Phase::kNone;
+      connection.receive_start.reset();
     }
   }
 
@@ -434,6 +471,7 @@ class TcpServer::Impl final : public IoHandler {
     if (data.size() > options_.max_send_buffer - connection.unsent_size()) {
       return WriteResult::kTooLarge;
     }
+    connection.sent_at.reset();
     std::size_t sent = 0;
     if (connection.unsent_size() == 0 &&
         !send_some(connection.fd, data, sent)) {
@@ -445,6 +483,13 @@ class TcpServer::Impl final : public IoHandler {
     connection.unsent.erase(0, connection.sent);
     connection.sent = 0;
     connection.unsent.append(data.substr(sent));
+    if (connection.unsent_size() == 0) {
+      connection.sent_at = EventLoop::Clock::now();
+      // on_receive の途中なら、戻ったあとに deliver が知らせる
+      if (!connection.delivering) {
+        schedule_advance(connection);
+      }
+    }
     return WriteResult::kAccepted;
   }
 
@@ -460,6 +505,7 @@ class TcpServer::Impl final : public IoHandler {
     if (connection.unsent_size() == 0) {
       connection.unsent.clear();
       connection.sent = 0;
+      connection.sent_at = EventLoop::Clock::now();
     }
     return true;
   }
@@ -487,8 +533,9 @@ class TcpServer::Impl final : public IoHandler {
 
   // 接続の状態が変わったあとに呼び、監視する通知と期限を合わせる。
   void settle(Connection& connection) {
-    // on_receive の途中なら、戻ったあとにまとめて合わせる
-    if (!connection.is_open() || connection.delivering) {
+    // on_receive か on_sent の途中なら、戻ったあとにまとめて合わせる
+    if (!connection.is_open() || connection.delivering ||
+        connection.notifying) {
       return;
     }
     if (connection.finishing && !connection.write_shut &&
@@ -595,6 +642,11 @@ class TcpServer::Impl final : public IoHandler {
   }
 
   void close_and_notify(Connection& connection, CloseReason reason) {
+    // 書き終えた直後に、ほかの期限が切れたとき
+    notify_sent(connection);
+    if (!connection.is_open()) {
+      return;
+    }
     const ConnectionId id = id_of(connection);
     close_connection(connection);
     handler_.on_close(id, reason);

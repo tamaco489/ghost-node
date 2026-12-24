@@ -2,7 +2,7 @@ ghost_add_library(server LEVEL 2 SOURCES src/http_server.cpp src/server.cpp
                                          src/worker_pool.cpp)
 target_link_libraries(
   ghost_server
-  PUBLIC ghost::http ghost::net ghost::router
+  PUBLIC ghost::http ghost::metrics ghost::net ghost::router
   PRIVATE ghost::sim)
 
 ghost_add_unit_test(

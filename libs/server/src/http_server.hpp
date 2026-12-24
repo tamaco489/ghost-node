@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -9,6 +10,7 @@
 
 #include "ghost/http/request_parser.hpp"
 #include "ghost/http/response_writer.hpp"
+#include "ghost/metrics/metrics.hpp"
 #include "ghost/net/event_loop.hpp"
 #include "ghost/net/tcp_server.hpp"
 #include "ghost/server/handler.hpp"
@@ -28,11 +30,15 @@ class HttpServer final : private net::ConnectionHandler {
  public:
   // on_drained は、begin_shutdown のあとで is_drained が true になると
   // 呼ばれる。
+  // metrics は nullptr でもよい。そのときは、リクエストを数えない。
   HttpServer(net::EventLoop& loop, WorkerGroups& workers,
              const net::TcpServerOptions& options, Server::Router router,
-             std::function<void()> on_drained);
+             std::function<void()> on_drained, metrics::Metrics* metrics);
 
   [[nodiscard]] std::uint16_t port() const { return tcp_.port(); }
+
+  // 接続の数。どのスレッドからも読める。
+  [[nodiscard]] metrics::ConnectionCounts connections() const;
 
   // 受け付けを止め、アイドルの接続を閉じる。このあとの応答には、
   // Connection: close を付ける。
@@ -43,18 +49,41 @@ class HttpServer final : private net::ConnectionHandler {
   [[nodiscard]] bool is_drained() const;
 
  private:
-  // 応答を返すまで持ち回るもの。
+  using TimePoint = std::chrono::steady_clock::time_point;
+
+  // 応答を書き終えるまで持ち回るもの。
   struct InFlight {
     net::ConnectionId connection;
     ExchangePtr exchange;
+    // 最初のバイトを受け取った時刻
+    TimePoint received_at;
+  };
+
+  // 引き渡したが、書き終えたかがまだ分からない応答。
+  struct Sending {
+    InFlight in_flight;
+    int status;
+  };
+
+  struct Connection {
+    http::RequestParser parser;
+    // 読みかけのリクエストの、最初のバイトを受け取った時刻。
+    //
+    // 前のリクエストの残りと一緒に届いた分は、前の応答を書き終えたあとに
+    // 受け取ったものとする。届いた時刻から測ると、前のリクエストの処理の時間が、
+    // 次のリクエストのパスの時間に混ざる
+    std::optional<TimePoint> received_at;
+    std::optional<Sending> sending;
   };
 
   net::ReceiveResult on_receive(net::ConnectionId id,
                                 std::string_view data) override;
+  void on_sent(net::ConnectionId id, TimePoint sent_at) override;
   void on_close(net::ConnectionId id, net::CloseReason reason) override;
 
   net::ReceiveResult receive(net::ConnectionId id, std::string_view data);
-  void start(net::ConnectionId id, http::Request request);
+  void start(net::ConnectionId id, http::Request request,
+             TimePoint received_at);
 
   // next を呼び、応答が決まるまで進める。例外は外に出さず、500 にする。
   void run(const InFlight& in_flight, Next next);
@@ -65,20 +94,31 @@ class HttpServer final : private net::ConnectionHandler {
   // 1 つのリクエストにつき 1 回だけ呼ぶ。
   void complete(const InFlight& in_flight, http::Response response);
   // すべての応答がここを通る。相手がもう切れていれば、応答を捨てる。
+  // 書き終えると on_sent が呼ばれ、次のリクエストに進む。どうしても送れない
+  // 応答なら、接続を閉じる。
   void send_response(const InFlight& in_flight, http::Response response);
   // 送れない応答なら、1 バイトも送らずに false を返す。
   bool try_send(const InFlight& in_flight, http::Response response);
 
+  // 1 件のリクエストを数える。どのリクエストも、次のどれか 1 つだけを通る。
+  // - 応答を書き終えた (on_sent)
+  // - 応答を引き渡したが、書き終える前に接続が閉じた (forget)
+  // - 応答を引き渡せなかった (send_response と try_send)
+  void count(const InFlight& in_flight, int status, TimePoint end);
+
   void close(net::ConnectionId id);
+  // 閉じた接続の状態を捨てる。
+  void forget(net::ConnectionId id);
   void notify_if_drained();
 
   net::EventLoop& loop_;
   WorkerGroups& workers_;
   const Server::Router router_;
   const std::function<void()> on_drained_;
+  metrics::Metrics* const metrics_;
   const sim::SystemClock clock_;
   http::ResponseWriter writer_;
-  std::unordered_map<net::ConnectionId, http::RequestParser> parsers_;
+  std::unordered_map<net::ConnectionId, Connection> connections_;
   // 応答がまだ決まっていないリクエストの数
   std::size_t in_flight_ = 0;
   bool stopping_ = false;
