@@ -57,6 +57,10 @@ db-gen:
 db-gen-check:
     scripts/db-gen-check.sh
 
+# テーブルを作り直し、SQL を生成してデータを入れる。最初は all を使う (サーバーは止めておく): master、users、all
+db-load target="":
+    scripts/db-load.sh {{ quote(target) }}
+
 # PostgreSQL だけを起動し、接続できるまで待つ
 db-up:
     scripts/db-up.sh
