@@ -1,0 +1,60 @@
+---
+paths:
+  - "tests/**/*"
+---
+
+# C++ のテストの規約
+
+## 対象
+
+- GoogleTest のテスト。HTTP のクライアントは libcurl を使う
+- 言語の決まりは `.claude/rules/cpp/common.md` も読む
+
+## 守ること
+
+### GoogleTest
+
+- スイートとテストの名前に `_` を使わない
+- `TYPED_TEST_CASE` などの古い名前ではなく、`TYPED_TEST_SUITE` のように `SUITE` の名前を使う
+- ループの中の検査には `SCOPED_TRACE` で値を付ける
+- `ASSERT_*` は、今の関数を抜けるだけで、呼び出し元のテストは続く。補助の関数で使ったら、呼び出し側で `HasFatalFailure()` を確かめる
+
+### 時刻
+
+- 単体テストで `sleep` しない。差し替えた時刻と、`std::latch` や条件変数で待つ
+- サーバーの起動は、短い間隔で、期限を付けて確かめる
+- 遅延の検査は、下限を厳しく、上限を緩くする
+
+### 同時実行
+
+- 開始を `std::barrier` か `std::latch` で揃える。揃えないと、競合が起きないまま通ることがある
+- 別のスレッドの中で `ASSERT_*` を使わない。結果を集め、`join` のあとに元のスレッドで検査する
+- 成功の数だけでなく、ステータスごとの数の合計が、送った数と等しいことも確かめる
+- たまに落ちるテストを、再試行で緑にしない。本物の競合の印になる
+
+### libcurl
+
+- ハンドルはスレッドごとに持つ。すべてのハンドルに `CURLOPT_NOSIGNAL` と時間の上限を設定する
+- `curl_global_init` は、スレッドを作る前に 1 回だけ呼ぶ
+
+### サニタイザー
+
+- ASan と TSan は一緒に使えない。ビルドの出力先を分け、UBSan はどちらかと組み合わせる
+- UBSan には `-fno-sanitize-recover=all` を付ける。付けないと、未定義動作を見つけても表示するだけで、テストが通る
+- サニタイザー付きのビルドで負荷を測らない。`_FORTIFY_SOURCE` も付けない
+- サーバーを動かすテストでは、指摘がサーバーの側に出る。`SIGTERM` で止め、終了コードも確かめる
+
+## 検証
+
+ビルドの道具が決まっていないため、コマンドはまだない。決まったら `just` のレシピと一緒にここへ書く。
+
+- テストが 0 件のときに失敗する設定にする。CTest は、既定では 0 件でも成功する
+- 新しい検査は、わざと壊して落ちることを確かめる
+
+## 公式ドキュメント
+
+- [GoogleTest FAQ](https://google.github.io/googletest/faq.html): 名前の付け方と、`ASSERT_*` の制限
+- [Advanced GoogleTest Topics](https://google.github.io/googletest/advanced.html): 補助の関数、スレッド、繰り返しの実行
+- [libcurl thread safety](https://curl.se/libcurl/c/threadsafe.html): 複数のスレッドから送るとき
+- [UndefinedBehaviorSanitizer](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html): サニタイザーの設定を変えるとき
+- [GCC の計装のオプション](https://gcc.gnu.org/onlinedocs/gcc/Instrumentation-Options.html): 組み合わせられるものを調べるとき

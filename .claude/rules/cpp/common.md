@@ -1,0 +1,102 @@
+---
+paths:
+  - "src/**/*"
+  - "tests/**/*.{cpp,cc,h,hpp}"
+  - ".clang-tidy"
+  - ".clang-format"
+---
+
+# C++ の共通の規約
+
+## 対象
+
+- すべての C++ のコード
+- ソケットと HTTP は `.claude/rules/cpp/network.md`、DB は `.claude/rules/cpp/postgresql.md`、テストは `.claude/rules/cpp/test.md` も読む
+
+## 特性
+
+- C++20 で書き、Linux のコンテナの中でビルドして動かす。手元は arm64、CI は x64 になる
+- 負荷テストの物差しなので、意図しない遅延や失敗は、性能の問題ではなく誤りとして扱う
+- 決めた場所で遅延や失敗をわざと起こす処理は、不具合ではない
+
+## 守ること
+
+### 寿命
+
+- `std::string_view` と `std::span` をメンバーに保存しない。受信バッファーや DB の結果を指す値を使い続けるときは、`std::string` にコピーする
+- 範囲 for の右側に、一時オブジェクトのメンバーを書かない。`foo()` が値を返すと C++20 では未定義動作になり、コンパイラーの警告も出ない
+
+  ```cpp
+  for (const auto& x : foo().items()) {}  // NG: foo() の値はループの前に消える
+
+  const auto result = foo();              // OK
+  for (const auto& x : result.items()) {}
+  ```
+
+- 別のスレッドや、あとで動く処理に渡すラムダで、ローカル変数を参照でキャプチャしない
+
+### 資源
+
+- fd、DB の接続と結果、libcurl のハンドルは、専用の型で包み、デストラクターで解放する。コピーは `= delete`、ムーブは `noexcept` にする
+- `close` が `EINTR` で失敗しても、もう一度閉じない。Linux では fd はすでに解放されていて、ほかのスレッドの fd を閉じるおそれがある
+- `new` と `delete` を直接書かない
+
+### 並行処理
+
+- ロックには必ず名前を付ける。名前がないと、その行で変数を宣言しただけになり、何もロックしない
+
+  ```cpp
+  std::scoped_lock(mutex_);       // NG
+  std::scoped_lock lock(mutex_);  // OK
+  ```
+
+- ロックを持ったまま、SQL、ソケット、遅延の注入、コールバックを実行しない
+- スレッドを `detach` しない。`std::jthread` を使い、止まっている待ちを起こす手段も用意する。停止の要求だけでは、`epoll_wait` のようなシステムコールは戻らない
+- `std::jthread` のメンバーは最後に宣言する。先に壊れるほかのメンバーを、動いているスレッドが触らないようにするため
+- 条件変数は述語つきで待つ。`std::stop_token` を渡すときは `std::condition_variable_any` を使う
+- 「読んでから減らす」を 2 回の操作に分けない。1 つの atomic の操作か、ロックの中で行う
+- `SIGINT` と `SIGTERM` は、スレッドを作る前にマスクする。シグナルハンドラーで、`printf`、メモリーの確保、ロックを使わない
+
+### 時刻と乱数
+
+- 機能のコードで `system_clock::now()` と `std::random_device` を直接呼ばない。時刻と乱数は引数で受け取る
+- タイムアウト、注入する遅延、レイテンシは `std::chrono::steady_clock` で測る。差し替えられる時刻を使うと、時刻を固定したときにタイムアウトが働かなくなる
+- `std::uniform_int_distribution` などの分布を使わない。`std::mt19937_64` の値の列は規格で決まっているが、分布の結果は標準ライブラリで変わりうる。範囲への変換は 1 つの関数にまとめ、偏らないように範囲外を引き直す
+
+### 数値と文字列
+
+- 数への変換は `std::from_chars` を使い、エラーと、末尾まで読んだことの両方を確かめる。`15 foo` は 15 として成功する。`atoi` は使わない
+- 外から来た数は、計算の前に範囲を確かめる。符号付き整数のあふれは未定義動作になる
+
+### エラー
+
+- 仕様にある失敗 (4xx を返すもの) は戻り値で、続けられない失敗は例外で表す
+- 例外は 1 つのリクエストの境界で捕まえる。スレッドの関数の外に出ると、プロセスが落ちる
+- 例外を握りつぶさない。無視するときは、理由をコメントに書く
+
+### 使わないもの
+
+- C++23 の機能 (`std::expected`、`std::print`、`std::move_only_function` など) と、modules
+- `std::shared_ptr` への `std::atomic_load` など。C++20 で非推奨だが、警告が出ないことがある
+
+### 機密情報
+
+- ログと応答に、トークン、接続文字列、DB のエラーの文章を出さない
+
+## 検証
+
+ビルドの道具が決まっていないため、コマンドはまだない。決まったら `just` のレシピと一緒にここへ書く。次のことは、道具によらず守る。
+
+- 書式は clang-format、静的解析は clang-tidy に任せる。どちらも設定ファイルを直下に置き、版は Dockerfile で決める
+- 警告は `-Wall -Wextra` に、少なくとも `-Wshadow`、`-Wconversion`、`-Wsign-conversion`、`-Wnon-virtual-dtor` を足す
+- clang-tidy は `bugprone-*`、`concurrency-*`、`performance-*` から始める
+- 指摘を抑えるときは `NOLINTNEXTLINE(<チェック名>)` のように名前を書き、理由を付ける
+- サニタイザーの決まりは `.claude/rules/cpp/test.md` にある
+
+## 公式ドキュメント
+
+- [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines): 設計や書き方に迷ったとき
+- [range-based for](https://en.cppreference.com/w/cpp/language/range-for.html): 一時オブジェクトの寿命
+- [std::scoped_lock](https://en.cppreference.com/w/cpp/thread/scoped_lock.html): ロックを書くとき
+- [乱数の分布の規格](https://eel.is/c++draft/rand.dist.general): 乱数を扱うとき
+- [clang-tidy のチェックの一覧](https://clang.llvm.org/extra/clang-tidy/checks/list.html): 指摘の意味を調べるとき
