@@ -9,7 +9,7 @@ An HTTP server written in C++ that serves as a target for load testing tools.
 Its behavior is known in advance. Putting load on it and comparing the results with what the tool reports shows whether the load testing tool measures correctly.
 
 > [!NOTE]
-> This project is in the design phase. The server is not implemented yet.
+> This project is under development. The server accepts connections, but it has no endpoints yet.
 
 ## Goals
 
@@ -44,11 +44,11 @@ You need Docker and [just](https://just.systems/). First, copy `.env.example` to
 ```sh
 just build      # build
 just test-unit  # run the unit tests
-just up         # start PostgreSQL and the server
+just up         # start PostgreSQL and the server, and wait until they accept connections
 just down       # stop both (data is kept)
 ```
 
-The server is still a skeleton and exits right after it starts. Run `just` to list the other commands.
+The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for administration. It has no endpoints yet, so it returns 404 for every path. Run `just server-logs` to see its logs. Run `just` to list the other commands.
 
 ## Asking Claude
 

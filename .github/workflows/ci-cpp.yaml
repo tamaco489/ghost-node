@@ -110,9 +110,13 @@ jobs:
           echo "::add-mask::$password"
           echo "POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
 
-      # サーバーが 0 以外で終わると失敗する
-      - name: Build and run the server image
-        run: just server-run
+      - name: Build and check the server image
+        id: server
+        run: just server-check
+
+      - name: Show server logs
+        if: failure() && steps.server.outcome == 'failure'
+        run: just server-logs
 
       - name: Start PostgreSQL
         id: db

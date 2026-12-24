@@ -44,14 +44,23 @@ services:
       start_interval: 1s
 
   server:
-    # 名前を付けたときだけ起動する。すぐに終了するため、up --wait に含めると失敗になる
-    profiles: [server]
     build:
       context: .
       target: runtime
     ports:
       - "127.0.0.1:18080:18080"
       - "127.0.0.1:19090:19090"
+    ulimits:
+      # 接続 1 本ごとにファイル記述子を 1 つ使う。負荷用の接続の上限 4096 より大きくする
+      nofile: 8192
+    healthcheck:
+      # 確認の接続を負荷用の接続の件数に混ぜないため、管理用のポートで確かめる
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/19090"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
 
 volumes:
   db-data:
