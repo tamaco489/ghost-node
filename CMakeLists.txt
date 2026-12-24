@@ -22,6 +22,7 @@ include(GhostModule)
 include(GhostUnitTest)
 
 add_subdirectory(libs/http)
+add_subdirectory(libs/net)
 add_subdirectory(libs/sim)
 add_subdirectory(libs/app)
 
