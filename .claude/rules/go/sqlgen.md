@@ -55,9 +55,9 @@ paths:
 - `os.Exit` と `log.Fatal` は `main` だけで使う。どちらも `defer` を動かさない
 - 標準ライブラリだけで書く。goroutine と外部のモジュールは使わない。必要になったら、理由を PR に書く
 
-### 版と道具
+### バージョンと道具
 
-- Go の版は、`go.mod` と `.tool-versions` の両方に同じものを書く。`go mod init` は 1 つ前の版を書くことがある
+- Go のバージョンは、`go.mod` と `.tool-versions` の両方に同じものを書く。`go mod init` は 1 つ前のバージョンを書くことがある
 - golangci-lint は、標準の linter に `errorlint` と `modernize`、formatter の `gofmt` と `goimports` を足す
 - `exclusions.presets` の `std-error-handling` を使わない。`Flush` と `Close` の指摘が消える
 

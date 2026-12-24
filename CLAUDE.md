@@ -48,7 +48,7 @@
 | `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`                                                              |
 | `.claude/rules/github-actions/cd.md`            | 配るときの権限と順番                                        | `cd-*.yaml`                                                              |
 | `.claude/rules/github-actions/claude-action.md` | Claude を動かす workflow の起動、許可、トークン             | `claude-*.yaml`、`.github/claude/`                                       |
-| `.claude/rules/deps/update.md`                  | 依存の版の上げ方と、そろえる場所                            | `go.mod`、`.tool-versions`、`Dockerfile`、`compose.yaml`、`actions.lock` |
+| `.claude/rules/deps/update.md`                  | 依存のバージョンの上げ方と、そろえる場所                    | `go.mod`、`.tool-versions`、`Dockerfile`、`compose.yaml`、`actions.lock` |
 | `.claude/rules/claude/general.md`               | `CLAUDE.md`、権限、フック                                   | `CLAUDE.md`、`.claude/settings.json`、`.claude/hooks/`                   |
 | `.claude/rules/claude/rules.md`                 | 規約の書き方                                                | `.claude/rules/`                                                         |
 | `.claude/rules/claude/agents.md`                | エージェントの書き方とレビューの流れ                        | `.claude/agents/`                                                        |
