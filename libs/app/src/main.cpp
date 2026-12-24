@@ -10,6 +10,8 @@
 #include <utility>
 
 #include "ghost/admin/metrics_handler.hpp"
+#include "ghost/db/connection.hpp"
+#include "ghost/db/environment.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/server/server.hpp"
 #include "health.hpp"
@@ -60,6 +62,11 @@ int run_until_signal(ghost::server::Server& server, const sigset_t& signals) {
 int main() {
   try {
     const sigset_t signals = block_stop_signals();
+    const auto database =
+        ghost::db::connection_options_from([](const char* name) {
+          // NOLINTNEXTLINE(concurrency-mt-unsafe): スレッドを作る前に読む
+          return std::getenv(name);
+        });
     ghost::metrics::Metrics metrics;
     // 管理用の処理が接続の数を読むので、ルートより先に置き場所を作る。
     // 処理が動くのは run の中だけなので、そのときには必ず入っている
@@ -72,8 +79,11 @@ int main() {
               ghost::admin::metrics_handler(
                   metrics, [&server] { return server->load_connections(); }));
 
+    // DB の接続をすべて開き終えるまで戻らない。その間に届いた止めるシグナルは、
+    // 開き終えてから効く
     server.emplace(ghost::server::ServerOptions{}, std::move(load),
-                   std::move(admin), metrics);
+                   std::move(admin), metrics,
+                   [&database] { return ghost::db::connect(database); });
     const int code = run_until_signal(*server, signals);
     if (server->has_running_work()) {
       // 期限までに終わらなかった処理を打ち切る。server を壊すと、

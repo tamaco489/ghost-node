@@ -1,5 +1,6 @@
 # 名前を固定しているので、git worktree で作ったコピーでも、同じコンテナとボリュームを使う
 # 分けたいときは、環境変数 COMPOSE_PROJECT_NAME で変える
+# 別のコピーで起動したときや、.env を変えたあとは、動いている DB も作り直される (データは残る)
 name: ghost-node
 
 services:
@@ -8,7 +9,7 @@ services:
     environment:
       POSTGRES_USER: ghost_node
       POSTGRES_DB: ghost_node
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env.example を .env にコピーし、POSTGRES_PASSWORD に値を書いてください}
+      POSTGRES_PASSWORD: &db-password ${POSTGRES_PASSWORD:?.env.example を .env にコピーし、POSTGRES_PASSWORD に値を書いてください}
     volumes:
       - db-data:/var/lib/postgresql
       # 投入は psql の -f で行う。初期化のときに自動で実行される場所には置かない
@@ -47,6 +48,16 @@ services:
     build:
       context: .
       target: runtime
+    environment:
+      GHOST_DB_HOST: db
+      GHOST_DB_PORT: "5432"
+      GHOST_DB_USER: ghost_node
+      GHOST_DB_PASSWORD: *db-password
+      GHOST_DB_NAME: ghost_node
+    # サーバーは、起動のときに DB の接続を開けなければ終わり、待ち直さない
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "127.0.0.1:18080:18080"
       - "127.0.0.1:19090:19090"
