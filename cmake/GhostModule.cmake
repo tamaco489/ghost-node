@@ -86,7 +86,8 @@ endfunction()
 # - ghost::build_options をリンクしていないターゲット (警告もサニタイザーも効かない)
 # - 段が自分より小さくないモジュールへの依存 (循環、段の逆向き、同じ段どうし)
 # - 段のないライブラリ
-# - ghost_add_unit_test に渡していない libs/ の *.test.cpp (実行されない)
+# - ghost_add_unit_test にも ghost_add_integration_test にも渡していない libs/ の *.test.cpp
+#   (実行されない)
 function(ghost_check_modules)
   # build/ の下の GoogleTest は対象にしない
   set(directories "")
@@ -118,9 +119,10 @@ function(ghost_check_modules)
   # CONFIGURE_DEPENDS: ファイルを足したあとのビルドでも、configure からやり直して検査する
   file(GLOB_RECURSE test_sources CONFIGURE_DEPENDS
        "${PROJECT_SOURCE_DIR}/libs/*.test.cpp")
-  get_property(registered GLOBAL PROPERTY GHOST_UNIT_TEST_SOURCES)
+  get_property(registered GLOBAL PROPERTY GHOST_TEST_SOURCES)
   list(REMOVE_ITEM test_sources ${registered})
   foreach(source IN LISTS test_sources)
-    message(SEND_ERROR "${source} が ghost_add_unit_test に登録されていない")
+    message(SEND_ERROR "${source} が ghost_add_unit_test か ghost_add_integration_test に"
+                       "登録されていない")
   endforeach()
 endfunction()
