@@ -13,11 +13,11 @@ namespace {
 TEST(TokenTest, ReadsUserId) {
   EXPECT_EQ(parse_authorization("Bearer user-1"), 1);
   EXPECT_EQ(parse_authorization("Bearer user-1020"), 1020);
-  EXPECT_EQ(parse_authorization("Bearer user-9223372036854775807"),
-            std::numeric_limits<std::int64_t>::max());
   EXPECT_EQ(parse_refresh_token("refresh-1"), 1);
-  EXPECT_EQ(parse_refresh_token("refresh-9223372036854775807"),
-            std::numeric_limits<std::int64_t>::max());
+
+  constexpr std::int64_t kMax = std::numeric_limits<std::int64_t>::max();
+  EXPECT_EQ(parse_authorization("Bearer user-" + std::to_string(kMax)), kMax);
+  EXPECT_EQ(parse_refresh_token("refresh-" + std::to_string(kMax)), kMax);
 }
 
 TEST(TokenTest, RejectsInvalidUserId) {
