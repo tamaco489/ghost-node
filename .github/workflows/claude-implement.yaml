@@ -112,7 +112,7 @@ jobs:
       #   - default モードでは、許可の一覧にない操作は、承認する人がいないので拒否される
       #   - 許可と禁止の多くは settings.json に置く。JSON にはコメントを書けないので、理由はここに書く
       #     - gh は App のトークンで書き込めるので、draft の PR を作るほかの書き込みを禁止する
-      #     - 外部の人の文章を読まないよう、gh でコメントとレビューを読む書き方を禁止する。PR の題名まで止めないよう、読むコマンドに絞る。大文字と小文字を区別するので、latestReviews は Reviews で止める
+      #     - 外部の人の文章を読まないよう、gh でコメントとレビューを読む書き方を禁止する。PR の題名まで止めないよう、読むコマンドに絞る。gh pr list は、--head のブランチ名まで止めないよう、--json のあとだけに絞る。大文字と小文字を区別するので、latestReviews は Reviews で止める
       #     - スキルの allowed-tools で許可が広がらないよう、Skill を禁止する。prompt からの /implement-issue は止まらない
       #     - App のトークンは .git/config に入るので、git config、git remote と、git に任意のファイルを読ませる --no-index、--pathspec-from-file、blame の --contents と -S を禁止する。--contents は省略形も通るので、--con で止める。書き方の違いに備え、.git/ の下を指す blame も禁止する
       #     - 同じ理由で、git commit は -m で始まるものだけを許可する。-F は任意のファイルをメッセージにできるが、-m と一緒には使えない
