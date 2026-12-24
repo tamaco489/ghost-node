@@ -36,6 +36,10 @@ tidy:
 db-up:
     scripts/db-up.sh
 
+# PostgreSQL のログを表示する
+db-logs:
+    docker compose logs --no-color db
+
 # PostgreSQL を止めて、コンテナを消す (データは残る)
 db-down:
     docker compose down db
@@ -44,9 +48,13 @@ db-down:
 db-psql:
     docker compose exec db psql --no-psqlrc -h 127.0.0.1 -U ghost_node -d ghost_node
 
-# サーバーをビルドして起動する (PostgreSQL は起動しないが、.env は要る)
+# サーバーをビルドして起動する (PostgreSQL は起動しないが、POSTGRES_PASSWORD は要る)
 server-up:
     docker compose up --build --detach server
+
+# サーバーをビルドして前面で動かし、サーバーの終了コードで終わる (ポートは開かないが、POSTGRES_PASSWORD は要る)
+server-run:
+    docker compose run --build --rm server
 
 # サーバーを止めて、コンテナを消す
 server-down:

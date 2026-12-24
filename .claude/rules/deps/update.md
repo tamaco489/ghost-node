@@ -6,6 +6,7 @@ paths:
   - "**/compose*.{yml,yaml}"
   - "cmake/**/*"
   - ".github/workflows/actions.lock"
+  - "scripts/install-just.sh"
 ---
 
 # 依存の更新の規約
@@ -42,6 +43,7 @@ paths:
 | コンパイラー、clang-format、clang-tidy | `Dockerfile` だけ                                                             |
 | GoogleTest                             | `cmake/GhostUnitTest.cmake` の URL とハッシュ、出典の URL                     |
 | action                                 | workflow の `uses:`、`.github/workflows/actions.lock`                         |
+| CI の `just`                           | `scripts/install-just.sh` のバージョン、ハッシュ、出典の URL                  |
 | CI のランナー                          | すべての workflow の `runs-on`、`CLAUDE.md` の前提の表、GitHub Actions の規約 |
 
 ### 上げ方
