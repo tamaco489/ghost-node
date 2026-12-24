@@ -1,6 +1,6 @@
 name: ci-cpp
 
-# C++ の書式、静的解析、単体テスト、リリースのビルドと、サーバーと PostgreSQL のコンテナが動くことを確かめる
+# C++ の書式、静的解析、単体テスト、DB の結合テスト、リリースのビルドと、サーバーと PostgreSQL のコンテナが動くことを確かめる
 #   - コンパイラーなどの道具は、just のレシピが Dockerfile から作るコンテナの中のものを使う
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
@@ -57,6 +57,9 @@ jobs:
 
       - name: Run unit tests
         run: just test-unit
+
+      - name: Run integration tests against PostgreSQL
+        run: just test-db
 
   test-tsan:
     name: Unit tests (TSan)
