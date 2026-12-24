@@ -34,3 +34,12 @@
 | テスト     | GoogleTest、libcurl                                         |
 | 検査       | clang-format、clang-tidy、golangci-lint、actionlint、zizmor |
 | CI         | GitHub Actions                                              |
+
+## Claude への頼み方
+
+GitHub の画面から、Claude に作業を頼めます。使えるのは、リポジトリの持ち主だけです。
+
+- **コメントでの `@claude`**: Issue と PR の会話のコメントに `@claude` と書くと、質問とレビューに答えます。修正は、開いている PR のうち、ブランチがこのリポジトリにあり、名前が `<種別>/issue-<番号>/<名前>` の形のものでだけ受けます。そのブランチにコミットを積みます。
+- **自動実装**: Issue を In progress にすると、実装して draft の PR を作ります。できないときは、理由を Issue にコメントして Todo に戻します。題名が `[main]` で始まる Issue は実装しません。
+- **変えられる場所**: `src/`、`tests/`、`db/`、`tools/`、`scripts/`、`docs/` だけです。
+- **マージの前**: Claude はビルド、lint、テストを動かしません。自動実装の PR は、手元で確かめてからマージしてください。

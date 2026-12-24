@@ -34,3 +34,12 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 | Testing     | GoogleTest, libcurl                                               |
 | Linting     | clang-format, clang-tidy, golangci-lint, actionlint, zizmor       |
 | CI          | GitHub Actions                                                    |
+
+## Asking Claude
+
+Claude can be asked to work from the GitHub web UI. Only the repository owner can start it.
+
+- **`@claude` in a comment**: write `@claude` in a comment on an issue or a pull request, and Claude answers questions and reviews. It accepts fixes only on an open pull request whose branch is in this repository and is named `<type>/issue-<number>/<name>`. It adds commits to that branch.
+- **Automatic implementation**: set an issue to In progress, and Claude implements it and opens a draft pull request. If it cannot, it comments the reason on the issue and moves it back to Todo. Issues whose title starts with `[main]` are not implemented.
+- **Where Claude can make changes**: only `src/`, `tests/`, `db/`, `tools/`, `scripts/`, and `docs/`.
+- **Before merging**: Claude does not run the build, lint, or tests. Check a pull request from an automatic implementation locally before merging it.
