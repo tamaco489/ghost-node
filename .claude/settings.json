@@ -30,7 +30,10 @@
       "Bash(git push * +*)",
       "Bash(git * --no-verify)",
       "Bash(git * --no-verify *)",
-      "Bash(git * --no-gpg-sign*)"
+      "Bash(git * --no-gpg-sign*)",
+      "Read(/**/.env)",
+      "Read(/**/.env.local)",
+      "Read(/tmp/secrets/**)"
     ]
   },
   "hooks": {
