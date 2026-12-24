@@ -1,0 +1,3 @@
+quest_id,item_id,probability,min_quantity,max_quantity
+1,11,0,1,1
+1,10,10000,1,3
