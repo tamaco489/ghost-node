@@ -11,7 +11,7 @@ namespace ghost::server {
 class Server::Impl {
  public:
   Impl(const ServerOptions& options, Router load, Router admin,
-       metrics::Metrics& metrics)
+       metrics::Metrics& metrics, WorkerConnections connections)
       : stop_timeout_(options.stop_timeout),
         load_(
             loop_, workers_, options.load, std::move(load),
@@ -19,7 +19,7 @@ class Server::Impl {
         admin_(
             loop_, workers_, options.admin, std::move(admin),
             [this] { stop_if_drained(); }, nullptr),
-        workers_(options) {}
+        workers_(options, std::move(connections)) {}
 
   [[nodiscard]] std::uint16_t load_port() const { return load_.port(); }
   [[nodiscard]] std::uint16_t admin_port() const { return admin_.port(); }
@@ -72,10 +72,12 @@ class Server::Impl {
   WorkerGroups workers_;
 };
 
+// Impl を作ると待ち受けが始まるので、その前に接続をすべて開く
 Server::Server(const ServerOptions& options, Router load, Router admin,
-               metrics::Metrics& metrics)
+               metrics::Metrics& metrics, const Connect& connect)
     : impl_(std::make_unique<Impl>(options, std::move(load), std::move(admin),
-                                   metrics)) {}
+                                   metrics,
+                                   open_connections(options, connect))) {}
 Server::~Server() = default;
 
 std::uint16_t Server::load_port() const { return impl_->load_port(); }

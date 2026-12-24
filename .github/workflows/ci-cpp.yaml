@@ -119,7 +119,7 @@ jobs:
       - name: Install just
         run: scripts/install-just.sh
 
-      # この実行だけで使い捨てる値。サーバーだけを動かすときも、compose.yaml が求める
+      # この実行だけで使い捨てる値。PostgreSQL と、そこに接続するサーバーが使う
       - name: Generate a PostgreSQL password
         run: |
           password=$(openssl rand -hex 32)
@@ -144,5 +144,5 @@ jobs:
         run: just db-load all
 
       - name: Show PostgreSQL logs
-        if: failure() && (steps.db.outcome == 'failure' || steps.load.outcome == 'failure')
+        if: failure() && (steps.server.outcome == 'failure' || steps.db.outcome == 'failure' || steps.load.outcome == 'failure')
         run: just db-logs
