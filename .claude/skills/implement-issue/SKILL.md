@@ -23,7 +23,7 @@ Issue #$0 を実装し、`main` に向けた draft の PR を作る。`.github/w
 
 ## してはいけないこと
 
-- `src/`、`tests/`、`db/`、`tools/`、`scripts/`、`docs/` の外のファイルを変えること
+- `libs/`、`tests/`、`db/`、`tools/`、`scripts/`、`docs/` の外のファイルを変えること
 - PR のマージと draft の解除、Issue の編集、コメント、ステータスの変更
 - `main` とほかの Issue のブランチへの push、強制の push、`--no-verify`
 - ビルド、lint、テストを動かすこと。動かしていないものを、確かめたと書くこと

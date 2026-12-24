@@ -1,6 +1,6 @@
 ---
 paths:
-  - "src/**/*"
+  - "libs/**/*"
   - "tests/**/*.{cpp,cc,h,hpp}"
   - ".clang-tidy"
   - ".clang-format"
@@ -20,6 +20,12 @@ paths:
 - 決めた場所で遅延や失敗をわざと起こす処理は、不具合ではない
 
 ## 守ること
+
+### モジュール
+
+- `libs/<モジュール>/` ごとに CMake のターゲットを 1 つ作る。公開ヘッダーは `include/ghost/<モジュール>/`、実装と非公開のヘッダーは `src/` に置き、namespace をディレクトリとそろえる
+- ターゲットは `ghost_add_library` か `ghost_add_executable` で作る。`add_library` を直接使うと、警告とサニタイザーが付かない
+- ほかのモジュールは `ghost::<モジュール>` で参照する。公開ヘッダーに型が出る依存だけを `PUBLIC` にし、ほかは `PRIVATE` にする
 
 ### 寿命
 
@@ -85,7 +91,13 @@ paths:
 
 ## 検証
 
-ビルドの道具が決まっていないため、コマンドはまだない。決まったら `just` のレシピと一緒にここへ書く。次のことは、道具によらず守る。
+どれもコンテナの中で動く。
+
+| 確認すること | コマンド         | ファイルの変更 |
+| ------------ | ---------------- | -------------- |
+| ビルドと警告 | `just build`     | `build/` だけ  |
+| 書式         | `just fmt-check` | なし           |
+| 静的解析     | `just tidy`      | `build/` だけ  |
 
 - 書式は clang-format、静的解析は clang-tidy に任せる。どちらも設定ファイルを直下に置き、バージョンは Dockerfile で決める
 - 警告は `-Wall -Wextra` に、少なくとも `-Wshadow`、`-Wconversion`、`-Wsign-conversion`、`-Wnon-virtual-dtor` を足す

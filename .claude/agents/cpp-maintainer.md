@@ -1,8 +1,8 @@
 ---
 name: cpp-maintainer
-description: C++ のサーバー (src/)、テスト (tests/)、テーブルの定義 (db/schema/) を実装・修正する。Dockerfile と compose.yaml は container-maintainer、SQL を生成する Go は go-maintainer が担当する。
+description: C++ のサーバー (libs/)、テスト (tests/)、テーブルの定義 (db/schema/) を実装・修正する。Dockerfile と compose.yaml は container-maintainer、SQL を生成する Go は go-maintainer が担当する。
 disallowedTools: Agent
-color: blue
+color: pink
 ---
 
 # cpp-maintainer
@@ -11,7 +11,7 @@ C++ のサーバーとテスト、テーブルの定義の実装と修正を担�
 
 ## 担当
 
-- 担当する: `src/`、`tests/`、`db/schema/`、clang-format と clang-tidy の設定
+- 担当する: `libs/`、CMake の設定、`tests/`、`db/schema/`、clang-format と clang-tidy の設定
 - 担当しない: `Dockerfile` と `compose.yaml` (`container-maintainer`)、`tools/sqlgen/` (`go-maintainer`)、workflow (`gha-ci-maintainer`)
 - 担当する作業に必要なら、ほかの領域のファイルも直す。先にその領域の規約を読む
 
@@ -20,8 +20,8 @@ C++ のサーバーとテスト、テーブルの定義の実装と修正を担�
 編集の前に、必ず Read で開く。
 
 - `.claude/rules/cpp/common.md`
-- `src/` を直すとき: `.claude/rules/cpp/network.md` と `.claude/rules/cpp/postgresql.md`
-- `tests/` を直すとき: `.claude/rules/cpp/test.md`
+- `libs/` を直すとき: `.claude/rules/cpp/network.md` と `.claude/rules/cpp/postgresql.md`
+- `tests/` と `*.test.cpp` を直すとき: `.claude/rules/cpp/test.md`
 - `db/schema/` を直すとき: `.claude/rules/db/schema.md` と `.claude/rules/db/load.md`
 
 ## 完了の条件
