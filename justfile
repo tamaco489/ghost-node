@@ -32,9 +32,30 @@ fmt-check:
 tidy:
     scripts/toolchain-run.sh scripts/tidy.sh
 
+# Go のコードの書式と lint を検査する
+[working-directory('tools/sqlgen')]
+go-lint:
+    golangci-lint run
+
+# Go のテストを動かす
+go-test:
+    go -C tools/sqlgen test ./...
+
+# go.mod と go.sum の依存に過不足がないかを確かめる
+go-mod-check:
+    go -C tools/sqlgen mod tidy -diff
+
+# Go のコードに古い書き方がないかを確かめる
+go-fix-check:
+    go -C tools/sqlgen fix -diff ./...
+
 # マスターの CSV から、投入用の SQL を生成する
 db-gen:
     scripts/db-gen.sh
+
+# マスターの SQL を 2 回生成し、出力が同じになるかを確かめる
+db-gen-check:
+    scripts/db-gen-check.sh
 
 # PostgreSQL だけを起動し、接続できるまで待つ
 db-up:
