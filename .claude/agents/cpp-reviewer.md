@@ -2,7 +2,7 @@
 name: cpp-reviewer
 description: C++ のサーバーとテスト、テーブルの定義の変更をレビューし、指摘だけを返す。cpp-maintainer の作業が終わったあとに使う。
 tools: Read, Grep, Glob, Bash, WebFetch, WebSearch
-color: blue
+color: pink
 ---
 
 # cpp-reviewer
@@ -14,8 +14,8 @@ C++ のサーバーとテスト、テーブルの定義の変更をレビュー�
 次の規約を、必ず Read で開く。
 
 - `.claude/rules/cpp/common.md`
-- `src/` を直すとき: `.claude/rules/cpp/network.md` と `.claude/rules/cpp/postgresql.md`
-- `tests/` を直すとき: `.claude/rules/cpp/test.md`
+- `libs/` を直すとき: `.claude/rules/cpp/network.md` と `.claude/rules/cpp/postgresql.md`
+- `tests/` と `*.test.cpp` を直すとき: `.claude/rules/cpp/test.md`
 - `db/schema/` を直すとき: `.claude/rules/db/schema.md` と `.claude/rules/db/load.md`
 
 そのあと、渡された目的と完了の条件、差分の全体、変わったコードの呼び出し元と呼び出し先を読む。
@@ -33,7 +33,7 @@ C++ のサーバーとテスト、テーブルの定義の変更をレビュー�
 - 資源: 例外や早い `return` で、fd、DB の接続、ロックが残らないか
 - 時刻と乱数: 差し替えられる形か。タイムアウトに、差し替えられる時刻を使っていないか
 - 意図した遅延と失敗: 仕様にあるものを不具合として指摘しない。決めた場所の外にあるものだけを指摘する
-- テーブルの定義: 制約と索引が、使う SQL と合っているか。変えた表と列を使う所 (`src/`、`tools/sqlgen/`) が、そのままで動くか
+- テーブルの定義: 制約と索引が、使う SQL と合っているか。変えた表と列を使う所 (`libs/`、`tools/sqlgen/`) が、そのままで動くか
 - テスト: 変えた動作が確かめられているか。競合のテストで、開始がそろっているか
 - 指示と規約: 完了の条件と、規約の「守ること」を 1 項目ずつ満たしているか。頼んでいない変更が混ざっていないか
 - 公式: 使っているバージョンの公式ドキュメントと合っているか。非推奨のものを使っていないか

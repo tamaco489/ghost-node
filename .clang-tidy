@@ -1,0 +1,7 @@
+Checks: >-
+  -*,
+  bugprone-*,
+  concurrency-*,
+  performance-*
+WarningsAsErrors: "*"
+HeaderFilterRegex: "/(libs|tests)/"

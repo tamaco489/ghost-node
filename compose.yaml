@@ -1,0 +1,57 @@
+# 名前を固定しているので、git worktree で作ったコピーでも、同じコンテナとボリュームを使う
+# 分けたいときは、環境変数 COMPOSE_PROJECT_NAME で変える
+name: ghost-node
+
+services:
+  db:
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    environment:
+      POSTGRES_USER: ghost_node
+      POSTGRES_DB: ghost_node
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env.example を .env にコピーし、POSTGRES_PASSWORD に値を書いてください}
+    volumes:
+      - db-data:/var/lib/postgresql
+      # 投入は psql の -f で行う。初期化のときに自動で実行される場所には置かない
+      - type: bind
+        source: ./db/schema
+        target: /sql/schema
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./db/generated
+        target: /sql/generated
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # 初期化中の一時的なサーバーは Unix ソケットだけで待つので、TCP で確かめる
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "ghost_node",
+          "-d",
+          "ghost_node",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 60s
+      start_interval: 1s
+
+  server:
+    # 名前を付けたときだけ起動する。すぐに終了するため、up --wait に含めると失敗になる
+    profiles: [server]
+    build:
+      context: .
+      target: runtime
+    ports:
+      - "127.0.0.1:18080:18080"
+      - "127.0.0.1:19090:19090"
+
+volumes:
+  db-data:

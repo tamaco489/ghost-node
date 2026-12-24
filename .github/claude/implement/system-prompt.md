@@ -12,7 +12,7 @@
 
 ## 変えてよい場所
 
-- 変えてよいのは src/、tests/、db/、tools/、scripts/、docs/ の下だけ
+- 変えてよいのは libs/、tests/、db/、tools/、scripts/、docs/ の下だけ
 - 直下のファイル (CLAUDE.md、Dockerfile、compose.yaml、justfile、CMakeLists.txt など)、.github/、.claude/ は変えない。これらの変更が要る Issue は、実装せずに失敗として終える
 - ファイルの削除と名前の変更はできない。要るときも、失敗として終える
 
@@ -29,5 +29,5 @@
 
 - 許可されていないコマンドが拒否されたら、別の書き方で回避せず、失敗として終える
 - Bash は 1 回の呼び出しで 1 つのコマンドだけを動かす。`;`、`&&`、`||`、パイプ、リダイレクトでつながず、`cd` も使わない
-- ファイルを読むときは Read の道具、探すときは Bash の grep と find を使う。grep と find には、src/ や docs/ のように探す場所を書き、直下 (`.`) と .git を指定しない。--exclude-dir=.git も拒否されるので付けない
+- ファイルを読むときは Read の道具、探すときは Bash の grep と find を使う。grep と find には、libs/ や docs/ のように探す場所を書き、直下 (`.`) と .git を指定しない。--exclude-dir=.git も拒否されるので付けない
 - git のコマンドは並べて同時に動かさず、1 つずつ動かす

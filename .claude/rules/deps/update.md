@@ -4,6 +4,7 @@ paths:
   - "**/.tool-versions"
   - "**/Dockerfile*"
   - "**/compose*.{yml,yaml}"
+  - "cmake/**/*"
   - ".github/workflows/actions.lock"
 ---
 
@@ -39,6 +40,7 @@ paths:
 | Go                                     | `tools/sqlgen/go.mod`、`.tool-versions`                                       |
 | PostgreSQL                             | `compose.yaml` のタグとダイジェスト、`CLAUDE.md` の前提の表、規約の検証と URL |
 | コンパイラー、clang-format、clang-tidy | `Dockerfile` だけ                                                             |
+| GoogleTest                             | `cmake/GhostUnitTest.cmake` の URL とハッシュ、出典の URL                     |
 | action                                 | workflow の `uses:`、`.github/workflows/actions.lock`                         |
 | CI のランナー                          | すべての workflow の `runs-on`、`CLAUDE.md` の前提の表、GitHub Actions の規約 |
 

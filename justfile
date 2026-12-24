@@ -1,0 +1,53 @@
+# レシピの一覧を表示する
+default:
+    @just --list
+
+# PostgreSQL、サーバーの順に起動する
+up: db-up server-up
+
+# サーバー、PostgreSQL の順に止める (データは残る)
+down: server-down db-down
+
+# サーバーとテストをビルドする (サニタイザーなし)
+build:
+    scripts/toolchain-run.sh scripts/build.sh release
+
+# 単体テストを ASan と UBSan 付きで動かす
+test-unit:
+    scripts/toolchain-run.sh scripts/test-unit.sh asan
+
+# 単体テストを TSan 付きで動かす
+test-unit-tsan:
+    scripts/toolchain-run.sh scripts/test-unit.sh tsan
+
+# C++ のコードを整形する
+fmt:
+    scripts/toolchain-run.sh scripts/format.sh fix
+
+# C++ のコードが整形済みかを確かめる
+fmt-check:
+    scripts/toolchain-run.sh scripts/format.sh check
+
+# C++ のコードを clang-tidy で検査する
+tidy:
+    scripts/toolchain-run.sh scripts/tidy.sh
+
+# PostgreSQL だけを起動し、接続できるまで待つ
+db-up:
+    scripts/db-up.sh
+
+# PostgreSQL を止めて、コンテナを消す (データは残る)
+db-down:
+    docker compose down db
+
+# 起動している PostgreSQL に psql で接続する
+db-psql:
+    docker compose exec db psql --no-psqlrc -h 127.0.0.1 -U ghost_node -d ghost_node
+
+# サーバーをビルドして起動する (PostgreSQL は起動しないが、.env は要る)
+server-up:
+    docker compose up --build --detach server
+
+# サーバーを止めて、コンテナを消す
+server-down:
+    docker compose down server
