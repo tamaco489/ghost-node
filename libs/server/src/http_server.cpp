@@ -3,6 +3,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -12,6 +13,13 @@
 
 namespace ghost::server {
 namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// 応答を書き終える前に接続が閉じたリクエストを数えるときのステータス
+constexpr int kClosedBeforeSent = 499;
+// ルートに合わなかったリクエストを数えるときの endpoint
+constexpr std::string_view kUnmatched = "unmatched";
 
 http::Response internal_error() {
   return http::error_response({.status = 500,
@@ -33,12 +41,21 @@ void log_connection_failure(std::string_view reason) {
 
 HttpServer::HttpServer(net::EventLoop& loop, WorkerGroups& workers,
                        const net::TcpServerOptions& options,
-                       Server::Router router, std::function<void()> on_drained)
+                       Server::Router router, std::function<void()> on_drained,
+                       metrics::Metrics* metrics)
     : loop_(loop),
       workers_(workers),
       router_(std::move(router)),
       on_drained_(std::move(on_drained)),
+      metrics_(metrics),
       tcp_(loop, options, *this) {}
+
+metrics::ConnectionCounts HttpServer::connections() const {
+  const net::TcpServerStats stats = tcp_.stats();
+  return {.open = stats.open,
+          .accepted = stats.accepted,
+          .rejected = stats.rejected};
+}
 
 void HttpServer::begin_shutdown() {
   stopping_ = true;
@@ -62,15 +79,32 @@ net::ReceiveResult HttpServer::on_receive(net::ConnectionId id,
   return {};
 }
 
+void HttpServer::on_sent(net::ConnectionId id, TimePoint sent_at) {
+  const auto found = connections_.find(id);
+  if (found == connections_.end()) {
+    return;
+  }
+  const auto sent = std::exchange(found->second.sending, std::nullopt);
+  if (!sent) {
+    // 100 Continue を書き終えた
+    return;
+  }
+  count(sent->in_flight, sent->status, sent_at);
+  // 届いている次のリクエストは、ここから戻ったあとに渡される
+  tcp_.set_processing(id, false);
+}
+
 void HttpServer::on_close(net::ConnectionId id, net::CloseReason /*reason*/) {
-  parsers_.erase(id);
+  forget(id);
   notify_if_drained();
 }
 
 net::ReceiveResult HttpServer::receive(net::ConnectionId id,
                                        std::string_view data) {
-  http::RequestParser& parser = parsers_[id];
-  auto [consumed, result] = parser.parse(data);
+  Connection& connection = connections_[id];
+  const TimePoint received_at = connection.received_at.value_or(Clock::now());
+  connection.received_at.reset();
+  auto [consumed, result] = connection.parser.parse(data);
   if (std::holds_alternative<http::ExpectContinue>(result)) {
     if (tcp_.write(id, http::kContinueResponse) ==
         net::WriteResult::kTooLarge) {
@@ -79,17 +113,22 @@ net::ReceiveResult HttpServer::receive(net::ConnectionId id,
   } else if (auto* request = std::get_if<http::Request>(&result)) {
     // 処理がここで終わっても、残りは戻ったあとに TcpServer が渡し直す。
     // この中で続きを読まないので、続けて届いた件数だけ再帰することはない
-    start(id, std::move(*request));
+    start(id, std::move(*request), received_at);
     return {.used = consumed, .partial = false};
   } else if (const auto* error = std::get_if<http::ParseError>(&result)) {
-    send_response({id, std::make_shared<const Exchange>()},
+    send_response({id, std::make_shared<const Exchange>(), received_at},
                   http::error_response(http::to_error(*error)));
     return {.used = consumed, .partial = false};
   }
-  return {.used = consumed, .partial = parser.in_progress()};
+  const bool partial = connection.parser.in_progress();
+  if (partial) {
+    connection.received_at = received_at;
+  }
+  return {.used = consumed, .partial = partial};
 }
 
-void HttpServer::start(net::ConnectionId id, http::Request request) {
+void HttpServer::start(net::ConnectionId id, http::Request request,
+                       TimePoint received_at) {
   auto matched = router_.match(request);
   auto exchange = std::make_shared<Exchange>();
   exchange->request = std::move(request);
@@ -108,7 +147,7 @@ void HttpServer::start(net::ConnectionId id, http::Request request) {
   tcp_.set_processing(id, true);
   // このあとは、必ず complete で減らす
   ++in_flight_;
-  run({id, std::move(exchange)}, std::move(first));
+  run({id, std::move(exchange), received_at}, std::move(first));
 }
 
 void HttpServer::run(const InFlight& in_flight, Next next) {
@@ -176,28 +215,29 @@ void HttpServer::offload(const InFlight& in_flight, Offload offload) {
 
 void HttpServer::complete(const InFlight& in_flight, http::Response response) {
   --in_flight_;
-  try {
-    send_response(in_flight, std::move(response));
-  } catch (const std::exception& error) {
-    log_connection_failure(error.what());
-    close(in_flight.connection);
-  }
+  send_response(in_flight, std::move(response));
   notify_if_drained();
 }
 
 void HttpServer::send_response(const InFlight& in_flight,
                                http::Response response) {
   const bool keep_alive = response.keep_alive;
-  if (!try_send(in_flight, std::move(response))) {
+  try {
+    if (try_send(in_flight, std::move(response))) {
+      return;
+    }
     // 差し替えても、接続を閉じる指示は引き継ぐ
     http::Response error = internal_error();
     error.keep_alive = keep_alive;
-    if (!try_send(in_flight, std::move(error))) {
-      throw std::length_error("送信バッファーの上限が小さすぎる");
+    if (try_send(in_flight, std::move(error))) {
+      return;
     }
+    log_connection_failure("送信バッファーの上限が小さすぎる");
+  } catch (const std::exception& error) {
+    log_connection_failure(error.what());
   }
-  // 届いている次のリクエストは、今の呼び出しから戻ったあとに渡される
-  tcp_.set_processing(in_flight.connection, false);
+  count(in_flight, kClosedBeforeSent, Clock::now());
+  close(in_flight.connection);
 }
 
 bool HttpServer::try_send(const InFlight& in_flight, http::Response response) {
@@ -219,14 +259,45 @@ bool HttpServer::try_send(const InFlight& in_flight, http::Response response) {
     log_failure(*in_flight.exchange, "応答が送信バッファーの上限を超える");
     return false;
   }
+  if (result == net::WriteResult::kNotOpen) {
+    count(in_flight, kClosedBeforeSent, Clock::now());
+    return true;
+  }
+  // write と finish の中からは on_sent も on_close も呼ばれないので、ここで
+  // 覚えれば間に合う
+  connections_.at(in_flight.connection).sending = {in_flight, response.status};
   return true;
+}
+
+void HttpServer::count(const InFlight& in_flight, int status, TimePoint end) {
+  if (metrics_ == nullptr) {
+    return;
+  }
+  const Exchange& exchange = *in_flight.exchange;
+  try {
+    metrics_->count_request(
+        exchange.request.method,
+        exchange.pattern.empty() ? kUnmatched : exchange.pattern, status,
+        end - in_flight.received_at);
+  } catch (const std::exception& error) {
+    // メモリーの不足。数えられなくても、応答と接続の処理は続ける
+    log_failure(exchange, error.what());
+  }
 }
 
 void HttpServer::close(net::ConnectionId id) {
   // on_close は呼ばれない
   tcp_.close(id);
-  parsers_.erase(id);
+  forget(id);
   notify_if_drained();
+}
+
+void HttpServer::forget(net::ConnectionId id) {
+  // 先に表から外し、同じ応答を 2 回数えないようにする
+  const auto node = connections_.extract(id);
+  if (node && node.mapped().sending) {
+    count(node.mapped().sending->in_flight, kClosedBeforeSent, Clock::now());
+  }
 }
 
 void HttpServer::notify_if_drained() {
