@@ -118,6 +118,16 @@ TEST(RandomTest, ChanceOfZeroAndOneIsCertainAndStillDraws) {
   }
 }
 
+TEST(RandomTest, FractionDrawsOnceAndMatchesChance) {
+  Random random(42);
+  const double value = random.fraction(kDraw);
+  EXPECT_GE(value, 0.41);
+  EXPECT_LT(value, 0.42);
+  EXPECT_FALSE(Random(42).chance(kDraw, value));
+  // 1 回引いたので、2 番目の値から続く
+  EXPECT_EQ(take(random, kDraw, 4), (Values{1570, 8192, 2822, 3022}));
+}
+
 TEST(RandomTest, ConcurrentDrawsShareOneStream) {
   constexpr int kThreads = 4;
   constexpr int kDraws = 1000;

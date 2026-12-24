@@ -29,6 +29,10 @@ class Random {
   [[nodiscard]] std::int64_t uniform(std::string_view name, std::int64_t min,
                                      std::int64_t max);
 
+  // 列 name から 1 回引き、0 以上 1 未満の値を返す。
+  // 1 回の結果を、複数の率に分けて使うときに呼ぶ。
+  [[nodiscard]] double fraction(std::string_view name);
+
   // 列 name から 1 回引き、rate (0〜1) の割合で true を返す。
   // rate が 0 や 1 でも引くので、率を変えても、その後の列はずれない。
   [[nodiscard]] bool chance(std::string_view name, double rate);
