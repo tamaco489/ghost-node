@@ -7,33 +7,60 @@
 
 ## 前提
 
-| 項目       | 内容                                                                 |
-| ---------- | -------------------------------------------------------------------- |
-| 言語       | C++20。マスターの CSV を SQL に変換するスクリプトだけは Go           |
-| 通信       | HTTP/1.1 の REST と JSON                                             |
-| DB         | PostgreSQL 18.7                                                      |
-| 動かす環境 | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない |
-| テスト     | GoogleTest。HTTP のクライアントは libcurl                            |
-| ポート     | 負荷用 18080、管理用 19090                                           |
-| コマンド   | `justfile` にまとめる                                                |
+| 項目       | 内容                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| 言語       | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) だけは Go                          |
+| 通信       | HTTP/1.1 の REST と JSON                                                                     |
+| DB         | PostgreSQL 18.7                                                                              |
+| 動かす環境 | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                         |
+| テスト     | GoogleTest。HTTP のクライアントは libcurl                                                    |
+| 検査       | C++ は clang-format と clang-tidy、Go は golangci-lint、ワークフローは actionlint と zizmor  |
+| CI         | `ubuntu-26.04` の上で、手元と同じ Dockerfile をビルドして使う。action は lockfile で固定する |
+| ポート     | 負荷用 18080、管理用 19090                                                                   |
+| コマンド   | `justfile` にまとめる                                                                        |
 
 **この表にない技術 (ビルドの道具、JSON や DB 接続のライブラリなど) はまだ決まっていない。** 勝手に選ばず、ユーザーに確かめる。決まったらこの表を更新する。
 
-## 規約
+## 規約とドキュメントの場所
 
-規約は `.claude/rules/` にあり、すべて読み込まれる。**このファイルには規約を再掲しない。** 規約を足したらこの表にも足す。
+規約は `.claude/rules/` にある。**このファイルには規約を再掲しない。** 規約を足したらこの表にも足す。
 
-| ファイル                         | 内容                                                         |
-| -------------------------------- | ------------------------------------------------------------ |
-| `.claude/rules/code/comments.md` | コードのコメントの書き方 (出典の `DOC:`)                     |
-| `.claude/rules/code/justfile.md` | justfile とシェルの書き方 (長い処理は `scripts/` に切り出す) |
-| `.claude/rules/github/labels.md` | ラベルの一覧                                                 |
+- 「常に」の規約は、毎回読み込まれる
+- それ以外は `paths` に合うファイルを Read で開いたときに読み込まれる。新しいファイルを作る前や、シェルで編集する前は、対象の規約を Read で開く
 
-## ドキュメント
+| ファイル                                        | 内容                                                        | 読み込まれるとき                                                         |
+| ----------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `.claude/rules/common/working.md`               | 作業の範囲、承認、検証、報告                                | 常に                                                                     |
+| `.claude/rules/common/writing.md`               | 日本語の書き方とファイルの書式                              | 常に                                                                     |
+| `.claude/rules/code/comments.md`                | コードのコメントの書き方 (出典の `DOC:`)                    | 常に                                                                     |
+| `.claude/rules/code/justfile.md`                | justfile とシェルの書き方                                   | 常に                                                                     |
+| `.claude/rules/github/labels.md`                | ラベルの一覧                                                | 常に                                                                     |
+| `.claude/rules/cpp/common.md`                   | C++ の寿命、資源、並行処理、時刻と乱数、エラー              | `src/`、`tests/`                                                         |
+| `.claude/rules/cpp/network.md`                  | ソケット、イベントループ、HTTP                              | `src/`                                                                   |
+| `.claude/rules/cpp/postgresql.md`               | サーバーからの SQL、トランザクション、接続、時刻の渡し方    | `src/`、`db/schema/`                                                     |
+| `.claude/rules/cpp/test.md`                     | GoogleTest、libcurl、サニタイザー                           | `tests/`                                                                 |
+| `.claude/rules/go/sqlgen.md`                    | SQL を生成するツール                                        | `tools/sqlgen/`                                                          |
+| `.claude/rules/db/schema.md`                    | テーブル、制約、索引の定義                                  | `db/schema/`                                                             |
+| `.claude/rules/db/load.md`                      | psql での作り直しとデータの投入                             | `db/`、`scripts/db-*.sh`                                                 |
+| `.claude/rules/container/docker.md`             | Dockerfile、`.dockerignore`、Compose、PostgreSQL のコンテナ | `Dockerfile`、`.dockerignore`、`compose.yaml`                            |
+| `.claude/rules/github-actions/common.md`        | 権限、action の固定、外から来る値                           | `.github/workflows/`、`.github/actions/`                                 |
+| `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`                                                              |
+| `.claude/rules/github-actions/cd.md`            | 配るときの権限と順番                                        | `cd-*.yaml`                                                              |
+| `.claude/rules/github-actions/claude-action.md` | Claude を動かす workflow の起動、許可、トークン             | `claude-*.yaml`、`.github/claude/`                                       |
+| `.claude/rules/deps/update.md`                  | 依存の版の上げ方と、そろえる場所                            | `go.mod`、`.tool-versions`、`Dockerfile`、`compose.yaml`、`actions.lock` |
+| `.claude/rules/claude/general.md`               | `CLAUDE.md`、権限、フック                                   | `CLAUDE.md`、`.claude/settings.json`、`.claude/hooks/`                   |
+| `.claude/rules/claude/rules.md`                 | 規約の書き方                                                | `.claude/rules/`                                                         |
+| `.claude/rules/claude/agents.md`                | エージェントの書き方とレビューの流れ                        | `.claude/agents/`                                                        |
+| `.claude/rules/claude/skills.md`                | スキルの書き方                                              | `.claude/skills/`                                                        |
+| `.claude/rules/docs/writing.md`                 | README と `docs/` の書き方                                  | `docs/`、README                                                          |
 
-- `docs/` は現状の説明を持つ。構成や前提を変えたら一緒に更新する
-- 英語 (`docs/README.md`) と日本語 (`docs/README.ja.md`) の内容をそろえる
-- README とこのファイルでは、負荷テストの標的にする HTTP サーバーとだけ説明し、題材には触れない
+`docs/` は規約ではなく現状の説明を持つ。**構成や前提を変えたら一緒に更新する。** 英語 (`.md`) と日本語 (`.ja.md`) の両方をそろえる。
+
+| ドキュメント                           | 内容                                     | 更新する条件                                   |
+| -------------------------------------- | ---------------------------------------- | ---------------------------------------------- |
+| [docs/README.ja.md](docs/README.ja.md) | リポジトリの説明、目的、対象外、使う技術 | 前提の表を変えたとき、文書を追加・移動したとき |
+
+README とこのファイルでは、負荷テストの標的にする HTTP サーバーとだけ説明し、題材には触れない。
 
 ## 禁止事項
 
@@ -42,6 +69,7 @@
 - `rm -rf` を使わない。ファイルの削除は `rm -f` を使う
 - フックや署名を飛ばさない (`--no-verify`、`--no-gpg-sign`)
 - パスワードやトークンなどの機密情報を、コード、ログ、ドキュメントに書かない。`.env` をコミットしない
+- リポジトリは公開されている。自分の IP やメールアドレスなどの個人の情報を、コード、Issue、PR に書かない
 
 ## GitHub の運用 (gh-flow)
 
