@@ -9,9 +9,14 @@
 
 # 環境ごとの実際の値と秘密
 .env
+.env.*
+!.env.example
 
 # 作業用の一時ファイル
 /tmp/
+
+# C++ のビルドの出力
+/build/
 
 # マスターの CSV から生成した SQL
 /db/generated/
