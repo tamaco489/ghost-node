@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 
+#include "ghost/metrics/metrics.hpp"
 #include "ghost/net/tcp_server.hpp"
 #include "ghost/router/router.hpp"
 #include "ghost/server/handler.hpp"
@@ -67,7 +68,12 @@ class Server {
 
   // 待ち受けとワーカーを始める。設定の誤りは std::invalid_argument、
   // 待ち受けの失敗は std::system_error を投げる。
-  Server(const ServerOptions& options, Router load, Router admin);
+  //
+  // 負荷用のポートのリクエストだけを、run を呼んだスレッドで metrics に数える。
+  // metrics は、Server より長く生きている必要がある。
+  // 止める期限までに応答を書き終えなかったリクエストは、数えない。
+  Server(const ServerOptions& options, Router load, Router admin,
+         metrics::Metrics& metrics);
   // 動いているワーカーの処理が終わるまで待つ。待たずにプロセスを終えたい
   // ときは、has_running_work を確かめ、壊さずに終わる。
   ~Server();
@@ -80,6 +86,9 @@ class Server {
   // 待ち受けているポート。
   [[nodiscard]] std::uint16_t load_port() const;
   [[nodiscard]] std::uint16_t admin_port() const;
+
+  // 負荷用のポートの接続の数。どのスレッドからも読める。
+  [[nodiscard]] metrics::ConnectionCounts load_connections() const;
 
   // request_stop のあと、処理中のリクエストがすべて終わるか、stop_timeout が
   // たつまで、呼んだスレッドで動く。1 回だけ呼べる。

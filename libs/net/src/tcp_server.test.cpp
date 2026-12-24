@@ -79,6 +79,17 @@ class RecordingHandler : public ConnectionHandler {
     return react ? react(id, data) : used(data.size());
   }
 
+  void on_sent(ConnectionId id, Clock::time_point sent_at) override {
+    if (sending) {
+      sending(id);
+    }
+    {
+      const std::scoped_lock lock(mutex_);
+      sent_.push_back(sent_at);
+    }
+    changed_.notify_all();
+  }
+
   void on_close(ConnectionId id, CloseReason reason) override {
     if (closing) {
       closing();
@@ -122,19 +133,37 @@ class RecordingHandler : public ConnectionHandler {
     return data;
   }
 
+  // count 回目の on_sent を待ち、書き終えた時刻を返す。
+  Clock::time_point wait_sent(std::size_t count = 1) {
+    std::unique_lock lock(mutex_);
+    if (!changed_.wait_for(lock, kGuard,
+                           [&] { return sent_.size() >= count; })) {
+      ADD_FAILURE() << "on_sent が呼ばれない";
+      return {};
+    }
+    return sent_.at(count - 1);
+  }
+
+  std::size_t sent_count() {
+    const std::scoped_lock lock(mutex_);
+    return sent_.size();
+  }
+
   std::vector<Closed> closed() {
     const std::scoped_lock lock(mutex_);
     return closed_;
   }
 
-  // どちらも、ループを動かす前に決める
+  // どれも、ループを動かす前に決める
   React react;
+  std::function<void(ConnectionId)> sending;
   std::function<void()> closing;
 
  private:
   std::mutex mutex_;
   std::condition_variable changed_;
   std::vector<std::pair<ConnectionId, std::string>> received_;
+  std::vector<Clock::time_point> sent_;
   std::vector<Closed> closed_;
 };
 
@@ -1559,6 +1588,264 @@ TEST(TcpServerTest, PausesAcceptWhenFdsRunOut) {
   // fd が空くと、待っていた接続を受け付ける
   ASSERT_TRUE(client.send("a"));
   EXPECT_EQ(client.receive_exactly(1), "a");
+}
+
+// 書いたら処理中のままにし、書き終えた知らせで次に進む。上の層の使い方と同じ。
+TEST(TcpServerSentTest, NotifiesAfterHandlerReturnsAndBeforeNextData) {
+  EventLoop loop;
+  RecordingHandler handler;
+  TcpServer server(loop, make_options(), handler);
+  // ループのスレッドだけで書く
+  std::string log;
+  handler.react = [&](ConnectionId id, std::string_view data) {
+    log += "[";
+    server.set_processing(id, true);
+    // まとめて 1 回で知らせる
+    EXPECT_EQ(server.write(id, data.substr(0, 1)), WriteResult::kAccepted);
+    EXPECT_EQ(server.write(id, "."), WriteResult::kAccepted);
+    log += "]";
+    return used(1);
+  };
+  handler.sending = [&](ConnectionId id) {
+    log += "s";
+    server.set_processing(id, false);
+  };
+  handler.closing = [&] { log += "c"; };
+  LoopThread thread(loop);
+  Client client;
+  ASSERT_TRUE(client.connect(server));
+  ASSERT_TRUE(client.send("abc"));
+  EXPECT_EQ(client.receive_exactly(6), "a.b.c.");
+  client.close();
+  EXPECT_EQ(handler.wait_closed(), CloseReason::kCompleted);
+  thread.stop();
+  EXPECT_EQ(log, "[]s[]s[]sc");
+}
+
+TEST(TcpServerSentTest, NotifiesWriteFromOutsideHandler) {
+  EventLoop loop;
+  RecordingHandler handler;
+  TcpServer server(loop, make_options(), handler);
+  handler.react = [&](ConnectionId id, std::string_view) {
+    server.set_processing(id, true);
+    return used(1);
+  };
+  bool writing = false;
+  handler.sending = [&](ConnectionId id) {
+    EXPECT_FALSE(writing);
+    server.set_processing(id, false);
+  };
+  LoopThread thread(loop);
+  Client client;
+  ASSERT_TRUE(client.connect(server));
+  ASSERT_TRUE(client.send("ab"));
+  // 2 回目は、知らせの中で処理中を外したので届く
+  for (const std::size_t count : {1U, 2U}) {
+    SCOPED_TRACE(count);
+    const auto id = handler.wait_received(count);
+    ASSERT_TRUE(id);
+    EXPECT_EQ(handler.sent_count(), count - 1);
+    Clock::time_point before;
+    Clock::time_point after;
+    thread.run([&] {
+      writing = true;
+      before = Clock::now();
+      EXPECT_EQ(server.write(*id, "x"), WriteResult::kAccepted);
+      after = Clock::now();
+      writing = false;
+    });
+    const auto sent_at = handler.wait_sent(count);
+    EXPECT_GE(sent_at, before);
+    EXPECT_LE(sent_at, after);
+  }
+  EXPECT_EQ(handler.received(), (std::vector<std::string>{"ab", "b"}));
+}
+
+TEST(TcpServerSentTest, RedeliversUnusedDataWhenProcessingEndsInNotification) {
+  EventLoop loop;
+  RecordingHandler handler;
+  TcpServer server(loop, make_options(), handler);
+  bool first = true;
+  handler.react = [&](ConnectionId id, std::string_view data) {
+    if (!std::exchange(first, false)) {
+      return used(data.size());
+    }
+    server.set_processing(id, true);
+    EXPECT_EQ(server.write(id, "x"), WriteResult::kAccepted);
+    return used(0);
+  };
+  handler.sending = [&](ConnectionId id) { server.set_processing(id, false); };
+  const LoopThread thread(loop);
+  Client client;
+  ASSERT_TRUE(client.connect(server));
+  ASSERT_TRUE(client.send("a"));
+  ASSERT_TRUE(handler.wait_received(2));
+  EXPECT_EQ(handler.received(), (std::vector<std::string>{"a", "a"}));
+}
+
+TEST(TcpServerSentTest, NotifiesWriteFromNotification) {
+  EventLoop loop;
+  RecordingHandler handler;
+  TcpServer server(loop, make_options(), handler);
+  handler.react = [&](ConnectionId id, std::string_view data) {
+    EXPECT_EQ(server.write(id, "1"), WriteResult::kAccepted);
+    return used(data.size());
+  };
+  int count = 0;
+  handler.sending = [&](ConnectionId id) {
+    ++count;
+    if (count == 1) {
+      EXPECT_EQ(server.write(id, "2"), WriteResult::kAccepted);
+    } else if (count == 2) {
+      EXPECT_EQ(server.finish(id, ""), WriteResult::kAccepted);
+    }
+  };
+  const LoopThread thread(loop);
+  Client client;
+  ASSERT_TRUE(client.connect(server));
+  ASSERT_TRUE(client.send("a"));
+  EXPECT_EQ(client.receive_exactly(2), "12");
+  EXPECT_EQ(client.wait_end(), 0);
+  client.close();
+  EXPECT_EQ(handler.wait_closed(), CloseReason::kCompleted);
+  EXPECT_EQ(handler.sent_count(), 3U);
+}
+
+TEST(TcpServerSentTest, WaitsUntilSlowReaderTakesEverything) {
+  constexpr int kSmallBuffer = 4096;
+  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  EventLoop loop;
+  RecordingHandler handler;
+  TcpServer server(loop, make_options(), handler);
+  handler.react = [&](ConnectionId id, std::string_view data) {
+    EXPECT_EQ(
+        data == "w" ? server.write(id, response) : server.finish(id, response),
+        WriteResult::kAccepted);
+    return used(data.size());
+  };
+  LoopThread thread(loop);
+  std::size_t count = 0;
+  for (const std::string_view request : {"w", "f"}) {
+    SCOPED_TRACE(request);
+    Client client(kSmallBuffer);
+    ASSERT_TRUE(client.connect(server));
+    ASSERT_TRUE(client.send(request));
+    ASSERT_TRUE(handler.wait_received(++count));
+    thread.run([] {});
+    EXPECT_EQ(handler.sent_count(), count - 1);
+
+    const auto reading = Clock::now();
+    EXPECT_TRUE(client.receive_exactly(response.size()) == response);
+    const auto sent_at = handler.wait_sent(count);
+    EXPECT_GE(sent_at, reading);
+    client.close();
+    EXPECT_EQ(handler.wait_closed(count), CloseReason::kCompleted);
+  }
+}
+
+TEST(TcpServerSentTest, DoesNotNotifyWhenConnectionEndsBeforeSending) {
+  constexpr int kSmallBuffer = 4096;
+  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  EventLoop loop;
+  RecordingHandler handler;
+  TcpServerOptions options = make_options();
+  options.send_timeout = milliseconds{200};
+  TcpServer server(loop, options, handler);
+  handler.react = [&](ConnectionId id, std::string_view data) {
+    if (data == "close") {
+      EXPECT_EQ(server.write(id, "x"), WriteResult::kAccepted);
+      server.close(id);
+    } else {
+      EXPECT_EQ(server.write(id, response), WriteResult::kAccepted);
+    }
+    return used(data.size());
+  };
+  {
+    const LoopThread thread(loop);
+    std::size_t count = 0;
+    for (const auto& leave : std::vector<std::function<void(Client&)>>{
+             [](Client& client) { client.close(); },
+             [](Client& client) { client.reset(); },
+             [](Client& client) { client.shutdown_write(); },
+             // 読まずに、送信の期限が切れるのを待つ
+             [](Client&) {}}) {
+      SCOPED_TRACE(count);
+      Client client(kSmallBuffer);
+      ASSERT_TRUE(client.connect(server));
+      ASSERT_TRUE(client.send("large"));
+      ASSERT_TRUE(handler.wait_received(++count));
+      leave(client);
+      EXPECT_TRUE(handler.wait_closed(count));
+    }
+    Client closed;
+    ASSERT_TRUE(closed.connect(server));
+    ASSERT_TRUE(closed.send("close"));
+    EXPECT_EQ(closed.receive_exactly(1), "x");
+    EXPECT_EQ(closed.wait_end(), 0);
+  }
+  EXPECT_EQ(handler.sent_count(), 0U);
+}
+
+TEST(TcpServerSentTest, DoesNotNotifyWhenFinArrivedWithData) {
+  EventLoop loop;
+  RecordingHandler handler;
+  TcpServer server(loop, make_options(), handler);
+  handler.react = [&](ConnectionId id, std::string_view data) {
+    EXPECT_EQ(server.write(id, data), WriteResult::kAccepted);
+    return used(data.size());
+  };
+  Client client;
+  ASSERT_TRUE(client.connect(server));
+  ASSERT_TRUE(client.send("a"));
+  client.shutdown_write();
+  ASSERT_TRUE(client.wait_fin_acknowledged());
+
+  // データと FIN が届いてから、ループを動かす
+  const LoopThread thread(loop);
+
+  EXPECT_EQ(handler.wait_closed(), CloseReason::kDisconnected);
+  EXPECT_EQ(handler.sent_count(), 0U);
+}
+
+TEST(TcpServerSentTest, NotifiesFinishedWriteBeforeHandlingLaterFin) {
+  EventLoop loop;
+  RecordingHandler handler;
+  TcpServer server(loop, make_options(), handler);
+  handler.react = [&](ConnectionId id, std::string_view data) {
+    server.set_processing(id, true);
+    return used(data.size());
+  };
+  handler.sending = [&](ConnectionId id) { server.set_processing(id, false); };
+  LoopThread thread(loop);
+  std::size_t count = 0;
+  // 次のデータと一緒に FIN が届く場合と、FIN だけの場合
+  for (const std::string_view next : {"b", ""}) {
+    SCOPED_TRACE(next);
+    Client client;
+    ASSERT_TRUE(client.connect(server));
+    // 前の接続は閉じているので、送るまで増えない
+    const auto received = handler.received().size();
+    ASSERT_TRUE(client.send("a"));
+    const auto id = handler.wait_received(received + 1);
+    ASSERT_TRUE(id);
+    // タイマーの中で書くと、知らせる前に、次の回の通知を先に処理する。
+    // その通知に、書いたあとの切断が届くようにする
+    bool fin_arrived = false;
+    thread.run([&] {
+      loop.add_timer(Clock::duration::zero(), [&] {
+        EXPECT_EQ(server.write(*id, "x"), WriteResult::kAccepted);
+        EXPECT_TRUE(client.send(next));
+        client.shutdown_write();
+        fin_arrived = client.wait_fin_acknowledged();
+      });
+    });
+    ++count;
+    const auto reason = handler.wait_closed(count);
+    EXPECT_TRUE(fin_arrived);
+    EXPECT_EQ(reason, next.empty() ? CloseReason::kCompleted
+                                   : CloseReason::kDisconnected);
+    EXPECT_EQ(handler.sent_count(), count);
+  }
 }
 
 }  // namespace

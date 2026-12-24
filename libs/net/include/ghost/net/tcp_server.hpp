@@ -82,7 +82,7 @@ enum class WriteResult : std::uint8_t {
   kTooLarge,
 };
 
-// 上の層が実装する。どちらも、ループのスレッドで呼ばれる。
+// 上の層が実装する。どれも、ループのスレッドで呼ばれる。
 // 中から TcpServer の関数を呼んでよい。TcpServer を壊してはいけない。
 class ConnectionHandler {
  public:
@@ -100,6 +100,22 @@ class ConnectionHandler {
   // set_processing を true から false に戻しても同じ。
   // data は、戻るまでの間だけ使える。
   virtual ReceiveResult on_receive(ConnectionId id, std::string_view data) = 0;
+
+  // write か finish が引き受けた分を、すべてソケットに書き終え、送信待ちが
+  // なくなったあとに呼ばれる。sent_at は、最後のバイトを書いた時刻。
+  //
+  // - TcpServer の関数の中から呼ばれることはない。on_receive の中で書いた
+  //   ときは、on_receive から戻ったあとに呼ばれる
+  // - 呼ばれる前に何度か書くと、まとめて 1 回になる
+  // - 書き終えた分の知らせは、その接続の次の on_receive と on_close より先に
+  //   届く。on_sent の中で書いた分だけは、この順番を約束しない
+  // - finish のときも同じ。相手が閉じるのは待たない。送信側を閉じる前に呼ばれる
+  //   ことも、閉じたあとに呼ばれることもある
+  // - 書き終える前に接続が閉じるときと、書き終える前に相手の FIN を受けて
+  //   いたときは、呼ばれず、on_close だけが呼ばれる。close で閉じたときは、
+  //   どちらも呼ばれない
+  virtual void on_sent(ConnectionId id,
+                       std::chrono::steady_clock::time_point sent_at) = 0;
 
   // 接続が閉じたあとに、1 回だけ呼ばれる。close で閉じた接続では呼ばれない。
   // TcpServer の関数の中から呼ばれることはない。
@@ -132,8 +148,9 @@ class TcpServer {
   [[nodiscard]] TcpServerStats stats() const;
 
   // 処理中かどうかを変える。処理中は、期限を適用せず、on_receive を呼ばない。
-  // 応答は write で書き、そのあとで false に戻す。on_receive の外で戻すと、
-  // 残っているデータを、前に渡した分も含めて on_receive に渡す。
+  // 応答は write で書き、そのあとで false に戻す。書き終えてから次のデータを
+  // 受けたいときは、on_sent の中で戻す。on_receive の外で戻すと、残っている
+  // データを、前に渡した分も含めて on_receive に渡す。
   void set_processing(ConnectionId id, bool processing);
 
   // データを書く。書ききれない分は覚えておき、書けるようになってから続ける。
