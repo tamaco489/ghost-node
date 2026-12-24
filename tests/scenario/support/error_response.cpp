@@ -27,14 +27,15 @@ std::string error_code(const HttpResponse& response) {
 ::testing::AssertionResult is_error(const HttpResponse& response, int status,
                                     std::string_view code) {
   const auto content_type = response.header("Content-Type");
-  if (response.status == status &&
-      response.headers.count("Content-Type") == 1 &&
+  const auto content_types = response.headers.count("Content-Type");
+  if (response.status == status && content_types == 1 &&
       content_type == "application/json" && error_code(response) == code) {
     return ::testing::AssertionSuccess();
   }
   return ::testing::AssertionFailure()
          << "期待: " << status << " " << code << "\n応答: " << response.status
-         << " " << content_type.value_or("(Content-Type なし)") << "\n"
+         << " " << content_type.value_or("(なし)") << " (Content-Type は "
+         << content_types << " 個)\n"
          << response.body;
 }
 

@@ -56,7 +56,6 @@ cleanup() {
   status=$?
   # 片付けの途中で止められると、残りが消えない
   trap '' INT TERM
-  rm -f "$image_id_file"
 
   # 途中で止めたときは、道具のコンテナがまだ動いている。toolchain-run.sh を先に止めると、
   # その中の docker が残るので、docker から止める
@@ -65,6 +64,8 @@ cleanup() {
     kill -TERM "$pid" 2> /dev/null || true
     wait "$pid" || true
   done
+  # 書き込む toolchain-run.sh が止まってから消す
+  rm -f "$image_id_file"
 
   # 途中で止めたときは出さない。サーバーのログは、埋もれないように最後に出す
   if [ "$status" -ne 0 ] && [ "$status" -ne 130 ] && [ "$status" -ne 143 ]; then
