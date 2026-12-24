@@ -39,7 +39,7 @@ RUN cmake --preset release -DBUILD_TESTING=OFF \
 
 FROM base AS runtime
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends libstdc++6 \
+  && apt-get install -y --no-install-recommends libpq5 libstdc++6 \
   && rm -f /var/lib/apt/lists/*_*
 COPY --from=build --chmod=0755 /workspace/build/release/libs/app/ghost-node /usr/local/bin/ghost-node
 USER 10001:10001

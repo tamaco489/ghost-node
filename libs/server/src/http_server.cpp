@@ -9,6 +9,7 @@
 #include <utility>
 #include <variant>
 
+#include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
 
 namespace ghost::server {
@@ -190,23 +191,24 @@ std::optional<http::Response> HttpServer::advance(const InFlight& in_flight,
 }
 
 void HttpServer::offload(const InFlight& in_flight, Offload offload) {
-  auto job = [this, in_flight = in_flight,
-              work = std::move(offload.work)]() mutable {
+  auto job = [this, in_flight = in_flight, work = std::move(offload.work)](
+                 db::Connection& connection) mutable -> WorkerPool::Delivery {
     Next next;
     try {
-      next = work();
+      next = work(connection);
     } catch (...) {
       // ループのスレッドで投げ直し、ほかの失敗と同じ所で扱う
       next = [error = std::current_exception()]() -> Step {
         std::rethrow_exception(error);
       };
     }
-    // 処理が持っているものは、続きが動き出す前に、このスレッドで壊す
-    work = nullptr;
-    loop_.post([this, in_flight = std::move(in_flight),
-                next = std::move(next)]() mutable {
-      run(in_flight, std::move(next));
-    });
+    return [this, in_flight = std::move(in_flight),
+            next = std::move(next)]() mutable {
+      loop_.post([this, in_flight = std::move(in_flight),
+                  next = std::move(next)]() mutable {
+        run(in_flight, std::move(next));
+      });
+    };
   };
   if (!workers_.try_submit(offload.group, std::move(job))) {
     throw std::runtime_error("ワーカーのキューに空きがない");

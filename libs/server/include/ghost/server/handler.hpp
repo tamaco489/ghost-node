@@ -9,6 +9,7 @@
 #include <utility>
 #include <variant>
 
+#include "ghost/db/connection.hpp"
 #include "ghost/http/request_parser.hpp"
 #include "ghost/http/response_writer.hpp"
 #include "ghost/router/route_table.hpp"
@@ -41,11 +42,11 @@ struct Wait {
   Next next;
 };
 
-// work をワーカーで 1 回だけ動かし、返った処理をループのスレッドで呼ぶ。
-// ふつうは直接作らず、on_worker を使う。
+// work を、そのワーカーの DB の接続を渡して 1 回だけ動かし、返った処理を
+// ループのスレッドで呼ぶ。ふつうは直接作らず、on_worker を使う。
 struct Offload {
   WorkerGroup group;
-  std::function<Next()> work;
+  std::function<Next(db::Connection&)> work;
 };
 
 // 処理が次にすること。応答を返せば、そのリクエストの処理は終わる。
@@ -75,7 +76,12 @@ class Step {
 //   Step get_item(const ExchangePtr& exchange) {
 //     return on_worker(
 //         WorkerGroup::kGeneral,
-//         [exchange] { return find_item(exchange->parameters.at("id")); },
+//         [exchange](db::Connection& connection) {
+//           const auto transaction = connection.begin();
+//           Item item = find_item(*transaction, exchange->parameters.at("id"));
+//           transaction->commit();
+//           return item;
+//         },
 //         [](const Item& item) {
 //           return http::json_response(200, item.name);
 //         });
@@ -84,14 +90,22 @@ using Handler = std::function<Step(const ExchangePtr&)>;
 
 // work をワーカーで動かし、その戻り値を then に渡す。then は、応答か、次の
 // 待ちを返す。work は値を返す必要がある。
+//
+// work は、接続を使わないときも db::Connection& を受け取る。接続と、そこで
+// 始めたトランザクションは、work の中だけで使い、外に残さない。work を抜けた
+// あとは、同じ接続を次の処理が使う。
 template <typename Work, typename Then>
 [[nodiscard]] Offload on_worker(WorkerGroup group, Work work, Then then) {
-  using Result = std::decay_t<std::invoke_result_t<Work&>>;
+  using Result = std::decay_t<std::invoke_result_t<Work&, db::Connection&>>;
+  static_assert(
+      !std::is_convertible_v<Result, std::shared_ptr<db::Transaction>>,
+      "トランザクションは、work の中で終わらせる");
   return {.group = group,
-          .work = [work = std::move(work),
-                   then = std::move(then)]() mutable -> Next {
+          .work = [work = std::move(work), then = std::move(then)](
+                      db::Connection& connection) mutable -> Next {
             // std::function に入れるため、コピーできない結果も共有して持つ
-            auto result = std::make_shared<Result>(std::invoke(work));
+            auto result =
+                std::make_shared<Result>(std::invoke(work, connection));
             return [then = std::move(then),
                     result = std::move(result)]() mutable -> Step {
               return std::invoke(then, std::move(*result));

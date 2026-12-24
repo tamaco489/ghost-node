@@ -81,15 +81,15 @@ db-down:
 db-psql:
     docker compose exec db psql --no-psqlrc -h 127.0.0.1 -U ghost_node -d ghost_node
 
-# サーバーをビルドして起動し、接続できるまで待つ (PostgreSQL は起動しないが、POSTGRES_PASSWORD は要る)
-server-up:
+# サーバーをビルドして起動し、接続できるまで待つ (PostgreSQL も、動いていなければ起動する)
+server-up: db-up
     docker compose up --build --wait server
 
 # サーバーのログを表示する
 server-logs:
     docker compose logs --no-color server
 
-# サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (動いているサーバーは止まる)
+# サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (動いているサーバーは止まる。DB のデータは変えない)
 server-check:
     scripts/server-check.sh
 

@@ -9,6 +9,8 @@
 #include <utility>
 #include <variant>
 
+#include "test_connection.hpp"
+
 namespace ghost::server {
 namespace {
 
@@ -21,7 +23,7 @@ Step slow_echo(const ExchangePtr& exchange) {
   }
   return on_worker(
       WorkerGroup::kContention,
-      [exchange] {
+      [exchange](db::Connection&) {
         return std::make_unique<std::string>(exchange->request.body);
       },
       [](std::unique_ptr<std::string> body) {
@@ -44,7 +46,8 @@ TEST(Handler, StepsCanBeCheckedWithoutServer) {
   ASSERT_NE(offload, nullptr);
   EXPECT_EQ(offload->group, WorkerGroup::kContention);
 
-  Step waiting = offload->work()();
+  FakeConnection connection;
+  Step waiting = offload->work(connection)();
   auto* wait = std::get_if<Wait>(&waiting.action);
   ASSERT_NE(wait, nullptr);
   EXPECT_EQ(wait->delay, milliseconds{30});
@@ -62,11 +65,27 @@ TEST(Handler, CanRespondAtOnce) {
   EXPECT_EQ(response->status, 400);
 }
 
+TEST(Handler, WorkReceivesConnectionOfWorker) {
+  FakeConnection connection;
+  const Offload offload = on_worker(
+      WorkerGroup::kGeneral,
+      [&connection](db::Connection& received) {
+        return &received == &connection;
+      },
+      [](bool same) { return http::Response{.status = same ? 200 : 500}; });
+  Step last = offload.work(connection)();
+  auto* response = std::get_if<http::Response>(&last.action);
+  ASSERT_NE(response, nullptr);
+  EXPECT_EQ(response->status, 200);
+}
+
 TEST(Handler, WorkFailureComesOutOfWork) {
   const Offload offload = on_worker(
-      WorkerGroup::kGeneral, []() -> int { throw std::runtime_error("x"); },
+      WorkerGroup::kGeneral,
+      [](db::Connection&) -> int { throw std::runtime_error("x"); },
       [](int) { return http::Response{}; });
-  EXPECT_THROW(static_cast<void>(offload.work()), std::runtime_error);
+  FakeConnection connection;
+  EXPECT_THROW(static_cast<void>(offload.work(connection)), std::runtime_error);
 }
 
 }  // namespace

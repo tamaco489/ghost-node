@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # サーバーをビルドして起動し、2 つのポートの応答と、止めたときの終了コードを確かめる。
-# 失敗したときは、ログを見られるようにコンテナを残す。
+# PostgreSQL は、動いていなければ起動し、終わったら止める。データは変えない。
+# 失敗したときと、途中で止めたときは、ログを見られるようにコンテナを残す。
+# 残った DB は、次に成功しても止まらない。止めるときは just db-down を使う。
 # justfile の server-check から呼ぶ。
 # 使い方: scripts/server-check.sh
 set -euo pipefail
@@ -40,6 +42,9 @@ check_body_line() {
   fi
 }
 
+db_was_running="$(docker compose ps --quiet --status running db)"
+scripts/db-up.sh
+
 # 件数を 0 から数えるため、動いていても作り直す
 docker compose up --build --force-recreate --wait server
 container="$(docker compose ps --quiet server)"
@@ -64,3 +69,6 @@ fi
 echo "終了コード: $exit_code"
 
 docker compose down server
+if [ -z "$db_was_running" ]; then
+  docker compose down db
+fi
