@@ -32,7 +32,7 @@ fmt-check:
 tidy:
     scripts/toolchain-run.sh scripts/tidy.sh
 
-# マスターの CSV から、投入用の SQL を生成する
+# マスターとユーザー 5 万人の、投入用の SQL を生成する (手元の Go で動く)
 db-gen:
     scripts/db-gen.sh
 
