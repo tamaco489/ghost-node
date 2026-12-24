@@ -39,7 +39,7 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 
 ## Usage
 
-You need Docker and [just](https://just.systems/). First, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
+You need Docker and [just](https://just.systems/). Loading the data also needs Go, at the version in [.tool-versions](../.tool-versions). First, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
 
 ```sh
 just build      # build
@@ -56,6 +56,24 @@ The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for ad
 | `GET /metrics`   | Administration | Returns the request counts, request durations, and connection counts of the load port, in the Prometheus text format |
 
 Other paths return 404. In the metrics, a request whose connection closed before the response was fully written is counted with `status="499"`.
+
+### Loading the data
+
+Start PostgreSQL, load the data, and then start the server. Loading fails without changing anything while the server is running, so stop a running server with `just server-down` first.
+
+```sh
+just db-up        # start PostgreSQL
+just db-load all  # recreate the tables and load the data
+just server-up    # start the server
+```
+
+`just db-load` drops and recreates the tables of the chosen target. If it fails because of an SQL error, the database returns to its previous state. If you interrupt it, run it again. Use `all` the first time. Shared tables are the ones in which multiple users compete for the same rows.
+
+| Target   | Tables recreated                |
+| -------- | ------------------------------- |
+| `all`    | All tables                      |
+| `master` | Master tables and shared tables |
+| `users`  | User tables and shared tables   |
 
 ## Asking Claude
 

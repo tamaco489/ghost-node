@@ -39,7 +39,7 @@
 
 ## 使い方
 
-Docker と [just](https://just.systems/) が要ります。最初に `.env.example` を `.env` にコピーし、`POSTGRES_PASSWORD` に値を書きます。
+Docker と [just](https://just.systems/) が要ります。データを入れるには、[.tool-versions](../.tool-versions) に書いたバージョンの Go も要ります。最初に `.env.example` を `.env` にコピーし、`POSTGRES_PASSWORD` に値を書きます。
 
 ```sh
 just build      # ビルド
@@ -56,6 +56,24 @@ just down       # 両方を止める (データは残る)
 | `GET /metrics`   | 管理用 | 負荷用のポートのリクエストの件数と時間、接続の数を、Prometheus のテキスト形式で返します |
 
 ほかのパスには 404 を返します。応答を書き終える前に接続が切れたリクエストは、メトリクスでは `status="499"` で数えます。
+
+### データの入れ方
+
+PostgreSQL の起動、データの投入、サーバーの起動の順に実行します。サーバーが動いていると、投入は何も変えずに失敗します。動いているときは、先に `just server-down` で止めます。
+
+```sh
+just db-up        # PostgreSQL を起動する
+just db-load all  # テーブルを作り直し、データを入れる
+just server-up    # サーバーを起動する
+```
+
+`just db-load` は、選んだ対象のテーブルを消して作り直します。SQL の誤りで失敗したときは、投入の前の状態に戻ります。途中で止めたときは、もう一度実行します。最初は `all` を使います。共有のテーブルは、複数のユーザーが同じ行を取り合うテーブルです。
+
+| 対象     | 作り直すテーブル           |
+| -------- | -------------------------- |
+| `all`    | すべて                     |
+| `master` | マスターと、共有のテーブル |
+| `users`  | ユーザーと、共有のテーブル |
 
 ## Claude への頼み方
 

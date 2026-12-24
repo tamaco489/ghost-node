@@ -46,8 +46,11 @@ func Test参照先がない(t *testing.T) {
 func Test複数の表で分かる条件の誤り(t *testing.T) {
 	runInvalidCases(t, map[string]invalidCase{
 		"素材のないレシピ": {
-			edits: []edit{{"recipe_materials.csv", "2,11,1\n", ""}},
-			want:  []string{"recipes.csv:3:id: 素材が recipe_materials に 1 つもない: 2"},
+			edits: []edit{
+				{"recipe_materials.csv", "2,11,1\n", ""},
+				{"recipe_materials.csv", "2,10,3\n", ""},
+			},
+			want: []string{"recipes.csv:3:id: 素材が recipe_materials に 1 つもない: 2"},
 		},
 		"中身のないガチャ": {
 			edits: []edit{{"gacha_items.csv", "2,1,10000\n", ""}},

@@ -37,7 +37,8 @@ paths:
 - 書式と静的解析、テスト、サニタイザーは別のジョブにする。ASan と TSan もジョブを分ける
 - matrix を使うときは `fail-fast: false` にする
 - 失敗したテストを自動で再試行しない
-- DB やサーバーの起動を `sleep` で待たない。`docker compose up --wait` を使う
+- DB やサーバーの起動を、決まった時間の `sleep` で待たない。`compose.yaml` のサービスは `docker compose up --wait` を使う
+- テスト用に `docker run` で起動する使い捨ての PostgreSQL は、期限を付けて `pg_isready -h 127.0.0.1` が通るまで待つ。期限を過ぎたら、ログを出して失敗にする
 - サーバーを動かすテストは、失敗したときに `docker compose logs --no-color` を出す。公開のログになるので、サーバーが機密情報を出さないことが前提になる
 
 ### Go

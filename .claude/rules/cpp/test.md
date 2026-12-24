@@ -16,6 +16,7 @@ paths:
 ### GoogleTest
 
 - 単体テストは、実装の隣に `<名前>.test.cpp` で置き、`ghost_add_unit_test` で登録する。`tests/scenario/` には、サーバーと DB が要るテストだけを置く
+- DB だけが要る結合テストは、実装の隣に `<名前>.integration.test.cpp` で置き、`ghost_add_integration_test` で登録する。接続先は、`scripts/test-db.sh` が渡す環境変数から読む
 - スイートとテストの名前に `_` を使わない
 - `TYPED_TEST_CASE` などの古い名前ではなく、`TYPED_TEST_SUITE` のように `SUITE` の名前を使う
 - ループの中の検査には `SCOPED_TRACE` で値を付ける
@@ -54,6 +55,7 @@ paths:
 | -------------------------- | --------------------- | -------------- |
 | 単体テスト (ASan と UBSan) | `just test-unit`      | `build/` だけ  |
 | 単体テスト (TSan)          | `just test-unit-tsan` | `build/` だけ  |
+| 結合テスト (ASan と UBSan) | `just test-db`        | `build/` だけ  |
 
 - テストが 0 件のときに失敗する設定にする。CTest は、既定では 0 件でも成功する
 

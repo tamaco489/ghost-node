@@ -10,18 +10,19 @@ import (
 
 const masterFileName = "master.sql"
 
-// generateMaster は、masterDir の CSV を検査し、outputDir に master.sql を書く。
-// 1 つでも誤りがあれば、すべての誤りを返し、何も書かない。
-func generateMaster(masterDir, outputDir string) error {
+// masterOutput は、masterDir の CSV を検査し、outputDir の master.sql に書く内容を返す。
+// 1 つでも誤りがあれば、すべての誤りを返す。
+func masterOutput(masterDir, outputDir string) (output, error) {
 	sources, errs := readSources(masterDir)
 	data, loadErrs := loadMaster(sources)
 	if err := errors.Join(append(errs, loadErrs...)...); err != nil {
-		return err
+		return output{}, err
 	}
 	version := masterVersion(sources)
-	return replaceFile(filepath.Join(outputDir, masterFileName), func(w io.Writer) error {
-		return writeMaster(w, data, version)
-	})
+	return output{
+		path:  filepath.Join(outputDir, masterFileName),
+		write: func(w io.Writer) error { return writeMaster(w, data, version) },
+	}, nil
 }
 
 func loadMaster(sources []source) (dataset, []error) {

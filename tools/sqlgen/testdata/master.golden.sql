@@ -21,6 +21,7 @@ INSERT INTO recipes (id, output_item_id, coins_cost, success_rate) VALUES
 
 INSERT INTO recipe_materials (recipe_id, item_id, quantity) VALUES
   (1, 10, 10),
+  (2, 10, 3),
   (2, 11, 1);
 
 INSERT INTO gachas (id, starts_at, ends_at, price_single, price_ten) VALUES
@@ -52,4 +53,4 @@ INSERT INTO events (id, name, type, starts_at, ends_at) VALUES
   (2, '影の襲来', 'raid', '2000-01-01T00:00:00Z', '2099-12-31T23:59:59Z'),
   (3, '販売会', 'limited_sale', '2000-01-01T00:00:00Z', '2099-12-31T23:59:59Z');
 
-INSERT INTO master_meta (version, loaded_at) VALUES ('159a6f829618', :'loaded_at');
+INSERT INTO master_meta (version, loaded_at) VALUES ('82598b2c8d4f', :'loaded_at');

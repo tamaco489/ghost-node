@@ -12,7 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-option(BUILD_TESTING "単体テストを作る。OFF なら GoogleTest も取得しない" ON)
+option(BUILD_TESTING "テストを作る。OFF なら GoogleTest も取得しない" ON)
 if(BUILD_TESTING)
   enable_testing()
 endif()
@@ -23,6 +23,7 @@ include(GhostModule)
 include(GhostUnitTest)
 
 add_subdirectory(libs/admin)
+add_subdirectory(libs/db)
 add_subdirectory(libs/http)
 add_subdirectory(libs/metrics)
 add_subdirectory(libs/net)
