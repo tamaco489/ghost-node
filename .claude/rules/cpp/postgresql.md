@@ -11,7 +11,7 @@ paths:
 - サーバーが実行する SQL、トランザクション、接続の扱いと、時刻の渡し方
 - 言語の決まりは `.claude/rules/cpp/common.md`、テーブルの定義は `.claude/rules/db/schema.md` も読む
 
-接続のライブラリ (libpq か libpqxx) は決まっていない。ここには、どちらでも成り立つ決まりだけを書く。
+接続のライブラリは libpq。直接使うのは `libs/db` の中だけにし、ほかのモジュールは `ghost::db` の `Connection` と `Transaction` を使う。
 
 ## 守ること
 
@@ -30,6 +30,7 @@ paths:
 ### 失敗
 
 - エラーは SQLSTATE で分ける。文章で分けない
+- libpq とサーバーのエラーの文章を、例外に入れない。主文にも、変換できなかった引数の値が入る
 - 再試行するなら、`40001` と `40P01` だけを、トランザクションの最初からやり直す。回数に上限を付け、メトリクスで数える。隠れた再試行は、レイテンシを説明できなくする
 - `COMMIT` の結果が分からないときは、再試行しない
 
@@ -43,6 +44,7 @@ paths:
 
 使っているバージョン (PostgreSQL 18) のページを読む。
 
+- [libpq](https://www.postgresql.org/docs/18/libpq.html): `libs/db` を直すとき
 - [明示的なロック](https://www.postgresql.org/docs/18/explicit-locking.html): ロックを取る処理を書くとき
 - [トランザクションの分離](https://www.postgresql.org/docs/18/transaction-iso.html): 読んだ値で更新するとき
 - [直列化の失敗の扱い](https://www.postgresql.org/docs/18/mvcc-serialization-failure-handling.html): 再試行を書くとき

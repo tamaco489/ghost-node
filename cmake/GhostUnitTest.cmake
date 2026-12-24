@@ -1,4 +1,4 @@
-# GoogleTest の取得と、モジュールの単体テストを登録する関数。
+# GoogleTest の取得と、モジュールの単体テストと結合テストを登録する関数。
 
 if(BUILD_TESTING)
   include(FetchContent)
@@ -24,31 +24,29 @@ if(BUILD_TESTING)
   endforeach()
 endif()
 
-# モジュールの単体テストの実行ファイル ghost_<モジュール>_test を作り、
-# CTest のラベル unit で登録する。モジュールごとに 1 回だけ呼ぶ。
-# TEST が 1 件もなければ、ビルドが失敗する。
-# 使い方:
-#   ghost_add_unit_test(<モジュール> SOURCES <ソース>... [LIBS <ターゲット>...])
-# テストだけが使う依存は LIBS に書く。モジュールの target_link_libraries には足さない。
-#   例: ghost_add_unit_test(foo SOURCES src/foo.test.cpp LIBS ghost::bar GTest::gmock)
-function(ghost_add_unit_test module)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBS")
+# ghost_add_unit_test と ghost_add_integration_test の共通の処理。直接は呼ばない。
+# 名前が pattern に合わないソースは、登録する関数を間違えているので失敗にする。
+function(ghost_add_labeled_test module target label pattern)
+  cmake_parse_arguments(PARSE_ARGV 4 arg "" "" "SOURCES;LIBS")
   if(arg_UNPARSED_ARGUMENTS OR NOT arg_SOURCES)
-    message(FATAL_ERROR "使い方: ghost_add_unit_test(<モジュール> SOURCES <ソース>... "
+    message(FATAL_ERROR "使い方: ghost_add_${label}_test(<モジュール> SOURCES <ソース>... "
                         "[LIBS <ターゲット>...])")
   endif()
 
-  # ghost_check_modules が、登録し忘れを見つけるのに使う
   foreach(source IN LISTS arg_SOURCES)
+    if(NOT source MATCHES "${pattern}")
+      message(FATAL_ERROR "${source} は ghost_add_${label}_test に登録できない。"
+                          "結合テストの名前だけを <名前>.integration.test.cpp にする")
+    endif()
+    # ghost_check_modules が、登録し忘れを見つけるのに使う
     cmake_path(ABSOLUTE_PATH source NORMALIZE)
-    set_property(GLOBAL APPEND PROPERTY GHOST_UNIT_TEST_SOURCES "${source}")
+    set_property(GLOBAL APPEND PROPERTY GHOST_TEST_SOURCES "${source}")
   endforeach()
 
   if(NOT BUILD_TESTING)
     return()
   endif()
 
-  set(target "ghost_${module}_test")
   add_executable(${target} ${arg_SOURCES})
   # モジュールの実装と同じように、src/ を起点に非公開のヘッダーを読めるようにする
   target_include_directories(${target} PRIVATE src)
@@ -60,5 +58,27 @@ function(ghost_add_unit_test module)
   gtest_discover_tests(
     ${target}
     DISCOVERY_EXTRA_ARGS --gtest_fail_if_no_test_linked
-    PROPERTIES LABELS unit TIMEOUT 120)
+    PROPERTIES LABELS ${label} TIMEOUT 120)
+endfunction()
+
+# モジュールの単体テストの実行ファイル ghost_<モジュール>_test を作り、
+# CTest のラベル unit で登録する。モジュールごとに 1 回だけ呼ぶ。
+# TEST が 1 件もなければ、ビルドが失敗する。
+# 使い方:
+#   ghost_add_unit_test(<モジュール> SOURCES <ソース>... [LIBS <ターゲット>...])
+# テストだけが使う依存は LIBS に書く。モジュールの target_link_libraries には足さない。
+#   例: ghost_add_unit_test(foo SOURCES src/foo.test.cpp LIBS ghost::bar GTest::gmock)
+function(ghost_add_unit_test module)
+  ghost_add_labeled_test(
+    ${module} ghost_${module}_test unit
+    "(^|/)[^./]+\\.test\\.cpp$" ${ARGN})
+endfunction()
+
+# DB が要る結合テストの実行ファイル ghost_<モジュール>_integration_test を作り、
+# CTest のラベル integration で登録する。決まりと使い方は ghost_add_unit_test と同じ。
+# ソースの名前は <名前>.integration.test.cpp にする。scripts/test-db.sh が動かす。
+function(ghost_add_integration_test module)
+  ghost_add_labeled_test(
+    ${module} ghost_${module}_integration_test integration
+    "\\.integration\\.test\\.cpp$" ${ARGN})
 endfunction()

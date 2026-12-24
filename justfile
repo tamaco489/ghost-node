@@ -20,6 +20,10 @@ test-unit:
 test-unit-tsan:
     scripts/toolchain-run.sh scripts/test-unit.sh tsan
 
+# 使い捨ての PostgreSQL を起動し、DB の結合テストを ASan と UBSan 付きで動かす
+test-db:
+    scripts/test-db.sh asan
+
 # C++ のコードを整形する
 fmt:
     scripts/toolchain-run.sh scripts/format.sh fix
