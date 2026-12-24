@@ -8,8 +8,8 @@ paths:
 
 ## 対象
 
-- サーバーが実行する SQL、トランザクション、接続の扱い、テーブルの定義
-- 言語の決まりは `.claude/rules/cpp/common.md`、データの投入は `.claude/rules/db/load.md` も読む
+- サーバーが実行する SQL、トランザクション、接続の扱いと、時刻の渡し方
+- 言語の決まりは `.claude/rules/cpp/common.md`、テーブルの定義は `.claude/rules/db/schema.md` も読む
 
 接続のライブラリ (libpq か libpqxx) は決まっていない。ここには、どちらでも成り立つ決まりだけを書く。
 

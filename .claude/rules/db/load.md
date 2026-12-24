@@ -8,7 +8,8 @@ paths:
 
 ## 対象
 
-- テーブルの定義と、データの投入
+- psql でのテーブルの作り直しと、データの投入
+- テーブルの定義は `.claude/rules/db/schema.md` も読む
 - PostgreSQL のコンテナの設定は `.claude/rules/container/docker.md` も読む
 - シェルの書き方は `.claude/rules/code/justfile.md`、SQL の生成は `.claude/rules/go/sqlgen.md` も読む
 

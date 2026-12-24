@@ -10,7 +10,7 @@ paths:
 ## 対象
 
 - `.github/workflows/` と `.github/actions/` のすべて
-- CI は `.claude/rules/github-actions/ci.md`、CD は `.claude/rules/github-actions/cd.md` も読む
+- CI は `.claude/rules/github-actions/ci.md`、CD は `.claude/rules/github-actions/cd.md`、Claude を動かすものは `.claude/rules/github-actions/claude-action.md` も読む
 
 ## 特性
 
@@ -53,7 +53,7 @@ paths:
 
 ### 書き方
 
-- ファイル名は `ci-<対象>.yaml` か `cd-<対象>.yaml` にする。`labels.md` の `ci` と `cd` の対象に合わせるため
+- ファイル名は `ci-<対象>.yaml`、`cd-<対象>.yaml`、`claude-<すること>.yaml` のどれかにする。規約の `paths` と、`labels.md` の `ci` と `cd` の対象に合わせるため
 - ランナーは `ubuntu-26.04` のように版を書く。`ubuntu-latest` は中身が変わる。self-hosted は公開リポジトリでは使わない
 - すべてのジョブに `timeout-minutes` を書く。既定は 360 分
 - `defaults.run.shell: bash` を書く。書かないと `pipefail` が付かず、パイプの途中の失敗が消える
@@ -73,7 +73,6 @@ paths:
 - `gh actions-lock` は `gh extension install github/gh-actions-lock` で入れる。入れるのはユーザーに確かめてから行う
 - actionlint は、`ubuntu-26.04` や `$/` のような新しい書き方を誤って指摘することがある。公式の文書で正しいことを確かめ、`.github/actionlint.yaml` に対象を絞って書く
 - 指摘を無視するときは、対象の規則を書き、理由を付ける
-- 新しい検査は、わざと失敗させて、落ちることを確かめる
 
 ## 公式ドキュメント
 
