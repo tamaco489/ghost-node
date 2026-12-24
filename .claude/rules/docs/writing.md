@@ -17,6 +17,8 @@ paths:
 
 ## 守ること
 
+日本語の書き方とファイルの書式は `.claude/rules/common/writing.md` に従う。
+
 ### 構成
 
 - README は直下に置かず、`docs/README.md` (英語) と `docs/README.ja.md` (日本語) を入り口にする
@@ -46,7 +48,33 @@ paths:
 
 ## 検証
 
-| 確認すること   | コマンド                                        | ファイルの変更 |
-| -------------- | ----------------------------------------------- | -------------- |
-| 書式           | `npx --yes prettier@3 --check docs`             | なし           |
-| 見出しの数の差 | `grep -c '^#' docs/README.md docs/README.ja.md` | なし           |
+リポジトリのルートで、すべて実行する。どれもファイルを変更しない。
+
+````sh
+# 書式
+npx --yes prettier@3 --check docs
+
+# リポジトリの中へのリンク切れ。何も出なければよい
+find docs -name '*.md' | while read -r f; do
+  { grep -oE '\]\([^)#: ]+' "$f" || true; } | sed 's/](//' | while read -r p; do
+    [ -e "$(dirname "$f")/$p" ] || echo "NG $f: $p"
+  done
+done
+
+# 英語と日本語の、見出し、表の行、コード、画像の数。違うものだけが出る
+find docs -name '*.ja.md' | while read -r ja; do
+  en="${ja%.ja.md}.md"
+  for k in '^#' '^|' '^```' '!\['; do
+    [ "$(grep -c -- "$k" "$ja")" = "$(grep -c -- "$k" "$en")" ] || echo "NG $ja: $k"
+  done
+done
+````
+
+- 数がそろっていても、値が違うことがある。変えた行の数値と条件を、1 つずつ見比べる
+- 外部の URL は `curl -sL -o /dev/null -w '%{http_code}' <URL>` で開けることを確かめる
+- 書いたコマンドは、読み取りだけのものは実行して確かめる
+
+## 公式ドキュメント
+
+- [GitHub の Markdown の書き方](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax): 相対リンクや注意書きを使うとき
+- [GitHub の README](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes): README の置き場所を変えるとき
