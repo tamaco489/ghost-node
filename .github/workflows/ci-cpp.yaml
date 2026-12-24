@@ -1,0 +1,123 @@
+name: ci-cpp
+
+# C++ の書式、静的解析、単体テスト、リリースのビルドと、サーバーと PostgreSQL のコンテナが動くことを確かめる
+#   - コンパイラーなどの道具は、just のレシピが Dockerfile から作るコンテナの中のものを使う
+#   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
+# DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 古い実行を取り消すのは PR だけ。main で取り消すと、どのコミットで壊れたか分からなくなる
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+# ジョブの name は、必須のチェックの名前になる
+jobs:
+  lint:
+    name: Format and static analysis
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      - name: Check formatting
+        run: just fmt-check
+
+      - name: Run clang-tidy
+        run: just tidy
+
+  test-asan:
+    name: Unit tests (ASan + UBSan)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      - name: Run unit tests
+        run: just test-unit
+
+  test-tsan:
+    name: Unit tests (TSan)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      - name: Run unit tests
+        run: just test-unit-tsan
+
+  build:
+    name: Release build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      - name: Build
+        run: just build
+
+  containers:
+    name: Server image and PostgreSQL
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      # この実行だけで使い捨てる値。サーバーだけを動かすときも、compose.yaml が求める
+      - name: Generate a PostgreSQL password
+        run: |
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          echo "POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
+
+      # サーバーが 0 以外で終わると失敗する
+      - name: Build and run the server image
+        run: just server-run
+
+      - name: Start PostgreSQL
+        id: db
+        run: just db-up
+
+      - name: Show PostgreSQL logs
+        if: failure() && steps.db.outcome == 'failure'
+        run: just db-logs
