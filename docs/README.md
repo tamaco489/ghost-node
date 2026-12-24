@@ -37,7 +37,7 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 | Linting     | clang-format, clang-tidy, golangci-lint, actionlint, zizmor       |
 | CI          | GitHub Actions                                                    |
 
-## Running it
+## Usage
 
 You need Docker and [just](https://just.systems/). First, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
 

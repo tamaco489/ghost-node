@@ -37,7 +37,7 @@
 | 検査       | clang-format、clang-tidy、golangci-lint、actionlint、zizmor |
 | CI         | GitHub Actions                                              |
 
-## 動かし方
+## 使い方
 
 Docker と [just](https://just.systems/) が要ります。最初に `.env.example` を `.env` にコピーし、`POSTGRES_PASSWORD` に値を書きます。
 
