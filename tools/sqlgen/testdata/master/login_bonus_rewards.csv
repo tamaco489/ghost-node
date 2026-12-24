@@ -1,0 +1,4 @@
+day,reward_type,item_id,quantity
+1,coins,,1
+2,item,20,1
+7,free_gems,,300

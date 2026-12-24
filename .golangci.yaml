@@ -1,0 +1,17 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - errorlint
+    - modernize
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+# 既定では、同じ指摘が 3 件を超えると表示されない
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
