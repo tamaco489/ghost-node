@@ -8,7 +8,7 @@ paths:
 ## 対象
 
 - `.github/workflows/ci-*.yaml`
-- `.claude/rules/github-actions/common.md` も読む。サニタイザーの決まりは `.claude/rules/cpp/test.md`、コンテナの決まりは `.claude/rules/db/load.md` にある
+- `.claude/rules/github-actions/common.md` も読む。サニタイザーの決まりは `.claude/rules/cpp/test.md`、コンテナの決まりは `.claude/rules/container/docker.md` にある
 
 ## 守ること
 

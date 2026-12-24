@@ -28,20 +28,21 @@
 - 「常に」の規約は、毎回読み込まれる
 - それ以外は `paths` に合うファイルを Read で開いたときに読み込まれる。新しいファイルを作る前や、シェルで編集する前は、対象の規約を Read で開く
 
-| ファイル                                 | 内容                                           | 読み込まれるとき                                       |
-| ---------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
-| `.claude/rules/code/comments.md`         | コードのコメントの書き方 (出典の `DOC:`)       | 常に                                                   |
-| `.claude/rules/code/justfile.md`         | justfile とシェルの書き方                      | 常に                                                   |
-| `.claude/rules/github/labels.md`         | ラベルの一覧                                   | 常に                                                   |
-| `.claude/rules/cpp/common.md`            | C++ の寿命、資源、並行処理、時刻と乱数、エラー | `src/`、`tests/`                                       |
-| `.claude/rules/cpp/network.md`           | ソケット、イベントループ、HTTP                 | `src/`                                                 |
-| `.claude/rules/cpp/postgresql.md`        | サーバーからの SQL、トランザクション、接続     | `src/`、`db/schema/`                                   |
-| `.claude/rules/cpp/test.md`              | GoogleTest、libcurl、サニタイザー              | `tests/`                                               |
-| `.claude/rules/go/sqlgen.md`             | SQL を生成するツール                           | `tools/sqlgen/`                                        |
-| `.claude/rules/db/load.md`               | データの投入、PostgreSQL のコンテナ、Compose   | `db/`、`scripts/db-*.sh`、`compose.yaml`、`Dockerfile` |
-| `.claude/rules/github-actions/common.md` | 権限、action の固定、外から来る値              | `.github/workflows/`、`.github/actions/`               |
-| `.claude/rules/github-actions/ci.md`     | CI の環境、テスト、キャッシュ                  | `ci-*.yaml`                                            |
-| `.claude/rules/github-actions/cd.md`     | 配るときの権限と順番                           | `cd-*.yaml`                                            |
+| ファイル                                 | 内容                                                        | 読み込まれるとき                              |
+| ---------------------------------------- | ----------------------------------------------------------- | --------------------------------------------- |
+| `.claude/rules/code/comments.md`         | コードのコメントの書き方 (出典の `DOC:`)                    | 常に                                          |
+| `.claude/rules/code/justfile.md`         | justfile とシェルの書き方                                   | 常に                                          |
+| `.claude/rules/github/labels.md`         | ラベルの一覧                                                | 常に                                          |
+| `.claude/rules/cpp/common.md`            | C++ の寿命、資源、並行処理、時刻と乱数、エラー              | `src/`、`tests/`                              |
+| `.claude/rules/cpp/network.md`           | ソケット、イベントループ、HTTP                              | `src/`                                        |
+| `.claude/rules/cpp/postgresql.md`        | サーバーからの SQL、トランザクション、接続                  | `src/`、`db/schema/`                          |
+| `.claude/rules/cpp/test.md`              | GoogleTest、libcurl、サニタイザー                           | `tests/`                                      |
+| `.claude/rules/go/sqlgen.md`             | SQL を生成するツール                                        | `tools/sqlgen/`                               |
+| `.claude/rules/db/load.md`               | テーブルの定義とデータの投入                                | `db/`、`scripts/db-*.sh`                      |
+| `.claude/rules/container/docker.md`      | Dockerfile、`.dockerignore`、Compose、PostgreSQL のコンテナ | `Dockerfile`、`.dockerignore`、`compose.yaml` |
+| `.claude/rules/github-actions/common.md` | 権限、action の固定、外から来る値                           | `.github/workflows/`、`.github/actions/`      |
+| `.claude/rules/github-actions/ci.md`     | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`                                   |
+| `.claude/rules/github-actions/cd.md`     | 配るときの権限と順番                                        | `cd-*.yaml`                                   |
 
 ## ドキュメント
 

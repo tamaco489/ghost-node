@@ -52,7 +52,7 @@ HTTP を自作するか、ライブラリを使うかは決まっていない。
 ### 待ち受けるアドレス
 
 - コンテナの中では `0.0.0.0` で待つ。`127.0.0.1` で待つと、公開したポートからも届かない
-- 外に開かない決まりは、Compose の `ports` で守る (`.claude/rules/db/load.md`)
+- 外に開かない決まりは、Compose の `ports` で守る (`.claude/rules/container/docker.md`)
 
 ## 公式ドキュメント
 
