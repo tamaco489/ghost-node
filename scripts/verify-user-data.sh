@@ -11,7 +11,7 @@
 # 0 以外で終わる。どちらでも、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
 # 記録 (summary.md と生の値) は tmp/logs/verify-user-data/<日時>/ に残す。
 # SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
-# justfile の verify-user-data から呼ぶ。
+# verify.just の verify-user-data から呼ぶ。
 # 使い方: scripts/verify-user-data.sh
 set -euo pipefail
 

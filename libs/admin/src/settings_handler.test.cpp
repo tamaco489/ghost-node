@@ -159,9 +159,10 @@ TEST_F(SettingsHandler, ReturnsDefaultsAfterReset) {
   const nlohmann::json before = read();
   ASSERT_NE(before["latencies"], nlohmann::json::array());
 
+  ranking::TopCache ranking_cache;
   // 限定アイテムは DB を使うので、ほかの対象だけを戻す
   const http::Response reset =
-      send_body(reset_handler(clock_, random_, injection_),
+      send_body(reset_handler(clock_, random_, injection_, ranking_cache),
                 R"({"targets":["clock","random","latency","faults"]})");
   EXPECT_EQ(reset.status, 204);
   const nlohmann::json after = read();

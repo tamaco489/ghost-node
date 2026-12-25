@@ -87,6 +87,8 @@ endfunction()
 # - 段が自分より小さくないモジュールへの依存 (循環、段の逆向き、同じ段どうし)
 # - 段のないライブラリ
 # - テストを登録する関数に渡していない *.test.cpp (実行されない)
+# - 製品のコードから、テスト用のヘッダー (src/ の test_ で始まるパス) を読むこと。CI は、テスト用のヘッダー
+#   だけの変更では、依存するモジュールのテストを動かさない
 function(ghost_check_modules)
   # build/ の下の GoogleTest は対象にしない
   set(directories "")
@@ -127,5 +129,18 @@ function(ghost_check_modules)
   foreach(source IN LISTS test_sources)
     message(SEND_ERROR "${source} が登録されていない。cmake/GhostUnitTest.cmake の"
                        "ghost_add_unit_test などに渡す")
+  endforeach()
+
+  file(GLOB_RECURSE product_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/libs/*.cpp"
+       "${PROJECT_SOURCE_DIR}/libs/*.hpp")
+  list(FILTER product_sources EXCLUDE REGEX "(\\.test\\.cpp|/src/test_.*\\.hpp)$")
+  # src/ からのパスと、src/ を経由する相対パスを見る。公開ヘッダー (ghost/<モジュール>/test_*.hpp) は止めない
+  set(test_header_pattern
+      "^[ \t]*#[ \t]*include[ \t]*[<\"](([^>\"]*/)?src/|(\\.\\.?/)*)test_[^>\"]*\\.hpp[>\"]")
+  foreach(source IN LISTS product_sources)
+    file(STRINGS "${source}" test_headers REGEX "${test_header_pattern}")
+    if(test_headers)
+      message(SEND_ERROR "${source} が、テスト用のヘッダーを読んでいる: ${test_headers}")
+    endif()
   endforeach()
 endfunction()

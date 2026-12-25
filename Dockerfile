@@ -8,6 +8,7 @@ FROM base AS toolchain
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates \
+    ccache \
     clang-21 \
     clang-format-21 \
     clang-tidy-21 \
