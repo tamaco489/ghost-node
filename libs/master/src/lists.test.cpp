@@ -1,0 +1,242 @@
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "ghost/db/error.hpp"
+#include "ghost/master/items.hpp"
+#include "ghost/master/quests.hpp"
+#include "ghost/master/version.hpp"
+
+namespace ghost::master {
+namespace {
+
+using std::chrono::milliseconds;
+
+// 呼んだ順に、決めた行を返すか、決めた例外を投げる接続。
+class FakeConnection final : public db::Connection {
+ public:
+  explicit FakeConnection(std::vector<std::vector<db::Row>> results)
+      : results_(std::move(results)) {}
+  explicit FakeConnection(db::Error error) : error_(std::move(error)) {}
+
+  [[nodiscard]] std::unique_ptr<db::Transaction> begin() override {
+    return std::make_unique<FakeTransaction>(*this);
+  }
+
+ private:
+  class FakeTransaction final : public db::Transaction {
+   public:
+    explicit FakeTransaction(FakeConnection& connection)
+        : connection_(connection) {}
+
+    db::Result execute(const std::string& /*sql*/,
+                       const std::vector<db::Value>& /*params*/) override {
+      if (connection_.error_) {
+        throw db::Error(*connection_.error_);
+      }
+      return {.rows = connection_.results_.at(connection_.next_++)};
+    }
+    void commit() override {}
+
+   private:
+    FakeConnection& connection_;
+  };
+
+  std::vector<std::vector<db::Row>> results_;
+  std::size_t next_ = 0;
+  std::optional<db::Error> error_;
+};
+
+template <typename Loaded>
+std::string load_failure(FakeConnection connection) {
+  try {
+    const Loaded loaded(connection);
+  } catch (const std::exception& error) {
+    return error.what();
+  }
+  return "";
+}
+
+Version make_version() {
+  FakeConnection connection(std::vector<std::vector<db::Row>>{
+      {{std::string("0123456789ab"),
+        db::Timestamp(std::chrono::sys_days(std::chrono::year{2026} /
+                                            std::chrono::December / 24) +
+                      std::chrono::hours{4} + std::chrono::microseconds{1500})}}});
+  return Version(connection);
+}
+
+Items make_items() {
+  FakeConnection connection(std::vector<std::vector<db::Row>>{
+      {{std::int64_t{1001}, "鉄の剣", "weapon", 3, 1,
+        std::optional<std::int32_t>()},
+       {std::int64_t{4001}, "水薬", "consumable", 1, 99, 10}}});
+  return Items(connection);
+}
+
+Quests make_quests() {
+  FakeConnection connection(std::vector<std::vector<db::Row>>{
+      {{std::int64_t{1}, "草原", 5}, {std::int64_t{2}, "洞窟", 10}},
+      {{std::int64_t{1}, std::int64_t{1001}, 2500, 1, 3},
+       {std::int64_t{1}, std::int64_t{4001}, 10000, 1, 1}}});
+  return Quests(connection);
+}
+
+http::Response run(const server::Handler& handler,
+                   const std::vector<http::Header>& headers = {}) {
+  auto exchange = std::make_shared<server::Exchange>();
+  exchange->request.headers = headers;
+  const server::Step step = handler(exchange);
+  const auto* wait = std::get_if<server::Wait>(&step.action);
+  EXPECT_NE(wait, nullptr);
+  if (wait == nullptr) {
+    return {};
+  }
+  EXPECT_EQ(wait->delay, milliseconds{0});
+  const server::Step last = wait->next();
+  const auto* response = std::get_if<http::Response>(&last.action);
+  EXPECT_NE(response, nullptr);
+  return response == nullptr ? http::Response{} : *response;
+}
+
+std::optional<std::string> header_of(const http::Response& response,
+                                     const std::string& name) {
+  for (const http::Header& header : response.headers) {
+    if (header.name == name) {
+      return header.value;
+    }
+  }
+  return std::nullopt;
+}
+
+TEST(MasterVersion, ReturnsVersionAndUpdatedAt) {
+  const Version version = make_version();
+  EXPECT_EQ(version.version(), "0123456789ab");
+  const http::Response response = run(version_handler(version));
+  EXPECT_EQ(response.status, 200);
+  EXPECT_EQ(response.content_type, "application/json");
+  EXPECT_EQ(nlohmann::json::parse(response.body),
+            nlohmann::json({{"version", "0123456789ab"},
+                            {"updated_at", "2026-12-24T04:00:00.001Z"}}));
+}
+
+TEST(MasterVersion, GuidesToLoadDataWhenNothingIsLoaded) {
+  EXPECT_EQ(load_failure<Version>(
+                FakeConnection(std::vector<std::vector<db::Row>>{{}})),
+            "マスターの情報 (master_meta) が 1 行もない。"
+            "just db-load all でデータを入れてから、もう一度起動する");
+  EXPECT_EQ(load_failure<Version>(
+                FakeConnection(db::Error("failed", "42P01", false))),
+            "マスターの情報の表 (master_meta) がない。"
+            "just db-load all でデータを入れてから、もう一度起動する");
+}
+
+TEST(MasterItemList, ReturnsAllItemsWithEtag) {
+  const Items items = make_items();
+  const Version version = make_version();
+  const http::Response response = run(item_list_handler(items, version));
+  EXPECT_EQ(response.status, 200);
+  EXPECT_EQ(response.content_type, "application/json");
+  EXPECT_EQ(header_of(response, "ETag"), "\"0123456789ab\"");
+  EXPECT_EQ(nlohmann::json::parse(response.body),
+            nlohmann::json(
+                {{"data",
+                  {{{"id", 1001},
+                    {"name", "鉄の剣"},
+                    {"category", "weapon"},
+                    {"rarity", 3},
+                    {"max_stack", 1},
+                    {"stamina_recovery", nullptr}},
+                   {{"id", 4001},
+                    {"name", "水薬"},
+                    {"category", "consumable"},
+                    {"rarity", 1},
+                    {"max_stack", 99},
+                    {"stamina_recovery", 10}}}}}));
+}
+
+TEST(MasterItemList, ReturnsNotModifiedWhenEtagMatches) {
+  const Items items = make_items();
+  const Version version = make_version();
+  const server::Handler handler = item_list_handler(items, version);
+  for (const std::string condition :
+       {"\"0123456789ab\"", "W/\"0123456789ab\"", "\"zzzzzzzzzzzz\", "
+                                                   "\"0123456789ab\"",
+        "*"}) {
+    SCOPED_TRACE(condition);
+    const http::Response response =
+        run(handler, {{.name = "if-none-match", .value = condition}});
+    EXPECT_EQ(response.status, 304);
+    EXPECT_TRUE(response.body.empty());
+    EXPECT_EQ(header_of(response, "ETag"), "\"0123456789ab\"");
+  }
+}
+
+TEST(MasterItemList, ReturnsBodyWhenEtagDiffers) {
+  const Items items = make_items();
+  const Version version = make_version();
+  const server::Handler handler = item_list_handler(items, version);
+  for (const std::string condition : {"\"zzzzzzzzzzzz\"", "", "0123456789ab"}) {
+    SCOPED_TRACE(condition);
+    const http::Response response =
+        run(handler, {{.name = "If-None-Match", .value = condition}});
+    EXPECT_EQ(response.status, 200);
+    EXPECT_FALSE(response.body.empty());
+  }
+}
+
+TEST(MasterQuests, ReturnsQuestsWithDrops) {
+  const Quests quests = make_quests();
+  const http::Response response = run(quest_list_handler(quests));
+  EXPECT_EQ(response.status, 200);
+  EXPECT_EQ(response.content_type, "application/json");
+  EXPECT_FALSE(header_of(response, "ETag").has_value());
+  EXPECT_EQ(nlohmann::json::parse(response.body),
+            nlohmann::json(
+                {{"data",
+                  {{{"id", 1},
+                    {"name", "草原"},
+                    {"stamina_cost", 5},
+                    {"drops",
+                     {{{"item_id", 1001},
+                       {"probability", 0.25},
+                       {"min_quantity", 1},
+                       {"max_quantity", 3}},
+                      {{"item_id", 4001},
+                       {"probability", 1.0},
+                       {"min_quantity", 1},
+                       {"max_quantity", 1}}}}},
+                   {{"id", 2},
+                    {"name", "洞窟"},
+                    {"stamina_cost", 10},
+                    {"drops", nlohmann::json::array()}}}}}));
+}
+
+TEST(MasterQuests, GuidesToLoadDataWhenNothingIsLoaded) {
+  EXPECT_EQ(load_failure<Quests>(FakeConnection(
+                std::vector<std::vector<db::Row>>{{}, {}})),
+            "クエストのマスター (quests) が 1 件もない。"
+            "just db-load all でデータを入れてから、もう一度起動する");
+  EXPECT_EQ(load_failure<Quests>(
+                FakeConnection(db::Error("failed", "42P01", false))),
+            "クエストのマスターの表 (quests、quest_drops) がない。"
+            "just db-load all でデータを入れてから、もう一度起動する");
+}
+
+TEST(MasterQuests, PassesOtherDatabaseErrorThrough) {
+  FakeConnection connection(db::Error("failed", "57014", false));
+  EXPECT_THROW(Quests{connection}, db::Error);
+  EXPECT_THROW(Version{connection}, db::Error);
+}
+
+}  // namespace
+}  // namespace ghost::master
