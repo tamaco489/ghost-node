@@ -1645,6 +1645,35 @@ TEST(ServerInjection, CountsDatabaseErrorsOfRequestsThatTakeThem) {
   EXPECT_EQ(reset_count(metrics), 1);
 }
 
+TEST(ServerInjection, CountsFailedCallsByTargetAndKind) {
+  Server::Router load;
+  load.add("GET", "/", [](const ExchangePtr& exchange) -> Step {
+    const auto call = exchange->take_call(kExternalTarget);
+    const auto database = exchange->take_database_fault();
+    return http::Response{.status = call.result == sim::CallResult::kSuccess &&
+                                            database.result ==
+                                                sim::CallResult::kSuccess
+                                        ? 200
+                                        : 503};
+  });
+  RunningServer server(std::move(load));
+  server.change_target(kExternalTarget, {.fail_next = 2});
+  server.change_database({.fail_next = 1});
+  Client client(server->load_port());
+  for (const int status : {503, 503, 200}) {
+    client.send(request("GET", "/"));
+    EXPECT_EQ(client.receive().status, status);
+  }
+  server.change_target(kExternalTarget, {.timeout_rate = 1.0});
+  client.send(request("GET", "/"));
+  EXPECT_EQ(client.receive().status, 503);
+
+  const auto metrics = server.stop_and_read_metrics();
+  EXPECT_EQ(fault_count(metrics, std::string(kExternalTarget), "error"), 2);
+  EXPECT_EQ(fault_count(metrics, std::string(kExternalTarget), "timeout"), 1);
+  EXPECT_EQ(fault_count(metrics, "database", "error"), 1);
+}
+
 TEST(ServerInjection, RejectsListWithoutDatabase) {
   metrics::Metrics metrics;
   sim::Random random;

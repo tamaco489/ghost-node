@@ -165,6 +165,12 @@ def check_tools(name, args, in_tmp):
     return None
 
 
+def runs_heavy(words):
+    """先頭が scripts/heavy.sh か、それを渡したシェルか。"""
+    script = words[1] if words[0] in ("sh", "bash", "zsh") and len(words) > 1 else words[0]
+    return os.path.basename(script) == "heavy.sh"
+
+
 def check_segment(segment, in_tmp):
     """1 つのコマンドを調べ、(止める理由, 以後の作業場所が一時ディレクトリか) を返す。"""
     if segment.lstrip().startswith("[["):
@@ -173,7 +179,8 @@ def check_segment(segment, in_tmp):
         if not is_temporary(target) and not (in_tmp and not target.startswith("/")):
             return "ファイルへの書き出し", in_tmp
     words = re.sub(r"(?:&|\d)?[<>]{1,2}\|?\s*[^\s<>]+", " ", segment).split()
-    while words and (words[0] in KEYWORDS or re.match(r"\w+=", words[0])):
+    # scripts/heavy.sh は、後ろのコマンドをそのまま動かすので、読み飛ばす
+    while words and (words[0] in KEYWORDS or re.match(r"\w+=", words[0]) or runs_heavy(words)):
         words = words[1:]
     if words and words[0] == "timeout":
         words = words[2:]
