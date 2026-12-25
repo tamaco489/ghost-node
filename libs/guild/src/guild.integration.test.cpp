@@ -31,6 +31,9 @@ constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
 
 constexpr std::int64_t kUsers = 100;
+// 同時に加入するスレッドの数。1 本ずつ接続するので、PostgreSQL の既定の
+// max_connections (100) より少なくする
+constexpr std::int64_t kJoiners = 50;
 
 class FixedClock final : public sim::Clock {
  public:
@@ -197,12 +200,12 @@ TEST_F(GuildDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
 
 // 加入が 1 つの行を取り合っても、人数と行数がずれないか
 TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
-  std::vector<std::string> codes(static_cast<std::size_t>(kUsers));
-  std::latch ready(kUsers);
+  std::vector<std::string> codes(static_cast<std::size_t>(kJoiners));
+  std::latch ready(kJoiners);
   {
     std::vector<std::jthread> threads;
-    threads.reserve(static_cast<std::size_t>(kUsers));
-    for (std::int64_t i = 0; i < kUsers; ++i) {
+    threads.reserve(static_cast<std::size_t>(kJoiners));
+    for (std::int64_t i = 0; i < kJoiners; ++i) {
       threads.emplace_back([&, i] {
         try {
           const auto connection = connect();
@@ -221,7 +224,7 @@ TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
     ++counts[code];
   }
   EXPECT_EQ(counts,
-            (std::map<std::string, int>{{"ok:", 30}, {"ok:guild_full", 70}}));
+            (std::map<std::string, int>{{"ok:", 30}, {"ok:guild_full", 20}}));
   EXPECT_EQ(member_rows(1), 30);
   EXPECT_EQ(member_count(1), 30);
 }
