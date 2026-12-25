@@ -2,9 +2,10 @@
 # サーバーとテストをビルドし、使い捨ての PostgreSQL に負荷のときと同じデータを入れてから、
 # サーバーを起動して、同じネットワークのコンテナからシナリオテストを動かす。
 # そのあと、サーバーと DB の起動と停止の順番に関わる動きを、次の順に確かめる。
-#   1. DB を止めても、サーバーは GET /v1/health に 200 を返す
+#   1. DB を止めても、サーバーは GET /v1/health と、アイテムのマスターの 1 件に 200 を返す
 #   2. サーバーは SIGTERM で終了コード 0 で終わり、ログにサニタイザーの報告がない
 #   3. DB が止まったまま起動したサーバーは、理由を出して 0 以外で終わる
+#   4. データを入れていない DB で起動したサーバーは、just db-load all を案内して 0 以外で終わる
 # SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
 # 失敗したら、サーバーと PostgreSQL のログを出す。終わったら、成功でも失敗でも、ここで作った
 # コンテナとネットワークだけを消す。
@@ -91,6 +92,51 @@ check_sanitizer() {
   fi
 }
 
+# 動いているサーバーに、パス $1 の GET をコンテナの中から送り、200 を返すかを確かめる。
+# ポートを開いていないので、ホストからは送れない
+check_ok_without_db() {
+  local line
+  # shellcheck disable=SC2016 # $1 は、コンテナの中の bash が展開する
+  line="$(compose exec -T server timeout 5 bash -c '
+    exec 3<>/dev/tcp/127.0.0.1/18080 &&
+      printf "GET %s HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" "$1" >&3 &&
+      head -n 1 <&3
+  ' bash "$1" | tr -d '\r')" || true
+  echo "DB を止めたあとの GET $1: ${line:-応答なし}"
+  if [[ "$line" != "HTTP/1.1 200 "* ]]; then
+    fail "DB を止めると、GET $1 が 200 を返さない: ${line:-応答なし}"
+  fi
+}
+
+# サーバーをもう 1 つ起動し、30 秒以内に、始められない理由を出して 0 以外で終わるかを確かめる。
+# $1: コンテナの名前、$2: 出力に使う、起動のしかたの説明、$3: 理由に含まれる文字列
+check_start_failure() {
+  local running exit_code log
+  local deadline=$((SECONDS + 30))
+  # --no-deps: 付けないと、Compose が DB を起動する
+  compose run --detach --no-deps --name "$1" server > /dev/null
+  while running="$(docker inspect --format '{{.State.Running}}' "$1")" &&
+    [ "$running" = true ] && [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 0.2
+  done
+  log="$(docker logs "$1" 2>&1)"
+  echo "$2サーバーのログ:"
+  echo "$log"
+  if [ "$running" != false ]; then
+    fail "$2サーバーが、30 秒以内に終わらない"
+  else
+    exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$1")"
+    echo "$2サーバーの終了コード: $exit_code"
+    if [ "$exit_code" = 0 ]; then
+      fail "$2サーバーの終了コードが 0 になった"
+    fi
+    if ! grep '^サーバーを始められない: .' <<< "$log" | grep --quiet --fixed-strings -- "$3"; then
+      fail "$2サーバーが、始められない理由を出さない: $3"
+    fi
+  fi
+  check_sanitizer "$log"
+}
+
 cleanup() {
   status=$?
   # 片付けの途中で止められると、残りが消えない
@@ -168,17 +214,10 @@ if [ "$running" != true ]; then
   fail "サーバーがテストの途中で止まった"
 fi
 
-# 1. DB が止まっても、サーバーは動き続ける。ポートを開いていないので、コンテナの中から送る
+# 1. DB が止まっても、サーバーは動き続ける。どちらも DB を使わない
 compose stop db
-health="$(compose exec -T server timeout 5 bash -c '
-  exec 3<>/dev/tcp/127.0.0.1/18080 &&
-    printf "GET /v1/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 &&
-    head -n 1 <&3
-' | tr -d '\r')" || true
-echo "DB を止めたあとの GET /v1/health: ${health:-応答なし}"
-if [[ "$health" != "HTTP/1.1 200 "* ]]; then
-  fail "DB を止めると、GET /v1/health が 200 を返さない: ${health:-応答なし}"
-fi
+check_ok_without_db /v1/health
+check_ok_without_db /v1/master/items/1001
 
 # 2. SIGTERM で止める。DB は止まっている。動いているときの停止は server-check.sh が確かめる
 compose stop server
@@ -191,33 +230,16 @@ fi
 log="$(compose logs --no-color --no-log-prefix server)"
 check_sanitizer "$log"
 
-# 3. DB が止まったまま起動する。--no-deps: 付けないと、Compose が DB を起動する
+# 3. DB が止まったまま起動する
 # ctest の前にもビルドしている。イメージの保存方式によっては、同じ中身でも ID が変わり、
 # 前の ID のイメージは消えるので、読み直す
 GHOST_SCENARIO_IMAGE="$(cat "$image_id_file")"
-without_db="$project-without-db"
-compose run --detach --no-deps --name "$without_db" server > /dev/null
-deadline=$((SECONDS + 30))
-while running="$(docker inspect --format '{{.State.Running}}' "$without_db")" &&
-  [ "$running" = true ] && [ "$SECONDS" -lt "$deadline" ]; do
-  sleep 0.2
-done
-log="$(docker logs "$without_db" 2>&1)"
-echo "DB が止まったまま起動したサーバーのログ:"
-echo "$log"
-if [ "$running" != false ]; then
-  fail "DB が止まったまま起動したサーバーが、30 秒以内に終わらない"
-else
-  exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$without_db")"
-  echo "DB が止まったまま起動したサーバーの終了コード: $exit_code"
-  if [ "$exit_code" = 0 ]; then
-    fail "DB が止まったまま起動したサーバーの終了コードが 0 になった"
-  fi
-  if ! grep --quiet '^サーバーを始められない: .' <<< "$log"; then
-    fail "DB が止まったまま起動したサーバーが、始められない理由を出さない"
-  fi
-fi
-check_sanitizer "$log"
+check_start_failure "$project-without-db" "DB が止まったまま起動した" "に接続できない"
+
+# 4. データを入れていない DB で起動する。DB のデータはメモリーに置いているので、止めたときに
+# 消えていて、起動し直すと表のない DB になる
+compose up --detach --wait --wait-timeout 60 db
+check_start_failure "$project-without-data" "データを入れていない DB で起動した" "just db-load all"
 
 if [ "$status" -ne 0 ]; then
   exit "$status"

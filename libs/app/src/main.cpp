@@ -13,6 +13,7 @@
 #include "ghost/admin/metrics_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
+#include "ghost/master/items.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/injection.hpp"
@@ -60,6 +61,12 @@ int run_until_signal(ghost::server::Server& server, const sigset_t& signals) {
   return code;
 }
 
+// ワーカーの接続とは別の接続で読み、読み終えたら閉じる。
+ghost::master::Items load_items(const ghost::db::ConnectionOptions& database) {
+  const auto connection = ghost::db::connect(database);
+  return ghost::master::Items(*connection);
+}
+
 }  // namespace
 
 int main() {
@@ -70,6 +77,8 @@ int main() {
           // NOLINTNEXTLINE(concurrency-mt-unsafe): スレッドを作る前に読む
           return std::getenv(name);
         });
+    // ルートの処理が参照するので、サーバーより先に作り、あとに壊す
+    const ghost::master::Items items = load_items(database);
     ghost::metrics::Metrics metrics;
     ghost::sim::Random random;
     ghost::sim::Injection injection(random, ghost::app::endpoint_specs(), {});
@@ -79,13 +88,15 @@ int main() {
 
     ghost::server::Server::Router load;
     load.add("GET", "/v1/health", ghost::app::health);
+    load.add("GET", "/v1/master/items/{item_id}",
+             ghost::master::item_handler(items));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
                   metrics, [&server] { return server->load_connections(); }));
 
-    // DB の接続をすべて開き終えるまで戻らない。その間に届いた止めるシグナルは、
-    // 開き終えてから効く
+    // DB の接続をすべて開き終えるまで戻らない。マスターの読み込みからここまでに
+    // 届いた止めるシグナルは、開き終えてから効く
     server.emplace(ghost::server::ServerOptions{}, std::move(load),
                    std::move(admin), metrics, injection,
                    [&database] { return ghost::db::connect(database); });
