@@ -29,13 +29,12 @@ struct Rows {
 Rows read_rows(db::Connection& connection) {
   const auto transaction = connection.begin();
   try {
-    Rows rows{
-        .quests = transaction->execute(
-            "SELECT id, name, stamina_cost FROM quests ORDER BY id", {}),
-        .drops = transaction->execute(
-            "SELECT quest_id, item_id, probability, min_quantity, "
-            "max_quantity FROM quest_drops ORDER BY quest_id, item_id",
-            {})};
+    Rows rows{.quests = transaction->execute(
+                  "SELECT id, name, stamina_cost FROM quests ORDER BY id", {}),
+              .drops = transaction->execute(
+                  "SELECT quest_id, item_id, probability, min_quantity, "
+                  "max_quantity FROM quest_drops ORDER BY quest_id, item_id",
+                  {})};
     transaction->commit();
     return rows;
   } catch (const db::Error& error) {
@@ -51,9 +50,8 @@ nlohmann::json to_json(const Quest& quest) {
   for (const QuestDrop& drop : quest.drops) {
     drops.push_back(
         {{"item_id", drop.item_id},
-         {"probability",
-          static_cast<double>(drop.probability_basis_points) /
-              kBasisPointsPerUnit},
+         {"probability", static_cast<double>(drop.probability_basis_points) /
+                             kBasisPointsPerUnit},
          {"min_quantity", drop.min_quantity},
          {"max_quantity", drop.max_quantity}});
   }

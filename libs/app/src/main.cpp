@@ -10,7 +10,10 @@
 #include <utility>
 
 #include "endpoints.hpp"
+#include "ghost/admin/clock_handler.hpp"
+#include "ghost/admin/latency_handler.hpp"
 #include "ghost/admin/metrics_handler.hpp"
+#include "ghost/admin/random_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/master/items.hpp"
@@ -120,6 +123,10 @@ int main() {
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
                   metrics, [&server] { return server->load_connections(); }));
+    admin.add("PUT", "/admin/clock", ghost::admin::clock_handler(clock));
+    admin.add("PUT", "/admin/random", ghost::admin::random_handler(random));
+    admin.add("PUT", "/admin/latency",
+              ghost::admin::latency_handler(injection));
 
     // DB の接続をすべて開き終えるまで戻らない。マスターの読み込みからここまでに
     // 届いた止めるシグナルは、開き終えてから効く

@@ -71,7 +71,8 @@ Version make_version() {
       {{std::string("0123456789ab"),
         db::Timestamp(std::chrono::sys_days(std::chrono::year{2026} /
                                             std::chrono::December / 24) +
-                      std::chrono::hours{4} + std::chrono::microseconds{1500})}}});
+                      std::chrono::hours{4} +
+                      std::chrono::microseconds{1500})}}});
   return Version(connection);
 }
 
@@ -148,30 +149,29 @@ TEST(MasterItemList, ReturnsAllItemsWithEtag) {
   EXPECT_EQ(response.content_type, "application/json");
   EXPECT_EQ(header_of(response, "ETag"), "\"0123456789ab\"");
   EXPECT_EQ(nlohmann::json::parse(response.body),
-            nlohmann::json(
-                {{"data",
-                  {{{"id", 1001},
-                    {"name", "鉄の剣"},
-                    {"category", "weapon"},
-                    {"rarity", 3},
-                    {"max_stack", 1},
-                    {"stamina_recovery", nullptr}},
-                   {{"id", 4001},
-                    {"name", "水薬"},
-                    {"category", "consumable"},
-                    {"rarity", 1},
-                    {"max_stack", 99},
-                    {"stamina_recovery", 10}}}}}));
+            nlohmann::json({{"data",
+                             {{{"id", 1001},
+                               {"name", "鉄の剣"},
+                               {"category", "weapon"},
+                               {"rarity", 3},
+                               {"max_stack", 1},
+                               {"stamina_recovery", nullptr}},
+                              {{"id", 4001},
+                               {"name", "水薬"},
+                               {"category", "consumable"},
+                               {"rarity", 1},
+                               {"max_stack", 99},
+                               {"stamina_recovery", 10}}}}}));
 }
 
 TEST(MasterItemList, ReturnsNotModifiedWhenEtagMatches) {
   const Items items = make_items();
   const Version version = make_version();
   const server::Handler handler = item_list_handler(items, version);
-  for (const std::string condition :
-       {"\"0123456789ab\"", "W/\"0123456789ab\"", "\"zzzzzzzzzzzz\", "
-                                                   "\"0123456789ab\"",
-        "*"}) {
+  for (const std::string condition : {"\"0123456789ab\"", "W/\"0123456789ab\"",
+                                      "\"zzzzzzzzzzzz\", "
+                                      "\"0123456789ab\"",
+                                      "*"}) {
     SCOPED_TRACE(condition);
     const http::Response response =
         run(handler, {{.name = "if-none-match", .value = condition}});
@@ -201,35 +201,34 @@ TEST(MasterQuests, ReturnsQuestsWithDrops) {
   EXPECT_EQ(response.content_type, "application/json");
   EXPECT_FALSE(header_of(response, "ETag").has_value());
   EXPECT_EQ(nlohmann::json::parse(response.body),
-            nlohmann::json(
-                {{"data",
-                  {{{"id", 1},
-                    {"name", "草原"},
-                    {"stamina_cost", 5},
-                    {"drops",
-                     {{{"item_id", 1001},
-                       {"probability", 0.25},
-                       {"min_quantity", 1},
-                       {"max_quantity", 3}},
-                      {{"item_id", 4001},
-                       {"probability", 1.0},
-                       {"min_quantity", 1},
-                       {"max_quantity", 1}}}}},
-                   {{"id", 2},
-                    {"name", "洞窟"},
-                    {"stamina_cost", 10},
-                    {"drops", nlohmann::json::array()}}}}}));
+            nlohmann::json({{"data",
+                             {{{"id", 1},
+                               {"name", "草原"},
+                               {"stamina_cost", 5},
+                               {"drops",
+                                {{{"item_id", 1001},
+                                  {"probability", 0.25},
+                                  {"min_quantity", 1},
+                                  {"max_quantity", 3}},
+                                 {{"item_id", 4001},
+                                  {"probability", 1.0},
+                                  {"min_quantity", 1},
+                                  {"max_quantity", 1}}}}},
+                              {{"id", 2},
+                               {"name", "洞窟"},
+                               {"stamina_cost", 10},
+                               {"drops", nlohmann::json::array()}}}}}));
 }
 
 TEST(MasterQuests, GuidesToLoadDataWhenNothingIsLoaded) {
-  EXPECT_EQ(load_failure<Quests>(FakeConnection(
-                std::vector<std::vector<db::Row>>{{}, {}})),
+  EXPECT_EQ(load_failure<Quests>(
+                FakeConnection(std::vector<std::vector<db::Row>>{{}, {}})),
             "クエストのマスター (quests) が 1 件もない。"
             "just db-load all でデータを入れてから、もう一度起動する");
-  EXPECT_EQ(load_failure<Quests>(
-                FakeConnection(db::Error("failed", "42P01", false))),
-            "クエストのマスターの表 (quests、quest_drops) がない。"
-            "just db-load all でデータを入れてから、もう一度起動する");
+  EXPECT_EQ(
+      load_failure<Quests>(FakeConnection(db::Error("failed", "42P01", false))),
+      "クエストのマスターの表 (quests、quest_drops) がない。"
+      "just db-load all でデータを入れてから、もう一度起動する");
 }
 
 TEST(MasterQuests, PassesOtherDatabaseErrorThrough) {

@@ -1,6 +1,7 @@
 #include "ghost/master/version.hpp"
 
 #include <chrono>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,8 +20,8 @@ constexpr std::string_view kUndefinedTable = "42P01";
 db::Result read_meta(db::Connection& connection) {
   const auto transaction = connection.begin();
   try {
-    db::Result result = transaction->execute(
-        "SELECT version, loaded_at FROM master_meta", {});
+    db::Result result =
+        transaction->execute("SELECT version, loaded_at FROM master_meta", {});
     transaction->commit();
     return result;
   } catch (const db::Error& error) {
@@ -43,7 +44,8 @@ Version::Version(db::Connection& connection) {
   const auto updated_at = std::chrono::floor<std::chrono::milliseconds>(
       row.at(1).get<db::Timestamp>());
   response_ = http::json_response(
-      200, {{"version", version_}, {"updated_at", sim::to_utc_text(updated_at)}});
+      200,
+      {{"version", version_}, {"updated_at", sim::to_utc_text(updated_at)}});
 }
 
 server::Handler version_handler(const Version& version) {

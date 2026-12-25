@@ -5,6 +5,7 @@ ghost_add_library(
   SOURCES
   src/error.cpp
   src/if_none_match.cpp
+  src/json_body.cpp
   src/json_response.cpp
   src/percent_encoding.cpp
   src/query.cpp
@@ -18,6 +19,7 @@ ghost_add_unit_test(
   SOURCES
   src/error.test.cpp
   src/if_none_match.test.cpp
+  src/json_body.test.cpp
   src/json_response.test.cpp
   src/percent_encoding.test.cpp
   src/query.test.cpp

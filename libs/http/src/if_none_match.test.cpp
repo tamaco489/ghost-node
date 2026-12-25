@@ -32,8 +32,8 @@ TEST(IfNoneMatch, MatchesAsterisk) {
 
 TEST(IfNoneMatch, DoesNotMatchOtherValues) {
   for (const std::string value :
-       {"", " ", ",", "\"abc123abc12\"", "\"ABC123ABC123\"",
-        "abc123abc123", "\"abc123abc123", "abc123abc123\"", "\"\"", "**",
+       {"", " ", ",", "\"abc123abc12\"", "\"ABC123ABC123\"", "abc123abc123",
+        "\"abc123abc123", "abc123abc123\"", "\"\"", "**",
         "\"a\"\"abc123abc123\""}) {
     SCOPED_TRACE("[" + value + "]");
     EXPECT_FALSE(if_none_match_matches(value, kTag));

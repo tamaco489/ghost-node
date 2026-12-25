@@ -33,8 +33,7 @@ bool if_none_match_matches(std::string_view header_value,
   const std::string_view target = strip_weak_prefix(etag);
   while (true) {
     const auto comma = header_value.find(',');
-    const std::string_view element =
-        trim(header_value.substr(0, comma));
+    const std::string_view element = trim(header_value.substr(0, comma));
     if (element == "*") {
       return true;
     }

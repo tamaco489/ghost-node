@@ -51,8 +51,9 @@ TEST(MasterItems, ReturnsAllItemsInAscendingIdOrder) {
   // 1 件の形は、アイテムを 1 件返す API と同じ
   for (const nlohmann::json& item : data) {
     if (item.at("id") == 1001 || item.at("id") == 4001) {
-      EXPECT_EQ(item, client.get("/v1/master/items/" +
-                                 std::to_string(item.at("id").get<long long>()))
+      EXPECT_EQ(item, client
+                          .get("/v1/master/items/" +
+                               std::to_string(item.at("id").get<long long>()))
                           .json());
     }
   }

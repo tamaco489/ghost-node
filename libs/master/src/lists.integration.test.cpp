@@ -74,8 +74,8 @@ TEST_F(MasterListsDatabaseTest, ReadsItemsInAscendingIdOrder) {
   EXPECT_EQ(body.at("data").at(0).at("id"), 10);
   EXPECT_EQ(body.at("data").at(1).at("id"), 20);
   EXPECT_EQ(body.at("data").at(2).at("id"), 30);
-  EXPECT_EQ(body.at("data").at(1), nlohmann::json::parse(
-                                       items.find_response(20)->body));
+  EXPECT_EQ(body.at("data").at(1),
+            nlohmann::json::parse(items.find_response(20)->body));
 }
 
 TEST_F(MasterListsDatabaseTest, ReadsQuestsWithDrops) {
@@ -88,24 +88,23 @@ TEST_F(MasterListsDatabaseTest, ReadsQuestsWithDrops) {
       "(1, 20, 10000, 1, 1), (1, 10, 2500, 1, 3)");
   const Quests quests(*connection_);
   EXPECT_EQ(nlohmann::json::parse(quests.list_response().body),
-            nlohmann::json(
-                {{"data",
-                  {{{"id", 1},
-                    {"name", "草原"},
-                    {"stamina_cost", 5},
-                    {"drops",
-                     {{{"item_id", 10},
-                       {"probability", 0.25},
-                       {"min_quantity", 1},
-                       {"max_quantity", 3}},
-                      {{"item_id", 20},
-                       {"probability", 1.0},
-                       {"min_quantity", 1},
-                       {"max_quantity", 1}}}}},
-                   {{"id", 2},
-                    {"name", "洞窟"},
-                    {"stamina_cost", 10},
-                    {"drops", nlohmann::json::array()}}}}}));
+            nlohmann::json({{"data",
+                             {{{"id", 1},
+                               {"name", "草原"},
+                               {"stamina_cost", 5},
+                               {"drops",
+                                {{{"item_id", 10},
+                                  {"probability", 0.25},
+                                  {"min_quantity", 1},
+                                  {"max_quantity", 3}},
+                                 {{"item_id", 20},
+                                  {"probability", 1.0},
+                                  {"min_quantity", 1},
+                                  {"max_quantity", 1}}}}},
+                              {{"id", 2},
+                               {"name", "洞窟"},
+                               {"stamina_cost", 10},
+                               {"drops", nlohmann::json::array()}}}}}));
 }
 
 TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
