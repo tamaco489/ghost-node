@@ -37,6 +37,8 @@
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/notice/notices.hpp"
+#include "ghost/present/present_list.hpp"
+#include "ghost/present/receive_all.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
@@ -157,6 +159,10 @@ int main() {
              ghost::inventory::discard_handler(clock));
     load.add("POST", "/v1/items/{item_uid}/use",
              ghost::item_use::use_item_handler(master.items, clock));
+    load.add("GET", "/v1/users/me/presents",
+             ghost::present::present_list_handler(clock));
+    load.add("POST", "/v1/presents/receive-all",
+             ghost::present::receive_all_handler(master.items, clock));
     load.add("GET", "/v1/users/me/wallet",
              ghost::wallet::balance_handler(clock));
     load.add("GET", "/v1/users/me/stamina",

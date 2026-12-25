@@ -13,12 +13,12 @@
 
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/db/connection.hpp"
+#include "ghost/db/id_array.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/http/pagination.hpp"
 #include "ghost/http/query.hpp"
 #include "ghost/inventory/slots.hpp"
-#include "id_array.hpp"
 
 namespace ghost::inventory {
 namespace {
@@ -38,7 +38,7 @@ struct InventoryQuery {
 IdArrays make_id_arrays(const master::Items& items) {
   IdArrays arrays;
   for (const auto& [category, ids] : items.ids_by_category()) {
-    arrays.emplace(category, to_array_text(ids));
+    arrays.emplace(category, db::to_array_text(ids));
   }
   return arrays;
 }
