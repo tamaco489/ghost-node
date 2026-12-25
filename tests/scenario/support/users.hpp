@@ -14,7 +14,7 @@ struct UserRange {
 // シナリオテストの各ファイルが使うユーザーの範囲。ほかのファイルが変えた状態に
 // 頼らないように、自分の範囲のユーザーだけを使う。
 //
-// ファイルを足したら、20 人ずつの範囲を 1 つ選び、定数を 1 行足して、
+// ファイルを足したら、20 人か 10 人の範囲を 1 つ選び、定数を 1 行足して、
 // kUserRanges にも並べる。
 //
 // - 1〜60: 決まった状態のデータが要るテストのために空けておく
@@ -29,6 +29,7 @@ inline constexpr UserRange kReservationUsers{.first = 101, .last = 120};
 inline constexpr UserRange kUsersMeUsers{.first = 121, .last = 140};
 inline constexpr UserRange kAdminTokensUsers{.first = 141, .last = 160};
 inline constexpr UserRange kWalletStaminaUsers{.first = 161, .last = 180};
+inline constexpr UserRange kLoginBonusUsers{.first = 191, .last = 200};
 inline constexpr UserRange kFaultsUsers{.first = 201, .last = 220};
 inline constexpr UserRange kFriendRequestUsers{.first = 221, .last = 240};
 inline constexpr UserRange kLimitedItemUsers{.first = 241, .last = 260};
@@ -47,7 +48,7 @@ inline constexpr std::array kUserRanges{
     kFaultsUsers,       kFriendRequestUsers, kLimitedItemUsers,
     kRaidUsers,         kGuildUsers,         kRankingUsers,
     kReceiptUsers,      kItemUseUsers,       kRoomUsers,
-    kDonationUsers,     kPresentUsers};
+    kDonationUsers,     kPresentUsers,       kLoginBonusUsers};
 
 // 同時に送るテストで使う 500 人。どのファイルのテストも同じ人を使うので、
 // 始める前に、使う状態を戻す。
