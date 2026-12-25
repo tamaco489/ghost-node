@@ -31,6 +31,7 @@
 #include "ghost/inventory/discard.hpp"
 #include "ghost/inventory/inventory_list.hpp"
 #include "ghost/item_use/use_item.hpp"
+#include "ghost/limited_item/purchase.hpp"
 #include "ghost/limited_item/reservation.hpp"
 #include "ghost/limited_item/status.hpp"
 #include "ghost/master/events.hpp"
@@ -180,6 +181,8 @@ int main() {
              ghost::limited_item::status_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
+    load.add("POST", "/v1/limited-items/{limited_item_id}/purchases",
+             ghost::limited_item::purchase_handler(master.items, clock));
     load.add("GET", "/v1/guilds/{guild_id}",
              ghost::guild::guild_handler(clock));
     load.add("POST", "/v1/guilds/{guild_id}/join",

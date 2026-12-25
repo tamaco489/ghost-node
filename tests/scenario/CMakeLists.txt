@@ -31,6 +31,7 @@ ghost_add_scenario_test(
   metrics.test.cpp
   notices.test.cpp
   presents.test.cpp
+  purchase.test.cpp
   raid.test.cpp
   ranking.test.cpp
   reservation.test.cpp

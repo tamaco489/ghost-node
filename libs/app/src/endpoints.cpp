@@ -44,6 +44,11 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
         .delay_limit = milliseconds{200}}},
+      // 在庫の行をロックしたまま待つ。上限の理由は予約と同じ
+      {"POST /v1/limited-items/{limited_item_id}/purchases",
+       {.defaults = {.min_delay = milliseconds{20},
+                     .max_delay = milliseconds{20}},
+        .delay_limit = milliseconds{200}}},
       {"GET /v1/guilds/{guild_id}", {}},
       // ギルドの行をロックしたまま待つ。予約と同じ上限にする
       {"POST /v1/guilds/{guild_id}/join",

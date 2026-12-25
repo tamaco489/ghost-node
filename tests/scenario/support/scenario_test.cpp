@@ -30,6 +30,7 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/auth/token/refresh",
     "GET /v1/limited-items/{limited_item_id}",
     "POST /v1/limited-items/{limited_item_id}/reservations",
+    "POST /v1/limited-items/{limited_item_id}/purchases",
     "GET /v1/guilds/{guild_id}",
     "POST /v1/guilds/{guild_id}/join",
     "POST /v1/guilds/{guild_id}/donations",
