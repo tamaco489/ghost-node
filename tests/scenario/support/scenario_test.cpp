@@ -26,6 +26,8 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/items/{item_uid}/use",
     "GET /v1/users/me/presents",
     "POST /v1/presents/receive-all",
+    "POST /v1/synthesis",
+    "POST /v1/synthesis/bulk",
     "POST /v1/login-bonus",
     "GET /v1/users/me/wallet",
     "GET /v1/users/me/stamina",
@@ -45,6 +47,7 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/rooms",
     "GET /v1/rooms/{room_id}",
     "POST /v1/rooms/{room_id}/join",
+    "POST /v1/shop/paid-currency/purchases",
     "POST /v1/shop/receipts/verify",
 };
 
@@ -53,6 +56,7 @@ constexpr auto kLoadEndpoints = {
 constexpr auto kProportionalEndpoints = {
     "GET /v1/users/me/histories",
     "POST /v1/presents/receive-all",
+    "POST /v1/synthesis/bulk",
 };
 
 }  // namespace
