@@ -196,6 +196,8 @@ Every target resets the shared tables to their initial state. `master` leaves th
 | `master` | Master tables and shared tables |
 | `users`  | User tables and shared tables   |
 
+`just verify-db-load` checks that repeated loads always give the same state and that a failed load leaves the database unchanged. It uses a disposable PostgreSQL and a copy of the repository, so your own database is not touched. It loads the data many times and measures how long that takes, so do not run other heavy work at the same time. The results are saved in `tmp/logs/verify-db-load/`, and the command exits with 1 if anything does not match. It runs on a Mac.
+
 ## Asking Claude
 
 Claude can be asked to work from the GitHub web UI. Only the repository owner can start it.
