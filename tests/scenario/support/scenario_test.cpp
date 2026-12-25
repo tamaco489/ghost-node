@@ -62,6 +62,7 @@ void ScenarioTest::SetUp() {
                   .headers = {{"Content-Type", "application/json"}},
                   .body = R"({"targets":["limited_items","guilds",)"
                           R"("friend_requests","raids","rooms","receipts",)"
+                          R"("idempotency",)"
                           R"("clock","random","latency","faults"]})"});
   ASSERT_EQ(reset.status, 204) << reset.body;
   // 初期化で戻る既定値は、0 とは限らない

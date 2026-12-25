@@ -20,8 +20,8 @@ target_link_libraries(
   ghost_admin
   PUBLIC ghost::metrics ghost::server ghost::sim
   PRIVATE ghost::auth ghost::db ghost::friend ghost::guild ghost::http
-          ghost::limited_item ghost::raid ghost::ranking ghost::room ghost::shop
-          ghost::user ghost::wallet)
+          ghost::idempotency ghost::limited_item ghost::raid ghost::ranking
+          ghost::room ghost::shop ghost::user ghost::wallet)
 
 ghost_add_unit_test(
   admin

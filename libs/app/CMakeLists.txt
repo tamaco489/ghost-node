@@ -5,6 +5,7 @@ ghost_add_executable(app LEVEL 8 SOURCES src/endpoints.cpp src/health.cpp
 target_link_libraries(ghost_app PRIVATE ghost::admin ghost::auth ghost::db
                                         ghost::friend ghost::guild
                                         ghost::history ghost::http
+                                        ghost::idempotency
                                         ghost::inventory ghost::limited_item
                                         ghost::master ghost::metrics
                                         ghost::notice ghost::raid
