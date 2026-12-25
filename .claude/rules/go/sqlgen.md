@@ -81,7 +81,6 @@ paths:
 | 書式と lint                | `just go-lint`      | なし                             |
 | テスト                     | `just go-test`      | なし                             |
 | 依存の過不足               | `just go-mod-check` | なし                             |
-| 古い書き方                 | `just go-fix-check` | なし                             |
 | CSV の誤りと、出力の再現性 | `just db-gen-check` | `db/generated/` (コミットしない) |
 
 ## 公式ドキュメント

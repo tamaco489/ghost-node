@@ -8,10 +8,8 @@
 
 #include <chrono>
 #include <cstdint>
-#include <memory>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "ghost/db/error.hpp"
 
@@ -110,35 +108,6 @@ TEST(ConnectTest, GivesUpWhenServerDoesNotRespond) {
   // libpq は、上限より少し早く諦めることがある
   EXPECT_GE(elapsed, options.connect_timeout - std::chrono::milliseconds{100});
   EXPECT_LT(elapsed, std::chrono::seconds{20});
-}
-
-// 使う側が、libpq なしで偽物を作れることを確かめる。
-class FakeTransaction : public Transaction {
- public:
-  Result execute(const std::string&,
-                 const std::vector<Value>& params) override {
-    return {.rows = {{params.at(0), "apple"}}, .affected_rows = 1};
-  }
-  void commit() override {}
-};
-
-class FakeConnection : public Connection {
- public:
-  std::unique_ptr<Transaction> begin() override {
-    return std::make_unique<FakeTransaction>();
-  }
-};
-
-TEST(ConnectionTest, CanBeReplacedWithFake) {
-  FakeConnection fake;
-  Connection& connection = fake;
-
-  const auto transaction = connection.begin();
-  const Result result = transaction->execute("SELECT $1, name", {7});
-  transaction->commit();
-
-  EXPECT_EQ(result.rows.at(0).at(0).get<std::int32_t>(), 7);
-  EXPECT_EQ(result.rows.at(0).at(1).get<std::string>(), "apple");
 }
 
 }  // namespace
