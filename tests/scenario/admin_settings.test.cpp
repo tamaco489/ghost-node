@@ -182,7 +182,7 @@ TEST_F(AdminSettings, ChangesClock) {
   const HttpResponse real = put(admin_, "/admin/clock", R"({"mode":"real"})");
   EXPECT_EQ(real.status, 200);
   EXPECT_EQ(real.json()["mode"], "real");
-  EXPECT_LT(real.json()["now"].get<std::string>(), "2090");
+  EXPECT_LT(real.json()["now"].get<std::string>(), "2030");
 }
 
 TEST_F(AdminSettings, RejectsInvalidBodiesWithoutChange) {
