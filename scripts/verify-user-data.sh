@@ -526,6 +526,10 @@ cleanup() {
   trap '' INT TERM PIPE
   # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
+  # 端末を閉じたときなど、途中で終わっても、終了コードが 0 のことがある
+  if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
+    status=1
+  fi
 
   # 途中で止めたときは、投入がまだ動いている。SQL を生成する Go には送らず、書き終えさせる
   for pid in $(jobs -pr); do
@@ -546,7 +550,12 @@ cleanup() {
   fi
 
   # --rmi local: compose.yaml に名前のないイメージ (このプロジェクトのサーバー) だけを消す
-  docker compose down --volumes --rmi local --timeout 0 > "$dir/down.log" 2>&1 || down_status=$?
+  # docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+  # プロセスのグループを分け、届かせない
+  set -m
+  docker compose down --volumes --rmi local --timeout 0 > "$dir/down.log" 2>&1 < /dev/null &
+  set +m
+  wait "$!" || down_status=$?
   cat "$dir/down.log" >&2 2> /dev/null || true
   if [ "$down_status" -ne 0 ]; then
     show "片付けに失敗した。$project で始まる名前のコンテナ、ボリューム、イメージが残っているかもしれない" >&2
