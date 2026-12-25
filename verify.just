@@ -10,7 +10,7 @@ verify-latency:
 _verify-latency: _server-up
     scripts/verify-latency.sh
 
-# サーバーをビルドして起動し、1 つの行を取り合う API に同時に送ると、遅延が順番待ちで積み上がるかを確かめる (先に just db-load all でデータを入れておく。13 分ほどかかり、測る間はほかの重い処理を動かさない。予約、スコア、レイドの記録は初期状態に戻る)
+# サーバーをビルドして起動し、1 つの行を取り合う API に同時に送ると、遅延が順番待ちで積み上がるかを確かめる (先に just db-load all でデータを入れておく。13 分ほどかかり、測る間はほかの重い処理を動かさない。限定アイテムの予約、購入、在庫、価格、販売期間、ランキングのスコア、レイドの HP と攻撃、討伐の記録、時刻、乱数、遅延、障害の設定は、初期状態に戻る)
 verify-contention:
     scripts/heavy.sh just _verify-contention
 

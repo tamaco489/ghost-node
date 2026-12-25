@@ -9,8 +9,11 @@
 #   5. 途中で重い処理が割り込んだ段階を、1 回だけ測り直す
 # 13 分ほどかかる。ほかの重い処理が動いていたら、測らずに 1 で終わる。合格の基準を満たさないか、
 # 送信の失敗、想定外の応答、件数の不足、割り込みのない値の不足があれば、まとめを出してから 1 で終わる。
-# 時刻、乱数、遅延、障害の設定と、予約、スコア、レイドの記録は、始める前と、終わったときと、
-# 途中で止めたときに、初期状態に戻す (測る前の記録は残らない)。
+# 始める前と、終わったときと、途中で止めたときに、次のものを初期状態に戻す。測る前の値は残らない。
+#   - すべての限定アイテムの予約と購入の記録を消し、在庫、価格、販売期間をマスターの値にする
+#   - ランキングのスコアを、投入した初期のスコアにする
+#   - レイドの攻撃と討伐の記録を消し、最大 HP と残り HP をマスターの値にする
+#   - 時刻、乱数、遅延、障害の設定を、既定にする
 # 1 件ごとの値とまとめ (summary.md) は tmp/logs/verify-contention/<日時>/ に残す。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを測る。
 # verify.just の verify-contention から呼ぶ。
@@ -292,7 +295,6 @@ summarize() {
             | select(.ok != $stage.stock or .ng != $stage.vus - $stage.stock)
             | "\(.round) 回目の 201 が \(.ok) 件、409 (out_of_stock) が \(.ng) 件 (\($stage.stock) 件と \($stage.vus - $stage.stock) 件のはず)")
           else empty end),
-        ($posts + $clears + $probes | map(select(.late)) | if length > 0 then "前の回と重なったか、送る時刻に遅れた: \(length) 件" else empty end),
         ($posts + $probes | map(select(.connecting > 0)) | if length > 0 then "測る間に接続を張り直した: \(length) 件" else empty end),
         (if $stage.api == "reservation" and $stage.mode != "sustained" then
           ($clears | map(select(.status == 200)) | length) as $cleared
@@ -300,12 +302,15 @@ summarize() {
               "予約の記録を消す呼び出しの成功が \($cleared) 件 (\($stage.count * $stage.items) 件のはず)" else empty end
           else empty end),
         ($probes | map(select(.status != 200)) | if length > 0 then "GET の 200 ではない応答: \(length) 件" else empty end);
+    # 送る時刻の乱れ。重い処理が割り込んだときにも起きる
+    def late: map(select(.late)) | if length > 0 then "前の回と重なったか、送る時刻に遅れた: \(length) 件" else empty end;
     def by_kind($kind): map(select(.kind == $kind));
     by_kind("post") as $posts
     | by_kind("probe") as $probes
     | [problems($posts; by_kind("clear"); $probes)] as $problems
+    | [late] as $late
     # 件数が合わないと計算できないので、値を出さない
-    | (if $problems != [] then {}
+    | (if $problems != [] or $late != [] then {}
       elif $stage.mode == "sustained" then
         # 終わった間隔の平均。最初の 1 件の、ロックを取る前の時間を含めない
         ($posts | map(.end) | (max - min) / (length - 1)) as $step
@@ -334,9 +339,13 @@ summarize() {
       end) as $values
     | $problems
       + (if $values.d != null and $values.d <= 0 then ["1 件あたりの時間が遅延より短い (\($values.step)ms)。1 件ずつ進んでいない"] else [] end)
-      + (if $values.spread != null and $values.spread > $stage.vus * $stage.latency / 2 then ["送る時刻のばらつきが大きく、同時に送れていない (\($values.spread)ms)"] else [] end)
       + (if $values.probe != null and ([$values.probe[].count] | min) < 100 then ["GET の標本が 100 件に足りない"] else [] end)
-      | $stage + {problems: ., values: $values}' "$1"
+    | $stage + {
+        problems: .,
+        timing: ($late + (if $values.spread != null and $values.spread > $stage.vus * $stage.latency / 2 then
+          ["送る時刻のばらつきが大きく、同時に送れていない (\($values.spread)ms)"] else [] end)),
+        values: $values
+      }' "$1"
 }
 
 # 段階 1 つ (stages の 1 行) を測り、rows.jsonl に 1 行足す。$1: first か retry。続き: stages の列
@@ -414,6 +423,16 @@ measure() {
   while IFS= read -r problem; do
     [ -z "$problem" ] || fail "$name ($run): $problem"
   done <<< "$(jq --raw-output '.problems[]' "$stage.json")"
+  # 割り込まれた 1 回目は、測り直すので、時刻の乱れだけでは不合格にしない
+  while IFS= read -r problem; do
+    if [ -z "$problem" ]; then
+      continue
+    elif [ "$run" = first ] && [ "$(jq .disturbed "$stage.json")" = true ]; then
+      echo "$name ($run): ${problem}。測り直す" >&2
+    else
+      fail "$name ($run): $problem"
+    fi
+  done <<< "$(jq --raw-output '.timing[]' "$stage.json")"
   if [ "$metrics_count" != "$(jq 'if .mode == "sustained" then .count else .vus * .count end' "$stage.json")" ]; then
     fail "$name ($run): /metrics の件数の差 $metrics_count 件が、送るはずの件数と違う"
   fi
@@ -432,7 +451,7 @@ query() {
     # 段階 1 つの値。測り直したら、あとの値を使う。割り込みか、送るときの問題があれば null
     def values($name):
       map(select(.name == $name)) | last
-      | if . == null or .disturbed or .problems != [] then null else .values end;
+      | if . == null or .disturbed or .problems + .timing != [] then null else .values end;
     def missing: {ok: false, detail: "使える値がそろわない"};
     # $a が $b から許す割合の中にあるか
     def near($a; $b): ($a / $b - 1 | fabs) * 100 <= $tolerance;
@@ -557,16 +576,29 @@ write_summary() {
   query '.[]
     | (if .values.step_min == null then "-" else "\(.values.step_min | ms)〜\(.values.step_max | ms)" end) as $range
     | (if .values.spread == null then "-" else .values.spread | ms end) as $spread
-    | "| \(.name) | \(.run) | \($range) | \($spread) | \(.metrics_count) | \(.load) | \(.cpu.server)% | \(.cpu.db)% | \(.cpu.tool)% | \(.cpu.other | ms)% | \(.cpu.mac)% | \(.problems | length) | \(if .disturbed then "あり" else "なし" end) |"
+    | "| \(.name) | \(.run) | \($range) | \($spread) | \(.metrics_count) | \(.load) | \(.cpu.server)% | \(.cpu.db)% | \(.cpu.tool)% | \(.cpu.other | ms)% | \(.cpu.mac)% | \(.problems + .timing | length) | \(if .disturbed then "あり" else "なし" end) |"
   ' "$dir/rows.jsonl"
   cat << END
 
 ## 読み方
 
 - 競合用のワーカーより多く送ると、行のロックを待つのはワーカーの数までで、残りはサーバーのキューで待つ。どちらも 1 件ずつ進むので、理屈の値は変わらない
+- 競合用のワーカーは、競合を作る API が共有する。1 つの行にワーカーの数 (16) 以上が集中すると、ワーカーが埋まり、別の行や、ほかの競合の API もキューで待つ。2 つの限定アイテムに半分ずつ送る段階では、これは見えない
+- 在庫が 50 の段階では、409 が書き込みと確定をしないので、その分 d が短い。最大は、在庫が足りるときより必ず少し小さくなる
 - 最初の 1 件がロックを取るまでの時間 (認証など) は、理屈の値に入れていない。N が小さいほど、最大 ÷ N が大きく出る
 - この Mac では、サーバーと関係なく、タイマーで待つ処理が最大 10ms ほど遅れて起きる。ロックの中で起きると、待っている全員に足される
 END
+}
+
+# 片付けの中で、コマンドを動かす。docker は INT を自分で受けるので、こちらで無視しても、もう一度
+# Ctrl-C を押すと途中で終わる。プロセスのグループを分け、届かせない
+run_shielded() {
+  local code=0
+  set -m
+  "$@" < /dev/null &
+  set +m
+  wait "$!" || code=$?
+  return "$code"
 }
 
 cleanup() {
@@ -576,17 +608,22 @@ cleanup() {
   trap '' INT TERM HUP PIPE
   # 無視すると、表示は失敗に変わる。それで止まらないようにする
   set +e
+  # bash 3.2 では、未定義の変数で止まったときに、終了コードが 0 になることがある
+  if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
+    status=1
+  fi
   # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
   # 道具は SIGTERM では終わらないことがあり、docker run を先に止めようとすると待ち続ける
-  docker rm --force "$tool_name" > /dev/null 2>&1
+  run_shielded docker rm --force "$tool_name" > /dev/null 2>&1
   for pid in $(jobs -pr); do
     kill -TERM "$pid" 2> /dev/null
     wait "$pid" 2> /dev/null
   done
   # docker run がコンテナを作る途中だったときのために、もう一度消す
-  docker rm --force "$tool_name" > /dev/null 2>&1
-  if [ -n "$(docker ps --all --quiet --filter "name=^/$tool_name\$" 2>&1)" ]; then
+  run_shielded docker rm --force "$tool_name" > /dev/null 2>&1
+  if ! run_shielded docker ps --all --quiet --filter "name=^/$tool_name\$" > "$dir/leftover.txt" 2>&1 ||
+    [ -s "$dir/leftover.txt" ]; then
     echo "k6 のコンテナが残っているか、調べられない。消すには: docker rm --force $tool_name" >&2
     [ "$status" -ne 0 ] || status=1
   fi
@@ -628,6 +665,7 @@ main() {
   docker pull --quiet "$k6_image"
   require_idle
 
+  finished=false
   trap cleanup EXIT
   # 書かないと、Ctrl-C で止めたときに、終了コードが 0 になることがある
   trap 'exit 130' INT
@@ -666,6 +704,7 @@ main() {
   cat "$dir/summary.md"
   echo
   echo "記録: $dir"
+  finished=true
   if [ "$verdict" != 合格 ]; then
     exit 1
   fi
