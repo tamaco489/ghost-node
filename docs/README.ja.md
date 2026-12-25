@@ -39,7 +39,7 @@
 
 ## 使い方
 
-Docker と [just](https://just.systems/) が要ります。データを入れるには、[.tool-versions](../.tool-versions) に書いたバージョンの Go も要ります。最初に `.env.example` を `.env` にコピーし、`POSTGRES_PASSWORD` に値を書きます。
+Docker と [just](https://just.systems/) が要ります。データを入れるときと、シナリオテスト (`just test-scenario`) を動かすときは、[.tool-versions](../.tool-versions) に書いたバージョンの Go も要ります。最初に `.env.example` を `.env` にコピーし、`POSTGRES_PASSWORD` に値を書きます。
 
 ```sh
 just build      # ビルド

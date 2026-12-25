@@ -39,7 +39,7 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 
 ## Usage
 
-You need Docker and [just](https://just.systems/). Loading the data also needs Go, at the version in [.tool-versions](../.tool-versions). First, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
+You need Docker and [just](https://just.systems/). Loading the data and running the scenario tests (`just test-scenario`) also need Go, at the version in [.tool-versions](../.tool-versions). First, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
 
 ```sh
 just build      # build
