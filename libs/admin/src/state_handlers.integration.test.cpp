@@ -50,7 +50,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run("TRUNCATE users, wallets, staminas, inventories, limited_items, "
         "limited_item_stocks, limited_item_reservations, friend_requests, "
-        "presents, idempotency_keys",
+        "idempotency_keys, presents",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
