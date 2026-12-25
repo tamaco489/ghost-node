@@ -38,7 +38,7 @@ inline constexpr UserRange kReceiptUsers{.first = 321, .last = 340};
 inline constexpr UserRange kDonationUsers{.first = 381, .last = 400};
 inline constexpr UserRange kRankingUsers{.first = 301, .last = 320};
 inline constexpr UserRange kRoomUsers{.first = 361, .last = 380};
-inline constexpr UserRange kPaidCurrencyUsers{.first = 461, .last = 480};
+inline constexpr UserRange kPaidCurrencyUsers{.first = 181, .last = 190};
 
 inline constexpr std::array kUserRanges{
     kTokenRefreshUsers, kAdminStateUsers,    kReservationUsers,
