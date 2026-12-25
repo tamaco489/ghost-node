@@ -62,6 +62,10 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{3},
                      .max_delay = milliseconds{3}},
         .delay_limit = milliseconds{200}}},
+      // 集計し直す 1 件だけが待つ。キャッシュを返すときは引かない
+      {"GET /v1/rankings/{event_id}",
+       {.defaults = {.min_delay = milliseconds{300},
+                     .max_delay = milliseconds{300}}}},
       {"GET /v1/rankings/{event_id}/me",
        {.defaults = {.min_delay = milliseconds{20},
                      .max_delay = milliseconds{50}}}},

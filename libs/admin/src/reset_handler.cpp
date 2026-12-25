@@ -95,16 +95,22 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
 }  // namespace
 
 server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
-                              sim::Injection& injection) {
-  return [&clock, &random,
-          &injection](const server::ExchangePtr& exchange) -> server::Step {
+                              sim::Injection& injection,
+                              ranking::TopCache& ranking_cache) {
+  return [&clock, &random, &injection,
+          &ranking_cache](const server::ExchangePtr& exchange) -> server::Step {
     const auto parsed = parse_targets(exchange->request.body);
     if (const auto* error = std::get_if<http::Error>(&parsed)) {
       return http::error_response(*error);
     }
     const auto targets = std::get<Targets>(parsed);
     // 時刻を変えるので、ループのスレッドで呼ぶ (clock_handler)
-    const auto restore_settings = [&clock, &random, &injection, targets] {
+    const auto restore_settings = [&clock, &random, &injection, &ranking_cache,
+                                   targets] {
+      // 確定する前に消すと、消したあとに、戻す前のスコアを集計し直しうる
+      if (targets.rankings) {
+        ranking_cache.clear();
+      }
       if (targets.clock) {
         clock.use_real();
       }
