@@ -1,21 +1,16 @@
 #include <gtest/gtest.h>
 
-#include <atomic>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <functional>
-#include <latch>
-#include <map>
 #include <nlohmann/json.hpp>
-#include <numeric>
 #include <regex>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -68,48 +63,6 @@ HttpRequest state_request(std::int64_t user_id, const std::string& room) {
   return request("GET", user_id, "/v1/rooms/" + room);
 }
 
-// 結果 (2xx の数字、または 4xx と 5xx の数字と code) ごとの件数。
-using Counts = std::map<std::string, int>;
-
-std::string outcome_of(const HttpResponse& response) {
-  std::string status = std::to_string(response.status);
-  if (response.status < 300) {
-    return status;
-  }
-  return status + " " +
-         response.json().at("error").at("code").get<std::string>();
-}
-
-// requests を、それぞれ別の接続で同時に送り、結果を同じ順に返す。
-std::vector<std::string> send_concurrently(
-    const std::vector<HttpRequest>& requests) {
-  std::vector<std::string> outcomes(requests.size());
-  std::latch ready(static_cast<std::ptrdiff_t>(requests.size()));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(requests.size());
-    for (std::size_t i = 0; i < requests.size(); ++i) {
-      threads.emplace_back([&, i] {
-        ready.arrive_and_wait();
-        try {
-          outcomes.at(i) = outcome_of(load_client().send(requests.at(i)));
-        } catch (const std::exception& error) {
-          outcomes.at(i) = error.what();
-        }
-      });
-    }
-  }
-  return outcomes;
-}
-
-Counts count(const std::vector<std::string>& outcomes) {
-  Counts counts;
-  for (const std::string& outcome : outcomes) {
-    ++counts[outcome];
-  }
-  return counts;
-}
-
 // done が true を返すまで待つ。期限までに返さなければ false を返す。
 bool wait_until(const std::function<bool()>& done) {
   const auto deadline = SteadyClock::now() + 20s;
@@ -122,8 +75,28 @@ bool wait_until(const std::function<bool()>& done) {
   return true;
 }
 
+struct TimedOutcome {
+  std::string outcome;
+  SteadyClock::duration elapsed{};
+};
+
+TimedOutcome send_timed(HttpClient& client, const HttpRequest& request) {
+  const auto start = SteadyClock::now();
+  std::string outcome = outcome_of(client.send(request));
+  return {.outcome = std::move(outcome), .elapsed = SteadyClock::now() - start};
+}
+
 class RoomScenario : public ScenarioTest {
  protected:
+  int put_create_latency(int milliseconds) {
+    return put(admin_, "/admin/latency",
+               nlohmann::json({{"endpoint", "POST /v1/rooms"},
+                               {"min_ms", milliseconds},
+                               {"max_ms", milliseconds}})
+                   .dump())
+        .status;
+  }
+
   int put_join_latency(int min_ms, int max_ms) {
     return put(admin_, "/admin/latency",
                nlohmann::json({{"endpoint", kJoinEndpoint},
@@ -274,6 +247,19 @@ TEST_F(RoomScenario, FillsRoomOfTwo) {
   EXPECT_EQ(member_rows(id), 2);
 }
 
+TEST_F(RoomScenario, RecordsTimeOfJoin) {
+  const std::string id = create(kUser, 2);
+  ASSERT_FALSE(id.empty());
+  ASSERT_EQ(put(admin_, "/admin/clock",
+                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
+                .status,
+            200);
+  const HttpResponse joined = load_.send(join_request(kSecondUser, id));
+  ASSERT_EQ(joined.status, 200) << joined.body;
+  EXPECT_EQ(joined.json().at("members").at(1).at("joined_at"),
+            "2030-01-02T03:04:05.678Z");
+}
+
 TEST_F(RoomScenario, RejectsUserAlreadyInRoom) {
   const std::string first = create(kUser, 4);
   const std::string second = create(kSecondUser, 4);
@@ -307,6 +293,50 @@ TEST_F(RoomScenario, WaitsForAllocationByDefault) {
   EXPECT_GE(SteadyClock::now() - start, 100ms);
 }
 
+TEST_F(RoomScenario, AddsEndpointDelayWhenAllocationFails) {
+  ASSERT_EQ(put_create_latency(300), 200);
+  ASSERT_EQ(put_allocator({{"latency_ms", {{"min", 200}, {"max", 200}}},
+                           {"fail_next", 1}}),
+            200);
+  const TimedOutcome failed = send_timed(load_, create_request(kUser));
+  EXPECT_EQ(failed.outcome, "503 room_server_unavailable");
+  EXPECT_GE(failed.elapsed, 500ms);
+}
+
+// 同じユーザーの 2 件が、どちらも割り当てを待っている間は、まだルームにいない。
+// 先に確定した 1 件だけが 201 になり、残りは割り当てのあとの 409 になる
+TEST_F(RoomScenario, AddsEndpointDelayWhenUserJoinsDuringAllocation) {
+  ASSERT_EQ(put_create_latency(500), 200);
+  // 混んだ環境でも、2 件が割り当ての待ちで重なる長さにする
+  ASSERT_EQ(put_allocator({{"latency_ms", {{"min", 2000}, {"max", 2000}}}}),
+            200);
+  const auto start = SteadyClock::now();
+  ConcurrentRequests creations(std::vector(2, create_request(kUser)));
+  EXPECT_TRUE(wait_until([&] { return creations.completed() > 0; }));
+  // 先に返ったほうが待っていれば、2 件とも待っている
+  EXPECT_GE(SteadyClock::now() - start, 2500ms);
+  EXPECT_EQ(count_outcomes(creations.wait()),
+            OutcomeCounts({{"201", 1}, {"409 already_in_room", 1}}));
+  // 409 になった作成のルームは残らない
+  EXPECT_EQ(rooms_of(kUser), 1);
+}
+
+TEST_F(RoomScenario, DoesNotWaitBeforeAllocationOrForDatabaseFault) {
+  ASSERT_FALSE(create(kUser, 4).empty());
+  ASSERT_EQ(put_create_latency(3000), 200);
+  const TimedOutcome in_room = send_timed(load_, create_request(kUser));
+  EXPECT_EQ(in_room.outcome, "409 already_in_room");
+  EXPECT_LT(in_room.elapsed, 2000ms);
+
+  ASSERT_EQ(
+      put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
+          .status,
+      200);
+  const TimedOutcome failed = send_timed(load_, create_request(kSecondUser));
+  EXPECT_EQ(failed.outcome, "500 internal_error");
+  EXPECT_LT(failed.elapsed, 2000ms);
+}
+
 // 時間ではなく順番で確かめる。ワーカーの数より多くの作成が割り当てを待って
 // いる間に、DB を使うほかの処理が終わるか
 TEST_F(RoomScenario, WaitsForAllocationWithoutHoldingWorkers) {
@@ -316,23 +346,12 @@ TEST_F(RoomScenario, WaitsForAllocationWithoutHoldingWorkers) {
             200);
   const std::int64_t accepted_before =
       MetricsSnapshot(admin_).value(kAcceptedConnections);
-  std::vector<std::string> outcomes(
-      static_cast<std::size_t>(kPendingCreations));
-  std::atomic<int> completed = 0;
-  std::vector<std::jthread> threads;
-  threads.reserve(outcomes.size());
-  for (std::size_t i = 0; i < outcomes.size(); ++i) {
-    threads.emplace_back([&outcomes, &completed, i] {
-      const std::int64_t user =
-          kConcurrentUsers.first + static_cast<std::int64_t>(i);
-      try {
-        outcomes.at(i) = outcome_of(load_client().send(create_request(user)));
-      } catch (const std::exception& error) {
-        outcomes.at(i) = error.what();
-      }
-      ++completed;
-    });
+  std::vector<HttpRequest> requests;
+  requests.reserve(kPendingCreations);
+  for (std::int64_t i = 0; i < kPendingCreations; ++i) {
+    requests.push_back(create_request(kConcurrentUsers.first + i));
   }
+  ConcurrentRequests pending(std::move(requests));
   // すべての接続が受け付けられ、割り当ての待ちに入るまで待つ
   EXPECT_TRUE(wait_until([this, accepted_before] {
     return MetricsSnapshot(admin_).value(kAcceptedConnections) -
@@ -344,11 +363,10 @@ TEST_F(RoomScenario, WaitsForAllocationWithoutHoldingWorkers) {
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_.send(state_request(kSecondUser, id)).status, 200);
   EXPECT_LT(SteadyClock::now() - start, 2500ms);
-  EXPECT_EQ(completed, 0);
+  EXPECT_EQ(pending.completed(), 0);
 
-  threads.clear();
-  EXPECT_EQ(count(outcomes),
-            Counts({{"201", static_cast<int>(kPendingCreations)}}));
+  EXPECT_EQ(count_outcomes(pending.wait()),
+            OutcomeCounts({{"201", static_cast<int>(kPendingCreations)}}));
 }
 
 TEST_F(RoomScenario, WaitsByDefaultWhenJoining) {
@@ -376,29 +394,32 @@ TEST_F(RoomScenario, WaitsInLockEvenWhenFull) {
   ASSERT_EQ(put_join_latency(100, 100), 200);
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   const auto start = SteadyClock::now();
-  EXPECT_EQ(count(send_concurrently({join_request(kSecondUser, id),
-                                     join_request(kThirdUser, id),
-                                     join_request(kRoomUsers.first + 3, id)})),
-            Counts({{"200", 1}, {"409 room_full", 2}}));
+  EXPECT_EQ(count_outcomes(send_together(
+                {join_request(kSecondUser, id), join_request(kThirdUser, id),
+                 join_request(kRoomUsers.first + 3, id)})),
+            OutcomeCounts({{"200", 1}, {"409 room_full", 2}}));
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
 TEST_F(RoomScenario, KeepsCapacityWhenFiftyJoinConcurrently) {
   ASSERT_EQ(put_join_latency(1, 2), 200);
-  const std::string id = create(kUser, 8);
-  ASSERT_FALSE(id.empty());
-  std::vector<std::int64_t> users(50);
-  std::iota(users.begin(), users.end(), kConcurrentUsers.first);
-  std::vector<HttpRequest> requests;
-  requests.reserve(users.size());
-  for (const std::int64_t user : users) {
-    requests.push_back(join_request(user, id));
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"rooms"}));
+    const std::string id = create(kUser, 8);
+    ASSERT_FALSE(id.empty());
+    std::vector<HttpRequest> requests;
+    requests.reserve(50);
+    for (std::int64_t i = 0; i < 50; ++i) {
+      requests.push_back(join_request(kConcurrentUsers.first + i, id));
+    }
+    EXPECT_EQ(count_outcomes(send_together(requests)),
+              OutcomeCounts({{"200", 7}, {"409 room_full", 43}}));
+    EXPECT_EQ(member_count(id), 8);
+    EXPECT_EQ(member_rows(id), 8);
+    const nlohmann::json state = load_.send(state_request(kUser, id)).json();
+    EXPECT_EQ(state.at("members").size(), 8U);
   }
-  EXPECT_EQ(count(send_concurrently(requests)),
-            Counts({{"200", 7}, {"409 room_full", 43}}));
-  EXPECT_EQ(member_count(id), 8);
-  EXPECT_EQ(member_rows(id), 8);
-  EXPECT_EQ(load_.send(state_request(kUser, id)).json()["members"].size(), 8U);
 }
 
 TEST_F(RoomScenario, FailsDatabaseOnlyAfterValidRequests) {

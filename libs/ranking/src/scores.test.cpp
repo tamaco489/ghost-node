@@ -310,14 +310,22 @@ TEST(ScoreHandler, ChecksTokenThenIdThenBodyThenEvent) {
   }
   for (const std::string body :
        {"", "[]", "{}", R"({"score":-1})", R"({"score":1000000000})",
-        R"({"score":1.5})", R"({"score":"1"})", R"({"score":null})",
-        R"({"score":1,"extra":1})"}) {
+        R"({"score":1.5})", R"({"score":"1"})", R"({"score":null})"}) {
     SCOPED_TRACE(body);
     const auto invalid = run_score_handler({}, "1", body);
     EXPECT_EQ(invalid.response.status, 400);
     EXPECT_EQ(error_code(invalid.response), "invalid_parameter");
     EXPECT_EQ(invalid.calls, Calls({"clock", "authenticate"}));
   }
+}
+
+TEST(ScoreHandler, IgnoresUnknownFields) {
+  const auto expected = run_score_handler({}, "1", R"({"score":42})");
+  const auto actual = run_score_handler({}, "1", R"({"score":42,"extra":1})");
+  EXPECT_EQ(expected.response.status, 200);
+  EXPECT_EQ(actual.response.status, expected.response.status);
+  EXPECT_EQ(actual.response.body, expected.response.body);
+  EXPECT_EQ(actual.calls, expected.calls);
 }
 
 TEST(ScoreHandler, AcceptsBoundaryScores) {
