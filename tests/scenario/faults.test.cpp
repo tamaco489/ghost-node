@@ -1,8 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <atomic>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <nlohmann/json.hpp>
@@ -10,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -189,20 +188,7 @@ TEST_F(Faults, DoesNotHoldWorkersWhileWaiting) {
   // 引いた数を、残りの回数で調べる
   change_database({{"latency_ms", {{"min", 5000}, {"max", 5000}}},
                    {"fail_next", kPending}});
-  std::vector<int> statuses(kPending);
-  std::atomic<int> completed = 0;
-  std::vector<std::jthread> threads;
-  threads.reserve(statuses.size());
-  for (int& status : statuses) {
-    threads.emplace_back([&status, &completed] {
-      try {
-        status = load_client().send(profile_request()).status;
-      } catch (const TransportError&) {
-        status = -1;
-      }
-      ++completed;
-    });
-  }
+  ConcurrentRequests pending(std::vector(kPending, profile_request()));
   // すべてが引き終え、遅延を待ち始めるまで待つ
   EXPECT_TRUE(wait_until([this] { return remaining() == 0; }));
 
@@ -214,10 +200,10 @@ TEST_F(Faults, DoesNotHoldWorkersWhileWaiting) {
             200);
   // ワーカーと接続が空いていれば、DB を使う処理も進む
   EXPECT_EQ(load_.send(profile_request()).status, 200);
-  EXPECT_EQ(completed, 0);
+  EXPECT_EQ(pending.completed(), 0);
 
-  threads.clear();
-  EXPECT_EQ(statuses, std::vector<int>(kPending, 500));
+  EXPECT_EQ(count_outcomes(pending.wait()),
+            OutcomeCounts({{"500 internal_error", kPending}}));
 }
 
 TEST_F(Faults, FailsReservationBeforeLock) {

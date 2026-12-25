@@ -56,11 +56,11 @@ On macOS, heavy commands such as builds, tests, and data loading run one at a ti
 
 ## Documentation
 
-| Document                                 | Contents                                                 |
-| ---------------------------------------- | -------------------------------------------------------- |
-| [Running the server](./usage/running.md) | Startup details, environment variables, loading the data |
-| [Load API](./api/load.md)                | Load endpoints and example requests                      |
-| [Administration API](./api/admin.md)     | Administration endpoints, settings, example requests     |
+| Document                                 | Contents                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------ |
+| [Running the server](./usage/running.md) | Startup details, environment variables, loading the data, checking connections |
+| [Load API](./api/load.md)                | Load endpoints and example requests                                            |
+| [Administration API](./api/admin.md)     | Administration endpoints, settings, example requests                           |
 
 ## Asking Claude
 

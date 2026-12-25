@@ -3,7 +3,9 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace ghost::scenario {
 
@@ -30,6 +32,11 @@ class ScenarioTest : public ::testing::Test {
   // 継いだクラスで書き換えるときは、始めに、ASSERT_NO_FATAL_FAILURE で囲んで
   // 呼ぶ
   void SetUp() override;
+
+  // 共有の状態のうち、targets に書いたものだけを初期化する。1 つのテストの中で
+  // 繰り返すときに、回の始めに ASSERT_NO_FATAL_FAILURE で囲んで呼ぶ。
+  // ユーザーごとの状態は戻らないので、続けて設定し直す
+  static void reset_state(const std::vector<std::string>& targets);
 };
 
 }  // namespace ghost::scenario

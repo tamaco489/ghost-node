@@ -1,12 +1,9 @@
 #include <gtest/gtest.h>
 
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <functional>
-#include <latch>
 #include <nlohmann/json.hpp>
 #include <numeric>
 #include <string>
@@ -14,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -51,68 +49,22 @@ HttpRequest attack_request(std::int64_t user_id, std::int64_t damage,
                     nlohmann::json({{"damage", damage}}).dump());
 }
 
-// 1 件の攻撃の結果。
-struct Outcome {
-  int status = 0;
-  std::string body;
-  std::string failure;
-
-  [[nodiscard]] nlohmann::json json() const {
-    return nlohmann::json::parse(body);
-  }
-};
-
-// users のそれぞれが、別の接続で、レイド 1 に同時に damage のダメージを与える。
-class ConcurrentAttacks {
- public:
-  ConcurrentAttacks(const std::vector<std::int64_t>& users, std::int64_t damage)
-      : outcomes_(users.size()),
-        ready_(static_cast<std::ptrdiff_t>(users.size())) {
-    threads_.reserve(users.size());
-    try {
-      for (std::size_t i = 0; i < users.size(); ++i) {
-        threads_.emplace_back([this, i, damage, user_id = users[i]] {
-          ready_.arrive_and_wait();
-          try {
-            const HttpResponse response =
-                load_client().send(attack_request(user_id, damage));
-            outcomes_[i].status = response.status;
-            outcomes_[i].body = response.body;
-          } catch (const std::exception& error) {
-            outcomes_[i].failure = error.what();
-          }
-          ++completed_;
-        });
-      }
-    } catch (...) {
-      ready_.count_down(
-          static_cast<std::ptrdiff_t>(users.size() - threads_.size()));
-      throw;
-    }
-  }
-
-  [[nodiscard]] std::size_t completed() const { return completed_; }
-  [[nodiscard]] bool done() const { return completed_ == outcomes_.size(); }
-
-  // すべての応答を待ち、送った順の結果を返す。
-  const std::vector<Outcome>& wait() {
-    threads_.clear();
-    return outcomes_;
-  }
-
- private:
-  std::vector<Outcome> outcomes_;
-  std::latch ready_;
-  std::atomic<std::size_t> completed_ = 0;
-  // スレッドがほかのメンバーを使うので、先に壊れるように最後に置く
-  std::vector<std::jthread> threads_;
-};
-
 // 同時に送るテスト用の人を、先頭から count 人。
 std::vector<std::int64_t> concurrent_users(std::int64_t count) {
   std::vector<std::int64_t> users(static_cast<std::size_t>(count));
   std::iota(users.begin(), users.end(), kConcurrentUsers.first);
   return users;
+}
+
+// users のそれぞれが、レイド 1 に damage のダメージを与えるリクエスト。
+std::vector<HttpRequest> attack_requests(const std::vector<std::int64_t>& users,
+                                         std::int64_t damage) {
+  std::vector<HttpRequest> requests;
+  requests.reserve(users.size());
+  for (const std::int64_t user_id : users) {
+    requests.push_back(attack_request(user_id, damage));
+  }
+  return requests;
 }
 
 bool wait_until(const std::function<bool()>& done) {
@@ -126,6 +78,17 @@ bool wait_until(const std::function<bool()>& done) {
   return true;
 }
 
+// 成功した攻撃の応答にある、与えたダメージの合計。
+std::int64_t damage_dealt(const std::vector<SendResult>& results) {
+  std::int64_t total = 0;
+  for (const SendResult& result : results) {
+    if (result.response.status == 200) {
+      total += result.response.json().at("damage_dealt").get<std::int64_t>();
+    }
+  }
+  return total;
+}
+
 class RaidScenario : public ScenarioTest {
  protected:
   int put_latency(int min_ms, int max_ms) {
@@ -134,6 +97,12 @@ class RaidScenario : public ScenarioTest {
                                {"min_ms", min_ms},
                                {"max_ms", max_ms}})
                    .dump())
+        .status;
+  }
+
+  int put_clock(const std::string& now) {
+    return put(admin_, "/admin/clock",
+               nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
         .status;
   }
 
@@ -190,6 +159,7 @@ TEST_F(RaidScenario, RejectsInvalidStateRequest) {
 TEST_F(RaidScenario, AttacksAndRecordsDamage) {
   ASSERT_EQ(put_hp(1000, 1000).status, 200);
   ASSERT_EQ(put_hp(2000, 2000, "2").status, 200);
+  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
   HttpClient client = load_client();
   const HttpResponse attacked = client.send(attack_request(kUser, 300));
   ASSERT_EQ(attacked.status, 200) << attacked.body;
@@ -199,6 +169,7 @@ TEST_F(RaidScenario, AttacksAndRecordsDamage) {
                                              {"defeated", false}}));
   EXPECT_EQ(database_.integer("SELECT count(*) FROM raid_attacks WHERE "
                               "raid_id = 1 AND damage_dealt = 300 AND "
+                              "attacked_at = '2030-01-02T03:04:05.678Z' AND "
                               "user_id = " +
                               std::to_string(kUser)),
             1);
@@ -212,6 +183,7 @@ TEST_F(RaidScenario, AttacksAndRecordsDamage) {
 
 TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
   ASSERT_EQ(put_hp(1000, 150).status, 200);
+  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
   HttpClient client = load_client();
   const HttpResponse last = client.send(attack_request(kUser, 100'000));
   ASSERT_EQ(last.status, 200) << last.body;
@@ -223,7 +195,7 @@ TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
       client.send(authorized("GET", "/v1/raids/1", kUser)).json();
   EXPECT_EQ(state.at("status"), "defeated");
   EXPECT_EQ(state.at("defeated_by_user_id"), kUser);
-  EXPECT_TRUE(state.at("defeated_at").is_string());
+  EXPECT_EQ(state.at("defeated_at"), "2030-01-02T03:04:05.678Z");
 
   EXPECT_TRUE(
       is_error(client.send(attack_request(kUser, 1)), 409, "raid_defeated"));
@@ -262,10 +234,11 @@ TEST_F(RaidScenario, RejectsInvalidAdminRequest) {
 TEST_F(RaidScenario, SetsHpThroughAdmin) {
   ASSERT_EQ(put_hp(1000, 1000).status, 200);
   ASSERT_EQ(load_client().send(attack_request(kUser, 1000)).status, 200);
+  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
   const HttpResponse zero = put_hp(2000, 0);
   ASSERT_EQ(zero.status, 200) << zero.body;
   EXPECT_EQ(zero.json().at("status"), "defeated");
-  EXPECT_TRUE(zero.json().at("defeated_at").is_string());
+  EXPECT_EQ(zero.json().at("defeated_at"), "2030-01-02T03:04:05.678Z");
   EXPECT_TRUE(zero.json().at("defeated_by_user_id").is_null());
   EXPECT_EQ(total_damage(), 0);
 
@@ -319,10 +292,9 @@ TEST_F(RaidScenario, WaitsInLockWhenDefeated) {
   ASSERT_EQ(put_hp(10, 0).status, 200);
   ASSERT_EQ(put_latency(100, 100), 200);
   const auto start = SteadyClock::now();
-  ConcurrentAttacks attacks(concurrent_users(3), 1);
-  for (const Outcome& outcome : attacks.wait()) {
-    EXPECT_EQ(outcome.status, 409) << outcome.failure;
-  }
+  EXPECT_EQ(
+      count_outcomes(send_together(attack_requests(concurrent_users(3), 1))),
+      OutcomeCounts({{"409 raid_defeated", 3}}));
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
@@ -330,67 +302,70 @@ TEST_F(RaidScenario, WaitsInLockWhenDefeated) {
 TEST_F(RaidScenario, SumsDamageToHpLostWhenAttackedConcurrently) {
   ASSERT_EQ(put_latency(1, 2), 200);
   constexpr std::int64_t kHp = 1'000'000;
-  ASSERT_EQ(put_hp(kHp, kHp).status, 200);
-  std::int64_t dealt = 0;
-  ConcurrentAttacks attacks(concurrent_users(500), 100);
-  for (const Outcome& outcome : attacks.wait()) {
-    ASSERT_EQ(outcome.status, 200) << outcome.failure << outcome.body;
-    dealt += outcome.json().at("damage_dealt").get<std::int64_t>();
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
+    ASSERT_EQ(put_hp(kHp, kHp).status, 200);
+    const auto results =
+        send_together(attack_requests(concurrent_users(500), 100));
+    ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", 500}}));
+    const std::int64_t dealt = damage_dealt(results);
+    EXPECT_EQ(dealt, 500 * 100);
+    EXPECT_EQ(kHp - current_hp(), dealt);
+    EXPECT_EQ(total_damage(), dealt);
   }
-  EXPECT_EQ(dealt, 500 * 100);
-  EXPECT_EQ(kHp - current_hp(), dealt);
-  EXPECT_EQ(total_damage(), dealt);
 }
 
 TEST_F(RaidScenario, DefeatsExactlyOnceWhenHpRunsOut) {
   ASSERT_EQ(put_latency(1, 2), 200);
   // 500 人が 100 ずつ与えると、200 人目で 0 になり、残りの 300 人は断られる
   constexpr std::int64_t kHp = 20'000;
-  ASSERT_EQ(put_hp(kHp, kHp).status, 200);
-  ConcurrentAttacks attacks(concurrent_users(500), 100);
-  const auto& outcomes = attacks.wait();
-  int accepted = 0;
-  int rejected = 0;
-  int defeated = 0;
-  std::int64_t dealt = 0;
-  for (const Outcome& outcome : outcomes) {
-    SCOPED_TRACE(outcome.failure + outcome.body);
-    if (outcome.status == 200) {
-      ++accepted;
-      dealt += outcome.json().at("damage_dealt").get<std::int64_t>();
-      if (outcome.json().at("defeated").get<bool>()) {
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
+    ASSERT_EQ(put_hp(kHp, kHp).status, 200);
+    const auto results =
+        send_together(attack_requests(concurrent_users(500), 100));
+    EXPECT_EQ(count_outcomes(results),
+              OutcomeCounts({{"200", 200}, {"409 raid_defeated", 300}}));
+    int defeated = 0;
+    for (const SendResult& result : results) {
+      if (result.response.status == 200 &&
+          result.response.json().at("defeated").get<bool>()) {
         ++defeated;
       }
-    } else if (outcome.status == 409) {
-      ++rejected;
-      EXPECT_EQ(outcome.json().at("error").at("code"), "raid_defeated");
     }
+    EXPECT_EQ(defeated, 1);
+    EXPECT_EQ(damage_dealt(results), kHp);
+    EXPECT_EQ(current_hp(), 0);
+    EXPECT_EQ(total_damage(), kHp);
   }
-  EXPECT_EQ(accepted + rejected, 500);
-  EXPECT_EQ(accepted, 200);
-  EXPECT_EQ(defeated, 1);
-  EXPECT_EQ(dealt, kHp);
-  EXPECT_EQ(current_hp(), 0);
-  EXPECT_EQ(total_damage(), kHp);
 }
 
 TEST_F(RaidScenario, KeepsDamageEqualWhenHpSetDuringAttacks) {
   ASSERT_EQ(put_latency(1, 2), 200);
   constexpr std::int64_t kHp = 1'000'000;
-  ASSERT_EQ(put_hp(kHp, kHp).status, 200);
-  ConcurrentAttacks attacks(concurrent_users(500), 100);
-  int sets = 0;
-  EXPECT_TRUE(wait_until([&] {
-    if (total_damage() >= 1000 && sets < 5) {
-      EXPECT_EQ(put_hp(kHp, kHp).status, 200);
-      ++sets;
-    }
-    return attacks.done();
-  }));
-  static_cast<void>(attacks.wait());
-  // 最後に設定したあとの攻撃だけが、記録に残る
-  EXPECT_GE(sets, 1);
-  EXPECT_EQ(kHp - current_hp(), total_damage());
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
+    ASSERT_EQ(put_hp(kHp, kHp).status, 200);
+    ConcurrentRequests attacks(attack_requests(concurrent_users(500), 100));
+    int sets = 0;
+    EXPECT_TRUE(wait_until([&] {
+      if (total_damage() >= 1000 && sets < 5) {
+        EXPECT_EQ(put_hp(kHp, kHp).status, 200);
+        ++sets;
+      }
+      return attacks.done();
+    }));
+    const auto& results = attacks.wait();
+    ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", 500}}));
+    EXPECT_EQ(damage_dealt(results), 500 * 100);
+    // 最後に設定したあとの攻撃だけが、記録に残る
+    EXPECT_GE(sets, 1);
+    EXPECT_LT(total_damage(), 500 * 100);
+    EXPECT_EQ(kHp - current_hp(), total_damage());
+  }
 }
 
 }  // namespace
