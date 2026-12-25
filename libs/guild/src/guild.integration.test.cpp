@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -230,6 +231,73 @@ TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
             (std::map<std::string, int>{{"ok:", 30}, {"ok:guild_full", 20}}));
   EXPECT_EQ(member_rows(1), 30);
   EXPECT_EQ(member_count(1), 30);
+}
+
+// 加入が確定していく間に詳細を読んでも、人数とメンバーの数がずれないか
+TEST_F(GuildDatabaseTest, ReadsConsistentSnapshotWhileJoining) {
+  run("UPDATE guilds SET capacity = 100 WHERE id = 1", {});
+  std::latch ready(kJoiners + 1);
+  std::atomic<std::int64_t> remaining{kJoiners};
+  std::atomic<std::int64_t> reads{0};
+  std::atomic<std::int64_t> mismatches{0};
+  std::atomic<std::int64_t> failures{0};
+  {
+    std::vector<std::jthread> threads;
+    threads.reserve(static_cast<std::size_t>(kJoiners) + 1);
+    threads.emplace_back([&] {
+      std::unique_ptr<db::Connection> connection;
+      try {
+        connection = connect();
+      } catch (const std::exception&) {
+        ++failures;
+      }
+      // 失敗しても数え、ほかのスレッドが待ち続けないようにする
+      ready.arrive_and_wait();
+      if (connection == nullptr) {
+        return;
+      }
+      try {
+        while (remaining.load() > 0) {
+          const auto transaction = connection->begin();
+          const auto state = read_guild(*transaction, 1);
+          transaction->commit();
+          const auto& guild = std::get<Guild>(state);
+          ++reads;
+          if (static_cast<std::size_t>(guild.member_count) !=
+              guild.members.size()) {
+            ++mismatches;
+          }
+        }
+      } catch (const std::exception&) {
+        ++failures;
+      }
+    });
+    for (std::int64_t i = 0; i < kJoiners; ++i) {
+      threads.emplace_back([&, i] {
+        std::unique_ptr<db::Connection> connection;
+        try {
+          connection = connect();
+        } catch (const std::exception&) {
+          ++failures;
+        }
+        ready.arrive_and_wait();
+        try {
+          if (connection != nullptr &&
+              code_of(join_guild(*connection, 1, i + 1)) != "") {
+            ++failures;
+          }
+        } catch (const std::exception&) {
+          ++failures;
+        }
+        --remaining;
+      });
+    }
+  }
+  EXPECT_EQ(failures.load(), 0);
+  EXPECT_GT(reads.load(), 0);
+  EXPECT_EQ(mismatches.load(), 0);
+  EXPECT_EQ(member_rows(1), kJoiners);
+  EXPECT_EQ(member_count(1), kJoiners);
 }
 
 // 1 人が 2 つのギルドに同時に加入しても、成功は 1 つだけか
