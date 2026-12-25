@@ -43,6 +43,10 @@ class JsonBody {
   // - kMaxJsonDepth か kMaxJsonValues を超える
   explicit JsonBody(std::string_view text);
 
+  // 項目が本文にあるか。null でも true を返す。読んだことにはしないので、
+  // 知らない項目にしないためには、ほかの関数でも読む。
+  [[nodiscard]] bool contains(std::string_view name) const;
+
   // 整数の項目。JSON の整数だけを受け、`1.0`、`1e3`、`"1"` は誤りにする。
   // なければ誤りにする。誤りのときは min を返す。
   [[nodiscard]] std::int64_t required_integer(std::string_view name,
@@ -68,6 +72,7 @@ class JsonBody {
       std::string_view name);
 
   // null も書ける文字列の項目。ないか null なら、nullopt を返す。
+  // この 2 つを分けるときは、contains() も使う。
   [[nodiscard]] std::optional<std::string> optional_nullable_string(
       std::string_view name);
 

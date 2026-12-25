@@ -1,15 +1,20 @@
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
 #include "ghost/db/connection.hpp"
 #include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
+#include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/master/quests.hpp"
+#include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
 
 namespace ghost::master {
@@ -43,7 +48,8 @@ class MasterListsDatabaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
     run(*connection_,
-        "TRUNCATE master_meta, items, quests, quest_drops, events");
+        "TRUNCATE master_meta, items, quests, quest_drops, events, recipes, "
+        "recipe_materials, login_bonus_rewards");
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -109,6 +115,29 @@ TEST_F(MasterListsDatabaseTest, ReadsQuestsWithDrops) {
                                {"drops", nlohmann::json::array()}}}}}));
 }
 
+TEST_F(MasterListsDatabaseTest, ReadsRecipesOnce) {
+  run(*connection_,
+      "INSERT INTO recipes (id, output_item_id, coins_cost, success_rate) "
+      "VALUES (9000000000, 1002, 5000000000, 7000)");
+  run(*connection_,
+      "INSERT INTO recipe_materials (recipe_id, item_id, quantity) VALUES "
+      "(9000000000, 3031, 2), (9000000000, 3001, 10)");
+  const Recipes recipes(*connection_);
+  // 読んだあとの変更は、見えない
+  run(*connection_, "TRUNCATE recipes, recipe_materials");
+
+  const Recipe* recipe = recipes.find(9'000'000'000);
+  ASSERT_NE(recipe, nullptr);
+  EXPECT_EQ(recipe->output_item_id, 1002);
+  EXPECT_EQ(recipe->coins_cost, 5'000'000'000);
+  EXPECT_EQ(recipe->success_rate_basis_points, 7000);
+  ASSERT_EQ(recipe->materials.size(), 2U);
+  EXPECT_EQ(recipe->materials[0].item_id, 3001);
+  EXPECT_EQ(recipe->materials[0].quantity, 10);
+  EXPECT_EQ(recipe->materials[1].item_id, 3031);
+  EXPECT_EQ(recipes.find(1), nullptr);
+}
+
 TEST_F(MasterListsDatabaseTest, ReadsEventsOnce) {
   run(*connection_,
       "INSERT INTO events (id, name, type, starts_at, ends_at) VALUES "
@@ -130,6 +159,27 @@ TEST_F(MasterListsDatabaseTest, ReadsEventsOnce) {
   EXPECT_EQ(sim::to_utc_text(raid.ends_at), "2026-02-01T00:00:00.123Z");
 }
 
+TEST_F(MasterListsDatabaseTest, ReadsLoginBonusRewardsInOrderOfDay) {
+  run(*connection_,
+      "INSERT INTO login_bonus_rewards (day, reward_type, item_id, quantity) "
+      "VALUES (7, 'free_gems', NULL, 70), (2, 'item', 9000000000, 20), "
+      "(3, 'coins', NULL, 30), (4, 'coins', NULL, 40), "
+      "(5, 'coins', NULL, 50), (6, 'coins', NULL, 60), "
+      "(1, 'coins', NULL, 10)");
+  const LoginBonusRewards master(*connection_);
+  const auto& rewards = master.rewards();
+  ASSERT_EQ(rewards.size(), kLoginBonusCycleDays);
+  for (std::size_t i = 0; i < rewards.size(); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(rewards.at(i).quantity, static_cast<std::int32_t>(i + 1) * 10);
+  }
+  EXPECT_EQ(rewards.at(0).type, "coins");
+  EXPECT_EQ(rewards.at(0).item_id, std::nullopt);
+  EXPECT_EQ(rewards.at(1).type, "item");
+  EXPECT_EQ(rewards.at(1).item_id, 9'000'000'000);
+  EXPECT_EQ(rewards.at(6).type, "free_gems");
+}
+
 TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
   const auto failure = [this](auto load) -> std::string {
     try {
@@ -142,7 +192,9 @@ TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
   for (const std::string& text :
        {failure([](db::Connection& c) { const Version v(c); }),
         failure([](db::Connection& c) { const Quests q(c); }),
-        failure([](db::Connection& c) { const Events e(c); })}) {
+        failure([](db::Connection& c) { const Recipes r(c); }),
+        failure([](db::Connection& c) { const Events e(c); }),
+        failure([](db::Connection& c) { const LoginBonusRewards r(c); })}) {
     SCOPED_TRACE(text);
     EXPECT_NE(text.find("just db-load all"), std::string::npos);
   }

@@ -26,6 +26,7 @@ ghost_add_scenario_test(
   inventory.test.cpp
   item_use.test.cpp
   limited_item.test.cpp
+  login_bonus.test.cpp
   master_item.test.cpp
   master_lists.test.cpp
   metrics.test.cpp
@@ -37,6 +38,7 @@ ghost_add_scenario_test(
   receipts.test.cpp
   reservation.test.cpp
   rooms.test.cpp
+  synthesis.test.cpp
   token_refresh.test.cpp
   users_me.test.cpp
   wallet_stamina.test.cpp
