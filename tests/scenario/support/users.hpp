@@ -30,11 +30,13 @@ inline constexpr UserRange kUsersMeUsers{.first = 121, .last = 140};
 inline constexpr UserRange kAdminTokensUsers{.first = 141, .last = 160};
 inline constexpr UserRange kWalletStaminaUsers{.first = 161, .last = 180};
 inline constexpr UserRange kFaultsUsers{.first = 201, .last = 220};
+inline constexpr UserRange kLimitedItemUsers{.first = 241, .last = 260};
 inline constexpr UserRange kGuildUsers{.first = 281, .last = 300};
 
 inline constexpr std::array kUserRanges{
-    kTokenRefreshUsers, kAdminStateUsers,    kReservationUsers, kUsersMeUsers,
-    kAdminTokensUsers,  kWalletStaminaUsers, kFaultsUsers,      kGuildUsers};
+    kTokenRefreshUsers, kAdminStateUsers,  kReservationUsers,
+    kUsersMeUsers,      kAdminTokensUsers, kWalletStaminaUsers,
+    kFaultsUsers,       kLimitedItemUsers, kGuildUsers};
 
 // 同時に送るテストで使う 500 人。どのファイルのテストも同じ人を使うので、
 // 始める前に、使う状態を戻す。

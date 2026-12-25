@@ -26,6 +26,7 @@
 #include "ghost/history/history_list.hpp"
 #include "ghost/inventory/inventory_list.hpp"
 #include "ghost/limited_item/reservation.hpp"
+#include "ghost/limited_item/status.hpp"
 #include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
@@ -154,6 +155,8 @@ int main() {
              ghost::user::stamina_handler(clock));
     load.add("POST", "/v1/auth/token/refresh",
              ghost::auth::token_refresh_handler(clock));
+    load.add("GET", "/v1/limited-items/{limited_item_id}",
+             ghost::limited_item::status_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
     load.add("GET", "/v1/guilds/{guild_id}",
