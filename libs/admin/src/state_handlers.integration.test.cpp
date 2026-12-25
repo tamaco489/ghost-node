@@ -50,7 +50,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run("TRUNCATE users, wallets, staminas, inventories, limited_items, "
         "limited_item_stocks, limited_item_reservations, friend_requests, "
-        "receipts, idempotency_keys, presents",
+        "receipts, idempotency_keys, presents, login_bonuses",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
@@ -62,6 +62,9 @@ class StateHandlersDatabaseTest : public ::testing::Test {
     run("INSERT INTO staminas (user_id, current, updated_at) "
         "VALUES (1, 7, $1), (2, 8, $1)",
         {kStart});
+    run("INSERT INTO login_bonuses (user_id, last_date, consecutive_days) "
+        "VALUES (1, NULL, 0), (2, '2026-01-01', 2)",
+        {});
     run("INSERT INTO limited_items (id, item_id, price_paid_gems, "
         "stock_total, sale_starts_at, sale_ends_at) "
         "VALUES (1, 1001, 100, 10, $1, $2)",
@@ -170,7 +173,9 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
       {"wallet", {{"paid_gems", 1}, {"free_gems", 2}, {"coins", 3}}},
       {"stamina", {{"current", 7}, {"updated_at", "2026-01-01T00:00:00.000Z"}}},
       {"inventory", nlohmann::json::array()},
-      {"presents", nlohmann::json::array()}};
+      {"presents", nlohmann::json::array()},
+      {"last_login_bonus_date", nullptr},
+      {"login_bonus_consecutive_days", 0}};
   const auto other = json_of(put_user("2", "{}"));
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
 
@@ -299,6 +304,68 @@ TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
                 .get<std::int64_t>(),
             0);
   EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, ChangesLoginBonusOfOnlyThatUser) {
+  auto expected = json_of(put_user("1", "{}"));
+  const auto other = json_of(put_user("2", "{}"));
+  EXPECT_EQ(other["last_login_bonus_date"], "2026-01-01");
+  EXPECT_EQ(other["login_bonus_consecutive_days"], 2);
+
+  struct Case {
+    std::string body;
+    nlohmann::json date;
+    std::int32_t days;
+  };
+  // 前の行で変えた状態から、順に変える
+  const std::vector<Case> cases{
+      {R"({"login_bonus_consecutive_days":3})", nullptr, 3},
+      {R"({"last_login_bonus_date":"2028-02-29"})", "2028-02-29", 1},
+      {R"({"login_bonus_consecutive_days":1000000000})", "2028-02-29",
+       1'000'000'000},
+      {"{}", "2028-02-29", 1'000'000'000},
+      {R"({"last_login_bonus_date":"1970-01-01"})", "1970-01-01", 1},
+      {R"({"last_login_bonus_date":"8999-12-31",)"
+       R"("login_bonus_consecutive_days":8})",
+       "8999-12-31", 8},
+      {R"({"last_login_bonus_date":null})", nullptr, 0},
+      {R"({"last_login_bonus_date":null,"login_bonus_consecutive_days":5})",
+       nullptr, 5}};
+  for (const Case& change : cases) {
+    SCOPED_TRACE(change.body);
+    expected["last_login_bonus_date"] = change.date;
+    expected["login_bonus_consecutive_days"] = change.days;
+    EXPECT_EQ(json_of(put_user("1", change.body)), expected);
+  }
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, RejectsLoginBonusDateWithoutDays) {
+  const std::string both =
+      R"({"wallet":{"coins":9},"last_login_bonus_date":"2026-01-02",)"
+      R"("login_bonus_consecutive_days":0})";
+  const auto before = json_of(put_user("1", "{}"));
+  expect_error(put_user("1", both), 400, "invalid_parameter");
+  EXPECT_EQ(json_of(put_user("1", "{}")), before);
+  // ユーザーがいないことを、先に返す
+  expect_error(put_user("3", both), 404, "user_not_found");
+
+  // マスターにないアイテムより先に返す
+  const auto with_unknown_item = [](int days) {
+    return R"({"presents":[{"reward":)"
+           R"({"type":"item","item_id":9999,"quantity":1}}],)"
+           R"("last_login_bonus_date":"2026-01-02",)"
+           R"("login_bonus_consecutive_days":)" +
+           std::to_string(days) + "}";
+  };
+  expect_error(put_user("1", with_unknown_item(0)), 400, "invalid_parameter");
+  expect_error(put_user("1", with_unknown_item(1)), 422, "unknown_reference");
+
+  // 書かなかった日付は、今の値で確かめる
+  const auto other = json_of(put_user("2", "{}"));
+  expect_error(put_user("2", R"({"wallet":{"coins":9},)"
+                             R"("login_bonus_consecutive_days":0})"),
+               400, "invalid_parameter");
 }
 
 TEST_F(StateHandlersDatabaseTest, MissingRowChangesNothing) {
