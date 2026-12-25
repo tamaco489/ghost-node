@@ -32,7 +32,7 @@ inline constexpr UserRange kAdminTokensUsers{.first = 141, .last = 160};
 inline constexpr UserRange kRaidUsers{.first = 261, .last = 280};
 
 inline constexpr std::array kUserRanges{kTokenRefreshUsers, kAdminStateUsers,
-                                        kReservationUsers, kUsersMeUsers,
+                                        kReservationUsers,  kUsersMeUsers,
                                         kAdminTokensUsers,  kRaidUsers};
 
 // 同時に送るテストで使う 500 人。どのファイルのテストも同じ人を使うので、

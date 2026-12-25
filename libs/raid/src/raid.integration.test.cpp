@@ -1,3 +1,5 @@
+#include "ghost/raid/raid.hpp"
+
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -11,14 +13,14 @@
 #include <vector>
 
 #include "ghost/db/connection.hpp"
-#include "ghost/raid/raid.hpp"
 
 namespace ghost::raid {
 namespace {
 
 using namespace std::chrono_literals;
 
-constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 1} + 1ms;
+constexpr sim::Clock::TimePoint kNow =
+    std::chrono::sys_days{2026y / 1 / 1} + 1ms;
 constexpr sim::Clock::TimePoint kLater = kNow + 1h;
 
 class AdjustedClock final : public sim::Clock {
@@ -116,8 +118,7 @@ TEST_F(RaidDatabaseTest, DefeatsOnceAndRejectsFurtherAttacks) {
   EXPECT_EQ(std::get<http::Error>(rejected).code, "raid_defeated");
   EXPECT_EQ(integer("SELECT count(*) FROM raid_attacks"), 2);
   EXPECT_EQ(integer("SELECT sum(damage_dealt) FROM raid_attacks"), 1000);
-  EXPECT_EQ(std::get<http::Error>(attack_raid(3, 9, 1)).code,
-            "raid_not_found");
+  EXPECT_EQ(std::get<http::Error>(attack_raid(3, 9, 1)).code, "raid_not_found");
 }
 
 TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
@@ -144,11 +145,11 @@ TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
   EXPECT_FALSE(zero.defeated_by_user_id.has_value());
 
   const auto missing_transaction = connection_->begin();
-  EXPECT_EQ(std::get<http::Error>(
-                change_hp(*missing_transaction, 3,
-                          {.max_hp = 1, .current_hp = 1}, kLater))
-                .code,
-            "raid_not_found");
+  EXPECT_EQ(
+      std::get<http::Error>(change_hp(*missing_transaction, 3,
+                                      {.max_hp = 1, .current_hp = 1}, kLater))
+          .code,
+      "raid_not_found");
 }
 
 TEST_F(RaidDatabaseTest, RestoresInitialValues) {

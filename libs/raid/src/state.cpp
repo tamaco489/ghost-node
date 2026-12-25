@@ -1,5 +1,3 @@
-#include "ghost/raid/raid.hpp"
-
 #include <chrono>
 #include <cstdint>
 #include <nlohmann/json.hpp>
@@ -11,6 +9,7 @@
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/http/id.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/raid/raid.hpp"
 #include "not_found.hpp"
 
 namespace ghost::raid {

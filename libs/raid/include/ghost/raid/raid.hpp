@@ -90,8 +90,8 @@ struct HpChange {
 // すべてのレイドの両方の HP を最大 HP の初期値に戻し、攻撃と討伐の記録を消す。
 void restore_raids(db::Transaction& transaction);
 
-// GET /v1/raids/{raid_id} の処理。トークンのユーザーに、レイドの現在の値を返す。
-// 行はロックしない。
+// GET /v1/raids/{raid_id} の処理。
+// トークンのユーザーに、レイドの現在の値を返す。行はロックしない。
 //
 // clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler status_handler(const sim::Clock& clock);

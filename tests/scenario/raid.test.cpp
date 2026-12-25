@@ -38,10 +38,11 @@ constexpr std::int64_t kInitialMaxHp = 10'000'000;
 
 HttpRequest authorized(std::string method, std::string path,
                        std::int64_t user_id, std::string body = {}) {
-  return {.method = std::move(method),
-          .path = std::move(path),
-          .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}},
-          .body = std::move(body)};
+  return {
+      .method = std::move(method),
+      .path = std::move(path),
+      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}},
+      .body = std::move(body)};
 }
 
 HttpRequest attack_request(std::int64_t user_id, std::int64_t damage,
@@ -64,8 +65,7 @@ struct Outcome {
 // users のそれぞれが、別の接続で、レイド 1 に同時に damage のダメージを与える。
 class ConcurrentAttacks {
  public:
-  ConcurrentAttacks(const std::vector<std::int64_t>& users,
-                    std::int64_t damage)
+  ConcurrentAttacks(const std::vector<std::int64_t>& users, std::int64_t damage)
       : outcomes_(users.size()),
         ready_(static_cast<std::ptrdiff_t>(users.size())) {
     threads_.reserve(users.size());
@@ -163,13 +163,14 @@ TEST_F(RaidScenario, ReturnsStateAfterReset) {
       client.send(authorized("GET", "/v1/raids/1", kUser));
   ASSERT_EQ(response.status, 200) << response.body;
   EXPECT_EQ(response.header("content-type"), "application/json");
-  EXPECT_EQ(response.json(), nlohmann::json({{"id", 1},
-                                             {"name", "氷の巨竜"},
-                                             {"max_hp", kInitialMaxHp},
-                                             {"current_hp", kInitialMaxHp},
-                                             {"status", "active"},
-                                             {"defeated_at", nullptr},
-                                             {"defeated_by_user_id", nullptr}}));
+  EXPECT_EQ(response.json(),
+            nlohmann::json({{"id", 1},
+                            {"name", "氷の巨竜"},
+                            {"max_hp", kInitialMaxHp},
+                            {"current_hp", kInitialMaxHp},
+                            {"status", "active"},
+                            {"defeated_at", nullptr},
+                            {"defeated_by_user_id", nullptr}}));
 }
 
 TEST_F(RaidScenario, RejectsInvalidStateRequest) {
@@ -202,8 +203,9 @@ TEST_F(RaidScenario, AttacksAndRecordsDamage) {
             1);
   EXPECT_EQ(database_.integer("SELECT current_hp FROM raids WHERE id = 2"),
             2000);
-  EXPECT_EQ(client.send(authorized("GET", "/v1/raids/1", kUser)).json().at(
-                "current_hp"),
+  EXPECT_EQ(client.send(authorized("GET", "/v1/raids/1", kUser))
+                .json()
+                .at("current_hp"),
             700);
 }
 
@@ -222,8 +224,8 @@ TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
   EXPECT_EQ(state.at("defeated_by_user_id"), kUser);
   EXPECT_TRUE(state.at("defeated_at").is_string());
 
-  EXPECT_TRUE(is_error(client.send(attack_request(kUser, 1)), 409,
-                       "raid_defeated"));
+  EXPECT_TRUE(
+      is_error(client.send(attack_request(kUser, 1)), 409, "raid_defeated"));
   EXPECT_EQ(total_damage(), 150);
 }
 
@@ -235,8 +237,8 @@ TEST_F(RaidScenario, RejectsInvalidAttack) {
   EXPECT_TRUE(is_error(client.send(attack_request(kUser, 1, "0")), 400,
                        "invalid_parameter"));
   for (const std::string body :
-       {"", "{}", R"({"damage":0})", R"({"damage":100001})", R"({"damage":1.5})",
-        R"({"damage":"1"})"}) {
+       {"", "{}", R"({"damage":0})", R"({"damage":100001})",
+        R"({"damage":1.5})", R"({"damage":"1"})"}) {
     SCOPED_TRACE(body);
     EXPECT_TRUE(is_error(
         client.send(authorized("POST", "/v1/raids/1/attacks", kUser, body)),

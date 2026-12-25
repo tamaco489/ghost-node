@@ -60,8 +60,8 @@ server::Handler change_raid(const sim::Clock& clock) {
           if (const auto* error = std::get_if<http::Error>(&result)) {
             return http::error_response(*error);
           }
-          return http::json_response(200,
-                                     raid::to_json(std::get<raid::Raid>(result)));
+          return http::json_response(
+              200, raid::to_json(std::get<raid::Raid>(result)));
         });
   };
 }

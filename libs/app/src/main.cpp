@@ -143,8 +143,7 @@ int main() {
              ghost::auth::token_refresh_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
-    load.add("GET", "/v1/raids/{raid_id}",
-             ghost::raid::status_handler(clock));
+    load.add("GET", "/v1/raids/{raid_id}", ghost::raid::status_handler(clock));
     load.add("POST", "/v1/raids/{raid_id}/attacks",
              ghost::raid::attack_handler(clock));
     ghost::server::Server::Router admin;
@@ -157,7 +156,8 @@ int main() {
               ghost::admin::latency_handler(injection));
     admin.add("PUT", "/admin/limited-items/{limited_item_id}",
               ghost::admin::change_limited_item);
-    admin.add("PUT", "/admin/raids/{raid_id}", ghost::admin::change_raid(clock));
+    admin.add("PUT", "/admin/raids/{raid_id}",
+              ghost::admin::change_raid(clock));
     admin.add("PUT", "/admin/users/{user_id}", ghost::admin::change_user);
     admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
     admin.add("POST", "/admin/reset",

@@ -1,5 +1,3 @@
-#include "ghost/raid/raid.hpp"
-
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -13,6 +11,7 @@
 #include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/raid/raid.hpp"
 #include "not_found.hpp"
 
 namespace ghost::raid {
@@ -43,10 +42,10 @@ std::variant<AttackResult, http::Error> attack(
 
   const std::int64_t hp = locked.rows.at(0).at(0).get<std::int64_t>();
   if (hp == 0) {
-    return http::Error{.status = 409,
-                       .code = "raid_defeated",
-                       .message = "raid " + std::to_string(id) +
-                                  " has already been defeated"};
+    return http::Error{
+        .status = 409,
+        .code = "raid_defeated",
+        .message = "raid " + std::to_string(id) + " has already been defeated"};
   }
   const std::int64_t dealt = std::min(damage, hp);
   const std::int64_t remaining = hp - dealt;
@@ -88,8 +87,9 @@ server::Handler attack_handler(const sim::Clock& clock) {
           }
           return attack(transaction, *id, caller.user_id, damage, clock,
                         [&exchange] {
-                          // 1 つの行の取り合いを再現するため、トランザクションを
-                          // 開いたまま、ワーカーのスレッドで待つ
+                          // 1 つの行の取り合いを再現するため、
+                          // トランザクションを開いたまま、
+                          // ワーカーのスレッドで待つ
                           std::this_thread::sleep_for(exchange->take_delay());
                         });
         },

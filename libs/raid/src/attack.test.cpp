@@ -74,9 +74,8 @@ class FakeConnection final : public db::Connection {
         events_.emplace_back("insert");
         return {};
       }
-      events_.emplace_back(sql.find("'defeated'") != std::string::npos
-                               ? "defeat"
-                               : "update");
+      events_.emplace_back(
+          sql.find("'defeated'") != std::string::npos ? "defeat" : "update");
       return {};
     }
     void commit() override { events_.emplace_back("commit"); }
@@ -183,9 +182,8 @@ TEST(AttackHandler, RespondsRightAfterCommit) {
                             {"damage_dealt", 300},
                             {"current_hp", 700},
                             {"defeated", false}}));
-  EXPECT_EQ(outcome.events,
-            Events({"clock", "authenticate", "lock", "clock", "insert",
-                    "update", "commit"}));
+  EXPECT_EQ(outcome.events, Events({"clock", "authenticate", "lock", "clock",
+                                    "insert", "update", "commit"}));
 }
 
 TEST(AttackHandler, ChecksTokenThenIdThenBodyThenRaid) {
@@ -215,8 +213,7 @@ TEST(AttackHandler, ChecksTokenThenIdThenBodyThenRaid) {
     SCOPED_TRACE(body);
     EXPECT_EQ(run_handler({}, "1", body).response.status, 200);
   }
-  const auto missing =
-      run_handler({.has_raid = false}, "7", R"({"damage":1})");
+  const auto missing = run_handler({.has_raid = false}, "7", R"({"damage":1})");
   EXPECT_EQ(missing.response.status, 404);
   EXPECT_EQ(nlohmann::json::parse(missing.response.body),
             nlohmann::json({{"error",
@@ -224,9 +221,8 @@ TEST(AttackHandler, ChecksTokenThenIdThenBodyThenRaid) {
                               {"message", "raid 7 was not found"}}}}));
   const auto defeated = run_handler({.current_hp = 0}, "1", R"({"damage":1})");
   EXPECT_EQ(defeated.response.status, 409);
-  EXPECT_EQ(
-      nlohmann::json::parse(defeated.response.body)["error"]["code"],
-      "raid_defeated");
+  EXPECT_EQ(nlohmann::json::parse(defeated.response.body)["error"]["code"],
+            "raid_defeated");
 }
 
 }  // namespace
