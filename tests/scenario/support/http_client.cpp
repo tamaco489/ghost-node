@@ -11,9 +11,6 @@
 namespace ghost::scenario {
 namespace {
 
-// 接続から応答を読み終えるまでの上限
-constexpr long kTimeoutMilliseconds = 10'000;
-
 // ロケールに左右されない
 char to_lower(char c) {
   return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
@@ -107,7 +104,8 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
   curl_easy_reset(handle);
   set_option(handle, CURLOPT_ERRORBUFFER, error.data());
   set_option(handle, CURLOPT_NOSIGNAL, 1L);
-  set_option(handle, CURLOPT_TIMEOUT_MS, kTimeoutMilliseconds);
+  set_option(handle, CURLOPT_TIMEOUT_MS,
+             static_cast<long>(request.timeout.count()));
   // 空の文字列は、環境変数のプロキシも使わない指定になる
   // DOC: https://curl.se/libcurl/c/CURLOPT_PROXY.html
   set_option(handle, CURLOPT_PROXY, "");
