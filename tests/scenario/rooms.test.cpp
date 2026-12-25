@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <latch>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -35,6 +37,12 @@ constexpr auto kAllocatorErrors =
 constexpr std::int64_t kUser = kRoomUsers.first;
 constexpr std::int64_t kSecondUser = kRoomUsers.first + 1;
 constexpr std::int64_t kThirdUser = kRoomUsers.first + 2;
+
+constexpr auto kAcceptedConnections =
+    "ghost_node_http_connections_accepted_total";
+
+// サーバーの共通用のワーカーの数 (16 本) より多い、割り当てを待たせる作成の数
+constexpr std::int64_t kPendingCreations = 16 + 4;
 
 // どのルームの番号とも重ならない番号
 const std::string kMissingRoom = "999999999999";
@@ -100,6 +108,18 @@ Counts count(const std::vector<std::string>& outcomes) {
     ++counts[outcome];
   }
   return counts;
+}
+
+// done が true を返すまで待つ。期限までに返さなければ false を返す。
+bool wait_until(const std::function<bool()>& done) {
+  const auto deadline = SteadyClock::now() + 20s;
+  while (!done()) {
+    if (SteadyClock::now() >= deadline) {
+      return false;
+    }
+    std::this_thread::sleep_for(1ms);
+  }
+  return true;
 }
 
 class RoomScenario : public ScenarioTest {
@@ -283,21 +303,48 @@ TEST_F(RoomScenario, WaitsForAllocationByDefault) {
   EXPECT_GE(SteadyClock::now() - start, 100ms);
 }
 
-// 割り当てをワーカーで待つと、共通用のワーカー (16 本) を超える分は、前の
-// 待ちが終わるまで始まらない
+// 時間ではなく順番で確かめる。ワーカーの数より多くの作成が割り当てを待って
+// いる間に、DB を使うほかの処理が終わるか
 TEST_F(RoomScenario, WaitsForAllocationWithoutHoldingWorkers) {
-  ASSERT_EQ(put_allocator({{"latency_ms", {{"min", 500}, {"max", 500}}}}), 200);
-  constexpr std::int64_t kCreators = 40;
-  std::vector<HttpRequest> requests;
-  requests.reserve(kCreators);
-  for (std::int64_t i = 0; i < kCreators; ++i) {
-    requests.push_back(create_request(kConcurrentUsers.first + i));
+  const std::string id = create(kUser, 4);
+  ASSERT_FALSE(id.empty());
+  ASSERT_EQ(put_allocator({{"latency_ms", {{"min", 5000}, {"max", 5000}}}}),
+            200);
+  const std::int64_t accepted_before =
+      MetricsSnapshot(admin_).value(kAcceptedConnections);
+  std::vector<std::string> outcomes(
+      static_cast<std::size_t>(kPendingCreations));
+  std::atomic<int> completed = 0;
+  std::vector<std::jthread> threads;
+  threads.reserve(outcomes.size());
+  for (std::size_t i = 0; i < outcomes.size(); ++i) {
+    threads.emplace_back([&outcomes, &completed, i] {
+      const std::int64_t user =
+          kConcurrentUsers.first + static_cast<std::int64_t>(i);
+      try {
+        outcomes.at(i) = outcome_of(load_client().send(create_request(user)));
+      } catch (const std::exception& error) {
+        outcomes.at(i) = error.what();
+      }
+      ++completed;
+    });
   }
+  // すべての接続が受け付けられ、割り当ての待ちに入るまで待つ
+  EXPECT_TRUE(wait_until([this, accepted_before] {
+    return MetricsSnapshot(admin_).value(kAcceptedConnections) -
+               accepted_before >=
+           kPendingCreations;
+  }));
+
+  // ワーカーと接続が空いていれば、待ちが終わる前に DB を使う処理も進む
   const auto start = SteadyClock::now();
-  EXPECT_EQ(count(send_concurrently(requests)), Counts({{"201", kCreators}}));
-  const auto elapsed = SteadyClock::now() - start;
-  EXPECT_GE(elapsed, 500ms);
-  EXPECT_LT(elapsed, 1500ms);
+  EXPECT_EQ(load_.send(state_request(kSecondUser, id)).status, 200);
+  EXPECT_LT(SteadyClock::now() - start, 2500ms);
+  EXPECT_EQ(completed, 0);
+
+  threads.clear();
+  EXPECT_EQ(count(outcomes),
+            Counts({{"201", static_cast<int>(kPendingCreations)}}));
 }
 
 TEST_F(RoomScenario, WaitsByDefaultWhenJoining) {

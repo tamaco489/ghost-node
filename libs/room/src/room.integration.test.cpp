@@ -245,13 +245,18 @@ TEST_F(RoomDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
     threads.reserve(static_cast<std::size_t>(kJoiners));
     for (std::int64_t i = 0; i < kJoiners; ++i) {
       threads.emplace_back([&, i] {
+        // 待ちに入ったあとで例外が出たときは、もう一度数えない
+        bool arrived = false;
         try {
           const auto connection = connect();
           ready.arrive_and_wait();
+          arrived = true;
           codes.at(static_cast<std::size_t>(i)) =
               "ok:" + code_of(join_room(*connection, id, i + 1));
         } catch (const std::exception& error) {
-          ready.count_down();
+          if (!arrived) {
+            ready.count_down();
+          }
           codes.at(static_cast<std::size_t>(i)) = error.what();
         }
       });
@@ -280,9 +285,12 @@ TEST_F(RoomDatabaseTest, EntersOnlyOneRoomWhenJoinedAndCreatedConcurrently) {
       threads.reserve(3);
       for (std::size_t i = 0; i < 3; ++i) {
         threads.emplace_back([&, i] {
+          // 待ちに入ったあとで例外が出たときは、もう一度数えない
+          bool arrived = false;
           try {
             const auto connection = connect();
             ready.arrive_and_wait();
+            arrived = true;
             const auto transaction = connection->begin();
             auto result =
                 i == 2 ? create_room(*transaction, user_id, 4, kAddress, clock_)
@@ -290,7 +298,9 @@ TEST_F(RoomDatabaseTest, EntersOnlyOneRoomWhenJoinedAndCreatedConcurrently) {
                               clock_, [] {});
             codes.at(i) = "ok:" + code_of(finish(*transaction, result));
           } catch (const std::exception& error) {
-            ready.count_down();
+            if (!arrived) {
+              ready.count_down();
+            }
             codes.at(i) = error.what();
           }
         });

@@ -257,6 +257,8 @@ std::variant<Room, http::Error> join(
 }
 
 void restore_rooms(db::Transaction& transaction) {
+  // 確定前の作成の行はまだ見えないので消さない。初期化のあとに確定した作成は
+  // 残る
   // DELETE だけでは、行をロックする順番を決められない。番号の順にそろえ、
   // 参加の処理とのデッドロックを防ぐ
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS

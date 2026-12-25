@@ -118,7 +118,7 @@ just down         # 両方を止める (データは残る)
 
 `room_allocator` の障害は、認証と本文の検査を通り、まだルームにいないユーザーの `POST /v1/rooms` に、1 件につき 1 回だけ掛かります。遅延はトランザクションの外で待ち、待つ間は接続もワーカーも使いません。失敗すると、ルームを作らずに 503 (`room_server_unavailable`) を返します。注入した失敗は、メトリクスの `ghost_node_fault_injections_total{target="room_allocator",kind="error"}` で数えます。
 
-`/admin/limited-items` と `/admin/users` は、省いた項目を変えません。`wallet` の中で省いた項目も変えません。`stock_total` は 0〜10^9、`price_paid_gems` と `wallet` の 3 つの項目は 0〜10^15、`stamina` の `current` は 0〜10^9 の整数、日時は時差を付けた 1970〜8999 年の値で、外れると 400 を返します。対象がなければ 404 を返します。販売の開始が終了と同じか後になる変更には 400、在庫が予約数より少なくなる変更には 409 を返します。`/admin/reset` は、限定アイテムを `just db-load` で入れたマスターの値に戻し、予約と購入の記録を消します。ギルドは、メンバーをすべて消し、`member_count` を 0、`shared_coins` を初期値に戻します。`capacity` は戻しません。ルームは、参加者と一緒にすべて消します。ユーザーの状態は戻しません。
+`/admin/limited-items` と `/admin/users` は、省いた項目を変えません。`wallet` の中で省いた項目も変えません。`stock_total` は 0〜10^9、`price_paid_gems` と `wallet` の 3 つの項目は 0〜10^15、`stamina` の `current` は 0〜10^9 の整数、日時は時差を付けた 1970〜8999 年の値で、外れると 400 を返します。対象がなければ 404 を返します。販売の開始が終了と同じか後になる変更には 400、在庫が予約数より少なくなる変更には 409 を返します。`/admin/reset` は、限定アイテムを `just db-load` で入れたマスターの値に戻し、予約と購入の記録を消します。ギルドは、メンバーをすべて消し、`member_count` を 0、`shared_coins` を初期値に戻します。`capacity` は戻しません。ルームは、参加者と一緒にすべて消します。まだ確定していない作成は消さず、初期化のあとに確定したルームは残ります。ユーザーの状態は戻しません。
 
 `stamina` には、`current` と、回復の計算の起点の `updated_at` の両方が要ります。応答の `stamina` は、保存した値です。今までの回復を計算した値は、`GET /v1/users/me/stamina` で見られます。
 
