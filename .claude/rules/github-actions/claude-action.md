@@ -35,6 +35,8 @@ paths:
 
 - `CLAUDE_CODE_OAUTH_TOKEN` は environment `claude` の secret から読む。リポジトリの secret に置くと、`main` 以外の workflow からも読める
 - `GITHUB_TOKEN` に書き込みの権限を付けない。App のトークンをもらうための `id-token: write` と、読み取りだけにする
+  - 例外として、Claude を動かさないジョブ (失敗を Issue に書くジョブなど) には、要る書き込みの権限だけを付けてよい。`GITHUB_TOKEN` の権限はジョブごとに決まるので、Claude を動かすジョブには渡らない
+  - Claude を動かすジョブと同じジョブで書き込まない。Claude の結果は `needs.<ジョブ>.outputs` で受け取り、`env` から使う (式の埋め込みは `common.md`)
 - push するジョブでも、`actions/checkout` に `persist-credentials: false` を付ける。残した認証が App のトークンより優先され、push が拒否される
 - `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"` を付け、先に `bubblewrap` と `socat` を入れる。入れないと、Claude の `Bash` が 1 つも動かない
 
