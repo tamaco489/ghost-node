@@ -50,7 +50,7 @@ std::string sqlstate_of(db::Connection& connection, const std::string& sql) {
   try {
     transaction->execute(sql, {});
   } catch (const db::Error& error) {
-    return error.sqlstate();
+    return std::string(error.sqlstate());
   }
   return "";
 }
