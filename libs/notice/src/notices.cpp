@@ -11,8 +11,8 @@
 #include "ghost/db/error.hpp"
 #include "ghost/http/if_none_match.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/http/sha256.hpp"
 #include "ghost/master/no_data.hpp"
-#include "sha256.hpp"
 
 namespace ghost::notice {
 namespace {
@@ -58,7 +58,7 @@ http::Response make_response(const Notices& notices, sim::Clock::TimePoint now,
   http::Response response =
       http::json_response(200, {{"data", std::move(data)}});
   const std::string etag =
-      "\"" + sha256_hex(response.body).substr(0, kEtagLength) + "\"";
+      "\"" + http::sha256_hex(response.body).substr(0, kEtagLength) + "\"";
   if (if_none_match != nullptr &&
       http::if_none_match_matches(*if_none_match, etag)) {
     response = {.status = 304};

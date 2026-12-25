@@ -50,6 +50,16 @@ struct Exchange {
   // 管理用のポートと、サーバーを使わないテストでは、いつも遅延のない成功を返す。
   [[nodiscard]] sim::CallDecision take_database_fault() const;
 
+  // 外部の呼び出し先 target (room_allocator など) を 1 回呼んだ結果を引く。
+  // 待つのは呼んだ側で、ワーカーと接続を持たずに Wait に渡す。引いた失敗と
+  // タイムアウトは、応答を返すときにサーバーが target ごとに数える。
+  //
+  // 呼べるのは、1 件につき target ごとに 1 回だけ。2 回目は std::logic_error、
+  // 注入の一覧にない target なら std::invalid_argument を投げる。DB は
+  // take_database_fault で引く。
+  // 管理用のポートと、サーバーを使わないテストでは、いつも遅延のない成功を返す。
+  [[nodiscard]] sim::CallDecision take_call(std::string_view target) const;
+
   http::Request request;
   router::PathParameters parameters;
   // 合ったルートのパスの形
