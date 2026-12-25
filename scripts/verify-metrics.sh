@@ -13,9 +13,10 @@
 # 起動のあと、2 分ほどかかる。ほかの重い処理が動いていたら、測らずに 1 で終わる。
 # 測っている間に、負荷用のポートにほかから送ると、その件数もずれとして出る。
 # 時刻、乱数、遅延、障害の設定は、始める前と終わりに初期状態に戻す。DB のデータは変えない。
-# 起動したコンテナは、終わったときと、途中で止めたときに消す。始める前から動いていたものは残す。
+# 起動したコンテナは、終わったときと、途中で止めたときに消す。始める前から動いていたものは残すが、
+# サーバーは、この作業ツリーのイメージで作り直し、設定も初期状態に戻す。前のイメージと設定には戻さない。
 # 生の値、サーバーのログ、まとめ (summary.md) は tmp/logs/verify-metrics/<日時>/ に残す。
-# Mac で動かす。先に just db-load all でデータを入れておく。
+# Mac で動かす。先に just db-load all でデータを入れておく。user-1 がルームにいると、5 が不合格になる。
 # verify.just の verify-metrics から呼ぶ。
 # 使い方: scripts/verify-metrics.sh
 # jq の式の中の $ は、jq が展開する
@@ -444,11 +445,14 @@ verify_faults() {
   expect faults store error 20
   finish_stage
 
-  # user-1 がすでにルームにいると、割り当てを呼ばずに 409 になり、不合格になる
+  # user-1 がすでにルームにいると、割り当てを呼ばずに 409 になる
   admin PUT /admin/faults '{"target":"room_allocator","latency_ms":{"min":0,"max":0},"fail_next":15}' 200
   begin_stage room-allocator
   run_oha oha /v1/rooms 15 1 -m POST -H 'Authorization: Bearer user-1' -d '{}'
   check_received oha 503 15
+  if [ "$(received oha 409)" -gt 0 ]; then
+    fail "user-1 がルームにいるので、room_allocator の障害を確かめられない。サーバーを動かして POST /admin/reset の targets に rooms を渡すか、サーバーを止めて just db-load で入れ直す (どちらも、すべてのルームが消える)"
+  fi
   expect requests POST /v1/rooms 503 15
   expect faults room_allocator error 15
   finish_stage
@@ -638,11 +642,22 @@ write_summary() {
   cat "$dir/halves-table.txt"
 }
 
-# 始める前に動いていなかったサービス $1 を消す。$2: 始める前に動いていたコンテナ
-remove_service() {
-  if [ -z "$2" ]; then
-    docker compose down "$1"
-  fi
+# 片付けの docker を動かす。$1: 出力を足すファイル。続き: docker の引数
+# docker は INT を自分で受けるので、こちらで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+# プロセスのグループを分け、届かせない
+run_detached_docker() {
+  local output="$1"
+  shift
+  set -m
+  docker "$@" >> "$output" 2>&1 < /dev/null &
+  set +m
+  wait "$!"
+}
+
+# 片付けの途中で、画面に 1 行出す。サブシェルで出すのは、出せなかった行が bash に残り、次に書く
+# ファイルに混ざるため
+show() {
+  (echo "$1" 2> /dev/null) >&2
 }
 
 cleanup() {
@@ -651,26 +666,33 @@ cleanup() {
   # 書き込みの失敗でも途中で終わらないようにし、コマンドの出力はファイルに残す
   trap '' INT TERM HUP PIPE
   set +e
+  # 止まる前に出せなかった行が bash に残っていれば、捨てる
+  echo -n > /dev/null
   # oha は SIGTERM では終わらないことがあり、docker run を先に止めようとすると待ち続ける
-  docker rm --force "$tool_name" >> "$log" 2>&1
+  run_detached_docker "$log" rm --force "$tool_name"
   for pid in $(jobs -pr); do
     kill -TERM "$pid" 2>> "$log"
     wait "$pid" 2>> "$log"
   done
   # docker run がコンテナを作る途中だったときのために、もう一度消す
-  docker rm --force "$tool_name" >> "$log" 2>&1
+  run_detached_docker "$log" rm --force "$tool_name"
 
-  docker compose logs --no-color server > "$dir/server.log" 2>&1
+  run_detached_docker "$dir/server.log" compose logs --no-color server
   if [ -n "$server_was_running" ] && [ -n "$admin_address" ]; then
     # admin は失敗すると exit するので、サブシェルで動かす
     if ! (reset_settings) >> "$log" 2>&1; then
       failed=true
-      echo "設定を初期状態に戻せない。just server-up などで、サーバーを起動し直す: $log" >&2
+      show "設定を初期状態に戻せない。just server-up などで、サーバーを起動し直す: $log"
     fi
   fi
-  if ! remove_service server "$server_was_running" >> "$log" 2>&1 || ! remove_service db "$db_was_running" >> "$log" 2>&1; then
+  # 片方を消せなくても、もう片方を消す
+  if [ -z "$server_was_running" ] && ! run_detached_docker "$log" compose down server; then
     failed=true
-    echo "起動したコンテナを消せない。just down で消す: $log" >&2
+    show "起動したサーバーのコンテナを消せない。just server-down で消す: $log"
+  fi
+  if [ -z "$db_was_running" ] && ! run_detached_docker "$log" compose down db; then
+    failed=true
+    show "起動した DB のコンテナを消せない。just db-down で消す: $log"
   fi
   # macOS の bash 3.2 では、変数の誤りで止まると、ここに 0 で来る。最後まで進んだときだけ 0 にする
   if [ "$status" -eq 0 ] && { [ "$failed" = true ] || [ "$passed" = false ]; }; then

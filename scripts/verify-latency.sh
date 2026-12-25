@@ -9,7 +9,7 @@
 # 時刻、乱数、遅延の設定は、始める前と、終わったときと、途中で止めたときに、初期状態に戻す。
 # DB は変えない。生の値とまとめ (summary.md) は tmp/logs/verify-latency/<日時>/ に残す。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを測る。
-# justfile の verify-latency から呼ぶ。
+# verify.just の verify-latency から呼ぶ。
 # 環境変数 VERIFY_LATENCY_COUNT で、すべての測定の件数を変えられる。このスクリプトの動きを見る
 # ためのもので、変えたときは合格にせず、必ず 1 で終わる。
 # 使い方: scripts/verify-latency.sh
@@ -296,13 +296,22 @@ write_summary() {
   cat "$dir/buckets-table.txt"
 }
 
+# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
+# bash に残り、次に書くファイルに混ざるため
+show() {
+  (echo "$1" 2> /dev/null) || true
+}
+
 cleanup() {
   local status=$?
-  # 片付けの途中で止められると、遅延の設定が残る
-  trap '' INT TERM
+  # 片付けの途中で止められると、遅延の設定が残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
+  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  trap '' INT TERM PIPE
+  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  echo -n > /dev/null
   # サブシェルで動かし、失敗しても終了コードを選べるようにする
   (reset_settings) || {
-    echo "設定を初期状態に戻せない。just server-up などで、サーバーを起動し直す" >&2
+    show "設定を初期状態に戻せない。just server-up などで、サーバーを起動し直す" >&2
     [ "$status" -ne 0 ] || status=1
   }
   exit "$status"

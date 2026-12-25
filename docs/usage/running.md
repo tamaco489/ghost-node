@@ -2,7 +2,7 @@
 
 [English](./running.md) | [日本語](./running.ja.md)
 
-How the server starts up, and how to load the data.
+How the server starts up, how to load the data, and how to check the metrics.
 
 ## Startup and connections
 
@@ -40,7 +40,7 @@ Every target resets the shared tables to their initial state. `master` leaves th
 
 ## Checking the metrics
 
-On macOS, `just verify-metrics` checks that the request counts, durations, and injected fault counts in `GET /metrics` match the requests that were sent. Load the data first, as described above. It starts PostgreSQL and the server, sends requests for about 2 minutes, and fails if any count differs by even one. Containers that were not running before it started are removed when it ends. oha runs in a container, so you do not need to install it. The results are kept in `tmp/logs/verify-metrics/`. During the check, do not run other heavy work or send other requests to the server.
+On macOS, `just verify-metrics` checks that the request counts, durations, and injected fault counts in `GET /metrics` match the requests that were sent. Load the data first, as described above. It starts PostgreSQL and the server, sends requests for about 2 minutes, and fails if any count differs by even one. Containers that were not running before it started are removed when it ends. A server that was already running is kept, but it is recreated from the image of the current working tree, and its clock, random, latency, and fault settings return to their initial state. The check fails if the user with ID 1 is in a room, so delete the rooms first with `rooms` in `/admin/reset` or with `just db-load` (either one deletes all rooms). oha runs in a container, so you do not need to install it. The results are kept in `tmp/logs/verify-metrics/`. During the check, do not run other heavy work or send other requests to the server.
 
 ## Comparing with the expected values
 
