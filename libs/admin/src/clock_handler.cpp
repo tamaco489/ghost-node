@@ -10,6 +10,7 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
+#include "settings_json.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -23,8 +24,7 @@ http::Response set_fixed(sim::AdjustableClock& clock, const std::string& now) {
     return http::error_response(*error);
   }
   clock.set_fixed(std::get<sim::Clock::TimePoint>(time));
-  return http::json_response(
-      200, {{"mode", "fixed"}, {"now", sim::to_utc_text(clock.now())}});
+  return http::json_response(200, clock_json(clock));
 }
 
 http::Response advance(sim::AdjustableClock& clock,
@@ -36,8 +36,7 @@ http::Response advance(sim::AdjustableClock& clock,
         "advance_seconds must keep the clock " + range_text()));
   }
   clock.advance(seconds);
-  return http::json_response(
-      200, {{"mode", "offset"}, {"now", sim::to_utc_text(clock.now())}});
+  return http::json_response(200, clock_json(clock));
 }
 
 server::Step change_clock(sim::AdjustableClock& clock,
@@ -68,8 +67,7 @@ server::Step change_clock(sim::AdjustableClock& clock,
     return advance(clock, seconds);
   }
   clock.use_real();
-  return http::json_response(
-      200, {{"mode", "real"}, {"now", sim::to_utc_text(clock.now())}});
+  return http::json_response(200, clock_json(clock));
 }
 
 }  // namespace

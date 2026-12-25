@@ -94,6 +94,7 @@ If PostgreSQL stops after startup, the server keeps running. A request that uses
 | `PUT /admin/users/{user_id}`                            | Administration | Sets when the tokens of a user expire (`access_token_expires_at` and `refresh_token_expires_at`). Returns the new state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `GET /admin/tokens`                                     | Administration | Returns the access token and refresh token of each user, with their expiry times, in `data` in ascending order of `user_id`, with `pagination`. Query: `status` (`valid`, `expired`, or `all`; default `all`), `page` (1 or greater; default 1), and `page_size` (1 to 10000; default 1000)                                                                                                                                                                                                                                                                                                                                                                    |
 | `POST /admin/reset`                                     | Administration | Restores what `targets` lists (`limited_items`, `guilds`, `rankings`, `clock`, `random`, `latency`, and `faults`) to its initial state. Without `targets` or without a body, restores all of them. Returns 204                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `GET /admin/state`                                      | Administration | Returns the current settings without changing them: `clock`, `seed` (the last seed set; default 42), `faults` (every call target), and `latencies` (only the endpoints changed from their defaults; empty if none). Each item has the same form as the response of `PUT /admin/clock`, `PUT /admin/faults`, or `PUT /admin/latency`. Always returns 200                                                                                                                                                                                                                                                                                                        |
 
 Other paths return 404. In the metrics, a request whose connection closed before the response was fully written is counted with `status="499"`.
 
@@ -118,6 +119,8 @@ Only `database` affects the server now. The other three have settings and respon
 
 `stamina` needs both `current` and `updated_at`, the time from which recovery is calculated. The `stamina` in the response is the stored value. `GET /v1/users/me/stamina` returns the value with the recovery up to now.
 
+`/admin/state` lists `faults` and `latencies` in ascending order of `target` and `endpoint`. `fail_next` in `faults` is the remaining count. Reading does not decrease it or advance the random numbers, so the results of the same seed stay the same.
+
 `/admin/tokens` splits users by the expiry of the access token: a user is expired if the server's current time is at or after it, and valid otherwise. The time is read once per request. Each item has `user_id`, `access_token` (`user-{user_id}`), `access_token_expires_at`, `refresh_token` (`refresh-{user_id}`), and `refresh_token_expires_at`, with times in UTC to the millisecond. `pagination` has `page`, `page_size`, and `total_count`. A page beyond the last returns 200 with an empty `data`. An unknown `status`, a value out of range, or a repeated parameter returns 400.
 
 ```sh
@@ -129,6 +132,7 @@ curl -X PUT -d '{"stock_total":50,"clear_records":true}' http://127.0.0.1:19090/
 curl -X PUT -d '{"access_token_expires_at":"2020-01-01T00:00:00Z"}' http://127.0.0.1:19090/admin/users/123
 curl -X PUT -d '{"wallet":{"paid_gems":3000},"stamina":{"current":10,"updated_at":"2026-12-24T12:00:00+09:00"}}' http://127.0.0.1:19090/admin/users/123
 curl 'http://127.0.0.1:19090/admin/tokens?status=valid&page=1&page_size=100'
+curl http://127.0.0.1:19090/admin/state
 curl -X POST http://127.0.0.1:19090/admin/reset
 ```
 

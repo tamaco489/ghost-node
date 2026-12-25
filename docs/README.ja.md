@@ -94,6 +94,7 @@ just down         # 両方を止める (データは残る)
 | `PUT /admin/users/{user_id}`                            | 管理用 | ユーザーのトークンの期限 (`access_token_expires_at`、`refresh_token_expires_at`) を変えます。変えたあとの状態を返します                                                                                                                                                                                                                                                                                                                                                                                        |
 | `GET /admin/tokens`                                     | 管理用 | ユーザーのアクセストークンとリフレッシュトークン、その期限を、`user_id` の昇順に `data` で返します。`pagination` も付きます。クエリは `status` (`valid`、`expired`、`all`。既定は `all`)、`page` (1 以上。既定 1)、`page_size` (1〜10000。既定 1000) です                                                                                                                                                                                                                                                      |
 | `POST /admin/reset`                                     | 管理用 | `targets` に書いたもの (`limited_items`、`guilds`、`rankings`、`clock`、`random`、`latency`、`faults`) を初期状態に戻します。`targets` か本文を省くと、すべてを戻します。204 を返します                                                                                                                                                                                                                                                                                                                        |
+| `GET /admin/state`                                      | 管理用 | 今の設定を変えずに返します。`clock`、`seed` (最後に設定したシード。既定は 42)、`faults` (すべての呼び出し先)、`latencies` (既定から変えたエンドポイントだけ。なければ空) を返します。それぞれの形は `PUT /admin/clock`、`PUT /admin/faults`、`PUT /admin/latency` の応答と同じです。いつも 200 を返します                                                                                                                                                                                                      |
 
 ほかのパスには 404 を返します。応答を書き終える前に接続が切れたリクエストは、メトリクスでは `status="499"` で数えます。
 
@@ -118,6 +119,8 @@ just down         # 両方を止める (データは残る)
 
 `stamina` には、`current` と、回復の計算の起点の `updated_at` の両方が要ります。応答の `stamina` は、保存した値です。今までの回復を計算した値は、`GET /v1/users/me/stamina` で見られます。
 
+`/admin/state` は、`faults` を `target` の昇順に、`latencies` を `endpoint` の昇順に並べます。`faults` の `fail_next` は残りの回数です。読んでも残りの回数は減らず、乱数の列も進まないので、同じシードの結果は変わりません。
+
 `/admin/tokens` は、アクセストークンの期限でユーザーを分けます。サーバーの現在時刻が期限以後なら期限切れ、そうでなければ有効です。時刻はリクエストごとに 1 回だけ読みます。1 件には `user_id`、`access_token` (`user-{user_id}`)、`access_token_expires_at`、`refresh_token` (`refresh-{user_id}`)、`refresh_token_expires_at` があり、日時は UTC のミリ秒までです。`pagination` には `page`、`page_size`、`total_count` があります。最後のページを超えると、空の `data` で 200 を返します。知らない `status`、範囲外の値、同じ引数の重複には 400 を返します。
 
 ```sh
@@ -129,6 +132,7 @@ curl -X PUT -d '{"stock_total":50,"clear_records":true}' http://127.0.0.1:19090/
 curl -X PUT -d '{"access_token_expires_at":"2020-01-01T00:00:00Z"}' http://127.0.0.1:19090/admin/users/123
 curl -X PUT -d '{"wallet":{"paid_gems":3000},"stamina":{"current":10,"updated_at":"2026-12-24T12:00:00+09:00"}}' http://127.0.0.1:19090/admin/users/123
 curl 'http://127.0.0.1:19090/admin/tokens?status=valid&page=1&page_size=100'
+curl http://127.0.0.1:19090/admin/state
 curl -X POST http://127.0.0.1:19090/admin/reset
 ```
 
