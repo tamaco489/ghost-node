@@ -1,9 +1,13 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <iterator>
 #include <nlohmann/json.hpp>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "support/error_response.hpp"
@@ -257,6 +261,30 @@ TEST_F(AdminSettings, StateReturnsDefaultsAfterReset) {
   EXPECT_EQ(after["seed"], 42);
   EXPECT_EQ(after["faults"], kDefaultFaults);
   EXPECT_EQ(after["latencies"], nlohmann::json::array());
+}
+
+// 順番は比べず、過不足を名前で出す
+TEST_F(AdminSettings, FaultTargetsMatchServer) {
+  const nlohmann::json current = state();
+  std::set<std::string> server;
+  for (const nlohmann::json& fault : current.at("faults")) {
+    server.insert(fault.at("target").get<std::string>());
+  }
+  std::set<std::string> listed;
+  for (const std::string_view target : kFaultTargets) {
+    listed.emplace(target);
+  }
+
+  std::vector<std::string> missing;
+  std::ranges::set_difference(server, listed, std::back_inserter(missing));
+  std::vector<std::string> extra;
+  std::ranges::set_difference(listed, server, std::back_inserter(extra));
+  EXPECT_TRUE(missing.empty())
+      << "kFaultTargets にない対象: " << nlohmann::json(missing);
+  EXPECT_TRUE(extra.empty())
+      << "サーバーにない kFaultTargets の対象: " << nlohmann::json(extra);
+  EXPECT_EQ(kFaultTargets.size(), listed.size())
+      << "kFaultTargets に重複がある";
 }
 
 TEST_F(AdminSettings, StateReturnsValuesSetByAdminEndpoints) {
