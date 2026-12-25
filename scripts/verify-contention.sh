@@ -4,6 +4,7 @@
 # レイドの攻撃を送り、理屈の値 (1 段 = 遅延 + d、平均 = (N + 1) / 2 段、最大 = N 段) と比べる。
 #   1. 同時 10 件で続けて送り、ロックを持つ間の、遅延のほかの時間 d を測る
 #   2. 同時に 10、50、100 件を 1 人 1 件で送ることを 20 回ずつ繰り返し、段の幅がそろうかを見る
+#      段の幅と、50 件と 100 件の平均と最大が、理屈の値に近いかも見る
 #   3. 遅延を 10ms 増やし、1 段が 10ms 増えるかを見る
 #   4. 予約で、2 つの限定アイテムに分けたとき、GET /v1/users/me を一緒に送ったとき、在庫が 50 のときを見る
 #   5. 途中で重い処理が割り込んだ段階を、1 回だけ測り直す
@@ -29,6 +30,9 @@ readonly k6_image=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bf
 
 # 段の幅がそろっているとみなす、ずれの割合 (%)
 readonly tolerance_percent=10
+# 段の幅、平均、最大が、理屈の値に近いとみなす、ずれの割合 (%)。検証のページで決めた値。
+# 不合格を合格にするために広げない
+readonly theory_percent=10
 # 遅延を 10ms 増やしたときの、1 段の増え方のずれの上限 (ミリ秒)。10ms の 10%
 readonly added_tolerance_ms=1
 # 一緒に送る GET の p50 が、増えてよい幅 (ミリ秒)。注入できる遅延の最小の単位と同じ
@@ -444,7 +448,8 @@ measure() {
 # rows.jsonl の形のファイル $2 を読み、下の関数を使った jq の式 $1 の値を出す
 query() {
   jq --slurp --raw-output \
-    --argjson tolerance "$tolerance_percent" --argjson added_tolerance "$added_tolerance_ms" \
+    --argjson tolerance "$tolerance_percent" --argjson theory_tolerance "$theory_percent" \
+    --argjson added_tolerance "$added_tolerance_ms" \
     --argjson probe_slack "$probe_slack_ms" --arg names "$(awk '{ print $1 }' <<< "$stages")" '
     # 小数の桁を 3 つまでにする
     def ms: . * 1000 | round / 1000;
@@ -462,6 +467,24 @@ query() {
           map(.step) as $steps | ($steps | add / length) as $center
           | {ok: all($steps[]; near(.; $center)),
              detail: "最大 ÷ N は、10、50、100 件で \($steps | map("\(ms)ms") | join("、"))。平均 \($center | ms)ms からのずれは \($steps | map(ratio(.; $center)) | join("、"))"}
+        end;
+    # 同時 10 件で続けて送って測った d から、理屈の値の 1 段 (遅延 + d) を出す。値がそろわなければ null
+    def hold_step($api): values("\($api)-d").step;
+    # {n, value, theory} の並びが、すべて理屈の値に近いか
+    def judge_theory($compared; $unit):
+      {ok: all($compared[]; (.value / .theory - 1 | fabs) * 100 <= $theory_tolerance),
+       detail: ($compared | map("\(.n) 件の\($unit)は \(.value | ms)ms (理屈の値 \(.theory | ms)ms、\(ratio(.value; .theory)))") | join("、"))};
+    # 段の幅は、送る人数によらず 1 段になる
+    def judge_width($api):
+      . as $rows | hold_step($api) as $step
+      | [10, 50, 100 | . as $n | $rows | values("\($api)-\($n)") | {n: $n, value: .width?, theory: $step}]
+      | if any(.value == null or .theory == null) then missing else judge_theory(.; "段の幅") end;
+    # 10 件では、最初の 1 件がロックを取る前の時間の割合が大きいので、記録だけにする
+    def judge_total($api; $key; $unit):
+      . as $rows | hold_step($api) as $step
+      | [50, 100 | . as $n | $rows | values("\($api)-\($n)") | {n: $n, value: .[$key]?, theory: null}]
+      | if $step == null or any(.value == null) then missing else
+          map(.theory = (if $key == "mean" then (.n + 1) / 2 else .n end) * $step) | judge_theory(.; $unit)
         end;
     def judge_added($api):
       [values("\($api)-100", "\($api)-added")]
@@ -492,6 +515,9 @@ query() {
       . as $rows
       | (("reservation", "score", "raid") as $api
           | ({name: "\($api): N を変えても 1 段がそろう"} + ($rows | judge_even($api))),
+            ({name: "\($api): 段の幅が、遅延 + d に近い"} + ($rows | judge_width($api))),
+            ({name: "\($api): 平均が、理屈の値に近い"} + ($rows | judge_total($api; "mean"; "平均"))),
+            ({name: "\($api): 最大が、理屈の値に近い"} + ($rows | judge_total($api; "max"; "最大"))),
             ({name: "\($api): 遅延を 10ms 増やすと 1 段が 10ms 増える"} + ($rows | judge_added($api)))),
         ({name: "2 つの限定アイテムが独立している"} + judge_items),
         ({name: "GET /v1/users/me の時間が変わらない"} + judge_probe),
@@ -551,7 +577,7 @@ write_summary() {
     | if $v == null then "| \($api) | \($latency) | 使えない | - |"
       else "| \($api) | \($latency) | \($v.step | ms) | \($v.d | ms) |" end' "$dir/rows.jsonl"
   printf '\n## 理屈の値との比較\n\n'
-  echo "値は、回ごとの値の中央値。かっこの中は、理屈の値 (遅延 + d から計算) と、そこからのずれ。判定には使わない。"
+  echo "値は、回ごとの値の中央値。かっこの中は、理屈の値 (遅延 + d から計算) と、そこからのずれ。名前が -10、-50、-100 で終わる段階の段の幅と、-50、-100 で終わる段階の平均と最大は、±${theory_percent}% に入るかを判定に使う。ほかは記録だけ。"
   printf '\n| 段階 | N | 遅延 (ms) | 段の幅 (ms) | 最大 ÷ N (ms) | 平均 (ms) | 最大 (ms) | 件数/秒 |\n'
   echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
   query '
