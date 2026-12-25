@@ -171,7 +171,7 @@ var masterTables = []table{
 		},
 		key: []string{colDay},
 		checks: []check{
-			between(colDay, 1, 7),
+			between(colDay, loginBonusFirstDay, loginBonusLastDay),
 			oneOf(colRewardType, rewardItem, rewardFreeGems, rewardCoins),
 			valueOnlyWhen(colItemID, colRewardType, rewardItem),
 			atLeast(colQuantity, 1),

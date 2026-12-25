@@ -23,6 +23,10 @@ const (
 
 	// 確率は万分率で持つ
 	probabilityTotal = 10000
+
+	// ログインボーナスは、この範囲の日で一巡する
+	loginBonusFirstDay = 1
+	loginBonusLastDay  = 7
 )
 
 // check は、1 行で分かる条件。型に直せなかった列か、NULL が needs にあれば確かめない。
