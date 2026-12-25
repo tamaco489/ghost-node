@@ -44,6 +44,13 @@ if [ -n "$image_id_file" ]; then
   echo "$image" > "$image_id_file"
 fi
 
+# 手元の Mac では、ビルドと clang-tidy がすべてのコアを使わないように、並列数を抑える。
+# CI の Linux では渡さず、コアの数に任せる
+# DOC: https://cmake.org/cmake/help/latest/envvar/CMAKE_BUILD_PARALLEL_LEVEL.html
+if [ "$(uname -s)" = Darwin ]; then
+  options+=(--env CMAKE_BUILD_PARALLEL_LEVEL=6)
+fi
+
 # 手元のユーザーで動かし、build/ の持ち主が root になるのを防ぐ
 # nofile: シナリオテストは 500 本の接続を同時に開く。Docker の既定が 1024 のことがある
 # DOC: https://docs.docker.com/engine/release-notes/29/
