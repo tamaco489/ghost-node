@@ -56,6 +56,14 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
         .delay_limit = milliseconds{200}}},
+      // イベントの行をロックしたまま待つ。上限の理由は予約と同じ
+      {"POST /v1/rankings/{event_id}/scores",
+       {.defaults = {.min_delay = milliseconds{3},
+                     .max_delay = milliseconds{3}},
+        .delay_limit = milliseconds{200}}},
+      {"GET /v1/rankings/{event_id}/me",
+       {.defaults = {.min_delay = milliseconds{20},
+                     .max_delay = milliseconds{50}}}},
   };
 }
 

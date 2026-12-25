@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -170,6 +171,41 @@ TEST_F(ResetHandler, RestoresOnlyGuildsInLockOrder) {
   EXPECT_NE(connection_.statements.at(0).find("FROM guilds ORDER BY id"),
             std::string::npos);
   EXPECT_NE(connection_.statements.at(1).find("DELETE FROM guild_members"),
+            std::string::npos);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, RestoresRankingsInOrderAfterLimitedItemsAndGuilds) {
+  const auto locking_index = [this](const std::string& table) {
+    for (std::size_t i = 0; i < connection_.statements.size(); ++i) {
+      const std::string& sql = connection_.statements.at(i);
+      if (sql.find("FOR UPDATE") != std::string::npos &&
+          sql.find(table) != std::string::npos) {
+        return static_cast<int>(i);
+      }
+    }
+    return -1;
+  };
+  const http::Response response = run_to_end(
+      first_step(R"({"targets":["rankings","guilds","limited_items"]})"),
+      connection_);
+  EXPECT_EQ(response.status, 204);
+  const int stocks = locking_index("limited_item_stocks");
+  const int guilds = locking_index("FROM guilds");
+  const int events = locking_index("ranking_events");
+  EXPECT_GE(stocks, 0);
+  EXPECT_GT(guilds, stocks);
+  EXPECT_GT(events, guilds);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, RestoresRankingsWithoutOtherSettings) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["rankings"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  ASSERT_GE(connection_.statements.size(), 4U);
+  EXPECT_NE(connection_.statements.front().find("ranking_events"),
             std::string::npos);
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
 }
