@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # 購入の API が、決済のタイムアウトを 3 秒で 504 にし、待つ間もほかのリクエストが遅くならないかを確かめる。
-# 動いているサーバーに、Mac のホストから curl で送る。
+# 動いているサーバーに、同じネットワークの k6 のコンテナから送る。Mac のホストから送ると、Docker の中継を通り、
+# サーバーが遅れていなくても、一部の応答が 200ms ほど遅れて届くことがあり、許す幅を超える。
+# 送る中身は scripts/verify-payment-timeout.js にある。
+# 時間を測らない管理 API、/metrics、残高は、Mac のホストの curl で読み書きする。
 #   1. タイムアウトの率を 1 にし、1 件ずつ 20 回と、同時の 100 件を 3 回送る
 #   2. 同時に待つ間と、待たない間に、GET /v1/health と GET /v1/users/me を同じ方法で測って比べる
 #   3. 決済の遅延を 5 秒にしても 3 秒で 504 になり、エンドポイントの遅延は別に足されることを確かめる
 #   4. タイムアウトでは残高が増えず、同じキーの再送で 1 回分だけ増えることを確かめる
 #   5. 注入したタイムアウトのメトリクスが、送った件数だけ増えることを、1 と 3 のそれぞれで確かめる
+#   6. 時間を測る間に時計が動いていないことと、サーバーの測った時間も 3 秒より長いことを確かめる
 # 3 分ほどかかる。始める前にほかの重い処理か、負荷用のポートの接続を見つけたら、確かめずに 1 で
 # 終わる。始めたあとに重い処理を見つけたら、最後まで確かめるが、合格にせず、1 で終わる。
 # 時刻、乱数、遅延、障害の設定は、始める前と、終わったときと、途中で止めたときに、初期状態に戻す。
@@ -23,6 +27,9 @@ set -euo pipefail
 # shellcheck source=scripts/verify-latency.sh
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
+# タグとダイジェストは一緒に変える。ダイジェストは、複数の CPU をまとめた索引のもの
+readonly k6_image=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+
 readonly purchase_path=/v1/shop/paid-currency/purchases
 # シナリオテストの範囲 (tests/scenario/support/users.hpp) に入らず、トークンの期限が切れていないユーザー
 readonly user_id=191
@@ -37,6 +44,9 @@ readonly delay_count=5
 # 決済を待つ上限と、そこからの遅れの許す幅 (ms)
 readonly timeout_ms=3000
 readonly timeout_slack_ms=100
+# 測る間の、現在時刻と /proc/uptime の進み方の差の上限 (ms)。/proc/uptime は 10ms 刻みなので、
+# 時計が動かなくても、前後の 2 回分の 20ms までは差が出うる
+readonly clock_slack_ms=20
 # エンドポイントに足す遅延 (ms)。許す幅より大きくし、足されないときと区別する
 readonly endpoint_delay_ms=500
 
@@ -52,6 +62,9 @@ readonly probe_p99_slack_ms=10
 readonly probe_max_slack_ms=100
 
 readonly timeout_metric='ghost_node_fault_injections_total{target="payment",kind="timeout"}'
+readonly accepted_metric=ghost_node_http_connections_accepted_total
+# 504 で返した購入の件数。この後ろに、区切りの秒を続ける
+readonly purchase_504_bucket="ghost_node_http_request_duration_seconds_bucket{method=\"POST\",endpoint=\"$purchase_path\",status=\"504\",le="
 readonly error_metric='ghost_node_fault_injections_total{target="payment",kind="error"}'
 
 # 比べた値を表に足し、合わなければ不合格にする。$1: 確認、$2: 期待、$3: 実際、$4: ok か ng
@@ -71,6 +84,11 @@ check_equal() {
 # /metrics のファイル $1 から、系列 $2 の値を出す。1 回も数えていない系列は出ないので、0 とみなす
 metric() {
   awk -v series="$2" '$1 == series { value = $2 } END { printf "%d\n", value }' "$1"
+}
+
+# /metrics の、$1.before.prom から $1.$2.prom までに、系列 $3 が増えた数を出す
+increase() {
+  echo "$(($(metric "$dir/$1.$2.prom" "$3") - $(metric "$dir/$1.before.prom" "$3")))"
 }
 
 reset_injection() {
@@ -103,71 +121,60 @@ paid_gems() {
   echo "$value"
 }
 
-# 購入を $2 件送る、curl の設定を出す。$1: 測定の名前、$3: 冪等性のキー (省くと 1 件ごとに変える)
-# トークンを含むので、ファイルに残さず、パイプで curl に渡す
-purchase_config() {
-  local i
-  mkdir -p "$dir/bodies/$1"
-  for ((i = 1; i <= $2; i++)); do
-    if ((i > 1)); then
-      echo next
-    fi
-    cat << END
-url = "http://$load_address$purchase_path"
-http1.1
-noproxy = "*"
-max-time = 10
-header = "Authorization: Bearer user-$user_id"
-header = "Content-Type: application/json"
-header = "Idempotency-Key: ${3:-$run-$1-$i}"
-data = "{\"product_id\":\"$product_id\"}"
-output = "$dir/bodies/$1/$i.json"
-write-out = "$i %{http_code} %{time_pretransfer} %{time_total}\n"
-END
-  done
+# k6 のコンテナを、裏で動かす。PID を tool に入れる。出力は $dir/$1.out と $dir/$1.err に残す
+# $1: 測定の名前、$2: 送り方 (serial、burst、probe)、$3: 件数、$4: 冪等性のキー (省くと 1 件ごとに変える)
+start_tool() {
+  # 使った記録を、k6 の開発元に送らせない
+  docker run --rm --name "$tool_name-$2" --network "$network" --ulimit nofile=8192:8192 --interactive \
+    "$k6_image" run --quiet --no-usage-report --out json=- \
+    --env "MODE=$2" --env "COUNT=$3" --env "USER_ID=$user_id" --env "PURCHASE_PATH=$purchase_path" \
+    --env "PRODUCT_ID=$product_id" --env "KEY_PREFIX=$run-$1" --env "KEY=${4:-}" - \
+    < scripts/verify-payment-timeout.js > "$dir/$1.out" 2> "$dir/$1.err" &
+  tool=$!
 }
 
-# 購入を 1 件ずつ順に送り、「番号 ステータス 送る直前 終わり」を $1.raw.txt に残す。前後の /metrics も取る
-# 引数は purchase_config と同じ
+# PID が $2 の k6 が終わるのを待ち、1 件ごとの「番号かパス ステータス ミリ秒 エラーのコード」を $1.raw.txt に残す
+# 送れなかったものは、ステータスが 0 になり、判定で見つかる
+wait_tool() {
+  local status
+  wait "$2" || {
+    status=$?
+    cat "$dir/$1.err" >&2
+    fail "$1 の k6 が失敗した (終了コード $status)"
+  }
+  jq --raw-output '
+    select(.type == "Point" and .metric == "ghost_request") | .data
+    | "\(.tags.label) \(.tags.status_code) \(.value) \(.tags.code)"' "$dir/$1.out" > "$dir/$1.raw.txt"
+}
+
+# 現在時刻と、起動からの時間を、$1.clock.txt に 1 行足す
+# k6 は、時刻合わせで動く時計の差で時間を出すので、測る間に時計が動くと、値がずれる。どのコンテナも
+# 同じ仮想マシンの時計を読むので、k6 のコンテナが動いていない間も読めるように、サーバーのコンテナで読む
+# DOC: https://man7.org/linux/man-pages/man5/proc_uptime.5.html
+read_clock() {
+  # shellcheck disable=SC2016 # コンテナの中の bash が展開する
+  docker exec "$server" bash -c 'read -r uptime _ < /proc/uptime && echo "${EPOCHREALTIME/,/.} $uptime"' >> "$dir/$1.clock.txt"
+}
+
+# 購入を 1 本の接続で 1 件ずつ順に送る。前後の時計と /metrics も取る
+# $1: 測定の名前、$2: 件数、$3: 冪等性のキー (省くと 1 件ごとに変える)
 send_purchases() {
   fetch_metrics "$dir/$1.before.prom"
-  # 送れなかったものは、ステータスが 000 になり、判定で見つかる
-  purchase_config "$@" | curl --disable --silent --show-error --config - > "$dir/$1.raw.txt" ||
-    echo "$1 に、送れなかったものがある" >&2
-  # タイムアウトは、応答を書く前に数えるので、待たずに読める
+  read_clock "$1"
+  start_tool "$1" serial "$2" "${3:-}"
+  wait_tool "$1" "$tool"
+  read_clock "$1"
+  # サーバーは応答を書き終えたあとに時間を数えるので、少し待つ
+  sleep 0.2
   fetch_metrics "$dir/$1.after.prom"
 }
 
-# 2 つの GET を交互に $probe_count 件ずつ送り、probe-$1.raw.txt に足す
-# 1 つの curl が同じ接続で順に送るので、起動と接続の時間は入らない
-probe() {
-  local i
-  {
-    # 認証が要らないほうは、Authorization を読まない
-    cat << END
-http1.1
-noproxy = "*"
-max-time = 5
-header = "Authorization: Bearer user-$user_id"
-write-out = "%{url} %{http_code} %{time_pretransfer} %{time_total}\n"
-END
-    for ((i = 1; i <= probe_count; i++)); do
-      cat << END
-url = "http://$load_address/v1/health"
-output = "/dev/null"
-url = "http://$load_address/v1/users/me"
-output = "/dev/null"
-END
-    done
-  } | curl --disable --silent --show-error --config - >> "$dir/probe-$1.raw.txt" ||
-    echo "$1 の GET に、送れなかったものがある" >&2
-}
-
-# 負荷用のポートの接続が $1 本以上になるまで待つ。1 秒ほどでそろわなければ all_open を ng にする
+# 負荷用のポートの接続が $1 本以上になるまで待つ。k6 の起動を含めて 10 秒ほどでそろわなければ
+# all_open を ng にする
 wait_for_connections() {
-  local i
+  local deadline=$((SECONDS + 10))
   all_open=ok
-  for ((i = 0; i < 50; i++)); do
+  while [ "$SECONDS" -lt "$deadline" ]; do
     fetch_metrics "$dir/open.prom"
     if [ "$(metric "$dir/open.prom" ghost_node_http_connections)" -ge "$1" ]; then
       return
@@ -179,43 +186,77 @@ wait_for_connections() {
 
 # 待たない間の GET を測ってから、$burst_count 件を同時に送り、待つ間の GET を測る。$1: 測定の名前
 run_burst() {
-  local all_open
-  probe idle
+  local all_open burst
+  fetch_metrics "$dir/$1-idle.before.prom"
+  read_clock "$1-idle"
+  start_tool "$1-idle" probe "$probe_count"
+  wait_tool "$1-idle" "$tool"
+  read_clock "$1-idle"
+  fetch_metrics "$dir/$1-idle.after.prom"
+
   fetch_metrics "$dir/$1.before.prom"
-  # 1 つの curl が 1 本のスレッドで全件を送るので、プロセスを 100 個起動する遅れがない。
-  # 時間は 1 件ごとに、接続ができて送る直前から測るので、接続の順番を待つ時間も入らない
-  purchase_config "$1" "$burst_count" |
-    curl --disable --silent --show-error --parallel --parallel-immediate --parallel-max "$burst_count" \
-      --config - > "$dir/$1.raw.txt" &
-  # パイプラインの最後なので、curl の PID になる
-  burst_pid=$!
+  # 待つ間の GET は、この前後の時計の間に入る
+  read_clock "$1"
+  start_tool "$1" burst "$burst_count"
+  burst="$tool"
   wait_for_connections "$burst_count"
   # キーの登録が終わり、全件が決済を待つまで待つ。504 が 3.1 秒以内なら、登録は 0.1 秒以内に終わっている
   sleep 0.5
-  probe waiting
+  start_tool "$1-waiting" probe "$probe_count"
+  wait_tool "$1-waiting" "$tool"
   fetch_metrics "$dir/$1.waiting.prom"
-  wait "$burst_pid" || echo "$1 に、送れなかったものがある" >&2
-  burst_pid=""
+  wait_tool "$1" "$burst"
+  read_clock "$1"
+  # サーバーは応答を書き終えたあとに時間を数えるので、少し待つ。閉じた接続が、次の回の接続の数に
+  # 混ざらないようにもする
+  sleep 0.2
   fetch_metrics "$dir/$1.after.prom"
 
   check "$1 の接続" "$burst_count 本が同時に開く" "$([ "$all_open" = ok ] && echo 開いた || echo そろわない)" "$all_open"
   # 1 件でも終わっていれば、待つ間だけを測ったことにならない
-  check_equal "$1 の、GET を測り終えたときに終わっていた購入" 0 \
-    "$(($(metric "$dir/$1.waiting.prom" "$timeout_metric") - $(metric "$dir/$1.before.prom" "$timeout_metric")))"
-  # 閉じた接続が、次の回の接続の数に混ざらないようにする
-  sleep 0.2
+  check_equal "$1 の、GET を測り終えたときに終わっていた購入" 0 "$(increase "$1" waiting "$timeout_metric")"
+  judge_connections "$1-idle" 1
+  judge_clock "$1-idle"
+  # 購入の 1 件ごとの接続と、待つ間の GET の 1 本
+  judge_connections "$1" "$((burst_count + 1))"
+  judge_clock "$1"
+}
+
+# $1 の間に開いた接続が $2 本かを確かめる
+# k6 は、使い回す接続が応答の前に切れると、つなぎ直して送り直し、それを結果に残さない。
+# Idempotency-Key の付いた POST も送り直す。送れなかった件を見落とさないように、接続の数で見つける
+# DOC: https://pkg.go.dev/net/http#Transport
+judge_connections() {
+  check_equal "$1 の間に開いた接続の数" "$2" "$(increase "$1" after "$accepted_metric")"
+}
+
+# $1 を測る間に、時計が動いていないかを確かめる
+judge_clock() {
+  local drift result
+  read -r drift result <<< "$(awk -v slack="$clock_slack_ms" '
+    { now[NR] = $1; uptime[NR] = $2 }
+    END {
+      drift = ((now[2] - now[1]) - (uptime[2] - uptime[1])) * 1000
+      printf "%.1f %s\n", drift, (NR == 2 && drift <= slack && drift >= -slack ? "ok" : "ng")
+    }' "$dir/$1.clock.txt")"
+  check "$1 を測る間の、現在時刻と起動からの時間の進み方の差" "±${clock_slack_ms}ms" \
+    "${drift}ms$([ "$result" = ok ] || echo "。時計が動いたので測れない")" "$result"
+}
+
+# $1 の $2 件の 504 を、サーバーが 3 秒以下で返していないかを確かめる
+# サーバーは時刻合わせで動かない時計 (std::chrono::steady_clock) で測るので、時計が動いても見つけられる
+judge_server_time() {
+  local early total
+  early="$(increase "$1" after "${purchase_504_bucket}\"3\"}")"
+  total="$(increase "$1" after "${purchase_504_bucket}\"+Inf\"}")"
+  check_equal "$1 の 504 のうち、サーバーの測った時間が 3 秒以下の件数" "$2 件のうち 0 件" "$total 件のうち $early 件"
 }
 
 # $1 の $2 件が、すべて 504 (payment_gateway_timeout) で、時間が $3〜$3 + $timeout_slack_ms ms かを確かめる
 judge_timeouts() {
   local high=$(($3 + timeout_slack_ms)) matched min max outside
-  # 終わりまでの時間を使う。応答は小さいので、最初のバイトまでの時間とほぼ同じになる
-  LC_ALL=C sort -n "$dir/$1.raw.txt" | awk '{ printf "%d %.3f\n", $1, ($4 - $3) * 1000 }' > "$dir/$1.txt"
-  matched="$(awk '$2 == 504 { print $1 }' "$dir/$1.raw.txt" | while read -r i; do
-    if grep -q -s -F '"code":"payment_gateway_timeout"' "$dir/bodies/$1/$i.json"; then
-      echo "$i"
-    fi
-  done | awk 'END { print NR }')"
+  LC_ALL=C sort -n "$dir/$1.raw.txt" | awk '{ printf "%d %.3f\n", $1, $3 }' > "$dir/$1.txt"
+  matched="$(awk '$2 == 504 && $4 == "payment_gateway_timeout" { n++ } END { printf "%d", n }' "$dir/$1.raw.txt")"
   check_equal "$1 の 504 (payment_gateway_timeout) の件数" "$2" "$matched"
   if [ ! -s "$dir/$1.txt" ]; then
     check "$1 の時間" "${3}〜${high}ms" 測れない ng
@@ -228,11 +269,8 @@ judge_timeouts() {
 
 # $1 の前後の /metrics の、タイムアウトの差が $2 件で、失敗の差が 0 件かを確かめる
 judge_fault_count() {
-  local before="$dir/$1.before.prom" after="$dir/$1.after.prom"
-  check_equal "$1 のメトリクス (timeout) の増えた数" "$2" \
-    "$(($(metric "$after" "$timeout_metric") - $(metric "$before" "$timeout_metric")))"
-  check_equal "$1 のメトリクス (error) の増えた数" 0 \
-    "$(($(metric "$after" "$error_metric") - $(metric "$before" "$error_metric")))"
+  check_equal "$1 のメトリクス (timeout) の増えた数" "$2" "$(increase "$1" after "$timeout_metric")"
+  check_equal "$1 のメトリクス (error) の増えた数" 0 "$(increase "$1" after "$error_metric")"
 }
 
 # パスが $2 の GET の、待つ間と待たない間の値を比べる。$1: ファイルの名前に使う短い名前
@@ -240,9 +278,8 @@ judge_probe() {
   local phase count expected=$((probe_count * burst_rounds)) measured=true
   local idle_p50 idle_p99 idle_max waiting_p50 waiting_p99 waiting_max name slack idle waiting
   for phase in idle waiting; do
-    awk -v url="http://$load_address$2" \
-      '$1 == url && $2 == 200 { printf "%d %.3f\n", ++n, ($4 - $3) * 1000 }' \
-      "$dir/probe-$phase.raw.txt" > "$dir/$1-$phase.txt"
+    awk -v path="$2" '$1 == path && $2 == 200 { printf "%d %.3f\n", ++n, $3 }' \
+      "$dir"/burst-*-"$phase".raw.txt > "$dir/$1-$phase.txt"
     count="$(awk 'END { print NR }' "$dir/$1-$phase.txt")"
     check_equal "GET $2 ($phase) の 200 の件数" "$expected" "$count"
     [ "$count" -gt 0 ] || measured=false
@@ -274,12 +311,15 @@ judge_resend() {
     send_purchases "$name" 1 "$1"
     status="$(awk '{ print $2 }' "$dir/$name.raw.txt")"
     check_equal "$name (タイムアウトした購入と同じキー) のステータス" 200 "$status"
+    judge_connections "$name" 1
+    jq --raw-output 'select(.type == "Point" and .metric == "ghost_request") | .data.tags.body' \
+      "$dir/$name.out" > "$dir/$name.body.json"
     gems="$(paid_gems)"
     check_equal "$name のあとの残高" "$((gems_before + product_gems))" "$gems"
   done
   check "resend-2 の本文" "resend-1 と同じ" \
-    "$(cmp -s "$dir/bodies/resend-1/1.json" "$dir/bodies/resend-2/1.json" && echo 同じ || echo 違う)" \
-    "$(cmp -s "$dir/bodies/resend-1/1.json" "$dir/bodies/resend-2/1.json" && echo ok || echo ng)"
+    "$(cmp -s "$dir/resend-1.body.json" "$dir/resend-2.body.json" && echo 同じ || echo 違う)" \
+    "$(cmp -s "$dir/resend-1.body.json" "$dir/resend-2.body.json" && echo ok || echo ng)"
 }
 
 # まとめを書く。$1: 判定。続き: 購入の測定の名前
@@ -295,8 +335,10 @@ write_timeout_summary() {
   fi
   printf '\n## 確かめた条件\n\n'
   write_conditions | awk '
-    /^[|] 送る場所 / { print "| 送る場所 | Mac のホスト (測定ごとに 1 つの curl。同時の購入は 1 件ごとに別の接続) |"; next }
+    /^[|] 送る場所 / { print "| 送る場所 | サーバーと同じ Docker のネットワークのコンテナ (測定ごとに 1 つの k6。同時の購入は 1 件ごとに別の接続) |"; next }
+    /^[|] curl / { next }
     { print }'
+  echo "| 道具 | \`${k6_image%@*}\` |"
   echo "| 決済の障害 | \`single\` と \`burst\` は \`timeout_rate\` 1、遅延 0ms。\`delay\` は \`timeout_rate\` 0、遅延 5000ms。\`error_rate\` はすべて 0 |"
   echo "| エンドポイントの遅延 | \`delay-endpoint\` だけ ${endpoint_delay_ms}ms。ほかは 0ms |"
   printf '\nサーバーと DB のほかに動いていたもの。\n\n'
@@ -308,7 +350,7 @@ write_timeout_summary() {
   echo "| --- | --- | --- | --- |"
   cat "$dir/checks.txt"
   printf '\n## 測った値 (ms)\n\n'
-  echo "値は \`time_total - time_pretransfer\` (送る直前から、応答を受け取り終わるまで)。接続の時間は入らない。"
+  echo "値は k6 の \`timings.duration\` で、接続ができて送る直前から、応答を受け取り終わるまで。接続の時間は入らない。"
   echo "\`idle\` は購入を送っていない間、\`waiting\` は $burst_count 件が決済を待つ間。"
   printf '\n| 測定 | 件数 | 最小 | p50 | p99 | 最大 | 平均 |\n| --- | --- | --- | --- | --- | --- | --- |\n'
   for name in "$@" health-idle health-waiting me-idle me-waiting; do
@@ -326,6 +368,32 @@ restore_records() {
   admin PUT "/admin/users/$user_id" "{\"wallet\":{\"paid_gems\":$gems_before}}" 200
 }
 
+# 片付けの中で、コマンドを動かす。docker は INT を自分で受けるので、こちらで無視しても、もう一度
+# Ctrl-C を押すと途中で終わる。プロセスのグループを分け、届かせない
+run_shielded() {
+  local code=0
+  set -m
+  "$@" < /dev/null &
+  set +m
+  wait "$!" || code=$?
+  return "$code"
+}
+
+# k6 のコンテナを消す。なくても失敗にしない。残っていないかは、require_tools_removed で見る
+remove_tools() {
+  run_shielded docker rm --force "$tool_name-serial" "$tool_name-burst" "$tool_name-probe" > "$dir/remove.log" 2>&1 || true
+}
+
+# k6 のコンテナが残っているか、残っていないことを確かめられなければ、名前を出して 1 を返す
+require_tools_removed() {
+  local listed=0
+  run_shielded docker ps --all --filter "name=^/?$tool_name-" --format '{{.Names}}' > "$dir/left.txt" 2>> "$dir/remove.log" || listed=$?
+  if [ "$listed" -ne 0 ] || [ -s "$dir/left.txt" ]; then
+    show "k6 のコンテナが残っているかもしれない。docker rm --force $tool_name-{serial,burst,probe} で消す (記録: $dir/remove.log)" >&2
+    return 1
+  fi
+}
+
 # 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
 # bash に残り、次に書くファイルに混ざるため
 show() {
@@ -333,8 +401,8 @@ show() {
 }
 
 restore_all() {
-  local status=$?
-  # 片付けの途中で止められると、設定と残高が残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
+  local status=$? pid deadline
+  # 片付けの途中で止められると、設定と残高とコンテナが残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
   # 画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM PIPE
   # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
@@ -343,10 +411,24 @@ restore_all() {
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     status=1
   fi
-  if [ -n "$burst_pid" ]; then
-    kill "$burst_pid" 2> /dev/null || true
-    wait "$burst_pid" 2> /dev/null || true
-  fi
+  # 道具は SIGTERM では終わらないことがあり、docker run を先に止めようとすると待ち続けるので、コンテナを消す
+  remove_tools
+  # コンテナを作る途中だと、1 回目の削除は空振りする。docker run が終わるまで繰り返す
+  deadline=$((SECONDS + 30))
+  for pid in $(jobs -pr); do
+    while kill -0 "$pid" 2> /dev/null; do
+      remove_tools
+      if [ "$SECONDS" -ge "$deadline" ]; then
+        kill -KILL "$pid" 2> /dev/null || true
+      fi
+      sleep 0.1
+    done
+    wait "$pid" 2> /dev/null || true
+  done
+  remove_tools
+  require_tools_removed || {
+    [ "$status" -ne 0 ] || status=1
+  }
   # サブシェルで動かし、失敗しても残りを続けられるようにする
   if [ -n "$gems_before" ]; then
     (restore_records) || {
@@ -362,7 +444,7 @@ restore_all() {
 }
 
 main() {
-  local i open verdict busy_when passed=false
+  local i open name verdict busy_when passed=false
   local names=(single)
 
   if [ "$#" -ne 0 ]; then
@@ -375,13 +457,17 @@ main() {
   dir="tmp/logs/verify-payment-timeout/$run"
   mkdir -p "$dir"
   touch "$dir/checks.txt"
-  burst_pid=""
+  tool_name="ghost-node-payment-timeout-$$"
   gems_before=""
   load_address="$(docker compose port server 18080)"
   admin_address="$(docker compose port server 19090)"
   # 直接呼ぶと、作業ツリーと違うソースから作ったサーバーを確かめうるので、動いているものを記録する
-  server_image="$(docker inspect --format '{{.Image}}' "$(docker compose ps --quiet server)")"
+  server="$(docker compose ps --quiet server)"
+  server_image="$(docker inspect --format '{{.Image}}' "$server")"
   server_image_created="$(docker image inspect --format '{{.Created}}' "$server_image")" || server_image_created=不明
+  network="$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$server" | head -n 1)"
+  # 取得の通信と展開が、測定に重ならないようにする
+  docker pull --quiet "$k6_image"
 
   sample_load 始める前
   if [ -n "$busy" ]; then
@@ -426,16 +512,25 @@ main() {
 
   judge_timeouts single "$single_count" "$timeout_ms"
   judge_fault_count single "$single_count"
+  judge_server_time single "$single_count"
   for ((i = 1; i <= burst_rounds; i++)); do
     judge_timeouts "burst-$i" "$burst_count" "$timeout_ms"
     judge_fault_count "burst-$i" "$burst_count"
+    judge_server_time "burst-$i" "$burst_count"
+  done
+  # burst の時計と接続は、run_burst の中で確かめている
+  for name in single delay delay-endpoint; do
+    judge_connections "$name" 1
+    judge_clock "$name"
   done
   judge_probe health /v1/health
   judge_probe me /v1/users/me
   judge_timeouts delay "$delay_count" "$timeout_ms"
   judge_fault_count delay "$delay_count"
+  judge_server_time delay "$delay_count"
   judge_timeouts delay-endpoint "$delay_count" "$((timeout_ms + endpoint_delay_ms))"
   judge_fault_count delay-endpoint "$delay_count"
+  judge_server_time delay-endpoint "$delay_count"
   judge_resend "$run-single-1"
   sample_load 終わり
 

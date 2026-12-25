@@ -273,6 +273,7 @@ check ".clang-format" "cpp" "なし" .clang-format
 check "検証用のスクリプトと機能" "cpp unit=friend integration=friend image lint" "libs/friend/src/friend.cpp" \
   scripts/verify-new.sh libs/friend/src/friend.cpp
 check "検証用のレシピ" "ci" "なし" verify.just
+check "k6 の台本 (決済のタイムアウト)" "" "なし" scripts/verify-payment-timeout.js
 check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
 check "justfile" "$every" "すべて" justfile
 
