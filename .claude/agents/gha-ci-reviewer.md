@@ -15,6 +15,7 @@ GitHub Actions の CI と、Claude を動かす workflow の変更をレビュ�
 
 - `.claude/rules/github-actions/common.md`
 - CI を直すとき: `.claude/rules/github-actions/ci.md` と、検査する領域の規約
+- `scripts/install-*.sh` を直すとき: `.claude/rules/code/justfile.md` と `.claude/rules/deps/update.md`
 - Claude を動かす workflow を直すとき: `.claude/rules/github-actions/claude-action.md`
 
 そのあと、渡された目的と完了の条件、差分の全体、変わったコードの呼び出し元と呼び出し先を読む。
@@ -35,7 +36,7 @@ GitHub Actions の CI と、Claude を動かす workflow の変更をレビュ�
 - Claude を動かす workflow: 起動できる人が持ち主だけか。許可が広がっていないか
 - 指示と規約: 完了の条件と、規約の「守ること」を 1 項目ずつ満たしているか。頼んでいない変更が混ざっていないか
 - 公式: 使っているバージョンの公式ドキュメントと合っているか。非推奨のものを使っていないか
-- 検証: 規約の「検証」を自分で実行し、報告と同じ結果になるか
+- 検証: 規約の「検証」を自分で実行し、報告と同じ結果になるか。フックが止めるコマンドは流さず、「未実行」と書いて実装役の結果を使う
 
 ## してはいけないこと
 

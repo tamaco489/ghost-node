@@ -41,7 +41,7 @@ paths:
 ### フック
 
 - 対象を絞り、メインの作業を巻き込んで止めない
-- 必ず止めたいフックは終了コード 2 で止め、`"onFailure": "block"` を付ける。付けないと、フック自身が失敗したときに通る
+- 必ず止めたいフックは終了コード 2 で止め、`"onFailure": "block"` を付ける。付けないと、フック自身が失敗したときに通る。`reviewer-readonly.py` は、うっかりを防ぐものなので付けない
 - `timeout` を付け、すぐに終わる処理だけにする
 - 場所は `${CLAUDE_PROJECT_DIR}` から書く
 - 試験を `.claude/hooks/` に一緒に置き、止める例と通す例の両方を入れる
@@ -53,11 +53,12 @@ paths:
 
 ## 検証
 
-| 確認すること       | コマンド                                         | ファイルの変更 |
-| ------------------ | ------------------------------------------------ | -------------- |
-| JSON の構文        | `jq empty .claude/settings.json`                 | なし           |
-| `CLAUDE.md` の行数 | `wc -l CLAUDE.md`                                | なし           |
-| 書式               | `npx --yes prettier@3 --check CLAUDE.md .claude` | なし           |
+| 確認すること       | コマンド                                          | ファイルの変更 |
+| ------------------ | ------------------------------------------------- | -------------- |
+| JSON の構文        | `jq empty .claude/settings.json`                  | なし           |
+| フックの試験       | `python3 .claude/hooks/reviewer_readonly_test.py` | なし           |
+| `CLAUDE.md` の行数 | `wc -l CLAUDE.md`                                 | なし           |
+| 書式               | `npx --yes prettier@3 --check CLAUDE.md .claude`  | なし           |
 
 - 権限とフックを変えたら、リポジトリの外の使い捨てのリポジトリで、止めたいコマンドと通したいコマンドを試す。消すコマンドや push そのものは動かさない
 
