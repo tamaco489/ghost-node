@@ -2,11 +2,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "ghost/db/error.hpp"
 #include "test_request.hpp"
@@ -208,6 +210,28 @@ TEST_F(ResetHandler, RestoresRankingsWithoutOtherSettings) {
   EXPECT_NE(connection_.statements.front().find("ranking_events"),
             std::string::npos);
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+// 在庫の行を先にロックする処理とデッドロックにならないように、記録は最後に消す
+TEST_F(ResetHandler, ClearsIdempotencyKeysLastInSameTransaction) {
+  const std::string clear = "DELETE FROM idempotency_keys";
+  static_cast<void>(run_work(first_step(""), connection_));
+  ASSERT_GE(connection_.statements.size(), 3U);
+  EXPECT_EQ(*(connection_.statements.end() - 2), clear);
+  EXPECT_EQ(std::ranges::count(connection_.statements, "COMMIT"), 1);
+
+  connection_.statements.clear();
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["idempotency"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(connection_.statements,
+            std::vector<std::string>({clear, "COMMIT"}));
+  EXPECT_EQ(restored(), "");
+
+  connection_.statements.clear();
+  static_cast<void>(
+      run_work(first_step(R"({"targets":["limited_items"]})"), connection_));
+  EXPECT_EQ(std::ranges::count(connection_.statements, clear), 0);
 }
 
 TEST_F(ResetHandler, RestoresSettingsAfterCommit) {

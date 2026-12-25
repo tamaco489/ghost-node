@@ -1,4 +1,4 @@
-#include "sha256.hpp"
+#include "ghost/http/sha256.hpp"
 
 #include <array>
 #include <bit>
@@ -8,7 +8,7 @@
 
 // コメントの番号は、仕様 (FIPS 180-4) の節の番号。
 // DOC: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
-namespace ghost::notice {
+namespace ghost::http {
 namespace {
 
 constexpr std::size_t kBlockSize = 64;
@@ -106,4 +106,4 @@ std::string sha256_hex(std::string_view message) {
   return hex;
 }
 
-}  // namespace ghost::notice
+}  // namespace ghost::http

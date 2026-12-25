@@ -10,6 +10,7 @@
 #include "ghost/guild/guild.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
+#include "ghost/idempotency/idempotency.hpp"
 #include "ghost/limited_item/stock.hpp"
 #include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
@@ -23,6 +24,7 @@ struct Targets {
   bool friend_requests = false;
   bool raids = false;
   bool rankings = false;
+  bool idempotency = false;
   bool clock = false;
   bool random = false;
   bool latency = false;
@@ -41,6 +43,7 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
                    .friend_requests = true,
                    .raids = true,
                    .rankings = true,
+                   .idempotency = true,
                    .clock = true,
                    .random = true,
                    .latency = true,
@@ -58,6 +61,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.raids = true;
     } else if (name == "rankings") {
       targets.rankings = true;
+    } else if (name == "idempotency") {
+      targets.idempotency = true;
     } else if (name == "clock") {
       targets.clock = true;
     } else if (name == "random") {
@@ -69,8 +74,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     } else {
       return http::invalid_parameter(
           R"(targets must contain only "limited_items", "guilds", )"
-          R"("friend_requests", "raids", "rankings", "clock", "random", )"
-          R"("latency", and "faults")");
+          R"("friend_requests", "raids", "rankings", "idempotency", "clock", )"
+          R"("random", "latency", and "faults")");
     }
   }
   return targets;
@@ -104,7 +109,7 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       return http::Response{.status = 204};
     };
     if (!targets.limited_items && !targets.guilds && !targets.friend_requests &&
-        !targets.raids && !targets.rankings) {
+        !targets.raids && !targets.rankings && !targets.idempotency) {
       return restore_settings();
     }
     return server::on_worker(
@@ -126,6 +131,11 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
           }
           if (targets.rankings) {
             ranking::restore_scores(*transaction);
+          }
+          // ほかの行を先にロックする。本来の処理も、記録を最後に変えるので、同じ
+          // 順になり、デッドロックを防げる
+          if (targets.idempotency) {
+            idempotency::clear(*transaction);
           }
           transaction->commit();
           return std::monostate{};
