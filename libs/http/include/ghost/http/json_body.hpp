@@ -71,11 +71,28 @@ class JsonBody {
   // true か false の項目。なければ nullopt を返す。null は誤りにする。
   [[nodiscard]] std::optional<bool> optional_boolean(std::string_view name);
 
+  // オブジェクトの項目。あれば read に渡し、中の項目を読ませる。
+  // なければ、read を呼ばない。
+  // null と、オブジェクトでない値は誤りにし、read を呼ばない。
+  //
+  // 中の項目の誤りと、unknown_fields が kReject のときの、read が読まなかった
+  // 項目は、この本文の誤りとして覚える。read の中で finish() を呼ばなくてよい。
+  //
+  //   body.optional_object("range", http::UnknownFields::kReject,
+  //                        [&min](http::JsonBody& range) {
+  //                          min = range.optional_integer("min", 0, 9);
+  //                        });
+  void optional_object(std::string_view name, UnknownFields unknown_fields,
+                       const std::function<void(JsonBody&)>& read);
+
   // すべて正しければ nullopt を返す。required_* と optional_* で 1 度も
   // 読んでいない項目を、知らない項目とみなす。
   [[nodiscard]] std::optional<Error> finish(UnknownFields unknown_fields) const;
 
  private:
+  // 空のオブジェクト
+  JsonBody() = default;
+
   // なければ nullptr
   const nlohmann::json* find(std::string_view name);
   void fail(std::string message);

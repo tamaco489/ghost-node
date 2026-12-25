@@ -23,6 +23,9 @@ struct Error {
 // パス、引数、ヘッダー、本文の値が正しくないときの、400 の invalid_parameter。
 [[nodiscard]] Error invalid_parameter(std::string message);
 
+// サーバーの中の失敗を表す、500 の internal_error。理由は入れない。
+[[nodiscard]] Error internal_error();
+
 // 解析のエラーに、message を付ける。
 [[nodiscard]] Error to_error(const ParseError& error);
 

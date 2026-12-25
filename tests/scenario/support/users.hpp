@@ -28,12 +28,17 @@ inline constexpr UserRange kAdminStateUsers{.first = 81, .last = 100};
 inline constexpr UserRange kReservationUsers{.first = 101, .last = 120};
 inline constexpr UserRange kUsersMeUsers{.first = 121, .last = 140};
 inline constexpr UserRange kAdminTokensUsers{.first = 141, .last = 160};
-
+inline constexpr UserRange kWalletStaminaUsers{.first = 161, .last = 180};
+inline constexpr UserRange kFaultsUsers{.first = 201, .last = 220};
+inline constexpr UserRange kLimitedItemUsers{.first = 241, .last = 260};
 inline constexpr UserRange kRaidUsers{.first = 261, .last = 280};
+inline constexpr UserRange kGuildUsers{.first = 281, .last = 300};
 
 inline constexpr std::array kUserRanges{kTokenRefreshUsers, kAdminStateUsers,
                                         kReservationUsers,  kUsersMeUsers,
-                                        kAdminTokensUsers,  kRaidUsers};
+                                        kAdminTokensUsers,  kWalletStaminaUsers,
+                                        kFaultsUsers,       kLimitedItemUsers,
+                                        kRaidUsers,         kGuildUsers};
 
 // 同時に送るテストで使う 500 人。どのファイルのテストも同じ人を使うので、
 // 始める前に、使う状態を戻す。
@@ -56,5 +61,10 @@ consteval bool are_valid_user_ranges() {
   return true;
 }
 static_assert(are_valid_user_ranges());
+
+// 決まった件数のデータを持つユーザー。どのファイルからも、状態を変えずに読む
+// だけにする。
+inline constexpr std::int64_t kManyHistoriesUser = 21;
+inline constexpr std::int64_t kManyInventoriesUser = 41;
 
 }  // namespace ghost::scenario

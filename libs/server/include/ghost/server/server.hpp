@@ -83,8 +83,9 @@ class Server {
   //
   // 負荷用のルートに合ったリクエストだけに、injection の遅延と切断を掛ける。
   // エンドポイントの名前は `GET /items/{id}` のように、メソッドと、登録した
-  // パスの形をつなげたもの。injection の一覧にない負荷用のルートがあれば、
-  // connect を呼ぶ前に std::invalid_argument を投げる。
+  // パスの形をつなげたもの。injection の一覧に、負荷用のルートのどれかか、
+  // 呼び出し先の kDatabaseTarget がなければ、connect を呼ぶ前に
+  // std::invalid_argument を投げる。
   // injection も、Server より長く生きている必要がある。
   Server(const ServerOptions& options, Router load, Router admin,
          metrics::Metrics& metrics, sim::Injection& injection,
