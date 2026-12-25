@@ -2,7 +2,15 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <string_view>
+
 namespace ghost::scenario {
+
+// PUT /admin/faults の、すべての対象。足したら、ここにも足す。
+// admin_settings.test.cpp が、GET /admin/state の一覧と同じかを確かめる
+inline constexpr std::array<std::string_view, 4> kFaultTargets = {
+    "payment", "store", "room_allocator", "database"};
 
 // すべてのシナリオテストの土台。TEST ではなく、これを継いだクラスか別名と
 // TEST_F で書く。

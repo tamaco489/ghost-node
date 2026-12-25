@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -98,6 +99,7 @@ class HttpServer final : private net::ConnectionHandler {
   // 応答が決まれば返す。待つときは、続きを登録して nullopt を返す。
   std::optional<http::Response> advance(const InFlight& in_flight, Next next);
   void offload(const InFlight& in_flight, Offload offload);
+  void suspend(const InFlight& in_flight, Suspend suspend);
 
   // 1 つのリクエストにつき 1 回だけ呼ぶ。
   void complete(const InFlight& in_flight, http::Response response);
@@ -139,6 +141,8 @@ class HttpServer final : private net::ConnectionHandler {
   // 応答がまだ決まっていないリクエストの数
   std::size_t in_flight_ = 0;
   bool stopping_ = false;
+  // 壊れたかを Wake に伝える。Wake は、この HttpServer より長く残ることがある
+  const std::shared_ptr<const bool> alive_ = std::make_shared<const bool>(true);
   net::TcpServer tcp_;
 };
 
