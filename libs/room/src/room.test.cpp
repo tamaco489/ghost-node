@@ -225,9 +225,14 @@ http::Response run_steps(server::Step step, db::Connection& connection,
 }
 
 // 注入の一覧。割り当ての遅延を 30ms、DB の障害の遅延を 20ms に固定する。
+// エンドポイントの遅延は endpoint_delay にする。参加の処理は、この遅延を実際に
+// 待つので、0 のままにする。
 struct TestInjection {
-  TestInjection()
-      : injection(random, {{"rooms", {}}},
+  explicit TestInjection(std::chrono::milliseconds endpoint_delay = 0ms)
+      : injection(random,
+                  {{"rooms",
+                    {.defaults = {.min_delay = endpoint_delay,
+                                  .max_delay = endpoint_delay}}}},
                   {{std::string(kAllocatorTarget),
                     {.defaults = {.min_delay = 30ms, .max_delay = 30ms}}},
                    {std::string(server::kDatabaseTarget),
@@ -267,7 +272,7 @@ class CreateHandler : public ::testing::Test {
 };
 
 TEST_F(CreateHandler, WaitsForAllocationOutsideTransaction) {
-  TestInjection injection;
+  TestInjection injection(10ms);
   const auto result = create({}, R"({"capacity":2})", &injection.injection);
   EXPECT_EQ(result.response.status, 201);
   // 割り当てと DB の障害は、どちらもトランザクションを終えてから、
@@ -276,7 +281,7 @@ TEST_F(CreateHandler, WaitsForAllocationOutsideTransaction) {
       result.events,
       Events({"worker:general", "begin", "authenticate", "find", "commit",
               "wait:30", "wait:20", "worker:general", "begin", "insert_room",
-              "insert_member", "read", "members", "commit", "wait:0"}));
+              "insert_member", "read", "members", "commit", "wait:10"}));
   const auto body = nlohmann::json::parse(result.response.body);
   EXPECT_EQ(body["id"], kRoomId);
   EXPECT_EQ(body["owner_user_id"], 1);
@@ -308,7 +313,7 @@ TEST_F(CreateHandler, ReadsCapacityWithDefault) {
 }
 
 TEST_F(CreateHandler, RejectsUserInRoomWithoutAllocation) {
-  TestInjection injection;
+  TestInjection injection(10ms);
   const auto result = create({.in_room = true}, "", &injection.injection);
   EXPECT_EQ(result.response.status, 409);
   EXPECT_EQ(nlohmann::json::parse(result.response.body)["error"]["code"],
@@ -325,7 +330,7 @@ TEST_F(CreateHandler, RejectsExpiredTokenFirst) {
 }
 
 TEST_F(CreateHandler, ReturnsUnavailableWithoutCreatingWhenAllocationFails) {
-  TestInjection injection;
+  TestInjection injection(10ms);
   ASSERT_EQ(
       injection.injection.change_target(kAllocatorTarget, {.fail_next = 1}),
       sim::ChangeResult::kChanged);
@@ -336,14 +341,15 @@ TEST_F(CreateHandler, ReturnsUnavailableWithoutCreatingWhenAllocationFails) {
   EXPECT_EQ(failed.response.status, 503);
   EXPECT_EQ(nlohmann::json::parse(failed.response.body)["error"]["code"],
             "room_server_unavailable");
-  // 失敗でも割り当ての遅延は待つ。DB の障害は引かず、ルームも足さない
+  // 失敗でも、割り当てとエンドポイントの遅延は待つ。DB の障害は引かず、
+  // ルームも足さない
   EXPECT_EQ(failed.events, Events({"worker:general", "begin", "authenticate",
-                                   "find", "commit", "wait:30"}));
+                                   "find", "commit", "wait:30", "wait:10"}));
   EXPECT_EQ(injection.injection.fail_next(server::kDatabaseTarget), 1);
 }
 
 TEST_F(CreateHandler, FailsDatabaseOnlyForAllocatedRequests) {
-  TestInjection injection;
+  TestInjection injection(10ms);
   ASSERT_EQ(injection.injection.change_target(server::kDatabaseTarget,
                                               {.fail_next = 1}),
             sim::ChangeResult::kChanged);
@@ -356,6 +362,7 @@ TEST_F(CreateHandler, FailsDatabaseOnlyForAllocatedRequests) {
 
   const auto failed = create({}, "", &injection.injection);
   EXPECT_EQ(failed.response.status, 500);
+  // エンドポイントの遅延は待たない
   EXPECT_EQ(failed.events,
             Events({"worker:general", "begin", "authenticate", "find", "commit",
                     "wait:30", "wait:20", "worker:general", "begin"}));
@@ -363,15 +370,16 @@ TEST_F(CreateHandler, FailsDatabaseOnlyForAllocatedRequests) {
 }
 
 TEST_F(CreateHandler, ReturnsConflictWhenUserJoinedDuringAllocation) {
-  const auto result = create({.has_conflict = true}, "");
+  TestInjection injection(10ms);
+  const auto result = create({.has_conflict = true}, "", &injection.injection);
   EXPECT_EQ(result.response.status, 409);
   EXPECT_EQ(nlohmann::json::parse(result.response.body)["error"]["code"],
             "already_in_room");
-  // 2 つ目のトランザクションは確定しない
+  // 2 つ目のトランザクションは確定せず、取り消したあとに待つ
   EXPECT_EQ(result.events,
             Events({"worker:general", "begin", "authenticate", "find", "commit",
-                    "wait:0", "wait:0", "worker:general", "begin",
-                    "insert_room", "insert_member"}));
+                    "wait:30", "wait:20", "worker:general", "begin",
+                    "insert_room", "insert_member", "wait:10"}));
 }
 
 HandlerResult run_join_handler(const State& state, const std::string& id,

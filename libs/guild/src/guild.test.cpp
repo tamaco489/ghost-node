@@ -337,7 +337,7 @@ TEST(DonateHandler, RespondsRightAfterCommit) {
 TEST(DonateHandler, RejectsInvalidRequestAfterAuthentication) {
   for (const std::string body :
        {R"({"coins":0})", R"({"coins":1000001})", R"({"coins":1.5})",
-        R"({"coins":"1"})", R"({})", R"({"coins":1,"extra":1})", "x"}) {
+        R"({"coins":"1"})", R"({})", "x"}) {
     SCOPED_TRACE(body);
     const auto result = run_donate_handler({}, "1", body);
     EXPECT_EQ(result.response.status, 400);
@@ -353,6 +353,15 @@ TEST(DonateHandler, RejectsInvalidRequestAfterAuthentication) {
   EXPECT_EQ(run_donate_handler({}, "1", R"({"coins":1000000})", nullptr)
                 .response.status,
             422);
+}
+
+TEST(DonateHandler, IgnoresUnknownFields) {
+  const auto expected = run_donate_handler({}, "1", R"({"coins":30})");
+  const auto actual = run_donate_handler({}, "1", R"({"coins":30,"extra":1})");
+  EXPECT_EQ(expected.response.status, 200);
+  EXPECT_EQ(actual.response.status, expected.response.status);
+  EXPECT_EQ(actual.response.body, expected.response.body);
+  EXPECT_EQ(actual.events, expected.events);
 }
 
 TEST(DonateHandler, FailsBeforeLockOnlyForValidRequests) {

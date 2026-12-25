@@ -1,16 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
-#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
+#include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/scenario_test.hpp"
@@ -52,56 +49,23 @@ nlohmann::json quantity_of(std::int64_t item_id, std::int64_t quantity) {
   return {{"item_id", item_id}, {"quantity", quantity}};
 }
 
-// 同じ request を count 件、別の接続で同時に送る。応答を受け取れなかった
-// ものは、ステータスが 0 になる。
-std::vector<HttpResponse> send_together(const HttpRequest& request,
-                                        std::size_t count) {
-  std::vector<HttpResponse> responses(count);
-  std::latch ready(static_cast<std::ptrdiff_t>(count));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(count);
-    try {
-      for (std::size_t i = 0; i < count; ++i) {
-        threads.emplace_back([&, i] {
-          ready.arrive_and_wait();
-          try {
-            responses[i] = load_client().send(request);
-          } catch (const std::exception& error) {
-            ADD_FAILURE() << error.what();
-          }
-        });
-      }
-    } catch (...) {
-      // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-      ready.count_down(static_cast<std::ptrdiff_t>(count - threads.size()));
-      throw;
-    }
-  }
-  return responses;
-}
-
-std::map<int, int> count_statuses(const std::vector<HttpResponse>& responses) {
-  std::map<int, int> counts;
-  for (const HttpResponse& response : responses) {
-    ++counts[response.status];
-  }
-  return counts;
-}
-
 class Quests : public ScenarioTest {
  protected:
   // 時刻を止め、その時刻では切れない期限を付ける
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})")
-                  .status,
-              200);
+    ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
     change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"},
                  {"inventory", nlohmann::json::array()},
                  {"quest_in_progress", nullptr}});
     set_stamina(100);
+  }
+
+  void set_clock(const std::string& now) {
+    ASSERT_EQ(put(admin_, "/admin/clock",
+                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
+                  .status,
+              200);
   }
 
   void change_user(const nlohmann::json& change) {
@@ -185,6 +149,7 @@ class Quests : public ScenarioTest {
 
   HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
+  Database database_;
 };
 
 TEST_F(Quests, StartsAndFinishes) {
@@ -207,6 +172,28 @@ TEST_F(Quests, StartsAndFinishes) {
   // 所持品は空だったので、手に入れた数と同じになる
   EXPECT_EQ(owned(), drops);
   EXPECT_EQ(progress(), nlohmann::json::array());
+}
+
+// 消費は 10。始める時点までの回復を計算し、足りるかを決める。
+TEST_F(Quests, StartsOnceStaminaRecovers) {
+  ASSERT_NO_FATAL_FAILURE(set_stamina(9));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:04:59Z"));
+  EXPECT_TRUE(is_error(load_.send(quest_request("start")), 422,
+                       "insufficient_stamina"));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:05:00Z"));
+  EXPECT_EQ(load_.send(quest_request("start")).status, 200);
+  EXPECT_EQ(stamina(), 0);
+}
+
+TEST_F(Quests, RecordsTimeOfFinish) {
+  send_ok("start");
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
+  send_ok("finish");
+  const nlohmann::json inventory = get("/v1/users/me/inventory");
+  EXPECT_FALSE(inventory.at("data").empty());
+  for (const auto& slot : inventory.at("data")) {
+    EXPECT_EQ(slot.at("acquired_at"), "2030-01-02T03:04:05.678Z") << slot;
+  }
 }
 
 TEST_F(Quests, SameSeedGivesSameDrops) {
@@ -305,25 +292,41 @@ TEST_F(Quests, DiscardsPartAboveMaxStack) {
 }
 
 TEST_F(Quests, GrantsOnceWhenSentTogether) {
-  constexpr std::size_t kSenders = 20;
-  const std::map<int, int> expected = {{200, 1}, {409, 19}};
-  for (int i = 0; i < 10; ++i) {
-    SCOPED_TRACE(i);
-    ASSERT_NO_FATAL_FAILURE(
-        change_user({{"inventory", nlohmann::json::array()}}));
+  constexpr int kSenders = 20;
+  const auto stored = [this](const std::string& select) {
+    return database_.integer(select +
+                             " WHERE user_id = " + std::to_string(kUser));
+  };
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(change_user({{"inventory", nlohmann::json::array()},
+                                         {"quest_in_progress", nullptr}}));
     ASSERT_NO_FATAL_FAILURE(set_stamina(100));
-    EXPECT_EQ(count_statuses(send_together(quest_request("start"), kSenders)),
-              expected);
+    EXPECT_EQ(count_outcomes(
+                  send_together(std::vector(kSenders, quest_request("start")))),
+              OutcomeCounts({{"200", 1}, {"409 quest_in_progress", 19}}));
     EXPECT_EQ(stamina(), 90);
+    EXPECT_EQ(stored("SELECT current FROM staminas"), 90);
+    EXPECT_EQ(stored("SELECT count(*) FROM quest_progress"), 1);
 
-    const auto responses = send_together(quest_request("finish"), kSenders);
-    EXPECT_EQ(count_statuses(responses), expected);
-    for (const HttpResponse& response : responses) {
-      if (response.status == 200) {
-        EXPECT_EQ(owned(), response.json().at("drops"));
+    const auto results =
+        send_together(std::vector(kSenders, quest_request("finish")));
+    EXPECT_EQ(count_outcomes(results),
+              OutcomeCounts({{"200", 1}, {"409 quest_not_started", 19}}));
+    std::int64_t dropped = 0;
+    for (const SendResult& result : results) {
+      if (result.response.status == 200) {
+        const nlohmann::json body = result.response.json();
+        EXPECT_EQ(owned(), body.at("drops"));
+        for (const auto& drop : body.at("drops")) {
+          dropped += drop.at("quantity").get<std::int64_t>();
+        }
       }
     }
+    EXPECT_EQ(stored("SELECT COALESCE(sum(quantity), 0) FROM inventories"),
+              dropped);
     EXPECT_EQ(progress(), nlohmann::json::array());
+    EXPECT_EQ(stored("SELECT count(*) FROM quest_progress"), 0);
   }
 }
 
