@@ -75,6 +75,7 @@ bool is_hour_and_minute(std::chrono::hours hour, std::chrono::minutes minute) {
 
 Clock::TimePoint SystemClock::now() const {
   return std::chrono::floor<TimePoint::duration>(
+      // NOLINTNEXTLINE(bugprone-unsafe-functions): 本物の時刻は、ここだけで読む
       std::chrono::system_clock::now());
 }
 
