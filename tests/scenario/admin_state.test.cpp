@@ -266,6 +266,25 @@ TEST_F(AdminState, ChangesLimitedItemsOfUser) {
             201);
 }
 
+TEST_F(AdminState, RecordsTimeOfLimitedItemsOfUser) {
+  ASSERT_EQ(put(admin_, "/admin/clock",
+                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
+                .status,
+            200);
+  ASSERT_EQ(
+      put_limited_items(nlohmann::json::array({limited_item(1, "purchased")}))
+          .status,
+      200);
+  Database database;
+  EXPECT_EQ(
+      database.integer("SELECT count(*) FROM limited_item_reservations WHERE "
+                       "reserved_at = '2030-01-02T03:04:05.678Z' AND "
+                       "purchased_at = '2030-01-02T03:04:05.678Z' AND "
+                       "limited_item_id = 1 AND user_id = " +
+                       std::to_string(kUser)),
+      1);
+}
+
 TEST_F(AdminState, RejectsLimitedItemsOfUserWithoutChange) {
   ASSERT_NO_FATAL_FAILURE(prepare_buyer(kPrice));
   ASSERT_EQ(put(admin_, kItemPath, R"({"stock_total":0})").status, 200);
