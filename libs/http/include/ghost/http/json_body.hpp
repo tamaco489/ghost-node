@@ -52,6 +52,10 @@ class JsonBody {
   [[nodiscard]] std::optional<std::int64_t> optional_integer(
       std::string_view name, std::int64_t min, std::int64_t max);
 
+  // null も書ける整数の項目。null なら nullopt を返す。なければ誤りにする。
+  [[nodiscard]] std::optional<std::int64_t> required_nullable_integer(
+      std::string_view name, std::int64_t min, std::int64_t max);
+
   // 小数も整数も受ける項目。なければ nullopt を返す。null は誤りにする。
   [[nodiscard]] std::optional<double> optional_number(std::string_view name,
                                                       double min, double max);
@@ -61,6 +65,10 @@ class JsonBody {
 
   // なければ nullopt を返す。null は誤りにする。
   [[nodiscard]] std::optional<std::string> optional_string(
+      std::string_view name);
+
+  // null も書ける文字列の項目。ないか null なら、nullopt を返す。
+  [[nodiscard]] std::optional<std::string> optional_nullable_string(
       std::string_view name);
 
   // 文字列だけの配列の項目。空の配列も受ける。なければ nullopt を返す。
@@ -85,6 +93,17 @@ class JsonBody {
   void optional_object(std::string_view name, UnknownFields unknown_fields,
                        const std::function<void(JsonBody&)>& read);
 
+  // なければ誤りにし、read を呼ばない。ほかは optional_object と同じ。
+  void required_object(std::string_view name, UnknownFields unknown_fields,
+                       const std::function<void(JsonBody&)>& read);
+
+  // オブジェクトの配列の項目。要素ごとに、先頭から順に read に渡す。
+  // なければ、read を呼ばずに false を返す。あれば、空の配列でも true を返す。
+  // null と、配列でない値と、オブジェクトでない要素は誤りにする。
+  // 中の項目の誤りの扱いは optional_object と同じ。
+  bool optional_objects(std::string_view name, UnknownFields unknown_fields,
+                        const std::function<void(JsonBody&)>& read);
+
   // すべて正しければ nullopt を返す。required_* と optional_* で 1 度も
   // 読んでいない項目を、知らない項目とみなす。
   [[nodiscard]] std::optional<Error> finish(UnknownFields unknown_fields) const;
@@ -93,6 +112,10 @@ class JsonBody {
   // 空のオブジェクト
   JsonBody() = default;
 
+  // 中の項目を read に読ませ、誤りを label を付けて覚える
+  void read_object(const std::string& label, const nlohmann::json& value,
+                   UnknownFields unknown_fields,
+                   const std::function<void(JsonBody&)>& read);
   // なければ nullptr
   const nlohmann::json* find(std::string_view name);
   void fail(std::string message);
