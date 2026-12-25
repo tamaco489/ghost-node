@@ -33,6 +33,7 @@ ghost_add_scenario_test(
   notices.test.cpp
   paid_currency.test.cpp
   presents.test.cpp
+  purchase.test.cpp
   raid.test.cpp
   ranking.test.cpp
   receipts.test.cpp

@@ -4,7 +4,7 @@
 # 続けて、同じサーバーに、順番を並べ替えたテストをもう一度送り、順番に頼るテストを見つける。
 # そのあと、サーバーと DB の起動と停止の順番に関わる動きを、次の順に確かめる。
 #   1. 限定アイテムを変えてからサーバーを起動し直しても、変えた値が残り、POST /admin/reset で
-#      初期値に戻る
+#      初期値に戻る。冪等性キーの記録は、起動し直すと、処理中のものだけが消える
 #   2. DB を止めると、サーバーは、DB を使う GET /v1/users/me に 500 を返し、DB を使わない
 #      GET /v1/health と、アイテムのマスターの 1 件に 200 を返し続ける
 #   3. サーバーは SIGTERM で終了コード 0 で終わり、ログにサニタイザーの報告がない
@@ -144,6 +144,12 @@ check_admin() {
   fi
 }
 
+# 使い捨ての DB に SQL $1 を流し、結果の値だけを出す
+query_db() {
+  compose exec -T db psql --no-psqlrc --quiet -At -v ON_ERROR_STOP=1 \
+    -h 127.0.0.1 -U ghost_node -d ghost_node -c "$1" < /dev/null
+}
+
 # サーバーを SIGTERM で止め、終了コードが 0 かを確かめる
 stop_server() {
   local exit_code
@@ -279,6 +285,13 @@ changed="$admin_body"
 if [ "$changed" = "$initial" ]; then
   fail "限定アイテムの値が変わらない"
 fi
+# 途中で落ちたサーバーが残した記録の代わりに、処理中の記録を直接入れる。初期化したので、
+# ほかの記録はない
+if ! query_db "INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, status, response_status, response_body, created_at)
+  VALUES (1, 'completed', 'POST /', repeat('0', 64), 'completed', 200, '{}', '2026-01-01T00:00:00Z'),
+    (1, 'processing', 'POST /', repeat('0', 64), 'processing', NULL, NULL, '2026-01-01T00:00:00Z')"; then
+  fail "冪等性キーの記録を入れられない"
+fi
 stop_server
 # up は、イメージの ID が変わっているとコンテナを作り直すので、同じコンテナを start で起動する
 if ! compose start --wait --wait-timeout 30 server; then
@@ -287,6 +300,11 @@ fi
 check_admin "$item" '{}' 200
 if [ "$admin_body" != "$changed" ]; then
   fail "再起動すると、変えた限定アイテムの値が残らない"
+fi
+keys="$(query_db "SELECT string_agg(key, ',' ORDER BY key) FROM idempotency_keys")" || true
+echo "再起動のあとに残った冪等性キーの記録: ${keys:-なし}"
+if [ "$keys" != completed ]; then
+  fail "再起動で、処理中の冪等性キーの記録だけが消えない: ${keys:-なし}"
 fi
 check_admin "POST /admin/reset" "" 204
 check_admin "$item" '{}' 200
