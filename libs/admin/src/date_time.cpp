@@ -1,0 +1,48 @@
+#include "date_time.hpp"
+
+#include <format>
+#include <utility>
+
+#include "ghost/admin/clock_handler.hpp"
+
+namespace ghost::admin {
+
+bool is_in_range(sim::Clock::TimePoint time) {
+  return time >= kClockBegin && time < kClockEnd;
+}
+
+std::string range_text() {
+  return "from " + sim::to_utc_text(kClockBegin) + " to " +
+         sim::to_utc_text(kClockEnd - sim::Clock::TimePoint::duration{1});
+}
+
+std::variant<sim::Clock::TimePoint, http::Error> parse_date_time(
+    std::string_view name, const std::string& text) {
+  const auto time = sim::parse_rfc3339(text);
+  if (!time) {
+    return http::invalid_parameter(std::format(
+        "{} must be an existing RFC 3339 date-time with a time offset, such "
+        "as 2026-12-24T12:00:00+09:00",
+        name));
+  }
+  if (!is_in_range(*time)) {
+    return http::invalid_parameter(
+        std::format("{} must be {}", name, range_text()));
+  }
+  return *time;
+}
+
+std::variant<std::optional<sim::Clock::TimePoint>, http::Error>
+parse_optional_date_time(std::string_view name,
+                         const std::optional<std::string>& text) {
+  if (!text) {
+    return std::optional<sim::Clock::TimePoint>();
+  }
+  auto result = parse_date_time(name, *text);
+  if (auto* error = std::get_if<http::Error>(&result)) {
+    return std::move(*error);
+  }
+  return std::optional(std::get<sim::Clock::TimePoint>(result));
+}
+
+}  // namespace ghost::admin
