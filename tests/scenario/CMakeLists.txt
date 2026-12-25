@@ -12,6 +12,7 @@ ghost_add_scenario_test(
   health.test.cpp
   master_item.test.cpp
   metrics.test.cpp
+  users_me.test.cpp
   LIBS
   CURL::libcurl
   nlohmann_json::nlohmann_json)

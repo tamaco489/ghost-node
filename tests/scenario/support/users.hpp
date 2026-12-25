@@ -1,0 +1,48 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace ghost::scenario {
+
+struct UserRange {
+  std::int64_t first;
+  std::int64_t last;
+};
+
+// シナリオテストの各ファイルが使うユーザーの範囲。ほかのファイルが変えた状態に
+// 頼らないように、自分の範囲のユーザーだけを使う。
+//
+// ファイルを足したら、20 人ずつの範囲を 1 つ選び、定数を 1 行足して、
+// kUserRanges にも並べる。
+//
+// - 1〜60: 決まった状態のデータが要るテストのために空けておく
+// - 61〜500: 各ファイルに割り当てる
+// - 501〜1000: 同時に送るテストのために空けておく
+// - 1001 以降: 負荷に使う。テストでは、状態を変えずに読むだけにする
+//
+// 1〜1000 のトークンの期限は、データを入れた時点では切れていない。
+inline constexpr UserRange kUsersMeUsers{.first = 121, .last = 140};
+
+inline constexpr std::array kUserRanges{kUsersMeUsers};
+
+// どの範囲も 61〜500 に入り、互いに重ならないか。
+consteval bool are_valid_user_ranges() {
+  for (std::size_t i = 0; i < kUserRanges.size(); ++i) {
+    const UserRange& range = kUserRanges.at(i);
+    if (range.first < 61 || range.last > 500 || range.first > range.last) {
+      return false;
+    }
+    for (std::size_t j = 0; j < i; ++j) {
+      const UserRange& other = kUserRanges.at(j);
+      if (range.first <= other.last && other.first <= range.last) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+static_assert(are_valid_user_ranges());
+
+}  // namespace ghost::scenario

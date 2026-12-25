@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <string>
 
 namespace ghost::sim {
 
@@ -30,5 +31,10 @@ class SystemClock final : public Clock {
 // 日本時間 (UTC +9 時間に固定) の日付を返す。
 // 年が std::chrono::year で表せる範囲 (-32767〜32767) の時刻を渡す。
 [[nodiscard]] std::chrono::year_month_day japan_date(Clock::TimePoint time);
+
+// API の応答に書く形にする。UTC で、いつもミリ秒まで書く
+// (例: 2026-12-24T04:00:00.000Z)。
+// 年が 0〜9999 の時刻を渡す。
+[[nodiscard]] std::string to_utc_text(Clock::TimePoint time);
 
 }  // namespace ghost::sim
