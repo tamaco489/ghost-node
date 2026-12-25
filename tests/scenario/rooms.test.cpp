@@ -296,7 +296,11 @@ TEST_F(RoomScenario, RejectsUserAlreadyInRoom) {
 }
 
 TEST_F(RoomScenario, WaitsForAllocationByDefault) {
-  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
+  ASSERT_EQ(admin_
+                .send({.method = "POST",
+                       .path = "/admin/reset",
+                       .body = R"({"targets":["faults"]})"})
+                .status,
             204);
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(create_request(kUser)).status, 201);
