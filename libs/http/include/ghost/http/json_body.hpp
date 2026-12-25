@@ -102,6 +102,13 @@ class JsonBody {
   void required_object(std::string_view name, UnknownFields unknown_fields,
                        const std::function<void(JsonBody&)>& read);
 
+  // null も書けるオブジェクトの項目。null なら、read を呼ばない。
+  // なければ false を返す。あれば、null でも true を返す。
+  // ほかは optional_object と同じ。
+  bool optional_nullable_object(std::string_view name,
+                                UnknownFields unknown_fields,
+                                const std::function<void(JsonBody&)>& read);
+
   // オブジェクトの配列の項目。要素ごとに、先頭から順に read に渡す。
   // なければ、read を呼ばずに false を返す。あれば、空の配列でも true を返す。
   // null と、配列でない値と、オブジェクトでない要素は誤りにする。

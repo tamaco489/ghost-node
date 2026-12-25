@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <string>
 #include <variant>
@@ -19,8 +20,10 @@ namespace {
 server::Step first_step(const std::string& id, const std::string& body) {
   // 返した処理が、あとで参照する
   static const master::Items items = make_items();
+  static const master::Quests quests = make_quests();
   static const sim::SystemClock clock;
-  return user_handler(items, clock)(make_exchange(body, {{"user_id", id}}));
+  return user_handler(items, quests,
+                      clock)(make_exchange(body, {{"user_id", id}}));
 }
 
 void expect_rejected(const std::string& id, const std::string& body) {
@@ -136,6 +139,19 @@ TEST(UserHandler, RejectsInvalidLoginBonus) {
   }
 }
 
+TEST(UserHandler, RejectsInvalidQuestInProgress) {
+  for (const std::string& value : std::vector<std::string>{
+           R"({"quest_id":10})",
+           R"({"started_at":"2026-01-01T00:00:00Z"})",
+           R"({"quest_id":0,"started_at":"2026-01-01T00:00:00Z"})",
+           R"({"quest_id":10,"started_at":"9000-01-01T00:00:00Z"})",
+           R"({"quest_id":10,"started_at":"2026-01-01T00:00:00Z","x":1})",
+       }) {
+    SCOPED_TRACE(value);
+    expect_rejected("1", std::format(R"({{"quest_in_progress":{}}})", value));
+  }
+}
+
 TEST(UserHandler, LocksUserBeforeChange) {
   FakeConnection connection([](const std::string& sql) {
     const db::Timestamp time = std::chrono::sys_days{std::chrono::year{2026} /
@@ -152,7 +168,8 @@ TEST(UserHandler, LocksUserBeforeChange) {
           .rows = {{std::optional<std::int32_t>(), std::int32_t{0}}}};
     }
     if (sql.find("FROM inventories") != std::string::npos ||
-        sql.find("FROM presents") != std::string::npos) {
+        sql.find("FROM presents") != std::string::npos ||
+        sql.find("FROM quest_progress") != std::string::npos) {
       return db::Result{};
     }
     return db::Result{.rows = {{time, time}}, .affected_rows = 1};
@@ -164,12 +181,12 @@ TEST(UserHandler, LocksUserBeforeChange) {
                       R"("updated_at":"2026-01-01T00:00:00Z"}})"),
       connection);
   EXPECT_EQ(changed.status, 200);
-  ASSERT_EQ(connection.statements.size(), 11U);
+  ASSERT_EQ(connection.statements.size(), 12U);
   EXPECT_TRUE(connection.statements.at(0).ends_with("FOR UPDATE"));
   EXPECT_TRUE(connection.statements.at(1).starts_with("UPDATE users"));
   EXPECT_TRUE(connection.statements.at(2).starts_with("UPDATE wallets"));
   EXPECT_TRUE(connection.statements.at(3).starts_with("UPDATE staminas"));
-  EXPECT_EQ(connection.statements.at(10), "COMMIT");
+  EXPECT_EQ(connection.statements.at(11), "COMMIT");
 
   // 変える項目がなければ、書き込まない
   connection.statements.clear();
