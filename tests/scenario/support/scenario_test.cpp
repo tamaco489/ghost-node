@@ -37,6 +37,7 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/rooms",
     "GET /v1/rooms/{room_id}",
     "POST /v1/rooms/{room_id}/join",
+    "POST /v1/shop/paid-currency/purchases",
     "POST /v1/shop/receipts/verify",
 };
 
