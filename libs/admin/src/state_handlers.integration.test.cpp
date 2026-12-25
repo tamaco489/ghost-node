@@ -47,13 +47,19 @@ class StateHandlersDatabaseTest : public ::testing::Test {
  protected:
   // 予約が 2 つある限定アイテム 1 と、ユーザー 1 と 2 を入れる
   void SetUp() override {
-    run("TRUNCATE users, limited_items, limited_item_stocks, "
-        "limited_item_reservations",
+    run("TRUNCATE users, wallets, staminas, limited_items, "
+        "limited_item_stocks, limited_item_reservations",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "VALUES (1, 'a', 1, $1, $1, $2), (2, 'b', 1, $1, $1, $2)",
         {kStart, kEnd});
+    run("INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+        "VALUES (1, 1, 2, 3), (2, 4, 5, 6)",
+        {});
+    run("INSERT INTO staminas (user_id, current, updated_at) "
+        "VALUES (1, 7, $1), (2, 8, $1)",
+        {kStart});
     run("INSERT INTO limited_items (id, item_id, price_paid_gems, "
         "stock_total, sale_starts_at, sale_ends_at) "
         "VALUES (1, 1001, 100, 10, $1, $2)",
@@ -139,7 +145,10 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
   nlohmann::json expected = {
       {"user_id", 1},
       {"access_token_expires_at", "2026-01-01T00:00:00.000Z"},
-      {"refresh_token_expires_at", "2027-01-01T00:00:00.000Z"}};
+      {"refresh_token_expires_at", "2027-01-01T00:00:00.000Z"},
+      {"wallet", {{"paid_gems", 1}, {"free_gems", 2}, {"coins", 3}}},
+      {"stamina",
+       {{"current", 7}, {"updated_at", "2026-01-01T00:00:00.000Z"}}}};
   const auto other = json_of(put_user("2", "{}"));
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
 
@@ -161,6 +170,36 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
             expected);
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
   EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenWalletAndStaminaOfUser) {
+  auto expected = json_of(put_user("1", "{}"));
+  const auto other = json_of(put_user("2", "{}"));
+
+  expected["wallet"]["free_gems"] = 0;
+  EXPECT_EQ(json_of(put_user("1", R"({"wallet":{"free_gems":0}})")), expected);
+  expected["wallet"]["paid_gems"] = 1'000'000'000'000'000;
+  expected["wallet"]["coins"] = 9;
+  EXPECT_EQ(json_of(put_user(
+                "1", R"({"wallet":{"paid_gems":1000000000000000,"coins":9}})")),
+            expected);
+  expected["stamina"] = {{"current", 1'000'000'000},
+                         {"updated_at", "2029-12-31T15:00:00.123Z"}};
+  EXPECT_EQ(json_of(put_user(
+                "1", R"({"stamina":{"current":1000000000,)"
+                     R"("updated_at":"2030-01-01T00:00:00.1239+09:00"}})")),
+            expected);
+  EXPECT_EQ(json_of(put_user("1", R"({"wallet":{}})")), expected);
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, MissingRowChangesNothing) {
+  const auto before = json_of(put_user("1", "{}"));
+  run("DELETE FROM staminas WHERE user_id = 1", {});
+  EXPECT_THROW(put_user("1", R"({"wallet":{"coins":9}})"), std::runtime_error);
+  run("INSERT INTO staminas (user_id, current, updated_at) VALUES (1, 7, $1)",
+      {kStart});
+  EXPECT_EQ(json_of(put_user("1", "{}")), before);
 }
 
 TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
@@ -194,7 +233,8 @@ TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
 
 TEST_F(StateHandlersDatabaseTest, ReportsUnknownUser) {
   for (const std::string body :
-       {"{}", R"({"access_token_expires_at":"2031-01-01T00:00:00Z"})"}) {
+       {"{}", R"({"access_token_expires_at":"2031-01-01T00:00:00Z"})",
+        R"({"wallet":{"coins":1}})"}) {
     expect_error(put_user("3", body), 404, "user_not_found");
   }
 }

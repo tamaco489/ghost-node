@@ -17,6 +17,7 @@ ghost_add_scenario_test(
   metrics.test.cpp
   token_refresh.test.cpp
   users_me.test.cpp
+  wallet_stamina.test.cpp
   admin_state.test.cpp
   admin_tokens.test.cpp
   LIBS

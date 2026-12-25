@@ -27,9 +27,11 @@ inline constexpr UserRange kTokenRefreshUsers{.first = 61, .last = 80};
 inline constexpr UserRange kAdminStateUsers{.first = 81, .last = 100};
 inline constexpr UserRange kUsersMeUsers{.first = 121, .last = 140};
 inline constexpr UserRange kAdminTokensUsers{.first = 141, .last = 160};
+inline constexpr UserRange kWalletStaminaUsers{.first = 161, .last = 180};
 
 inline constexpr std::array kUserRanges{kTokenRefreshUsers, kAdminStateUsers,
-                                        kUsersMeUsers, kAdminTokensUsers};
+                                        kUsersMeUsers, kAdminTokensUsers,
+                                        kWalletStaminaUsers};
 
 // どの範囲も 61〜500 に入り、互いに重ならないか。
 consteval bool are_valid_user_ranges() {
