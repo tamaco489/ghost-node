@@ -1,11 +1,13 @@
 name: ci-cpp
 
-# C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテストと、PostgreSQL のコンテナにデータを入れられ、サーバーのコンテナが動くことを確かめる
+# C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテスト、Release のビルドと、PostgreSQL のコンテナにデータを入れられ、サーバーのコンテナが動くことを確かめる
 #   - コンパイラーなどの道具は、just のレシピが Dockerfile から作るコンテナの中のものを使う
 #   - 道具のイメージと ccache は、main の実行だけがキャッシュに保存し、PR は読むだけにする
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
 #   - PR では、変えたファイルを読まないジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
-#   - 選ぶジョブが失敗したときは、すべてのジョブを動かす
+#   - PR のテストは、変えたモジュールと、それに依存するモジュールのものだけにする
+#   - シナリオテストと Release のビルドは、main だけで動かす
+#   - 選ぶジョブが失敗したときは、PR で動かすすべてのジョブとテストを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
   pull_request:
@@ -33,6 +35,8 @@ jobs:
     outputs:
       cpp: ${{ steps.select.outputs.cpp }}
       test: ${{ steps.select.outputs.test }}
+      tsan: ${{ steps.select.outputs.tsan }}
+      modules: ${{ steps.select.outputs.modules }}
       containers: ${{ steps.select.outputs.containers }}
     steps:
       - name: Checkout
@@ -109,8 +113,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # 投入する SQL は、コンテナではなく、ランナーの Go で生成する
+      # シナリオテストが投入する SQL は、コンテナではなく、ランナーの Go で生成する
       - name: Set up Go
+        if: github.event_name == 'push'
         uses: actions/setup-go@v7.1.0
         with:
           go-version-file: tools/sqlgen/go.mod
@@ -142,13 +147,19 @@ jobs:
           key: ccache-asan-${{ github.sha }}
           restore-keys: ccache-asan-
 
+      # MODULES が空なら、すべてを動かす
       - name: Run unit tests
-        run: just test-unit
+        env:
+          MODULES: ${{ needs.changes.outputs.modules }}
+        run: just test-unit "$MODULES"
 
       - name: Run integration tests against PostgreSQL
-        run: just test-db
+        env:
+          MODULES: ${{ needs.changes.outputs.modules }}
+        run: just test-db "$MODULES"
 
       - name: Run scenario tests against the server
+        if: github.event_name == 'push'
         run: just test-scenario
 
       - name: Save the ccache
@@ -161,7 +172,7 @@ jobs:
   test-tsan:
     name: Unit tests (TSan)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.tsan != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -170,8 +181,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # 投入する SQL は、コンテナではなく、ランナーの Go で生成する
+      # シナリオテストが投入する SQL は、コンテナではなく、ランナーの Go で生成する
       - name: Set up Go
+        if: github.event_name == 'push'
         uses: actions/setup-go@v7.1.0
         with:
           go-version-file: tools/sqlgen/go.mod
@@ -203,10 +215,14 @@ jobs:
           key: ccache-tsan-${{ github.sha }}
           restore-keys: ccache-tsan-
 
+      # MODULES が空なら、すべてを動かす
       - name: Run unit tests
-        run: just test-unit-tsan
+        env:
+          MODULES: ${{ needs.changes.outputs.modules }}
+        run: just test-unit-tsan "$MODULES"
 
       - name: Run scenario tests against the server
+        if: github.event_name == 'push'
         run: just test-scenario-tsan
 
       - name: Save the ccache
@@ -215,6 +231,39 @@ jobs:
         with:
           path: build/.ccache
           key: ccache-tsan-${{ github.sha }}
+
+  build:
+    name: Release build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      # apt のパッケージが古いまま残らないように、道具のイメージのキーに週を入れる
+      - name: Get the current week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
+
+      - name: Restore the toolchain image
+        id: toolchain
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/toolchain-image.tar
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}-${{ hashFiles('Dockerfile') }}
+
+      - name: Load the toolchain image
+        if: steps.toolchain.outputs.cache-hit == 'true'
+        run: scripts/ci-toolchain-image.sh load
+
+      - name: Build
+        run: just build
 
   containers:
     name: Server image and PostgreSQL
