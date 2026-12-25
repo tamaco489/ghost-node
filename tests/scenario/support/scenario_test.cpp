@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <string_view>
 
 #include "support/http_client.hpp"
 
@@ -33,6 +34,7 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/raids/{raid_id}",
     "POST /v1/raids/{raid_id}/attacks",
     "POST /v1/rankings/{event_id}/scores",
+    "GET /v1/rankings/{event_id}",
     "GET /v1/rankings/{event_id}/me",
     "POST /v1/rooms",
     "GET /v1/rooms/{room_id}",
@@ -46,10 +48,6 @@ constexpr auto kLoadEndpoints = {
 constexpr auto kProportionalEndpoints = {
     "GET /v1/users/me/histories",
 };
-
-// PUT /admin/faults の、すべての対象
-constexpr auto kFaultTargets = {"payment", "store", "room_allocator",
-                                "database"};
 
 }  // namespace
 
@@ -80,7 +78,8 @@ void ScenarioTest::SetUp() {
     const HttpResponse latency = put(admin, "/admin/latency", body.dump());
     ASSERT_EQ(latency.status, 200) << latency.body;
   }
-  for (const std::string target : kFaultTargets) {
+  for (const std::string_view name : kFaultTargets) {
+    const std::string target(name);
     SCOPED_TRACE(target);
     nlohmann::json body = {{"target", target},
                            {"latency_ms", {{"min", 0}, {"max", 0}}},
