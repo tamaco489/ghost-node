@@ -7,6 +7,7 @@
 #include <string>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
 #include "ghost/master/version.hpp"
@@ -41,7 +42,8 @@ void run(db::Connection& connection, const std::string& sql) {
 class MasterListsDatabaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    run(*connection_, "TRUNCATE master_meta, items, quests, quest_drops");
+    run(*connection_,
+        "TRUNCATE master_meta, items, quests, quest_drops, events");
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -107,6 +109,27 @@ TEST_F(MasterListsDatabaseTest, ReadsQuestsWithDrops) {
                                {"drops", nlohmann::json::array()}}}}}));
 }
 
+TEST_F(MasterListsDatabaseTest, ReadsEventsOnce) {
+  run(*connection_,
+      "INSERT INTO events (id, name, type, starts_at, ends_at) VALUES "
+      "(9000000000, '襲来', 'raid', '2026-01-02T09:00:00+09:00', "
+      "'2026-02-01T00:00:00.123456Z'), "
+      "(1, 'スコア', 'ranking', '2026-01-01T00:00:00Z', "
+      "'2026-02-01T00:00:00Z')");
+  const Events events(*connection_);
+  // 読んだあとの変更は、見えない
+  run(*connection_, "TRUNCATE events");
+
+  ASSERT_EQ(events.events().size(), 2U);
+  EXPECT_EQ(events.events().at(0).id, 1);
+  const Event& raid = events.events().at(1);
+  EXPECT_EQ(raid.id, 9'000'000'000);
+  EXPECT_EQ(raid.name, "襲来");
+  EXPECT_EQ(raid.type, "raid");
+  EXPECT_EQ(sim::to_utc_text(raid.starts_at), "2026-01-02T00:00:00.000Z");
+  EXPECT_EQ(sim::to_utc_text(raid.ends_at), "2026-02-01T00:00:00.123Z");
+}
+
 TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
   const auto failure = [this](auto load) -> std::string {
     try {
@@ -118,7 +141,8 @@ TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
   };
   for (const std::string& text :
        {failure([](db::Connection& c) { const Version v(c); }),
-        failure([](db::Connection& c) { const Quests q(c); })}) {
+        failure([](db::Connection& c) { const Quests q(c); }),
+        failure([](db::Connection& c) { const Events e(c); })}) {
     SCOPED_TRACE(text);
     EXPECT_NE(text.find("just db-load all"), std::string::npos);
   }
