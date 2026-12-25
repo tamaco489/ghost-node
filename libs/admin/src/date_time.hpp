@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,5 +26,11 @@ namespace ghost::admin {
 [[nodiscard]] std::variant<std::optional<sim::Clock::TimePoint>, http::Error>
 parse_optional_date_time(std::string_view name,
                          const std::optional<std::string>& text);
+
+// 本文の日付の項目 name の値 text を読む。YYYY-MM-DD の形の、存在する日付で
+// ないか、その日の 0 時 (UTC) が is_in_range の範囲の外なら、400 の
+// invalid_parameter を返す。
+[[nodiscard]] std::variant<std::chrono::sys_days, http::Error> parse_date(
+    std::string_view name, const std::string& text);
 
 }  // namespace ghost::admin

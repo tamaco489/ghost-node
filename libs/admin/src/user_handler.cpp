@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -19,10 +20,12 @@
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "ghost/login_bonus/state.hpp"
 #include "ghost/present/presents.hpp"
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "ghost/wallet/balance.hpp"
+#include "login_bonus_change.hpp"
 #include "present_change.hpp"
 
 namespace ghost::admin {
@@ -45,6 +48,7 @@ struct UserChange {
   std::optional<std::vector<inventory::NewSlot>> inventory;
   // 空なら、プレゼントをすべて消す
   std::optional<std::vector<present::NewPresent>> presents;
+  std::optional<LoginBonusChange> bonus;
   // inventory か presents に書かれた、マスターにないアイテム
   std::optional<std::int64_t> unknown_item_id;
 };
@@ -58,6 +62,7 @@ struct UserState {
   user::StoredStamina stamina;
   std::vector<inventory::Slot> inventory;
   std::vector<present::Present> presents;
+  login_bonus::State bonus;
 };
 
 using UserResult = std::variant<UserState, http::Error>;
@@ -142,6 +147,7 @@ std::variant<UserChange, http::Error> parse_change(const std::string& text,
                          .quantity = static_cast<std::int32_t>(quantity)});
       });
   const auto present_inputs = read_presents(body);
+  const auto bonus_input = read_login_bonus(body);
   if (auto error = body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
@@ -151,6 +157,10 @@ std::variant<UserChange, http::Error> parse_change(const std::string& text,
   auto presents = to_new_presents(
       present_inputs.value_or(std::vector<PresentInput>()), items);
   if (auto* error = std::get_if<http::Error>(&presents)) {
+    return std::move(*error);
+  }
+  auto bonus = to_login_bonus_change(bonus_input);
+  if (auto* error = std::get_if<http::Error>(&bonus)) {
     return std::move(*error);
   }
   auto access =
@@ -175,6 +185,7 @@ std::variant<UserChange, http::Error> parse_change(const std::string& text,
                     .stamina = std::nullopt,
                     .inventory = std::nullopt,
                     .presents = std::nullopt,
+                    .bonus = std::get<0>(bonus),
                     .unknown_item_id = std::nullopt};
   if (const auto& updated_at = std::get<0>(stamina_time)) {
     change.stamina = {.current = static_cast<std::int32_t>(stamina_current),
@@ -197,6 +208,16 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
         .status = 404,
         .code = "user_not_found",
         .message = "user " + std::to_string(user_id) + " was not found"};
+  }
+  std::optional<login_bonus::State> bonus;
+  if (change.bonus) {
+    // 書かなかった項目は今の値で補うので、DB を読んでから確かめる
+    auto changed = change_login_bonus(
+        login_bonus::read_state(transaction, user_id), *change.bonus);
+    if (auto* error = std::get_if<http::Error>(&changed)) {
+      return std::move(*error);
+    }
+    bonus = std::get<login_bonus::State>(changed);
   }
   if (change.unknown_item_id) {
     return http::Error{.status = 422,
@@ -226,6 +247,9 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
     present::replace_presents(transaction, user_id, *change.presents,
                               clock.now());
   }
+  if (bonus) {
+    login_bonus::write_state(transaction, user_id, *bonus);
+  }
   const db::Result result = transaction.execute(
       "SELECT access_token_expires_at, refresh_token_expires_at "
       "FROM users WHERE id = $1",
@@ -237,7 +261,8 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
                    .balance = wallet::read_balance(transaction, user_id),
                    .stamina = user::read_stamina(transaction, user_id),
                    .inventory = inventory::read_slots(transaction, user_id),
-                   .presents = present::read_unreceived(transaction, user_id)};
+                   .presents = present::read_unreceived(transaction, user_id),
+                   .bonus = login_bonus::read_state(transaction, user_id)};
 }
 
 std::string to_text(db::Timestamp time) {
@@ -253,6 +278,10 @@ http::Response to_response(const UserState& state) {
   for (const present::Present& present : state.presents) {
     presents.push_back(present::to_json(present));
   }
+  nlohmann::json last_date = nullptr;
+  if (state.bonus.last_date) {
+    last_date = std::format("{:%Y-%m-%d}", *state.bonus.last_date);
+  }
   return http::json_response(
       200,
       {{"user_id", state.user_id},
@@ -263,7 +292,9 @@ http::Response to_response(const UserState& state) {
         {{"current", state.stamina.current},
          {"updated_at", sim::to_utc_text(state.stamina.updated_at)}}},
        {"inventory", std::move(slots)},
-       {"presents", std::move(presents)}});
+       {"presents", std::move(presents)},
+       {"last_login_bonus_date", std::move(last_date)},
+       {"login_bonus_consecutive_days", state.bonus.consecutive_days}});
 }
 
 }  // namespace
