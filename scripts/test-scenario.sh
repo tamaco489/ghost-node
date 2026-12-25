@@ -4,7 +4,8 @@
 # 続けて、同じサーバーに、順番を並べ替えたテストをもう一度送り、順番に頼るテストを見つける。
 # そのあと、サーバーと DB の起動と停止の順番に関わる動きを、次の順に確かめる。
 #   1. 限定アイテムを変えてからサーバーを起動し直しても、変えた値が残り、POST /admin/reset で
-#      初期値に戻る
+#      初期値に戻る。冪等性キーの記録は、起動し直すと、処理中のものだけが消え、
+#      そのキーでガチャを引ける
 #   2. DB を止めると、サーバーは、DB を使う GET /v1/users/me に 500 を返し、DB を使わない
 #      GET /v1/health と、アイテムのマスターの 1 件に 200 を返し続ける
 #   3. サーバーは SIGTERM で終了コード 0 で終わり、ログにサニタイザーの報告がない
@@ -123,15 +124,16 @@ check_status_without_db() {
 }
 
 # 動いているサーバーの管理用のポートに、メソッドとパス $1、本文 $2 をコンテナの中から送り、
-# ステータス $3 を返すかを確かめる。応答の本文を admin_body に入れる。本文は ASCII だけにする
+# ステータス $3 を返すかを確かめる。応答の本文を admin_body に入れる。本文は ASCII だけにする。
+# 負荷用のポートに送るときは、$4 にポート、$5 に足すヘッダー (行ごとに \r\n で終える) を渡す
 check_admin() {
   local response line
-  # shellcheck disable=SC2016 # $1 と $2 は、コンテナの中の bash が展開する
+  # shellcheck disable=SC2016 # $1〜$4 は、コンテナの中の bash が展開する
   response="$(compose exec -T server timeout 10 bash -c '
-    exec 3<>/dev/tcp/127.0.0.1/19090 &&
-      printf "%s HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" "$1" "${#2}" "$2" >&3 &&
+    exec 3<>"/dev/tcp/127.0.0.1/$3" &&
+      printf "%s HTTP/1.1\r\nHost: localhost\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" "$1" "$4" "${#2}" "$2" >&3 &&
       cat <&3
-  ' bash "$1" "$2" | tr -d '\r')" || true
+  ' bash "$1" "$2" "${4:-19090}" "${5:-}" | tr -d '\r')" || true
   line="${response%%$'\n'*}"
   # ヘッダーのあとの空行より後ろ。$() が末尾の改行を消すので、本文がなければ空行もない
   admin_body=""
@@ -142,6 +144,12 @@ check_admin() {
   if [[ "$line" != "HTTP/1.1 $3 "* ]]; then
     fail "$1 が $3 を返さない: ${line:-応答なし}"
   fi
+}
+
+# 使い捨ての DB に SQL $1 を流し、結果の値だけを出す
+query_db() {
+  compose exec -T db psql --no-psqlrc --quiet -At -v ON_ERROR_STOP=1 \
+    -h 127.0.0.1 -U ghost_node -d ghost_node -c "$1" < /dev/null
 }
 
 # サーバーを SIGTERM で止め、終了コードが 0 かを確かめる
@@ -279,6 +287,15 @@ changed="$admin_body"
 if [ "$changed" = "$initial" ]; then
   fail "限定アイテムの値が変わらない"
 fi
+# 途中で落ちたサーバーが残した記録の代わりに、処理中の記録を直接入れる。初期化したので、
+# ほかの記録はない。処理中の記録は、あとで送るリクエストのものにする
+draw='{"count":1}'
+draw_hash="$(printf 'POST\n/v1/gacha/1/draws\n%s' "$draw" | openssl dgst -sha256 -r | cut -c 1-64)"
+if ! query_db "INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, status, response_status, response_body, created_at)
+  VALUES (1, 'completed', 'POST /', repeat('0', 64), 'completed', 200, '{}', '2026-01-01T00:00:00Z'),
+    (1, 'processing', 'POST /v1/gacha/{gacha_id}/draws', '$draw_hash', 'processing', NULL, NULL, '2026-01-01T00:00:00Z')"; then
+  fail "冪等性キーの記録を入れられない"
+fi
 stop_server
 # up は、イメージの ID が変わっているとコンテナを作り直すので、同じコンテナを start で起動する
 if ! compose start --wait --wait-timeout 30 server; then
@@ -288,6 +305,14 @@ check_admin "$item" '{}' 200
 if [ "$admin_body" != "$changed" ]; then
   fail "再起動すると、変えた限定アイテムの値が残らない"
 fi
+keys="$(query_db "SELECT string_agg(key, ',' ORDER BY key) FROM idempotency_keys")" || true
+echo "再起動のあとに残った冪等性キーの記録: ${keys:-なし}"
+if [ "$keys" != completed ]; then
+  fail "再起動で、処理中の冪等性キーの記録だけが消えない: ${keys:-なし}"
+fi
+# 処理中だったキーでも、送り直せる
+check_admin "PUT /admin/users/1" '{"wallet":{"free_gems":300}}' 200
+check_admin "POST /v1/gacha/1/draws" "$draw" 200 18080 $'Authorization: Bearer user-1\r\nIdempotency-Key: processing\r\n'
 check_admin "POST /admin/reset" "" 204
 check_admin "$item" '{}' 200
 if [ "$admin_body" != "$initial" ]; then

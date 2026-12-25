@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
@@ -50,7 +51,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run("TRUNCATE users, wallets, staminas, inventories, limited_items, "
         "limited_item_stocks, limited_item_reservations, friend_requests, "
-        "receipts, idempotency_keys, presents, login_bonuses",
+        "receipts, idempotency_keys, presents, login_bonuses, quest_progress",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
@@ -84,6 +85,18 @@ class StateHandlersDatabaseTest : public ::testing::Test {
     transaction->commit();
   }
 
+  // 予約のない限定アイテム 2 を足す。
+  void add_limited_item_2() {
+    run("INSERT INTO limited_items (id, item_id, price_paid_gems, "
+        "stock_total, sale_starts_at, sale_ends_at) "
+        "VALUES (2, 1002, 100, 10, $1, $2)",
+        {kStart, kEnd});
+    run("INSERT INTO limited_item_stocks (limited_item_id, stock_total, "
+        "price_paid_gems, sale_starts_at, sale_ends_at, reserved_count, "
+        "sold_count) VALUES (2, 10, 100, $1, $2, 0, 0)",
+        {kStart, kEnd});
+  }
+
   http::Response put_item(const std::string& id, const std::string& body) {
     return run_to_end(
         change_limited_item(make_exchange(body, {{"limited_item_id", id}})),
@@ -91,9 +104,9 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   }
 
   http::Response put_user(const std::string& id, const std::string& body) {
-    return run_to_end(
-        user_handler(items_, clock_)(make_exchange(body, {{"user_id", id}})),
-        *connection_);
+    return run_to_end(user_handler(items_, quests_, clock_)(
+                          make_exchange(body, {{"user_id", id}})),
+                      *connection_);
   }
 
   std::int64_t friend_requests() {
@@ -113,6 +126,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   }
 
   const master::Items items_ = make_items();
+  const master::Quests quests_ = make_quests();
   const sim::SystemClock clock_;
   std::unique_ptr<db::Connection> connection_ = connect();
 };
@@ -175,7 +189,10 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
       {"inventory", nlohmann::json::array()},
       {"presents", nlohmann::json::array()},
       {"last_login_bonus_date", nullptr},
-      {"login_bonus_consecutive_days", 0}};
+      {"login_bonus_consecutive_days", 0},
+      {"quest_in_progress", nullptr},
+      {"limited_items", nlohmann::json::array({{{"limited_item_id", 1},
+                                                {"status", "reserved"}}})}};
   const auto other = json_of(put_user("2", "{}"));
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
 
@@ -368,6 +385,123 @@ TEST_F(StateHandlersDatabaseTest, RejectsLoginBonusDateWithoutDays) {
                400, "invalid_parameter");
 }
 
+TEST_F(StateHandlersDatabaseTest, ReplacesQuestInProgressOfOnlyThatUser) {
+  const auto body = [](int quest_id, const std::string& started_at) {
+    return nlohmann::json(
+               {{"quest_in_progress",
+                 {{"quest_id", quest_id}, {"started_at", started_at}}}})
+        .dump();
+  };
+  auto expected = json_of(put_user("1", "{}"));
+  json_of(put_user("2", body(10, "2026-01-01T00:00:00Z")));
+  const auto other = json_of(put_user("2", "{}"));
+
+  // 2 回目は、進行中のものを置き換える
+  json_of(put_user("1", body(10, "2026-01-01T00:00:00Z")));
+  expected["quest_in_progress"] = {{"quest_id", 10},
+                                   {"started_at", "2025-12-31T15:00:00.123Z"}};
+  EXPECT_EQ(json_of(put_user("1", body(10, "2026-01-01T00:00:00.1239+09:00"))),
+            expected);
+  // 省くと変えない
+  EXPECT_EQ(json_of(put_user("1", "{}")), expected);
+
+  const std::string unknown =
+      R"({"wallet":{"coins":9},"quest_in_progress":)"
+      R"({"quest_id":11,"started_at":"2026-01-01T00:00:00Z"}})";
+  expect_error(put_user("1", unknown), 422, "unknown_reference");
+  // ユーザーがいないことを、先に返す
+  expect_error(put_user("3", unknown), 404, "user_not_found");
+  EXPECT_EQ(json_of(put_user("1", "{}")), expected);
+
+  expected["quest_in_progress"] = nullptr;
+  EXPECT_EQ(json_of(put_user("1", R"({"quest_in_progress":null})")), expected);
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, WritesNeitherQuestNorLoginBonusIfOneFails) {
+  const auto body = [](int quest_id, int days) {
+    return nlohmann::json({{"quest_in_progress",
+                            {{"quest_id", quest_id},
+                             {"started_at", "2026-01-01T00:00:00Z"}}},
+                           {"last_login_bonus_date", "2026-01-02"},
+                           {"login_bonus_consecutive_days", days}})
+        .dump();
+  };
+  auto expected = json_of(put_user("1", "{}"));
+  expect_error(put_user("1", body(10, 0)), 400, "invalid_parameter");
+  expect_error(put_user("1", body(11, 3)), 422, "unknown_reference");
+  // どちらも誤りなら、ログインボーナスを先に返す
+  expect_error(put_user("1", body(11, 0)), 400, "invalid_parameter");
+  EXPECT_EQ(json_of(put_user("1", "{}")), expected);
+
+  expected["quest_in_progress"] = {{"quest_id", 10},
+                                   {"started_at", "2026-01-01T00:00:00.000Z"}};
+  expected["last_login_bonus_date"] = "2026-01-02";
+  expected["login_bonus_consecutive_days"] = 3;
+  EXPECT_EQ(json_of(put_user("1", body(10, 3))), expected);
+}
+
+TEST_F(StateHandlersDatabaseTest, ChangesLimitedItemsOfOnlyThatUser) {
+  add_limited_item_2();
+  const auto counts = [this](const std::string& id) {
+    const auto item = json_of(put_item(id, "{}"));
+    return std::vector<int>{item["reserved_count"].get<int>(),
+                            item["sold_count"].get<int>()};
+  };
+  auto expected = json_of(put_user("1", "{}"));
+  const auto other = json_of(put_user("2", "{}"));
+
+  // 書いた順ではなく、番号の順に返す
+  expected["limited_items"] =
+      nlohmann::json::array({{{"limited_item_id", 1}, {"status", "purchased"}},
+                             {{"limited_item_id", 2}, {"status", "reserved"}}});
+  EXPECT_EQ(
+      json_of(put_user(
+          "1", R"({"limited_items":[{"limited_item_id":2,"status":"reserved"},)"
+               R"({"limited_item_id":1,"status":"purchased"}]})")),
+      expected);
+  EXPECT_EQ(counts("1"), (std::vector<int>{2, 1}));
+  EXPECT_EQ(counts("2"), (std::vector<int>{1, 0}));
+  // 省くと変えない。空の配列も、書いたものがないので変えない
+  EXPECT_EQ(json_of(put_user("1", "{}")), expected);
+  EXPECT_EQ(json_of(put_user("1", R"({"limited_items":[]})")), expected);
+
+  expected["limited_items"].erase(std::size_t{0});
+  EXPECT_EQ(
+      json_of(put_user(
+          "1", R"({"limited_items":[{"limited_item_id":1,"status":"none"}]})")),
+      expected);
+  EXPECT_EQ(counts("1"), (std::vector<int>{1, 0}));
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, RejectsLimitedItemsWithoutChange) {
+  add_limited_item_2();
+  // 1 の在庫を、ユーザー 2 の予約の分だけにする
+  json_of(put_user(
+      "1", R"({"limited_items":[{"limited_item_id":1,"status":"none"}]})"));
+  run("UPDATE limited_item_stocks SET stock_total = 1 "
+      "WHERE limited_item_id = 1",
+      {});
+  const auto before = json_of(put_user("1", "{}"));
+  const auto item = json_of(put_item("2", "{}"));
+
+  const std::string changes = R"({"wallet":{"coins":9},"limited_items":[)"
+                              R"({"limited_item_id":2,"status":"reserved"},)"
+                              R"({"limited_item_id":1,"status":"reserved"})";
+  const std::string over_stock = changes + "]}";
+  const std::string unknown =
+      changes + R"(,{"limited_item_id":3,"status":"none"}]})";
+  expect_error(put_user("1", over_stock), 409, "out_of_stock");
+  // 在庫が足りないことより、先に返す
+  expect_error(put_user("1", unknown), 422, "unknown_reference");
+  // ユーザーがいないことを、先に返す
+  expect_error(put_user("3", over_stock), 404, "user_not_found");
+  expect_error(put_user("3", unknown), 404, "user_not_found");
+  EXPECT_EQ(json_of(put_user("1", "{}")), before);
+  EXPECT_EQ(json_of(put_item("2", "{}")), item);
+}
+
 TEST_F(StateHandlersDatabaseTest, MissingRowChangesNothing) {
   const auto before = json_of(put_user("1", "{}"));
   run("DELETE FROM staminas WHERE user_id = 1", {});
@@ -485,16 +619,20 @@ TEST_F(StateHandlersDatabaseTest, ResetDeletesReceipts) {
   sim::Injection injection(random, {}, {});
   ranking::TopCache ranking_cache;
   const auto reset = reset_handler(clock, random, injection, ranking_cache);
-  const auto before = json_of(put_user("1", "{}"));
+  auto expected = json_of(put_user("1", "{}"));
   for (const std::string body : {R"({"targets":["receipts"]})", ""}) {
     SCOPED_TRACE(body);
+    if (body.empty()) {
+      // すべてを戻すと、限定アイテムの予約も消える
+      expected["limited_items"] = nlohmann::json::array();
+    }
     run("INSERT INTO receipts (store, receipt, user_id, product_id, "
         "granted_paid_gems, verified_at) "
         "VALUES ('apple', 'gems_120:a', 1, 'gems_120', 120, $1)",
         {kStart});
     EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
     EXPECT_EQ(receipts(), 0);
-    EXPECT_EQ(json_of(put_user("1", "{}")), before);
+    EXPECT_EQ(json_of(put_user("1", "{}")), expected);
   }
 }
 

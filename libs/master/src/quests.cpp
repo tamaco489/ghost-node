@@ -1,5 +1,6 @@
 #include "ghost/master/quests.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <nlohmann/json.hpp>
@@ -94,6 +95,12 @@ Quests::Quests(db::Connection& connection) {
     data.push_back(to_json(quest));
   }
   list_ = http::json_response(200, {{"data", std::move(data)}});
+}
+
+const Quest* Quests::find(std::int64_t id) const {
+  // ID の昇順に並んでいる
+  const auto found = std::ranges::lower_bound(quests_, id, {}, &Quest::id);
+  return found == quests_.end() || found->id != id ? nullptr : &*found;
 }
 
 server::Handler quest_list_handler(const Quests& quests) {
