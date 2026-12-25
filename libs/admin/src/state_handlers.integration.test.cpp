@@ -49,7 +49,8 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   // 予約が 2 つある限定アイテム 1 と、ユーザー 1 と 2 を入れる
   void SetUp() override {
     run("TRUNCATE users, wallets, staminas, inventories, limited_items, "
-        "limited_item_stocks, limited_item_reservations, friend_requests",
+        "limited_item_stocks, limited_item_reservations, friend_requests, "
+        "presents",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
@@ -160,7 +161,8 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
       {"refresh_token_expires_at", "2027-01-01T00:00:00.000Z"},
       {"wallet", {{"paid_gems", 1}, {"free_gems", 2}, {"coins", 3}}},
       {"stamina", {{"current", 7}, {"updated_at", "2026-01-01T00:00:00.000Z"}}},
-      {"inventory", nlohmann::json::array()}};
+      {"inventory", nlohmann::json::array()},
+      {"presents", nlohmann::json::array()}};
   const auto other = json_of(put_user("2", "{}"));
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
 
@@ -241,6 +243,54 @@ TEST_F(StateHandlersDatabaseTest, RejectsUnknownItemWithoutChange) {
   // ユーザーがいないことを、先に返す
   expect_error(put_user("3", body), 404, "user_not_found");
   EXPECT_EQ(json_of(put_user("1", "{}")), before);
+}
+
+TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
+  const std::string coins =
+      R"({"reward":{"type":"coins","item_id":null,"quantity":1000000000}})";
+  json_of(put_user("2", R"({"presents":[)" + coins + "]}"));
+  const auto other = json_of(put_user("2", "{}"));
+  json_of(put_user("1", R"({"presents":[)" + coins + "," + coins + "]}"));
+  // 受け取ったものも消す
+  run("UPDATE presents SET received_at = $1 WHERE user_id = 1", {kStart});
+
+  const auto changed = json_of(put_user(
+      "1",
+      R"({"presents":[{"reward":{"type":"item","item_id":1001,)"
+      R"("quantity":100},"message":"","created_at":"2030-01-01T00:00:00Z",)"
+      R"("expires_at":"2029-01-01T00:00:00Z"},)"
+      R"({"reward":{"type":"free_gems","item_id":null,"quantity":1},)"
+      R"("created_at":"2030-01-01T00:00:01Z","expires_at":null}]})"));
+  // 新しい順。期限が切れたものも返す
+  EXPECT_EQ(
+      changed["presents"],
+      nlohmann::json::array(
+          {{{"reward",
+             {{"type", "free_gems"}, {"item_id", nullptr}, {"quantity", 1}}},
+            {"message", "テスト用のプレゼント"},
+            {"created_at", "2030-01-01T00:00:01.000Z"},
+            {"expires_at", nullptr}},
+           {{"reward",
+             {{"type", "item"}, {"item_id", 1001}, {"quantity", 100}}},
+            {"message", ""},
+            {"created_at", "2030-01-01T00:00:00.000Z"},
+            {"expires_at", "2029-01-01T00:00:00.000Z"}}}));
+
+  EXPECT_EQ(json_of(put_user("1", "{}")), changed);
+  expect_error(
+      put_user("1", R"({"wallet":{"coins":9},"presents":[{"reward":)"
+                    R"({"type":"item","item_id":9999,"quantity":1}}]})"),
+      422, "unknown_reference");
+  EXPECT_EQ(json_of(put_user("1", "{}")), changed);
+  EXPECT_EQ(json_of(put_user("1", R"({"presents":[]})"))["presents"],
+            nlohmann::json::array());
+  EXPECT_EQ(connection_->begin()
+                ->execute("SELECT count(*) FROM presents WHERE user_id = 1", {})
+                .rows.at(0)
+                .at(0)
+                .get<std::int64_t>(),
+            0);
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
 }
 
 TEST_F(StateHandlersDatabaseTest, MissingRowChangesNothing) {

@@ -87,6 +87,39 @@ TEST(UserHandler, RejectsInvalidRequest) {
   }
 }
 
+TEST(UserHandler, RejectsInvalidPresents) {
+  const auto present = [](const std::string& reward,
+                          const std::string& others = "") {
+    return R"({"presents":[{"reward":)" + reward + others + "}]}";
+  };
+  const std::string coins = R"({"type":"coins","item_id":null,"quantity":1})";
+  for (const std::string& body : std::vector<std::string>{
+           R"({"presents":null})",
+           R"({"presents":[{}]})",
+           present("null"),
+           present(R"({"type":"coins","quantity":1})"),
+           present(R"({"type":"coins","item_id":4001,"quantity":1})"),
+           present(R"({"type":"item","item_id":null,"quantity":1})"),
+           present(R"({"type":"item","item_id":0,"quantity":1})"),
+           present(R"({"type":"paid_gems","item_id":null,"quantity":1})"),
+           present(R"({"item_id":null,"quantity":1})"),
+           present(R"({"type":"coins","item_id":null})"),
+           present(R"({"type":"coins","item_id":null,"quantity":0})"),
+           present(R"({"type":"coins","item_id":null,"quantity":1000000001})"),
+           present(R"({"type":"item","item_id":1001,"quantity":101})"),
+           present(R"({"type":"coins","item_id":null,"quantity":1,"x":1})"),
+           present(coins, R"(,"id":1)"),
+           present(coins, R"(,"message":null)"),
+           present(coins, R"(,"message":"a\u0000b")"),
+           present(coins, R"(,"created_at":null)"),
+           present(coins, R"(,"created_at":"2026-01-01")"),
+           present(coins, R"(,"expires_at":"9000-01-01T00:00:00Z")"),
+       }) {
+    SCOPED_TRACE(body);
+    expect_rejected("1", body);
+  }
+}
+
 TEST(UserHandler, LocksUserBeforeChange) {
   FakeConnection connection([](const std::string& sql) {
     const db::Timestamp time = std::chrono::sys_days{std::chrono::year{2026} /
@@ -98,7 +131,8 @@ TEST(UserHandler, LocksUserBeforeChange) {
     if (sql.find("FROM staminas") != std::string::npos) {
       return db::Result{.rows = {{std::int32_t{1}, time}}};
     }
-    if (sql.find("FROM inventories") != std::string::npos) {
+    if (sql.find("FROM inventories") != std::string::npos ||
+        sql.find("FROM presents") != std::string::npos) {
       return db::Result{};
     }
     return db::Result{.rows = {{time, time}}, .affected_rows = 1};
@@ -110,12 +144,12 @@ TEST(UserHandler, LocksUserBeforeChange) {
                       R"("updated_at":"2026-01-01T00:00:00Z"}})"),
       connection);
   EXPECT_EQ(changed.status, 200);
-  ASSERT_EQ(connection.statements.size(), 9U);
+  ASSERT_EQ(connection.statements.size(), 10U);
   EXPECT_TRUE(connection.statements.at(0).ends_with("FOR UPDATE"));
   EXPECT_TRUE(connection.statements.at(1).starts_with("UPDATE users"));
   EXPECT_TRUE(connection.statements.at(2).starts_with("UPDATE wallets"));
   EXPECT_TRUE(connection.statements.at(3).starts_with("UPDATE staminas"));
-  EXPECT_EQ(connection.statements.at(8), "COMMIT");
+  EXPECT_EQ(connection.statements.at(9), "COMMIT");
 
   // 変える項目がなければ、書き込まない
   connection.statements.clear();

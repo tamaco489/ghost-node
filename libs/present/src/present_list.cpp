@@ -56,9 +56,8 @@ std::variant<http::Response, http::Error> read_page(
     }
   }
   return http::json_response(
-      200,
-      http::make_page_body(std::move(data), page,
-                           count.rows.at(0).at(0).get<std::int64_t>()));
+      200, http::make_page_body(std::move(data), page,
+                                count.rows.at(0).at(0).get<std::int64_t>()));
 }
 
 }  // namespace
@@ -70,7 +69,8 @@ server::Handler present_list_handler(const sim::Clock& clock) {
         [exchange](const auth::Authenticated& /*caller*/) {
           return parse_page(exchange->request.query);
         },
-        read_page, [exchange](http::Response response) {
+        read_page,
+        [exchange](http::Response response) {
           return server::Wait{
               .delay = exchange->take_delay(),
               .next = [response = std::move(response)] { return response; }};

@@ -156,7 +156,8 @@ void replace_slots(db::Transaction& transaction, std::int64_t user_id,
       "FROM unnest($2::bigint[], $3::int[]) "
       "WITH ORDINALITY AS slot (item_id, quantity, position) "
       "ORDER BY slot.position",
-      {user_id, db::to_array_text(item_ids), db::to_array_text(quantities), now});
+      {user_id, db::to_array_text(item_ids), db::to_array_text(quantities),
+       now});
 }
 
 Granted grant_item(db::Transaction& transaction, std::int64_t user_id,

@@ -81,17 +81,15 @@ std::vector<Reward> give(db::Transaction& transaction,
   for (const auto& [item_id, quantity] : totals.items) {
     const master::Item* item = items.find(item_id);
     if (item == nullptr) {
-      throw std::runtime_error(
-          "プレゼントのアイテムが items のマスターにない");
+      throw std::runtime_error("プレゼントのアイテムが items のマスターにない");
     }
     // 合計してから上限で切っても、1 件ずつ加えたときと同じ数になる
     const auto added = inventory::grant_item(transaction, user_id, item_id,
                                              *item, quantity, now)
                            .added;
     if (added > 0) {
-      rewards.push_back({.type = RewardType::kItem,
-                         .item_id = item_id,
-                         .quantity = added});
+      rewards.push_back(
+          {.type = RewardType::kItem, .item_id = item_id, .quantity = added});
     }
   }
   return rewards;
@@ -156,10 +154,11 @@ std::optional<Received> receive_all(db::Transaction& transaction,
   }
   received.remaining_count =
       transaction
-          .execute("SELECT count(*) FROM presents WHERE user_id = $1 "
-                   "AND received_at IS NULL "
-                   "AND (expires_at IS NULL OR expires_at > $2)",
-                   {user_id, now})
+          .execute(
+              "SELECT count(*) FROM presents WHERE user_id = $1 "
+              "AND received_at IS NULL "
+              "AND (expires_at IS NULL OR expires_at > $2)",
+              {user_id, now})
           .rows.at(0)
           .at(0)
           .get<std::int64_t>();

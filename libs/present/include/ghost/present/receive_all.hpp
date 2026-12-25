@@ -35,9 +35,10 @@ struct Received {
 // 先にユーザーの行をロックし、トランザクションが終わるまで持つ。ユーザーが
 // いなければ nullopt を返す。clock は、ロックを取ったあとに 1 回だけ読む。
 // アイテムがマスターになければ std::runtime_error を投げる。
-[[nodiscard]] std::optional<Received> receive_all(
-    db::Transaction& transaction, const master::Items& items,
-    std::int64_t user_id, const sim::Clock& clock);
+[[nodiscard]] std::optional<Received> receive_all(db::Transaction& transaction,
+                                                  const master::Items& items,
+                                                  std::int64_t user_id,
+                                                  const sim::Clock& clock);
 
 // トークンのユーザーのプレゼントをまとめて受け取る処理を作る。
 //
