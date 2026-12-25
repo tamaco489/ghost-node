@@ -42,10 +42,19 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"POST /v1/synthesis/bulk",
        {.defaults = {.delay_per_unit = milliseconds{30}},
         .unit_delay_limit = sim::kMaxDelay}},
+      // キーを登録したあと、ジェムを使うトランザクションの前に待つ
+      {"POST /v1/gacha/{gacha_id}/draws",
+       {.defaults = {.min_delay = milliseconds{30},
+                     .max_delay = milliseconds{100}}}},
       // その日の初回だけ待つ
       {"POST /v1/login-bonus",
        {.defaults = {.min_delay = milliseconds{80},
                      .max_delay = milliseconds{80}}}},
+      {"GET /v1/users/me/quests", {}},
+      {"POST /v1/quests/{quest_id}/start", {}},
+      {"POST /v1/quests/{quest_id}/finish",
+       {.defaults = {.min_delay = milliseconds{10},
+                     .max_delay = milliseconds{30}}}},
       {"GET /v1/users/me/wallet", {}},
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},
@@ -55,6 +64,11 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"POST /v1/limited-items/{limited_item_id}/reservations",
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
+        .delay_limit = milliseconds{200}}},
+      // 在庫の行をロックしたまま待つ。上限の理由は予約と同じ
+      {"POST /v1/limited-items/{limited_item_id}/purchases",
+       {.defaults = {.min_delay = milliseconds{20},
+                     .max_delay = milliseconds{20}},
         .delay_limit = milliseconds{200}}},
       {"GET /v1/guilds/{guild_id}", {}},
       // ギルドの行をロックしたまま待つ。予約と同じ上限にする

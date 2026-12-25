@@ -3,8 +3,8 @@
 #include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
-#include <utility>
 
+#include "conflict.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/http/id.hpp"
 #include "ghost/http/json_response.hpp"
@@ -12,13 +12,6 @@
 
 namespace ghost::limited_item {
 namespace {
-
-http::Error conflict(std::string code, std::int64_t id,
-                     const std::string& reason) {
-  return {.status = 409,
-          .code = std::move(code),
-          .message = "limited item " + std::to_string(id) + " is " + reason};
-}
 
 http::Error already_reserved(std::int64_t id) {
   return conflict("already_reserved", id, "already reserved by the user");
