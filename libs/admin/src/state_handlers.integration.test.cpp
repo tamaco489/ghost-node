@@ -11,6 +11,7 @@
 
 #include "ghost/admin/limited_item_handler.hpp"
 #include "ghost/admin/reset_handler.hpp"
+#include "ghost/admin/token_list_handler.hpp"
 #include "ghost/admin/user_handler.hpp"
 #include "test_request.hpp"
 #include "test_worker.hpp"
@@ -160,6 +161,35 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
             expected);
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
   EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
+  const sim::SystemClock system_clock;
+  sim::AdjustableClock clock(system_clock);
+  clock.set_fixed(kStart);
+  const auto handler = token_list_handler(clock);
+  const auto get = [&](const std::string& query) {
+    auto exchange = std::make_shared<server::Exchange>();
+    exchange->request.query = query;
+    return nlohmann::json::parse(
+        run_to_end(handler(exchange), *connection_).body);
+  };
+
+  // ユーザー 1 の期限は今と同じ (期限切れ)、2 は今より後 (有効)
+  run("UPDATE users SET access_token_expires_at = $1 WHERE id = 2", {kEnd});
+  EXPECT_EQ(get("status=expired")["data"].at(0)["user_id"], 1);
+  EXPECT_EQ(get("status=expired")["pagination"]["total_count"], 1);
+  EXPECT_EQ(get("status=valid")["data"].at(0)["user_id"], 2);
+  EXPECT_EQ(get("status=valid")["data"].at(0)["access_token"], "user-2");
+  EXPECT_EQ(get("")["pagination"]["total_count"], 2);
+
+  const auto second = get("page=2&page_size=1");
+  ASSERT_EQ(second["data"].size(), 1U);
+  EXPECT_EQ(second["data"].at(0)["user_id"], 2);
+  EXPECT_TRUE(get("page=3&page_size=1")["data"].empty());
+
+  clock.set_fixed(kEnd);
+  EXPECT_TRUE(get("status=valid")["data"].empty());
 }
 
 TEST_F(StateHandlersDatabaseTest, ReportsUnknownUser) {
