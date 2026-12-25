@@ -1,5 +1,7 @@
 package main
 
+import "fmt"
+
 const (
 	// まとめて合成する操作を、最大の回数まで試すためのレシピ
 	bulkRecipeID    = 1
@@ -41,6 +43,7 @@ func checkRelations(d dataset) []error {
 	errs = append(errs, checkHasChildren(d, tableRecipes, tableRecipeMaterials, colRecipeID, "素材")...)
 	errs = append(errs, checkHasChildren(d, tableGachas, tableGachaItems, colGachaID, "中身")...)
 	errs = append(errs, checkGachaProbabilities(d)...)
+	errs = append(errs, checkLoginBonusDays(d)...)
 	errs = append(errs, checkNotStackable(d, tableGachaItems)...)
 	errs = append(errs, checkNotStackable(d, tableLimitedItems)...)
 	return append(errs, checkBulkRecipeMaterials(d)...)
@@ -110,6 +113,32 @@ func checkGachaProbabilities(d dataset) []error {
 		}
 		if sum != probabilityTotal {
 			errs = append(errs, r.errorf(colID, "ガチャ %d の確率の合計が %d ではない: %d", id, probabilityTotal, sum))
+		}
+	}
+	return errs
+}
+
+// checkLoginBonusDays は、ログインボーナスの報酬に、最初の日から最後の日までの行がそろっていることを確かめる。
+// 欠けた日の報酬が決まらないため。day を読めない行か範囲の外の行があれば、1 つの書き誤りで誤りが 2 つ出ないよう確かめない。
+func checkLoginBonusDays(d dataset) []error {
+	if !d.has(tableLoginBonusRewards) {
+		return nil
+	}
+	found := map[int64]bool{}
+	for _, r := range d[tableLoginBonusRewards] {
+		if !r.has(colDay) {
+			return nil
+		}
+		day := r.integer(colDay)
+		if day < loginBonusFirstDay || day > loginBonusLastDay {
+			return nil
+		}
+		found[day] = true
+	}
+	var errs []error
+	for day := int64(loginBonusFirstDay); day <= loginBonusLastDay; day++ {
+		if !found[day] {
+			errs = append(errs, fmt.Errorf("%s.csv: %s が %d の行がない", tableLoginBonusRewards, colDay, day))
 		}
 	}
 	return errs

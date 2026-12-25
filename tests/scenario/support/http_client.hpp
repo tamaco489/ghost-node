@@ -2,6 +2,7 @@
 
 #include <curl/curl.h>
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -31,6 +32,8 @@ struct HttpRequest {
   Headers headers = {};
   // 空なら、本文を送らない。POST と PUT では Content-Length: 0 になる
   std::string body = {};
+  // 接続から応答を読み終えるまでの上限。過ぎると、接続を閉じる
+  std::chrono::milliseconds timeout{10'000};
 };
 
 struct HttpResponse {
@@ -59,7 +62,7 @@ class HttpClient {
   HttpClient(std::string_view host, std::string_view port);
 
   // 4xx と 5xx も、応答として返す。リダイレクトは追わない。
-  // 10 秒以内に応答を受け取り終えなければ、TransportError を投げる。
+  // request.timeout 以内に応答を受け取り終えなければ、TransportError を投げる。
   //
   // 使い回した接続が応答の前に切れると、libcurl は新しい接続で送り直す。
   // POST でも送り直すので、切断は見えない。
