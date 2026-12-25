@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# マスターの CSV (db/master/) を検査し、投入用の SQL (db/generated/ の master.sql と users.sql) を生成する。
+# CSV (db/master/) を検査し、投入用の SQL (db/generated/ の master.sql、shared.sql、users.sql) を生成する。
 # コンテナではなく、手元の Go で動かす。
 # justfile の db-gen から呼ぶ。
 # 使い方: scripts/db-gen.sh

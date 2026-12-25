@@ -17,6 +17,10 @@ const (
 	rewardFreeGems = "free_gems"
 	rewardCoins    = "coins"
 
+	eventRanking     = "ranking"
+	eventRaid        = "raid"
+	eventLimitedSale = "limited_sale"
+
 	// 確率は万分率で持つ
 	probabilityTotal = 10000
 )

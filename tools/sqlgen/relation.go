@@ -7,7 +7,7 @@ const (
 )
 
 // dataset は、表の名前から行を引く。ヘッダーまで読めなかった表は入れない。
-// 出力の順番が変わらないように、dataset 自体は回さず、masterTables の順に引く。
+// 出力の順番が変わらないように、dataset 自体は回さず、表の定義の順に引く。
 type dataset map[string][]row
 
 func (d dataset) has(tables ...string) bool {
@@ -33,7 +33,7 @@ func (d dataset) byID(name string) map[int64]row {
 // checkRelations は、複数の表を見比べて分かる条件を確かめる。読めなかった表を使う条件は確かめない。
 func checkRelations(d dataset) []error {
 	var errs []error
-	for _, t := range masterTables {
+	for _, t := range sourceTables {
 		for _, ref := range t.references {
 			errs = append(errs, checkReference(d, t.name, ref)...)
 		}
