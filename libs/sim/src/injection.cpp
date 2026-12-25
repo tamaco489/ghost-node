@@ -100,6 +100,11 @@ std::shared_ptr<const InjectionSettings> Injection::settings() const {
   return settings_;
 }
 
+const EndpointSpec* Injection::find_endpoint(std::string_view endpoint) const {
+  const auto found = endpoints_.find(endpoint);
+  return found == endpoints_.end() ? nullptr : &found->second;
+}
+
 EndpointDecision Injection::decide_endpoint(const InjectionSettings& settings,
                                             std::string_view endpoint,
                                             std::int64_t units) {
