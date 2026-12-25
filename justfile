@@ -105,6 +105,10 @@ server-check:
 verify-latency: server-up
     scripts/verify-latency.sh
 
+# 使い捨ての PostgreSQL とサーバーを起動し、ユーザー 5 万人のデータの人数と分布が決めたとおりかを確かめる (手元の Go も使う。手元の DB とサーバーは変えない)
+verify-user-data:
+    scripts/verify-user-data.sh
+
 # サーバーを止めて、コンテナを消す
 server-down:
     docker compose down server
