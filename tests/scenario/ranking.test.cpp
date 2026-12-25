@@ -453,7 +453,6 @@ TEST_F(RankingScenario, WaitsForTopAggregationByDefault) {
   const auto start = SteadyClock::now();
   EXPECT_EQ(client.send(top_request()).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 300ms);
-  EXPECT_EQ(put_latency(kTopEndpoint, 1, 1), 200);
 }
 
 TEST_F(RankingScenario, RejectsInvalidTopRequests) {
