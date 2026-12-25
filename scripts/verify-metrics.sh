@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # GET /metrics の件数、時間、注入した失敗の数が、送ったリクエストと一致するかを確かめる。
 # PostgreSQL とサーバー (release のビルド) を起動し、同じネットワークのコンテナの oha から、件数を決めて
-# 送る。送る前と後の /metrics の差が、送った側の件数と 1 件でも違えば不合格にする。
+# 送る。送る前と後の /metrics の差が、送った側の件数と 1 件でも違えば不合格にする。接続の累計も、
+# 送り方から決まる本数と比べる。
 #   1. 200、304、400、401、404 を混ぜて、1 件ずつ送る
 #   2. 100 並列で 10 万件送る
 #   3. 1 件ずつ送り、平均の時間を、注入なしと 100ms の固定で比べる
@@ -82,10 +83,12 @@ check_metrics() {
     $1 == "#" { if ($2 == "TYPE") type[$3] = 1; next }
     NF != 2 || $2 !~ /^[0-9]+([.][0-9]+)?$/ { print "値を読めない行がある: " $0; bad = 1; next }
     $1 == "ghost_node_http_connections" { connections = 1 }
+    $1 == "ghost_node_http_connections_accepted_total" { accepted = 1 }
     END {
       n = split("ghost_node_http_requests_total ghost_node_http_request_duration_seconds ghost_node_fault_injections_total", names, " ")
       for (i = 1; i <= n; i++) if (!(names[i] in type)) { print "系列の宣言がない: " names[i]; bad = 1 }
       if (!connections) { print "系列がない: ghost_node_http_connections"; bad = 1 }
+      if (!accepted) { print "系列がない: ghost_node_http_connections_accepted_total"; bad = 1 }
       exit bad
     }' "$1" >&2
 }
@@ -112,13 +115,16 @@ total_increase() {
 
 # 期待する件数のファイル $1 と、/metrics の $2 と $3 の差を、すべての系列で比べる
 # 期待と実際のどちらかだけにある系列も出す。前になかった系列は 0 とみなす
-# 出す行は「requests GET パス ステータス 期待 実際 ok か ng」か「faults 対象 種類 期待 実際 ok か ng」
+# 出す行は「requests GET パス ステータス 期待 実際 ok か ng」か「faults 対象 種類 期待 実際 ok か ng」か
+# 「connections accepted 期待 実際 ok か ng」
 compare_counts() {
   awk '
+    { key = "" }
     part == "expected" { key = $1; for (i = 2; i < NF; i++) key = key " " $i; expected[key] += $NF; seen[key] = 1; next }
     index($1, "ghost_node_http_requests_total{") == 1 { split($1, label, "\""); key = "requests " label[2] " " label[4] " " label[6] }
     index($1, "ghost_node_fault_injections_total{") == 1 { split($1, label, "\""); key = "faults " label[2] " " label[4] }
-    index($1, "ghost_node_http_requests_total{") != 1 && index($1, "ghost_node_fault_injections_total{") != 1 { next }
+    $1 == "ghost_node_http_connections_accepted_total" { key = "connections accepted" }
+    key == "" { next }
     { actual[key] += (part == "after" ? $2 : -$2); seen[key] = 1 }
     END {
       for (key in seen)
@@ -200,7 +206,7 @@ finish_stage() {
   awk -v name="$stage_name" '
     {
       key = $2; for (i = 3; i <= NF - 3; i++) key = key " " $i
-      printf "| %s | %s | %s | %s | %s |\n", name, ($1 == "faults" ? "障害" : "リクエスト"), key, $(NF - 2), $(NF - 1)
+      printf "| %s | %s | %s | %s | %s |\n", name, ($1 == "faults" ? "障害" : $1 == "connections" ? "接続" : "リクエスト"), key, $(NF - 2), $(NF - 1)
     }' "$stage.counts.txt" >> "$dir/counts-table.txt"
 
   errors="$(find_histogram_errors "$stage.after.prom")"
@@ -213,9 +219,13 @@ finish_stage() {
 # パス $2 に、oha のコンテナから $3 件を $4 並列で送る。裏で動かすので、続けて wait_oha で待つ
 # $1: 出力の名前。続き: oha の引数
 # 時間ではなく件数を指定する。時間で止めると、oha が途中でやめた件を、サーバーだけが数えることがある
+# 開く接続は、並列数と件数の少ないほうになる。oha は、次を送る前に切れていた接続を、エラーにせずに
+# つなぎ直すので、サーバーが使い回しの接続を閉じたことは、接続の累計にだけ出る
+# DOC: https://github.com/hatoo/oha/blob/v1.17.0/src/client.rs
 start_oha() {
   local output="$stage.$1" path="$2" count="$3" concurrency="$4"
   shift 4
+  expect connections accepted "$((count < concurrency ? count : concurrency))"
   docker run --rm --name "$tool_name" --network "$network" --ulimit nofile=8192:8192 \
     "$oha_image" --no-tui --output-format json -n "$count" -c "$concurrency" "$@" \
     "http://server:18080$path" > "$output.json" 2> "$output.err" &
@@ -533,6 +543,8 @@ verify_aborted() {
     fi
   done
   expect requests GET "$item_route" 499 10
+  # curl は、1 件ごとに起動するので、接続も 1 件に 1 本になる
+  expect connections accepted 10
   finish_stage
   set_item_latency 0 0
 }
@@ -552,6 +564,8 @@ verify_broken_percent() {
   done
   # パスを読み取れないリクエストは、メソッドも other で数える
   expect requests other unmatched 400 12
+  # curl は、1 件ごとに起動するので、接続も 1 件に 1 本になる
+  expect connections accepted 12
   finish_stage
 }
 
@@ -631,6 +645,7 @@ write_summary() {
   cat "$dir/load.txt"
   printf '\n## 件数\n\n'
   echo "送った側と /metrics の差が、すべての系列で同じなら合格。\`admin\` は、増えた系列がなければ、行がない。"
+  echo "接続は、oha の並列数か、起動した curl の数と比べる。多ければ、使い回す接続が途中で切れて、つなぎ直している。少なければ、oha が、開くはずの接続の一部を使わずに送り終えている。"
   printf '\n| 項目 | 種類 | 系列 | 送った側 | /metrics |\n| --- | --- | --- | --- | --- |\n'
   cat "$dir/counts-table.txt"
   printf '\n## 平均の時間 (ms)\n\n'

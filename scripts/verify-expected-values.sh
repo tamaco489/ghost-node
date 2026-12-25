@@ -11,8 +11,8 @@
 # 2 回ずつ送る。1 は送る予定の時刻がなく、--latency-correction が無視されるので、1 回だけ送る。
 # 合格は、百分位と全体の時間が、期待値から 5% か 2ms の大きいほう以内。2 と 3 を送った時刻から測り直した
 # 百分位には、この幅を当てない。そのうち 2 の p99 だけは、2 つの測り方を見分けられたことを確かめるため、100ms 未満かを見る。
-# 次のときも合格にしない: 200 以外の応答、送信の失敗、件数の不足、/metrics の増分との違い、
-# 遅延を変えた時間のずれ、測定の前後に見つけたほかの重い処理。測定の途中だけ動いた処理は見つけられない。
+# 次のときも合格にしない: 200 以外の応答、送信の失敗、件数の不足、/metrics の増分との違い、接続の
+# つなぎ直し、遅延を変えた時間のずれ、測定の前後に見つけたほかの重い処理。測定の途中だけ動いた処理は見つけられない。
 # 起動のあと 7 分ほどかかる。ほかの重い処理が動いていたら、測らずに 1 で終わる。
 # 時刻、乱数、遅延、障害の設定は、始める前と終わりに初期状態に戻す。DB のデータは変えない。
 # 起動したコンテナは、終わったときと、途中で止めたときに消す。始める前から動いていたものは残すが、
@@ -104,10 +104,12 @@ check_metrics() {
     $1 == "#" { if ($2 == "TYPE") type[$3] = 1; next }
     NF != 2 || $2 !~ /^[0-9]+([.][0-9]+)?$/ { print "値を読めない行がある: " $0; bad = 1; next }
     $1 == "ghost_node_http_connections" { connections = 1 }
+    $1 == "ghost_node_http_connections_accepted_total" { accepted = 1 }
     END {
       n = split("ghost_node_http_requests_total ghost_node_http_request_duration_seconds", names, " ")
       for (i = 1; i <= n; i++) if (!(names[i] in type)) { print "系列の宣言がない: " names[i]; bad = 1 }
       if (!connections) { print "系列がない: ghost_node_http_connections"; bad = 1 }
+      if (!accepted) { print "系列がない: ghost_node_http_connections_accepted_total"; bad = 1 }
       exit bad
     }' "$1" >&2
 }
@@ -127,6 +129,13 @@ request_increases() {
     part == "before" { before[key] = $2; next }
     $2 != before[key] + 0 { printf "%s %d\n", key, $2 - before[key] }
   ' part=before "$1" part=after "$2" | LC_ALL=C sort
+}
+
+# /metrics の 2 つのファイル $1 と $2 の間に受け付けた、接続の数を出す
+accepted_increase() {
+  awk '
+    $1 == "ghost_node_http_connections_accepted_total" { accepted[part] = $2 }
+    END { printf "%d\n", accepted["after"] - accepted["before"] }' part=before "$1" part=after "$2"
 }
 
 # アイテムの API の 200 のうち、0.5 秒より長くかかった件数の増分を出す。$1 と $2: /metrics のファイル
@@ -149,12 +158,12 @@ start_stage() {
   stage="$dir/$1"
   stage_name="$1"
   stage_count="$2"
-  local concurrency="$3"
+  stage_connections="$3"
   shift 3
-  echo "$stage_name: $stage_count 件、接続 $concurrency 本 $*"
+  echo "$stage_name: $stage_count 件、接続 $stage_connections 本 $*"
   fetch_metrics "$stage.before.prom"
   docker run --rm --name "$tool_name" --network "$network" --ulimit nofile=8192:8192 \
-    "$oha_image" --no-tui --output-format json -t 10s -n "$stage_count" -c "$concurrency" "$@" \
+    "$oha_image" --no-tui --output-format json -t 10s -n "$stage_count" -c "$stage_connections" "$@" \
     "http://server:18080$item_path" > "$stage.json" 2> "$stage.err" &
   tool=$!
 }
@@ -177,9 +186,10 @@ wait_sending() {
   done
 }
 
-# oha が終わるのを待ち、すべて 200 か、件数が送った数と /metrics の増分の両方と合うかを確かめる
+# oha が終わるのを待ち、すべて 200 か、件数が送った数と /metrics の増分の両方と合うか、接続を
+# つなぎ直していないかを確かめる
 finish_stage() {
-  local status problem expected actual total deadline
+  local status problem expected actual total deadline accepted
   wait "$tool" || {
     status=$?
     echo "oha が失敗した (終了コード $status): $stage.err" >&2
@@ -218,7 +228,20 @@ finish_stage() {
   if [ "$actual" != "$expected" ]; then
     fail "$stage_name の /metrics の増分が、送った件数と違う (送った側: ${expected}、/metrics: ${actual:-なし})"
   fi
-  echo "| $stage_name | $stage_count | $(jq '.statusCodeDistribution["200"] // 0' "$stage.json") | ${actual:-なし} |" >> "$dir/counts-table.txt"
+
+  # oha は、次を送る前に接続が切れていると、つなぎ直してから送り、失敗に数えない。つなぎ直しの時間は
+  # 百分位に混ざるので、受け付けた接続の数で見つける
+  # 送る側は接続の数だけあり、それぞれが、最初の 1 件を送るときにつなぐ。どの測定でも、すべてが
+  # 1 件は送るので、つなぎ直しがなければ、接続の数と等しくなる
+  # - -q なし: 残りの件数を、送る側が 1 件ずつ取る。最初の応答を待つ間に、ほかのすべてが取る
+  # - -q あり: 送る側は、待ち始めた順に 1 件ずつ受け取り、送り終えると列の最後に並ぶ
+  # DOC: https://github.com/hatoo/oha/blob/v1.17.0/src/client.rs
+  # DOC: https://docs.rs/crate/kanal/0.1.1/source/src/internal.rs
+  accepted="$(accepted_increase "$stage.before.prom" "$stage.after.prom")"
+  if [ "$accepted" -ne "$stage_connections" ]; then
+    fail "$stage_name で受け付けた接続が、oha の接続の数と違う (oha: $stage_connections 本、/metrics の増分: $accepted 本)。多ければ、途中で切れてつなぎ直している"
+  fi
+  echo "| $stage_name | $stage_count | $(jq '.statusCodeDistribution["200"] // 0' "$stage.json") | ${actual:-なし} | $stage_connections | $accepted |" >> "$dir/counts-table.txt"
   write_measured
   sample_load "$stage_name のあと"
 }
@@ -485,8 +508,9 @@ write_summary() {
   printf '\n| 測定 | 始めてから変えるまで (秒) | 1000ms にしていた時間 (秒) | 待った件数 | 計算した件数 | 計算した p99 (ms) | 計算した p99.9 (ms) |\n'
   echo "| --- | --- | --- | --- | --- | --- | --- |"
   cat "$dir/switch-table.txt"
-  printf '\n## 件数\n\n'
-  printf '| 測定 | 送った件数 | oha が受けた 200 | /metrics の増分 |\n| --- | --- | --- | --- |\n'
+  printf '\n## 件数と接続\n\n'
+  echo "受け付けた接続は、/metrics の増分。oha の接続の数より多ければ、途中で切れてつなぎ直している。"
+  printf '\n| 測定 | 送った件数 | oha が受けた 200 | /metrics の増分 | oha の接続 | 受け付けた接続 |\n| --- | --- | --- | --- | --- | --- |\n'
   cat "$dir/counts-table.txt"
 }
 
