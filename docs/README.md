@@ -50,6 +50,18 @@ just down       # stop both (data is kept)
 
 The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for administration. Run `just server-logs` to see its logs. Run `just` to list the other commands.
 
+At startup, the server opens 33 connections to PostgreSQL (one per worker thread) before it accepts requests. If any of them cannot be opened, it logs the reason and exits. It reads where to connect from the following environment variables, and if any are missing, it prints their names and exits. When you run it with `just`, [compose.yaml](../compose.yaml) sets them.
+
+| Environment variable | Details       |
+| -------------------- | ------------- |
+| `GHOST_DB_HOST`      | Host          |
+| `GHOST_DB_PORT`      | Port          |
+| `GHOST_DB_USER`      | User          |
+| `GHOST_DB_PASSWORD`  | Password      |
+| `GHOST_DB_NAME`      | Database name |
+
+If PostgreSQL stops after startup, the server keeps running. A request that uses a lost connection gets a 500, and the server reconnects before the next use of that connection.
+
 | Endpoint         | Port           | Details                                                                                                              |
 | ---------------- | -------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/health` | Load           | Returns `{"status":"ok"}`                                                                                            |
@@ -64,7 +76,7 @@ Start PostgreSQL, load the data, and then start the server. Loading fails withou
 ```sh
 just db-up        # start PostgreSQL
 just db-load all  # recreate the tables and load the data
-just server-up    # start the server
+just server-up    # start the server (and PostgreSQL, if it is not running)
 ```
 
 `just db-load` drops and recreates the tables of the chosen target. If it fails because of an SQL error, the database returns to its previous state. If you interrupt it, run it again. Use `all` the first time. Shared tables are the ones in which multiple users compete for the same rows.

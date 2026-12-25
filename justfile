@@ -24,6 +24,14 @@ test-unit-tsan:
 test-db:
     scripts/test-db.sh asan
 
+# 使い捨ての PostgreSQL とサーバーを起動し、シナリオテストを ASan と UBSan 付きで動かす
+test-scenario:
+    scripts/test-scenario.sh asan
+
+# 使い捨ての PostgreSQL とサーバーを起動し、シナリオテストを TSan 付きで動かす
+test-scenario-tsan:
+    scripts/test-scenario.sh tsan
+
 # C++ のコードを整形する
 fmt:
     scripts/toolchain-run.sh scripts/format.sh fix
@@ -81,15 +89,15 @@ db-down:
 db-psql:
     docker compose exec db psql --no-psqlrc -h 127.0.0.1 -U ghost_node -d ghost_node
 
-# サーバーをビルドして起動し、接続できるまで待つ (PostgreSQL は起動しないが、POSTGRES_PASSWORD は要る)
-server-up:
+# サーバーをビルドして起動し、接続できるまで待つ (PostgreSQL も、動いていなければ起動する)
+server-up: db-up
     docker compose up --build --wait server
 
 # サーバーのログを表示する
 server-logs:
     docker compose logs --no-color server
 
-# サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (動いているサーバーは止まる)
+# サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (動いているサーバーは止まる。DB のデータは変えない)
 server-check:
     scripts/server-check.sh
 

@@ -1,6 +1,6 @@
 name: ci-cpp
 
-# C++ の書式、静的解析、単体テスト、DB の結合テスト、リリースのビルドと、サーバーと PostgreSQL のコンテナが動き、データを入れられることを確かめる
+# C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテスト、リリースのビルドと、サーバーと PostgreSQL のコンテナが動き、データを入れられることを確かめる
 #   - コンパイラーなどの道具は、just のレシピが Dockerfile から作るコンテナの中のものを使う
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
@@ -61,6 +61,9 @@ jobs:
       - name: Run integration tests against PostgreSQL
         run: just test-db
 
+      - name: Run scenario tests against the server
+        run: just test-scenario
+
   test-tsan:
     name: Unit tests (TSan)
     runs-on: ubuntu-26.04
@@ -76,6 +79,9 @@ jobs:
 
       - name: Run unit tests
         run: just test-unit-tsan
+
+      - name: Run scenario tests against the server
+        run: just test-scenario-tsan
 
   build:
     name: Release build
@@ -113,7 +119,7 @@ jobs:
       - name: Install just
         run: scripts/install-just.sh
 
-      # この実行だけで使い捨てる値。サーバーだけを動かすときも、compose.yaml が求める
+      # この実行だけで使い捨てる値。PostgreSQL と、そこに接続するサーバーが使う
       - name: Generate a PostgreSQL password
         run: |
           password=$(openssl rand -hex 32)
@@ -138,5 +144,5 @@ jobs:
         run: just db-load all
 
       - name: Show PostgreSQL logs
-        if: failure() && (steps.db.outcome == 'failure' || steps.load.outcome == 'failure')
+        if: failure() && (steps.server.outcome == 'failure' || steps.db.outcome == 'failure' || steps.load.outcome == 'failure')
         run: just db-logs

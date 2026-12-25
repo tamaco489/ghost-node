@@ -1,0 +1,59 @@
+# シナリオテストで使う、使い捨ての PostgreSQL とサーバー。scripts/test-scenario.sh が、
+# 実行ごとに違うプロジェクト名を付けて動かす。ポートは開かず、ボリュームも作らない
+services:
+  db:
+    # イメージと healthcheck は、手元と同じものを使う
+    extends:
+      file: ../../compose.yaml
+      service: db
+    # 手元用の設定を引き継がない
+    volumes: !reset []
+    ports: !reset []
+    restart: !reset null
+    container_name: !reset null
+    # データはメモリーに置く
+    tmpfs: /var/lib/postgresql
+
+  server:
+    # サニタイザーの報告に関数名と行を出すため、llvm-symbolizer の入ったイメージで動かす
+    image: ${GHOST_SCENARIO_IMAGE:?scripts/test-scenario.sh で動かしてください}
+    pull_policy: never
+    user: "10001:10001"
+    entrypoint: ["/opt/ghost-node/ghost-node"]
+    volumes:
+      - type: bind
+        source: ../../build/${GHOST_SCENARIO_PRESET:?scripts/test-scenario.sh で動かしてください}/libs/app
+        target: /opt/ghost-node
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      GHOST_DB_HOST: db
+      GHOST_DB_PORT: "5432"
+      GHOST_DB_USER: ghost_node
+      GHOST_DB_PASSWORD: ${POSTGRES_PASSWORD:?scripts/test-scenario.sh で動かしてください}
+      GHOST_DB_NAME: ghost_node
+      UBSAN_OPTIONS: print_stacktrace=1
+    ulimits:
+      # 接続 1 本ごとにファイル記述子を 1 つ使う。負荷用の接続の上限 4096 より大きくする
+      nofile: 8192
+    depends_on:
+      db:
+        condition: service_healthy
+    # サーバーが処理中のリクエストを待つ 5 秒と、サニタイザーの終わりの検査より長くする
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/18080 &&
+          printf 'GET /v1/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r -u 3 _ status _ &&
+          [ "$$status" = 200 ]
+      timeout: 3s
+      start_period: 30s
+      start_interval: 200ms
+      # 起動したあとは動かさない。テストが見る /metrics の件数に混ざるため
+      interval: 1h

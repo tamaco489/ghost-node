@@ -1,25 +1,22 @@
 #include "ghost/server/server.hpp"
 
-#include <arpa/inet.h>
 #include <gtest/gtest.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cerrno>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iostream>
 #include <latch>
 #include <map>
+#include <memory>
 #include <semaphore>
+#include <sstream>
 #include <stdexcept>
+#include <streambuf>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -28,258 +25,18 @@
 #include <utility>
 #include <vector>
 
+#include "ghost/db/error.hpp"
+#include "test_connection.hpp"
 #include "test_gate.hpp"
+#include "test_server.hpp"
 
 namespace ghost::server {
 namespace {
 
 using std::chrono::milliseconds;
-using std::chrono::seconds;
-using Clock = std::chrono::steady_clock;
-
-// 待ちが終わらないときに、テストを失敗させるまでの時間
-constexpr seconds kGuard{20};
 
 constexpr std::string_view kInternalErrorBody =
     R"({"error":{"code":"internal_error","message":"internal server error"}})";
-
-struct Received {
-  int status = 0;
-  std::string head;
-  std::string body;
-
-  [[nodiscard]] bool closes() const {
-    return head.find("\r\nConnection: close\r\n") != std::string::npos;
-  }
-};
-
-// 受信バッファーの大きさ。小さくすると、読むまで応答が書き終わらない。
-enum class ReceiveBuffer : std::uint16_t { kDefault = 0, kSmall = 4096 };
-
-// ブロックするソケットの相手側。待ちには期限を付ける。
-class Client {
- public:
-  explicit Client(std::uint16_t port,
-                  ReceiveBuffer receive_buffer = ReceiveBuffer::kDefault)
-      : fd_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
-    if (receive_buffer != ReceiveBuffer::kDefault) {
-      const int size = static_cast<int>(receive_buffer);
-      ::setsockopt(fd_, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
-    }
-    timeval guard{};
-    guard.tv_sec = kGuard.count();
-    ::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &guard, sizeof(guard));
-    ::setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &guard, sizeof(guard));
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    EXPECT_EQ(::connect(fd_, reinterpret_cast<const sockaddr*>(&address),
-                        sizeof(address)),
-              0);
-  }
-  ~Client() { close(); }
-
-  Client(const Client&) = delete;
-  Client& operator=(const Client&) = delete;
-  Client(Client&&) = delete;
-  Client& operator=(Client&&) = delete;
-
-  void close() {
-    if (fd_ >= 0) {
-      ::close(std::exchange(fd_, -1));
-    }
-  }
-
-  // RST を送って閉じる。
-  void reset() {
-    linger option{};
-    option.l_onoff = 1;
-    ::setsockopt(fd_, SOL_SOCKET, SO_LINGER, &option, sizeof(option));
-    close();
-  }
-
-  // 送信側だけを閉じ、FIN がサーバー側のソケットに届くのを待つ。
-  // 届かなければ false を返す。
-  [[nodiscard]] bool shutdown_write() const {
-    ::shutdown(fd_, SHUT_WR);
-    const auto limit = Clock::now() + kGuard;
-    while (Clock::now() < limit) {
-      tcp_info info{};
-      socklen_t size = sizeof(info);
-      if (::getsockopt(fd_, IPPROTO_TCP, TCP_INFO, &info, &size) == 0 &&
-          info.tcpi_state == TCP_FIN_WAIT2) {
-        return true;
-      }
-      std::this_thread::yield();
-    }
-    return false;
-  }
-
-  void send(std::string_view data) const {
-    while (!data.empty()) {
-      const ssize_t size = ::send(fd_, data.data(), data.size(), MSG_NOSIGNAL);
-      if (size <= 0) {
-        ADD_FAILURE() << "送れない";
-        return;
-      }
-      data.remove_prefix(static_cast<std::size_t>(size));
-    }
-  }
-
-  // GET を 1 回送り、応答の本文を返す。相手が閉じていたら空を返す。
-  std::string try_request(std::string_view path);
-
-  // 応答を 1 件読む。HEAD への応答では has_body を false にする。
-  Received receive(bool has_body = true) {
-    Received received;
-    std::size_t head_end = 0;
-    while ((head_end = buffer_.find("\r\n\r\n")) == std::string::npos) {
-      if (!receive_some()) {
-        ADD_FAILURE() << "応答が途中で終わった: " << buffer_;
-        return received;
-      }
-    }
-    received.head = buffer_.substr(0, head_end + 4);
-    buffer_.erase(0, head_end + 4);
-    received.status = std::stoi(received.head.substr(9, 3));
-
-    constexpr std::string_view kLength = "\r\nContent-Length: ";
-    const auto length_at = received.head.find(kLength);
-    if (!has_body || length_at == std::string::npos) {
-      return received;
-    }
-    const auto length =
-        std::stoul(received.head.substr(length_at + kLength.size()));
-    while (buffer_.size() < length) {
-      if (!receive_some()) {
-        ADD_FAILURE() << "本文が途中で終わった";
-        return received;
-      }
-    }
-    received.body = buffer_.substr(0, length);
-    buffer_.erase(0, length);
-    return received;
-  }
-
-  // 応答が届き始めるのを、読まずに待つ。
-  [[nodiscard]] bool wait_readable() const {
-    char byte = 0;
-    return ::recv(fd_, &byte, 1, MSG_PEEK) == 1;
-  }
-
-  // 余計なデータが届かずに、相手が閉じたか。
-  bool is_closed_by_peer() {
-    if (!buffer_.empty()) {
-      return false;
-    }
-    char byte = 0;
-    const ssize_t size = ::recv(fd_, &byte, 1, 0);
-    return size == 0 || (size < 0 && errno == ECONNRESET);
-  }
-
- private:
-  bool receive_some() {
-    constexpr std::size_t kChunk = std::size_t{64} * 1024;
-    std::string chunk(kChunk, '\0');
-    const ssize_t size = ::recv(fd_, chunk.data(), chunk.size(), 0);
-    if (size <= 0) {
-      return false;
-    }
-    buffer_.append(chunk, 0, static_cast<std::size_t>(size));
-    return true;
-  }
-
-  int fd_;
-  std::string buffer_;
-};
-
-std::string request(std::string_view method, std::string_view path,
-                    std::string_view headers = "") {
-  return std::string(method)
-      .append(" ")
-      .append(path)
-      .append(" HTTP/1.1\r\nHost: test\r\n")
-      .append(headers)
-      .append("\r\n");
-}
-
-std::string Client::try_request(std::string_view path) {
-  const auto bytes = request("GET", path);
-  if (::send(fd_, bytes.data(), bytes.size(), MSG_NOSIGNAL) < 0 ||
-      !receive_some()) {
-    return "";
-  }
-  return receive().body;
-}
-
-// ポートを OS に選ばせ、ワーカーを 1 本ずつにした設定。
-ServerOptions make_options() {
-  ServerOptions options;
-  for (auto* port : {&options.load, &options.admin}) {
-    port->address = "127.0.0.1";
-    port->port = 0;
-  }
-  options.general_workers.threads = 1;
-  options.contention_workers.threads = 1;
-  options.stop_timeout = kGuard;
-  return options;
-}
-
-// 別のスレッドでサーバーを動かし、壊れるときに止める。
-class RunningServer {
- public:
-  explicit RunningServer(Server::Router load = {}, Server::Router admin = {},
-                         const ServerOptions& options = make_options())
-      : server_(options, std::move(load), std::move(admin), metrics_),
-        thread_([this] { server_.run(); }) {}
-  ~RunningServer() { stop(); }
-
-  RunningServer(const RunningServer&) = delete;
-  RunningServer& operator=(const RunningServer&) = delete;
-  RunningServer(RunningServer&&) = delete;
-  RunningServer& operator=(RunningServer&&) = delete;
-
-  Server& operator*() { return server_; }
-  Server* operator->() { return &server_; }
-
-  // サーバーを止め、数えた値を返す。残っているリクエストが終わるまで待つので、
-  // 数え終わっていないものはない。
-  std::string stop_and_read_metrics() {
-    stop();
-    return metrics_.to_text(server_.load_connections());
-  }
-
-  // 負荷用の接続がすべて閉じるのを待つ。閉じなければ false を返す。
-  [[nodiscard]] bool wait_no_connections() const {
-    const auto limit = Clock::now() + kGuard;
-    while (Clock::now() < limit) {
-      if (server_.load_connections().open == 0) {
-        return true;
-      }
-      std::this_thread::yield();
-    }
-    return false;
-  }
-
-  // run が戻るまで待つ。
-  void join() {
-    if (thread_.joinable()) {
-      thread_.join();
-    }
-  }
-  void stop() {
-    server_.request_stop();
-    join();
-  }
-
- private:
-  metrics::Metrics metrics_;
-  Server server_;
-  std::jthread thread_;
-};
-
-http::Response text(std::string body) { return {.body = std::move(body)}; }
 
 Handler respond_with(std::string body) {
   return [body = std::move(body)](const ExchangePtr&) { return text(body); };
@@ -290,7 +47,7 @@ Handler wait_at(Gate& gate, WorkerGroup group = WorkerGroup::kGeneral) {
   return [&gate, group](const ExchangePtr&) {
     return on_worker(
         group,
-        [&gate] {
+        [&gate](db::Connection&) {
           gate.pass();
           return std::string("done");
         },
@@ -353,7 +110,7 @@ TEST(Server, RunsWorkOnWorkerAndTheRestOnLoop) {
     handler_thread = std::this_thread::get_id();
     return on_worker(
         WorkerGroup::kGeneral,
-        [&] {
+        [&](db::Connection&) {
           work_thread = std::this_thread::get_id();
           return 1;
         },
@@ -396,7 +153,8 @@ TEST(Server, DoesNotDelayResponsesOnKeepAlive) {
   Server::Router load;
   load.add("GET", "/", [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral, [] { return std::string("ok"); }, text);
+        WorkerGroup::kGeneral,
+        [](db::Connection&) { return std::string("ok"); }, text);
   });
   RunningServer server(std::move(load));
   Client client(server->load_port());
@@ -417,12 +175,13 @@ TEST(Server, TurnsFailuresInto500) {
   load.add("GET", "/work", [](const ExchangePtr&) {
     return on_worker(
         WorkerGroup::kGeneral,
-        []() -> int { throw std::runtime_error("secret"); },
+        [](db::Connection&) -> int { throw std::runtime_error("secret"); },
         [](int) { return text("unreachable"); });
   });
   load.add("GET", "/then", [=](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral, [] { return 1; }, [=](int) { return fail(); });
+        WorkerGroup::kGeneral, [](db::Connection&) { return 1; },
+        [=](int) { return fail(); });
   });
   load.add("GET", "/timer", [=](const ExchangePtr&) {
     return Wait{.delay = milliseconds{1}, .next = fail};
@@ -436,7 +195,7 @@ TEST(Server, TurnsFailuresInto500) {
   });
   load.add("GET", "/empty-work", [](const ExchangePtr&) {
     return Offload{.group = WorkerGroup::kGeneral,
-                   .work = [] { return Next{}; }};
+                   .work = [](db::Connection&) { return Next{}; }};
   });
   load.add("GET", "/bad-header", [](const ExchangePtr&) {
     return http::Response{.headers = {{"X-Test", "a\r\nb"}}};
@@ -497,7 +256,8 @@ TEST(Server, AnswersInOrderWhenManyRequestsArriveAtOnce) {
   load.add("GET", "/worker/{id}", [](const ExchangePtr& exchange) {
     return on_worker(
         WorkerGroup::kGeneral,
-        [exchange] { return exchange->parameters.at("id"); }, text);
+        [exchange](db::Connection&) { return exchange->parameters.at("id"); },
+        text);
   });
   load.add("GET", "/timer/{id}", [echo](const ExchangePtr& exchange) {
     return Wait{.delay = std::chrono::microseconds{10},
@@ -618,7 +378,7 @@ TEST(Server, FinishesWorkAfterClientDisconnects) {
   load.add("GET", "/worker", [&](const ExchangePtr&) {
     return on_worker(
         WorkerGroup::kGeneral,
-        [&] {
+        [&](db::Connection&) {
           gate.pass();
           return 1;
         },
@@ -674,12 +434,14 @@ TEST(Server, KeepsOtherGroupsRunningWhileOneIsBusy) {
   load.add("GET", "/busy", wait_at(gate, WorkerGroup::kContention));
   load.add("GET", "/general", [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral, [] { return std::string("general"); }, text);
+        WorkerGroup::kGeneral,
+        [](db::Connection&) { return std::string("general"); }, text);
   });
   Server::Router admin;
   admin.add("GET", "/admin", [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kAdmin, [] { return std::string("admin"); }, text);
+        WorkerGroup::kAdmin,
+        [](db::Connection&) { return std::string("admin"); }, text);
   });
   RunningServer server(std::move(load), std::move(admin));
   const GateOpener opener(gate);
@@ -739,6 +501,96 @@ TEST(Server, Returns500WhenQueueIsFull) {
   EXPECT_EQ(running.receive().status, 200);
 }
 
+// ログを読むため、壊れるまで std::cerr を差し替える。サーバーより先に作る。
+class CapturedLog {
+ public:
+  CapturedLog() : original_(std::cerr.rdbuf(captured_.rdbuf())) {}
+  ~CapturedLog() { std::cerr.rdbuf(original_); }
+
+  CapturedLog(const CapturedLog&) = delete;
+  CapturedLog& operator=(const CapturedLog&) = delete;
+  CapturedLog(CapturedLog&&) = delete;
+  CapturedLog& operator=(CapturedLog&&) = delete;
+
+  // サーバーを止めてから呼ぶ。
+  [[nodiscard]] std::string text() const { return captured_.str(); }
+
+ private:
+  std::ostringstream captured_;
+  std::streambuf* original_;
+};
+
+TEST(Server, LogsDatabaseErrorWithSqlstate) {
+  const CapturedLog log;
+  Server::Router load;
+  const auto add = [&load](const char* path, const db::Error& error) {
+    load.add("GET", path, [error](const ExchangePtr&) {
+      return on_worker(
+          WorkerGroup::kGeneral,
+          [error](db::Connection&) -> int { throw error; },
+          [](int) { return text("unreachable"); });
+    });
+  };
+  add("/deadlock", db::Error("SQL に失敗した", "40P01", false));
+  add("/lost", db::Error("接続が切れた", "", true));
+  RunningServer server(std::move(load));
+
+  Client client(server->load_port());
+  for (const auto* path : {"/deadlock", "/lost"}) {
+    SCOPED_TRACE(path);
+    client.send(request("GET", path));
+    const auto response = client.receive();
+    EXPECT_EQ(response.status, 500);
+    EXPECT_EQ(response.body, kInternalErrorBody);
+  }
+  server.stop();
+  EXPECT_EQ(log.text(),
+            "リクエストの処理に失敗: GET /deadlock: "
+            "SQL に失敗した (SQLSTATE 40P01)\n"
+            "リクエストの処理に失敗: GET /lost: "
+            "接続が切れた\n");
+}
+
+TEST(Server, OpensOneConnectionPerWorkerAndClosesThemAll) {
+  auto options = make_options();
+  options.general_workers.threads = 3;
+  options.contention_workers.threads = 2;
+  std::atomic<int> open = 0;
+  {
+    const RunningServer server({}, {}, options, [&] {
+      return std::make_unique<FakeConnection>(&open);
+    });
+    EXPECT_EQ(open, 6);
+  }
+  EXPECT_EQ(open, 0);
+}
+
+TEST(Server, ClosesOpenedConnectionsWhenConnectFails) {
+  auto options = make_options();
+  options.general_workers.threads = 3;
+  // 待ち受けを先に始めると、使われているポートの std::system_error になる
+  const RunningServer other;
+  options.load.port = other->load_port();
+  metrics::Metrics metrics;
+  std::atomic<int> open = 0;
+  int opened = 0;
+  // 一般の組の途中と、最後の 1 本で失敗させる
+  for (const int limit : {2, 4}) {
+    SCOPED_TRACE(limit);
+    opened = 0;
+    const auto connect = [&]() -> std::unique_ptr<db::Connection> {
+      if (opened == limit) {
+        throw db::Error("つながらない", "", true);
+      }
+      ++opened;
+      return std::make_unique<FakeConnection>(&open);
+    };
+    EXPECT_THROW(Server(options, {}, {}, metrics, connect), db::Error);
+    EXPECT_EQ(opened, limit);
+    EXPECT_EQ(open, 0);
+  }
+}
+
 TEST(Server, ClosesConnectionsOverLimit) {
   auto options = make_options();
   options.load.max_connections = 2;
@@ -764,7 +616,11 @@ TEST(Server, ReportsListenFailure) {
   auto options = make_options();
   options.admin.port = server->load_port();
   metrics::Metrics metrics;
-  EXPECT_THROW(Server(options, {}, {}, metrics), std::system_error);
+  std::atomic<int> open = 0;
+  EXPECT_THROW(Server(options, {}, {}, metrics,
+                      [&] { return std::make_unique<FakeConnection>(&open); }),
+               std::system_error);
+  EXPECT_EQ(open, 0);
 }
 
 TEST(ServerStop, AnswersInFlightRequestsAndClosesIdleConnections) {
@@ -775,7 +631,7 @@ TEST(ServerStop, AnswersInFlightRequestsAndClosesIdleConnections) {
   load.add("GET", "/timer", [&gate](const ExchangePtr&) {
     return on_worker(
         WorkerGroup::kContention,
-        [&gate] {
+        [&gate](db::Connection&) {
           gate.pass();
           return std::string("done");
         },
@@ -822,7 +678,7 @@ TEST(ServerStop, WaitsForWorkOfDisconnectedClient) {
   load.add("GET", "/", [&](const ExchangePtr&) {
     return on_worker(
         WorkerGroup::kGeneral,
-        [&] {
+        [&](db::Connection&) {
           gate.pass();
           return 1;
         },
@@ -856,7 +712,7 @@ TEST(ServerStop, GivesUpAfterTimeoutWhileWorkerIsRunning) {
     arrived.count_down();
     return on_worker(
         WorkerGroup::kGeneral,
-        [&] {
+        [&](db::Connection&) {
           gate.pass();
           return 1;
         },
@@ -906,7 +762,7 @@ TEST(ServerStop, GivesUpAfterTimeoutWhileWorkerIsRunning) {
 
 TEST(ServerStop, CanBeRequestedBeforeRunAndTwice) {
   metrics::Metrics metrics;
-  Server server(make_options(), {}, {}, metrics);
+  Server server(make_options(), {}, {}, metrics, fake_connect);
   server.request_stop();
   server.request_stop();
   server.run();
@@ -979,7 +835,8 @@ TEST(ServerMetrics, CountsEachRequestOnceWithRouteAndStatus) {
   load.add("GET", "/items/{id}", respond_with("ok"));
   load.add("GET", "/worker", [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral, [] { return std::string("ok"); }, text);
+        WorkerGroup::kGeneral,
+        [](db::Connection&) { return std::string("ok"); }, text);
   });
   load.add("GET", "/throws", [](const ExchangePtr&) -> Step {
     throw std::runtime_error("secret");
@@ -1138,7 +995,7 @@ TEST(ServerMetrics, Counts499WhenFinArrivesWithRequest) {
     return text("ok");
   });
   metrics::Metrics metrics;
-  Server server(make_options(), std::move(load), {}, metrics);
+  Server server(make_options(), std::move(load), {}, metrics, fake_connect);
   // リクエストと FIN が届いてから、サーバーを動かす。送信側だけを閉じて応答を
   // 待つ相手には対応しないので、2 件目からは処理しない
   Client client(server.load_port());

@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # ビルドの道具が入ったコンテナの中で、コマンドを実行する。
 # リポジトリをマウントするので、ビルドの出力は手元の build/ に残る。
-# justfile の build、test-unit、test-unit-tsan、fmt、fmt-check、tidy と、scripts/test-db.sh から呼ぶ。
-# 使い方: scripts/toolchain-run.sh [--network <ネットワーク>] [--env <環境変数の名前>]... <コマンド> [引数 ...]
+# justfile の build、test-unit、test-unit-tsan、fmt、fmt-check、tidy と、
+# scripts/test-db.sh、scripts/test-scenario.sh から呼ぶ。
+# 使い方: scripts/toolchain-run.sh [--network <ネットワーク>] [--env <環境変数の名前>]... [--image-id-file <ファイル>] <コマンド> [引数 ...]
 set -euo pipefail
 
-usage="使い方: scripts/toolchain-run.sh [--network <ネットワーク>] [--env <環境変数の名前>]... <コマンド> [引数 ...]"
+usage="使い方: scripts/toolchain-run.sh [--network <ネットワーク>] [--env <環境変数の名前>]... [--image-id-file <ファイル>] <コマンド> [引数 ...]"
 
 options=(--rm --init)
+image_id_file=""
 while [ "$#" -ge 2 ]; do
   case "$1" in
+    # 使うイメージの ID を書き出す。タグは、ほかの作業用のコピーのビルドで入れ替わりうる
+    --image-id-file) image_id_file="$2" ;;
     --network) options+=(--network "$2") ;;
     --env)
       # 値は、プロセスの一覧に出るので受け取らない
@@ -36,6 +40,9 @@ trap 'rm -f "$iidfile"' EXIT
 
 docker build --target toolchain --tag ghost-node-toolchain:local --iidfile "$iidfile" "$root"
 image="$(cat "$iidfile")"
+if [ -n "$image_id_file" ]; then
+  echo "$image" > "$image_id_file"
+fi
 
 # 手元のユーザーで動かし、build/ の持ち主が root になるのを防ぐ
 docker run "${options[@]}" \

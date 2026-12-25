@@ -3,8 +3,10 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
+#include "ghost/db/connection.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/net/tcp_server.hpp"
 #include "ghost/router/router.hpp"
@@ -44,6 +46,7 @@ inline constexpr std::size_t kAdminWorkers = 1;
 }
 
 struct WorkerGroupOptions {
+  // DB の接続も、同じ数だけ開く
   std::size_t threads;
   // まだ始まっていない処理の数の上限。相手が切ったリクエストの処理も残るので、
   // 接続の数の上限と同じでも、あふれることがある。あふれた分は 500 になる
@@ -65,15 +68,19 @@ struct ServerOptions {
 class Server {
  public:
   using Router = router::Router<Handler>;
+  // DB の接続を 1 本開く。開けなければ例外を投げる。
+  using Connect = std::function<std::unique_ptr<db::Connection>()>;
 
-  // 待ち受けとワーカーを始める。設定の誤りは std::invalid_argument、
-  // 待ち受けの失敗は std::system_error を投げる。
+  // ワーカーの数だけ connect を呼び、すべて開けてから、待ち受けとワーカーを
+  // 始める。設定の誤りは std::invalid_argument、待ち受けの失敗は
+  // std::system_error を投げ、connect の例外はそのまま伝える。どの失敗でも、
+  // 開いた接続とスレッドは残らない。
   //
   // 負荷用のポートのリクエストだけを、run を呼んだスレッドで metrics に数える。
   // metrics は、Server より長く生きている必要がある。
   // 止める期限までに応答を書き終えなかったリクエストは、数えない。
   Server(const ServerOptions& options, Router load, Router admin,
-         metrics::Metrics& metrics);
+         metrics::Metrics& metrics, const Connect& connect);
   // 動いているワーカーの処理が終わるまで待つ。待たずにプロセスを終えたい
   // ときは、has_running_work を確かめ、壊さずに終わる。
   ~Server();
@@ -99,7 +106,8 @@ class Server {
   // 2 回目からは何もしない。
   void request_stop();
 
-  // ワーカーがまだ動いているか。run から戻ったあとに呼ぶ。
+  // ワーカーの処理がまだ動いているか。run から戻ったあとに呼ぶ。
+  // false なら、Server を壊すときに、処理の終わりを待つことはない。
   [[nodiscard]] bool has_running_work() const;
 
  private:
