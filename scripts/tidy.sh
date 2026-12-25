@@ -1,16 +1,29 @@
 #!/usr/bin/env bash
 # libs/ と tests/ の C++ のコードを clang-tidy で検査する。FetchContent で取ったコードは除く。
-# justfile の tidy から、ビルドの道具が入ったコンテナの中で呼ぶ。
-# 使い方: scripts/tidy.sh
+# ファイルを渡すと、そのファイルだけを検査する。
+# justfile の tidy と scripts/ci-tidy.sh から、ビルドの道具が入ったコンテナの中で呼ぶ。
+# 使い方: scripts/tidy.sh [リポジトリの直下からの .cpp のパス ...]
 set -euo pipefail
-
-if [ "$#" -ne 0 ]; then
-  echo "使い方: scripts/tidy.sh" >&2
-  exit 1
-fi
 
 cd "$(dirname "$0")/.."
 
 # 検査に使う compile_commands.json を作る
 cmake --preset release
-run-clang-tidy -quiet -p build/release "^$PWD/(libs|tests)/"
+
+# run-clang-tidy は、引数を正規表現として読み、1 件も当たらなくても成功する。
+# compile_commands.json にないファイルが 1 つでもあれば、すべてを検査する
+patterns=()
+for file in "$@"; do
+  if ! grep --quiet --fixed-strings -- "\"file\": \"$PWD/$file\"" build/release/compile_commands.json; then
+    echo "compile_commands.json にないので、すべてを検査する: $file"
+    patterns=()
+    break
+  fi
+  patterns+=("^$PWD/${file//./\\.}\$")
+done
+if [ "${#patterns[@]}" -eq 0 ]; then
+  patterns=("^$PWD/(libs|tests)/")
+fi
+
+# ビルドと同じ並列数にする。0 は、コアの数に任せる
+run-clang-tidy -quiet -j "${CMAKE_BUILD_PARALLEL_LEVEL:-0}" -p build/release "${patterns[@]}"

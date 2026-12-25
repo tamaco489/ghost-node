@@ -35,10 +35,13 @@ WorkerPool::WorkerPool(Connections connections, std::size_t max_queue)
 
 WorkerPool::~WorkerPool() { request_stop(); }
 
-bool WorkerPool::try_submit(Job job) {
+bool WorkerPool::try_submit(Job job, Admission admission) {
   {
     const std::scoped_lock lock(mutex_);
-    if (stopped_ || jobs_.size() >= max_queue_) {
+    if (stopped_) {
+      return false;
+    }
+    if (admission == Admission::kFirst && jobs_.size() >= max_queue_) {
       return false;
     }
     jobs_.push_back(std::move(job));
@@ -102,8 +105,10 @@ WorkerGroups::WorkerGroups(const ServerOptions& options,
              WorkerPool(std::move(connections[2]),
                         options.admin_workers.max_queue)} {}
 
-bool WorkerGroups::try_submit(WorkerGroup group, WorkerPool::Job job) {
-  return pools_.at(static_cast<std::size_t>(group)).try_submit(std::move(job));
+bool WorkerGroups::try_submit(WorkerGroup group, WorkerPool::Job job,
+                              Admission admission) {
+  return pools_.at(static_cast<std::size_t>(group))
+      .try_submit(std::move(job), admission);
 }
 
 void WorkerGroups::request_stop() {

@@ -64,6 +64,12 @@ just fmt
 just --fmt
 scripts/db-load.sh
 bash scripts/db-load.sh
+scripts/heavy.sh scripts/db-load.sh all
+bash scripts/heavy.sh scripts/db-load.sh all
+scripts/heavy.sh bash scripts/db-load.sh all
+FOO=1 scripts/heavy.sh rm f
+scripts/heavy.sh git stash
+ls && scripts/heavy.sh docker compose down -v
 cd /tmp/rev && scripts/db-load.sh
 cd /tmp/rev && COMPOSE_PROJECT_NAME=ghost-node scripts/db-load.sh
 COMPOSE_PROJECT_NAME=review scripts/db-load.sh
@@ -142,6 +148,12 @@ cd /tmp/rev && clang-format -i a.cpp
 cmake -S . -B build
 just --list
 just test-unit
+scripts/heavy.sh just test-unit
+scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh asan
+bash -n scripts/heavy.sh
+shellcheck scripts/heavy.sh
+scripts/heavy.sh
+cd /tmp/rev && COMPOSE_PROJECT_NAME=review scripts/heavy.sh scripts/db-load.sh x
 just --fmt --check
 docker build --check -f Dockerfile .
 docker build -t ghost-node-review .
