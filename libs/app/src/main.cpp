@@ -21,6 +21,8 @@
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
+#include "ghost/history/history_list.hpp"
+#include "ghost/inventory/inventory_list.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
 #include "ghost/master/version.hpp"
@@ -124,6 +126,10 @@ int main() {
     load.add("GET", "/v1/master/quests",
              ghost::master::quest_list_handler(master.quests));
     load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
+    load.add("GET", "/v1/users/me/histories",
+             ghost::history::history_list_handler(clock));
+    load.add("GET", "/v1/users/me/inventory",
+             ghost::inventory::inventory_list_handler(clock, master.items));
     load.add("POST", "/v1/auth/token/refresh",
              ghost::auth::token_refresh_handler(clock));
     ghost::server::Server::Router admin;

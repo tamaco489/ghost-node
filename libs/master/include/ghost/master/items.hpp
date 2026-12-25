@@ -1,7 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "ghost/db/connection.hpp"
 #include "ghost/http/response_writer.hpp"
@@ -14,6 +18,9 @@ namespace ghost::master {
 // スレッドから同時に読める。DB を変えたら、サーバーを再起動して読み直す。
 class Items {
  public:
+  using IdsByCategory =
+      std::map<std::string, std::vector<std::int64_t>, std::less<>>;
+
   // items の表をすべて読む。戻ったあとは、connection を使わない。
   //
   // 表がないときと 1 件もないときは、データの入れ方を案内する
@@ -28,9 +35,17 @@ class Items {
   // 全件を ID の昇順で `data` に並べた、200 の応答。ETag は付いていない。
   [[nodiscard]] const http::Response& list_response() const { return list_; }
 
+  // 種類ごとの、アイテムの ID の昇順の一覧。weapon、armor、material、consumable
+  // の 4 つを必ず持ち、アイテムがない種類は空になる。ほかの種類は持たない。
+  [[nodiscard]] const IdsByCategory& ids_by_category() const {
+    return ids_by_category_;
+  }
+
  private:
   std::unordered_map<std::int64_t, http::Response> responses_;
   http::Response list_;
+  IdsByCategory ids_by_category_{
+      {"weapon", {}}, {"armor", {}}, {"material", {}}, {"consumable", {}}};
 };
 
 // アイテムの一覧を返す処理を作る。DB は使わない。

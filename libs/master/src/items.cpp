@@ -64,6 +64,9 @@ Items::Items(db::Connection& connection) {
     const nlohmann::json item = make_json(row);
     responses_.emplace(row.at(0).get<std::int64_t>(),
                        http::json_response(200, item));
+    // 知らない種類は、表の制約で入らない
+    ids_by_category_.at(row.at(2).get<std::string>())
+        .push_back(row.at(0).get<std::int64_t>());
     list.push_back(item);
   }
   list_ = http::json_response(200, {{"data", std::move(list)}});

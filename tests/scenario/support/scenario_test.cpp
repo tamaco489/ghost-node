@@ -1,5 +1,6 @@
 #include "support/scenario_test.hpp"
 
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -16,7 +17,15 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/master/items/{item_id}",
     "GET /v1/master/quests",
     "GET /v1/users/me",
+    "GET /v1/users/me/histories",
+    "GET /v1/users/me/inventory",
     "POST /v1/auth/token/refresh",
+};
+
+// 遅延が件数に比例するもの。ほかのエンドポイントに per_unit_ms を送ると、400 に
+// なる
+constexpr auto kProportionalEndpoints = {
+    "GET /v1/users/me/histories",
 };
 
 }  // namespace
@@ -29,12 +38,15 @@ void ScenarioTest::SetUp() {
   // 初期化で戻る既定値は、0 とは限らない
   for (const std::string endpoint : kLoadEndpoints) {
     SCOPED_TRACE(endpoint);
-    const HttpResponse latency = put(admin, "/admin/latency",
-                                     nlohmann::json({{"endpoint", endpoint},
-                                                     {"min_ms", 0},
-                                                     {"max_ms", 0},
-                                                     {"reset_rate", 0}})
-                                         .dump());
+    nlohmann::json body = {{"endpoint", endpoint},
+                           {"min_ms", 0},
+                           {"max_ms", 0},
+                           {"reset_rate", 0}};
+    if (std::ranges::find(kProportionalEndpoints, endpoint) !=
+        kProportionalEndpoints.end()) {
+      body["per_unit_ms"] = 0;
+    }
+    const HttpResponse latency = put(admin, "/admin/latency", body.dump());
     ASSERT_EQ(latency.status, 200) << latency.body;
   }
 }

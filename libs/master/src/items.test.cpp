@@ -139,6 +139,14 @@ TEST(Items, ReturnsPreparedBody) {
                                           {"stamina_recovery", nullptr}}));
 }
 
+TEST(Items, GroupsIdsByCategory) {
+  const Items::IdsByCategory expected{{"weapon", {1001}},
+                                      {"armor", {}},
+                                      {"material", {9'223'372'036'854'775'807}},
+                                      {"consumable", {4001}}};
+  EXPECT_EQ(make_items().ids_by_category(), expected);
+}
+
 TEST(Items, RejectsInvalidId) {
   const Items items = make_items();
   for (const std::string id :
