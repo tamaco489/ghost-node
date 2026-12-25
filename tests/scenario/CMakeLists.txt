@@ -14,6 +14,7 @@ ghost_add_scenario_test(
   master_item.test.cpp
   master_lists.test.cpp
   metrics.test.cpp
+  token_refresh.test.cpp
   users_me.test.cpp
   LIBS
   CURL::libcurl
