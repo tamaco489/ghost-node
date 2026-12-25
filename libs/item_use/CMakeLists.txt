@@ -4,3 +4,6 @@ target_link_libraries(
   PUBLIC ghost::db ghost::http ghost::master ghost::server ghost::sim
          ghost::user
   PRIVATE ghost::auth ghost::inventory)
+
+ghost_add_integration_test(item_use
+                           SOURCES src/use_item.integration.test.cpp)

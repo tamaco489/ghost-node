@@ -206,6 +206,43 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenWalletAndStaminaOfUser) {
   EXPECT_EQ(json_of(put_user("2", "{}")), other);
 }
 
+TEST_F(StateHandlersDatabaseTest, ReplacesInventoryOfOnlyThatUser) {
+  // 数が正しければ、同じ重ねられないアイテムを 2 つ書ける
+  json_of(put_user("2", R"({"inventory":[{"item_id":4001,"quantity":5}]})"));
+  const auto other = json_of(put_user("2", "{}"));
+  json_of(put_user("1", R"({"inventory":[{"item_id":4001,"quantity":7}]})"));
+
+  const auto changed = json_of(put_user(
+      "1", R"({"inventory":[{"item_id":4001,"quantity":99},)"
+           R"({"item_id":1001,"quantity":1},{"item_id":1001,"quantity":1}]})"));
+  const auto& slots = changed["inventory"];
+  ASSERT_EQ(slots.size(), 3U) << changed;
+  // 返す順は、所持品の一覧と同じ
+  EXPECT_EQ(slots[0]["item_id"], 1001);
+  EXPECT_EQ(slots[1]["item_id"], 1001);
+  EXPECT_LT(slots[0]["item_uid"], slots[1]["item_uid"]);
+  EXPECT_EQ(slots[2]["item_id"], 4001);
+  EXPECT_EQ(slots[2]["quantity"], 99);
+
+  // 省くと変えず、空の配列では空にする
+  EXPECT_EQ(json_of(put_user("1", R"({"wallet":{"coins":3}})")), changed);
+  EXPECT_EQ(json_of(put_user("1", R"({"inventory":[]})"))["inventory"],
+            nlohmann::json::array());
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, RejectsUnknownItemWithoutChange) {
+  json_of(put_user("1", R"({"inventory":[{"item_id":4001,"quantity":7}]})"));
+  const auto before = json_of(put_user("1", "{}"));
+  const std::string body =
+      R"({"wallet":{"coins":9},"inventory":[{"item_id":1001,"quantity":1},)"
+      R"({"item_id":9999,"quantity":1}]})";
+  expect_error(put_user("1", body), 422, "unknown_reference");
+  // ユーザーがいないことを、先に返す
+  expect_error(put_user("3", body), 404, "user_not_found");
+  EXPECT_EQ(json_of(put_user("1", "{}")), before);
+}
+
 TEST_F(StateHandlersDatabaseTest, MissingRowChangesNothing) {
   const auto before = json_of(put_user("1", "{}"));
   run("DELETE FROM staminas WHERE user_id = 1", {});

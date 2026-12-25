@@ -24,6 +24,7 @@ ghost_add_scenario_test(
   health.test.cpp
   histories.test.cpp
   inventory.test.cpp
+  item_use.test.cpp
   limited_item.test.cpp
   master_item.test.cpp
   master_lists.test.cpp

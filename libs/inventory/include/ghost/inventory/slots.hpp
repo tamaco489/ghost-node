@@ -14,8 +14,8 @@ namespace ghost::inventory {
 // 所持品の枠の読み書き。どの関数も、渡されたトランザクションの中で SQL を
 // 流すだけで、確定しない。DB の失敗では ghost::db::Error を、そのまま投げる。
 //
-// 枠の行はロックしない。先に auth::lock_user
-// で、持ち主の行をロックしてから呼ぶ。
+// 枠の行はロックしない。先に auth::lock_user で、持ち主の行をロックしてから
+// 呼ぶ。
 // 枠がないときと、ほかのユーザーの枠のときは、区別せずに、ないものとして扱う。
 
 // 所持品の枠。
@@ -44,7 +44,7 @@ struct Slot {
 
 // find_slot で読んだ枠から quantity 個を減らし、残りの数を返す。0 になった枠は
 // 消す。quantity が 1 より小さいか、枠の数より大きければ
-// std::invalid_argument、 枠の行がなければ std::runtime_error を投げる。
+// std::invalid_argument、枠の行がなければ std::runtime_error を投げる。
 std::int32_t take_from_slot(db::Transaction& transaction, const Slot& slot,
                             std::int32_t quantity);
 
