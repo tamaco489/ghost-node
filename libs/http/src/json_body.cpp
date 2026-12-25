@@ -107,6 +107,10 @@ JsonBody::JsonBody(std::string_view text) {
   object_ = std::move(value);
 }
 
+bool JsonBody::contains(std::string_view name) const {
+  return object_.contains(name);
+}
+
 std::int64_t JsonBody::required_integer(std::string_view name, std::int64_t min,
                                         std::int64_t max) {
   const auto value = optional_integer(name, min, max);
@@ -240,6 +244,19 @@ void JsonBody::required_object(std::string_view name,
     return;
   }
   optional_object(name, unknown_fields, read);
+}
+
+bool JsonBody::optional_nullable_object(
+    std::string_view name, UnknownFields unknown_fields,
+    const std::function<void(JsonBody&)>& read) {
+  const auto* value = find(name);
+  if (value == nullptr) {
+    return false;
+  }
+  if (!value->is_null()) {
+    read_object(std::string(name), *value, unknown_fields, read);
+  }
+  return true;
 }
 
 bool JsonBody::optional_objects(std::string_view name,

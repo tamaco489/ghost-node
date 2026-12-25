@@ -19,6 +19,7 @@ ghost_add_scenario_test(
   events.test.cpp
   faults.test.cpp
   friend_request.test.cpp
+  gacha.test.cpp
   guild_donations.test.cpp
   guilds.test.cpp
   health.test.cpp
@@ -26,16 +27,21 @@ ghost_add_scenario_test(
   inventory.test.cpp
   item_use.test.cpp
   limited_item.test.cpp
+  login_bonus.test.cpp
   master_item.test.cpp
   master_lists.test.cpp
   metrics.test.cpp
   notices.test.cpp
+  paid_currency.test.cpp
   presents.test.cpp
+  purchase.test.cpp
+  quests.test.cpp
   raid.test.cpp
   ranking.test.cpp
   receipts.test.cpp
   reservation.test.cpp
   rooms.test.cpp
+  synthesis.test.cpp
   token_refresh.test.cpp
   users_me.test.cpp
   wallet_stamina.test.cpp

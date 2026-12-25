@@ -49,6 +49,22 @@ struct Slot {
 std::int32_t take_from_slot(db::Transaction& transaction, const Slot& slot,
                             std::int32_t quantity);
 
+// user_id のユーザーの、item_id のアイテムの枠を、古い順 (acquired_at、item_uid
+// の昇順) に読む。
+[[nodiscard]] std::vector<Slot> read_oldest_slots(db::Transaction& transaction,
+                                                  std::int64_t user_id,
+                                                  std::int64_t item_id);
+
+// read_oldest_slots で読んだ枠の先頭から、合わせて quantity 個を減らす。0 に
+// なった枠は消す。quantity が 1 より小さいか、枠の数の合計より大きければ、
+// 何も変えずに std::invalid_argument、枠の行がなければ std::runtime_error を
+// 投げる。
+void take_from_slots(db::Transaction& transaction,
+                     const std::vector<Slot>& slots, std::int64_t quantity);
+
+// 枠の数の合計。
+[[nodiscard]] std::int64_t total_quantity(const std::vector<Slot>& slots);
+
 // user_id のユーザーの枠を、数量ごと消す。消したら true、枠がなければ false を
 // 返す。
 [[nodiscard]] bool delete_slot(db::Transaction& transaction,
