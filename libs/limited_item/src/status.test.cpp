@@ -11,6 +11,9 @@
 #include <variant>
 #include <vector>
 
+#include "ghost/server/endpoint_injection.hpp"
+#include "ghost/sim/injection.hpp"
+
 namespace ghost::limited_item {
 namespace {
 
@@ -73,13 +76,19 @@ struct HandlerResult {
   Events events;
 };
 
-// ワーカーの処理が終わった、次の段まで進める。
-HandlerResult run_worker(std::int64_t user_id, const std::string& id) {
+// ワーカーの処理が終わった、次の段まで進める。injection を渡すと、DB の障害を
+// 掛ける。
+HandlerResult run_worker(std::int64_t user_id, const std::string& id,
+                         sim::Injection* injection = nullptr) {
   const FixedClock clock;
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.headers = {
       {"Authorization", "Bearer user-" + std::to_string(user_id)}};
   exchange->parameters = {{"limited_item_id", id}};
+  if (injection != nullptr) {
+    exchange->injection = std::make_shared<server::EndpointInjection>(
+        *injection, "limited_item_status");
+  }
   const server::Step first = status_handler(clock)(exchange);
   const auto& offload = std::get<server::Offload>(first.action);
   EXPECT_EQ(offload.group, server::WorkerGroup::kGeneral);
@@ -126,6 +135,22 @@ TEST(StatusHandler, ChecksTokenThenIdThenItemWithoutWaiting) {
   }
   expect_error(run_worker(kUser, "7"), 404, "limited_item_not_found",
                {"authenticate", "read"});
+}
+
+TEST(StatusHandler, FailsBeforeReadOnlyForValidRequests) {
+  sim::Random random;
+  sim::Injection injection(random, {{"limited_item_status", {}}},
+                           {{std::string(server::kDatabaseTarget), {}}});
+  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+            sim::ChangeResult::kChanged);
+  const auto invalid = run_worker(kUser, "0", &injection);
+  EXPECT_EQ(std::get<http::Response>(invalid.step.action).status, 400);
+  EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
+  const auto failed = run_worker(kUser, "1", &injection);
+  EXPECT_EQ(std::get<http::Response>(failed.step.action).status, 500);
+  EXPECT_EQ(failed.events, Events({"authenticate"}));
+  const auto succeeded = run_worker(kUser, "1", &injection);
+  EXPECT_EQ(succeeded.events, Events({"authenticate", "read", "commit"}));
 }
 
 }  // namespace

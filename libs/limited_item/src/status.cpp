@@ -49,15 +49,18 @@ server::Handler status_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange](db::Transaction& transaction,
-                   const auth::Authenticated& caller)
-            -> std::variant<Status, http::Error> {
+        [exchange](const auth::Authenticated& /*caller*/)
+            -> std::variant<std::int64_t, http::Error> {
           const auto id =
               http::parse_id(exchange->parameters.at("limited_item_id"));
           if (!id) {
             return http::invalid_id("limited_item_id");
           }
-          return read_status(transaction, *id, caller.user_id);
+          return *id;
+        },
+        [](db::Transaction& transaction, const auth::Authenticated& caller,
+           std::int64_t id) {
+          return read_status(transaction, id, caller.user_id);
         },
         [exchange](Status status) {
           return server::Wait{.delay = exchange->take_delay(),
