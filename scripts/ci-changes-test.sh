@@ -39,6 +39,12 @@ for module in admin app auth db friend server sim; do
   echo "add_subdirectory($module)" >> libs/CMakeLists.txt
 done
 touch tests/scenario/{main,health.test}.cpp tests/scenario/support/client.cpp
+# 今あるスクリプトと workflow は、中身を空にして置く。ないと、変えたときに、足したファイルとして数える
+listed="$(git -C "$source_dir" ls-files --cached --others --exclude-standard -- scripts .github/workflows)"
+while IFS= read -r path; do
+  mkdir -p "$(dirname "$path")"
+  touch "$path"
+done <<< "$listed"
 
 # ヘッダー $1 を作り、残りのファイルに「#include "$2"」を足す
 add_header() {
@@ -80,7 +86,7 @@ read_output() {
 read_jobs() {
   local key asan=false expected_asan=false modules
   actual=""
-  for key in cpp unit integration tsan image server_check ci go; do
+  for key in cpp unit integration tsan image server_check ci go lint; do
     read_output "$key"
     if [ "$value" != true ]; then
       continue
@@ -168,7 +174,7 @@ check() {
 }
 
 export GITHUB_EVENT_NAME=pull_request
-every="cpp unit=all integration=all tsan=all image server_check ci go"
+every="cpp unit=all integration=all tsan=all image server_check ci go lint"
 scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/support/client.cpp"
 
 # 期待の表。名前、動くジョブとテスト、clang-tidy が検査するファイル、変えるファイルの順に書く
@@ -264,50 +270,61 @@ check ".clang-tidy" "cpp" "すべて" .clang-tidy
 check ".clang-format" "cpp" "なし" .clang-format
 
 # レシピ、スクリプト、workflow
-check "検証用のスクリプトと機能" "cpp unit=friend integration=friend image" "libs/friend/src/friend.cpp" \
+check "検証用のスクリプトと機能" "cpp unit=friend integration=friend image lint" "libs/friend/src/friend.cpp" \
   scripts/verify-new.sh libs/friend/src/friend.cpp
 check "検証用のレシピ" "ci" "なし" verify.just
-check "検証用のスクリプト" "" "なし" scripts/verify-latency.sh
+check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
 check "justfile" "$every" "すべて" justfile
 
 check "ジョブを選ぶスクリプト" "$every" "すべて" scripts/ci-changes.sh
 check "共通の関数" "$every" "すべて" scripts/ci-lib.sh
-check "期待の表" "ci" "なし" scripts/ci-changes-test.sh
-check "当てはめのスクリプト" "ci" "なし" scripts/ci-replay.sh
-check "PR の静的解析" "cpp ci" "すべて" scripts/ci-tidy.sh
-check "道具のイメージの保存" "cpp unit=all integration=all tsan=all ci" "すべて" scripts/ci-toolchain-image.sh
+check "期待の表" "ci lint" "なし" scripts/ci-changes-test.sh
+check "当てはめのスクリプト" "ci lint" "なし" scripts/ci-replay.sh
+check "PR の静的解析" "cpp ci lint" "すべて" scripts/ci-tidy.sh
+check "道具のイメージの保存" "cpp unit=all integration=all tsan=all ci lint" "すべて" scripts/ci-toolchain-image.sh
 
-check "道具のコンテナ" "cpp unit=all integration=all tsan=all" "すべて" scripts/toolchain-run.sh
-check "ビルド" "unit=all integration=all tsan=all" "なし" scripts/build.sh
-check "重い処理のロック" "cpp unit=all integration=all tsan=all image server_check go" "すべて" scripts/heavy.sh
-check "静的解析" "cpp" "すべて" scripts/tidy.sh
-check "書式" "cpp" "なし" scripts/format.sh
+check "道具のコンテナ" "cpp unit=all integration=all tsan=all lint" "すべて" scripts/toolchain-run.sh
+check "ビルド" "unit=all integration=all tsan=all lint" "なし" scripts/build.sh
+check "重い処理のロック" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて" scripts/heavy.sh
+check "静的解析" "cpp lint" "すべて" scripts/tidy.sh
+check "書式" "cpp lint" "なし" scripts/format.sh
 
-check "テストの選び方" "unit=all integration=all tsan=all" "なし" scripts/test-labeled.sh
-check "単体テスト" "unit=all tsan=all" "なし" scripts/test-unit.sh
-check "結合テストの起動" "integration=all" "なし" scripts/test-db.sh
-check "結合テスト" "integration=all" "なし" scripts/test-integration.sh
-check "シナリオテストの起動" "" "なし" scripts/test-scenario.sh
+check "テストの選び方" "unit=all integration=all tsan=all lint" "なし" scripts/test-labeled.sh
+check "単体テスト" "unit=all tsan=all lint" "なし" scripts/test-unit.sh
+check "結合テストの起動" "integration=all lint" "なし" scripts/test-db.sh
+check "結合テスト" "integration=all lint" "なし" scripts/test-integration.sh
+check "シナリオテストの起動" "lint" "なし" scripts/test-scenario.sh
 
-check "サーバーの確認" "image server_check" "なし" scripts/server-check.sh
-check "PostgreSQL の起動" "image server_check" "なし" scripts/db-up.sh
-check "データの投入" "image server_check" "なし" scripts/db-load.sh
-check "SQL の生成" "image server_check go" "なし" scripts/db-gen.sh
-check "SQL の生成の確認" "go" "なし" scripts/db-gen-check.sh
+check "サーバーの確認" "image server_check lint" "なし" scripts/server-check.sh
+check "PostgreSQL の起動" "image server_check lint" "なし" scripts/db-up.sh
+check "データの投入" "image server_check lint" "なし" scripts/db-load.sh
+check "SQL の生成" "image server_check go lint" "なし" scripts/db-gen.sh
+check "SQL の生成の確認" "go lint" "なし" scripts/db-gen-check.sh
 
 check "just を入れる" "$every" "すべて" scripts/install-just.sh
-check "golangci-lint を入れる" "go" "なし" scripts/install-golangci-lint.sh
+check "golangci-lint を入れる" "go lint" "なし" scripts/install-golangci-lint.sh
+check "検査の道具を入れる" "lint" "なし" scripts/install-lint-tools.sh
 check "道具のバージョン" "go" "なし" .tool-versions
 
-check "ci-cpp" "cpp unit=all integration=all tsan=all image server_check ci" "すべて" \
+check "ci-cpp" "cpp unit=all integration=all tsan=all image server_check ci lint" "すべて" \
   .github/workflows/ci-cpp.yaml
-check "ci-go" "ci go" "なし" .github/workflows/ci-go.yaml
+check "ci-lint" "ci lint" "なし" .github/workflows/ci-lint.yaml
+check "ci-go" "ci go lint" "なし" .github/workflows/ci-go.yaml
 check "action の固定" "$every" "すべて" .github/workflows/actions.lock
-check "Claude の実装" "" "なし" .github/workflows/claude-implement.yaml
-check "Claude の返答" "" "なし" .github/workflows/claude-mention.yaml
+check "Claude の実装" "lint" "なし" .github/workflows/claude-implement.yaml
+check "Claude の返答" "lint" "なし" .github/workflows/claude-mention.yaml
+check "検査の workflow と機能" "cpp unit=friend integration=friend image ci lint" "libs/friend/src/friend.cpp" \
+  .github/workflows/ci-lint.yaml scripts/install-lint-tools.sh libs/friend/src/friend.cpp
+check "スキルのスクリプト" "lint" "なし" .claude/skills/a/scripts/a.sh
+check "actionlint の設定" "lint" "なし" .github/actionlint.yaml
+check "Claude への指示" "" "なし" .github/claude/mention/settings.json
+check "Issue と PR のひな形" "" "なし" .github/ISSUE_TEMPLATE/config.yml .github/PULL_REQUEST_TEMPLATE/a.txt
+
+# 足したファイルは、表に行があるかを ci のジョブで確かめる
+check "足したスクリプト" "$every" "すべて" scripts/new.sh
+check "足した workflow" "ci lint" "なし" .github/workflows/claude-new.yaml
 
 # 表に行がないファイルを見つける。検証用のスクリプトは、上の 1 つで代表する
-listed="$(git -C "$source_dir" ls-files --cached --others --exclude-standard -- scripts .github/workflows)"
 while IFS= read -r path; do
   case "$path" in
     scripts/verify-*.sh) continue ;;
@@ -321,7 +338,7 @@ done <<< "$listed"
 
 # 文書と、知らないファイル
 check "文書だけ" "" "なし" docs/README.md docs/README.ja.md .claude/agents/a.md
-check "知らないファイル" "cpp unit=all integration=all tsan=all image server_check go" "すべて" new/file
+check "知らないファイル" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて" new/file
 check "モジュールの名前に使えない文字" "cpp unit=all integration=all tsan=all image" "すべて" 'libs/Fr;end/a.cpp'
 # shellcheck disable=SC2016 # 展開されないことを確かめる
 check "ファイルの名前に使えない文字" "cpp unit=friend integration=friend image" "すべて" \
@@ -329,7 +346,7 @@ check "ファイルの名前に使えない文字" "cpp unit=friend integration=
 check "変えたファイルがない" "$every" "すべて"
 
 # 概要に、外から来た名前をそのまま出さない
-check "改行と Markdown を含む名前" "cpp unit=all integration=all tsan=all image server_check go" "すべて" \
+check "改行と Markdown を含む名前" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて" \
   $'new/a`\n# b<img>'
 : > "$GITHUB_STEP_SUMMARY"
 printf 'x\n' > $'a`\n# b<img>'
@@ -347,7 +364,7 @@ if ! grep --quiet --line-regexp --fixed-strings -- '- すべてのテスト: `a?
 fi
 
 # PR とみなせないとき
-compare "PR のマージコミット" "cpp unit=all integration=all tsan=all image server_check go" "すべて"
+compare "PR のマージコミット" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて"
 GITHUB_EVENT_NAME=push compare "main への push" "$every" "すべて"
 git update-ref --no-deref HEAD "$base"
 compare "マージコミットではない" "$every" "すべて"

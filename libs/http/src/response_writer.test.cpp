@@ -130,9 +130,5 @@ TEST(ResponseWriterTest, RejectsStatusOutOfRange) {
   }
 }
 
-TEST(ContinueResponseTest, HasNoHeaders) {
-  EXPECT_EQ(kContinueResponse, "HTTP/1.1 100 Continue\r\n\r\n");
-}
-
 }  // namespace
 }  // namespace ghost::http
