@@ -1,16 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
-#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -51,10 +48,21 @@ class PaidCurrency : public ScenarioTest {
  protected:
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
+    reset_wallet();
+  }
+
+  void reset_wallet() {
     const HttpResponse response =
         put(admin_, "/admin/users/" + std::to_string(kUser),
             R"({"wallet":{"paid_gems":5,"free_gems":6,"coins":7}})");
     ASSERT_EQ(response.status, 200) << response.body;
+  }
+
+  void set_clock(const std::string& now) {
+    ASSERT_EQ(put(admin_, "/admin/clock",
+                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
+                  .status,
+              200);
   }
 
   void change_target(const std::string& target, nlohmann::json fields) {
@@ -67,6 +75,13 @@ class PaidCurrency : public ScenarioTest {
     return load_.send(get_request("/v1/users/me/wallet"))
         .json()
         .at("paid_gems");
+  }
+
+  // DB にある、購入の記録の数。初期化では消えない
+  std::int64_t purchases() {
+    return database_.integer(
+        "SELECT count(*) FROM paid_currency_purchases WHERE user_id = " +
+        std::to_string(kUser));
   }
 
   // 応答を捨てられた購入が、最後まで進んだか。
@@ -99,6 +114,11 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
   EXPECT_EQ(response.header("content-type"), "application/json");
   nlohmann::json body = response.json();
   EXPECT_GT(body.at("purchase_id").get<std::int64_t>(), 0);
+  EXPECT_EQ(
+      database_.integer("SELECT count(*) FROM paid_currency_purchases WHERE "
+                        "purchased_at = '2030-01-02T03:04:05.678Z' AND id = " +
+                        body.at("purchase_id").dump()),
+      1);
   body.erase("purchase_id");
   EXPECT_EQ(
       body,
@@ -123,6 +143,18 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
   EXPECT_EQ(paid_gems(), 1205);
 
   EXPECT_EQ(load_.send(purchase_request("b")).status, 200);
+  EXPECT_EQ(paid_gems(), 2405);
+}
+
+TEST_F(PaidCurrency, GrantsAgainWithSameKeyAfter24Hours) {
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T00:00:00Z"));
+  const HttpResponse first = load_.send(purchase_request("day"));
+  ASSERT_EQ(first.status, 200) << first.body;
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T23:59:59Z"));
+  EXPECT_EQ(load_.send(purchase_request("day")).body, first.body);
+  EXPECT_EQ(paid_gems(), 1205);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-02T00:00:00Z"));
+  EXPECT_EQ(load_.send(purchase_request("day")).status, 200);
   EXPECT_EQ(paid_gems(), 2405);
 }
 
@@ -210,38 +242,25 @@ TEST_F(PaidCurrency, CanBeSentAgainAfterGrantFails) {
 }
 
 TEST_F(PaidCurrency, GrantsOnceWhenSentTogether) {
-  constexpr std::size_t kSenders = 10;
-  // どのリクエストも、最初の購入が終わる前に届く
-  ASSERT_NO_FATAL_FAILURE(change_target(
-      "payment", {{"latency_ms", {{"min", 2500}, {"max", 2500}}}}));
-  std::vector<int> statuses(kSenders);
-  std::latch ready(kSenders);
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(kSenders);
-    try {
-      for (std::size_t i = 0; i < kSenders; ++i) {
-        threads.emplace_back([&, i] {
-          ready.arrive_and_wait();
-          try {
-            statuses[i] = load_client().send(purchase_request("same")).status;
-          } catch (const std::exception& error) {
-            ADD_FAILURE() << error.what();
-          }
-        });
-      }
-    } catch (...) {
-      // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-      ready.count_down(static_cast<std::ptrdiff_t>(kSenders - threads.size()));
-      throw;
-    }
+  // どのリクエストも、最初の購入が終わる前に届く長さにする。終わったあとに
+  // 届くと、保存した応答の 200 が返り、下の件数が合わない
+  ASSERT_NO_FATAL_FAILURE(
+      change_target("payment", {{"latency_ms", {{"min", 500}, {"max", 500}}}}));
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"idempotency"}));
+    ASSERT_NO_FATAL_FAILURE(reset_wallet());
+    const std::int64_t purchases_before = purchases();
+    EXPECT_EQ(count_outcomes(
+                  send_together(std::vector(10, purchase_request("same")))),
+              OutcomeCounts({{"200", 1}, {"409 idempotency_key_in_use", 9}}));
+    EXPECT_EQ(paid_gems(), 1205);
+    EXPECT_EQ(
+        database_.integer("SELECT paid_gems FROM wallets WHERE user_id = " +
+                          std::to_string(kUser)),
+        1205);
+    EXPECT_EQ(purchases() - purchases_before, 1);
   }
-  std::map<int, int> counts;
-  for (const int status : statuses) {
-    ++counts[status];
-  }
-  EXPECT_EQ(counts, (std::map<int, int>{{200, 1}, {409, 9}}));
-  EXPECT_EQ(paid_gems(), 1205);
 }
 
 TEST_F(PaidCurrency, WaitsForPaymentByDefault) {

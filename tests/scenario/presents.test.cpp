@@ -3,14 +3,13 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
+#include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/scenario_test.hpp"
@@ -54,12 +53,16 @@ class Presents : public ScenarioTest {
   // 時刻を止め、その時刻では切れない期限を付ける。所持品と通貨は空にする
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})")
-                  .status,
-              200);
+    ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
     change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"}});
     set_presents(nlohmann::json::array());
+  }
+
+  void set_clock(const std::string& now) {
+    ASSERT_EQ(put(admin_, "/admin/clock",
+                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
+                  .status,
+              200);
   }
 
   void change_user(const nlohmann::json& change) {
@@ -92,6 +95,7 @@ class Presents : public ScenarioTest {
 
   HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
+  Database database_;
 };
 
 TEST_F(Presents, ReadsEveryRowOnceAcrossPages) {
@@ -125,6 +129,83 @@ TEST_F(Presents, ReadsEveryRowOnceAcrossPages) {
   for (std::size_t i = 1; i < keys.size(); ++i) {
     EXPECT_GT(keys.at(i - 1), keys.at(i)) << i;
   }
+}
+
+// 一覧の行と件数は、別の SQL で読む。
+TEST_F(Presents, DisappearsFromListAtExpiration) {
+  nlohmann::json present = coins(1);
+  present["expires_at"] = "2030-01-02T00:00:00Z";
+  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 1)));
+
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59Z"));
+  const nlohmann::json before = get("/v1/users/me/presents").json();
+  EXPECT_EQ(before.at("data").size(), 1U);
+  EXPECT_EQ(before.at("pagination").at("total_count"), 1);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T00:00:00Z"));
+  const nlohmann::json expired = get("/v1/users/me/presents").json();
+  EXPECT_EQ(expired.at("data").size(), 0U);
+  EXPECT_EQ(expired.at("pagination").at("total_count"), 0);
+  // 管理 API で日時を省いて入れると、入れた時刻になる
+  EXPECT_EQ(before.at("data").at(0).at("created_at"),
+            "2030-01-01T00:00:00.000Z");
+}
+
+// 待つ時間を決める件数、受け取る行、残りの件数は、別の SQL で読む。
+TEST_F(Presents, ReceivesOnlyBeforeExpiration) {
+  ASSERT_EQ(put(admin_, "/admin/latency",
+                R"({"endpoint":"POST /v1/presents/receive-all",)"
+                R"("min_ms":0,"max_ms":0,"per_unit_ms":1000})")
+                .status,
+            200);
+  nlohmann::json present = coins(1);
+  present["expires_at"] = "2030-01-02T00:00:00Z";
+
+  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 2)));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59Z"));
+  auto start = SteadyClock::now();
+  const nlohmann::json before = receive();
+  EXPECT_GE(SteadyClock::now() - start, 2000ms);
+  EXPECT_EQ(before.at("received_count"), 2);
+
+  // 受け取ったものは消えるので、入れ直す
+  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 2)));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T00:00:00Z"));
+  start = SteadyClock::now();
+  const nlohmann::json expired = receive();
+  EXPECT_LT(SteadyClock::now() - start, 2000ms);
+  EXPECT_EQ(expired.at("received_count"), 0);
+  EXPECT_EQ(expired.at("remaining_count"), 0);
+}
+
+// 1 回で受け取れる 100 件より多く入れ、残りの件数を 0 にしない。
+TEST_F(Presents, CountsRemainingOnlyBeforeExpiration) {
+  nlohmann::json present = coins(1);
+  present["expires_at"] = "2030-01-02T00:00:00Z";
+  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 101)));
+
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59Z"));
+  const nlohmann::json before = receive();
+  EXPECT_EQ(before.at("received_count"), 100);
+  EXPECT_EQ(before.at("remaining_count"), 1);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T00:00:00Z"));
+  const nlohmann::json expired = receive();
+  EXPECT_EQ(expired.at("received_count"), 0);
+  EXPECT_EQ(expired.at("remaining_count"), 0);
+}
+
+TEST_F(Presents, RecordsTimeOfReceipt) {
+  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(potion(1), 1)));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
+  EXPECT_EQ(receive().at("received_count"), 1);
+  EXPECT_EQ(
+      get("/v1/users/me/inventory").json().at("data").at(0).at("acquired_at"),
+      "2030-01-02T03:04:05.678Z");
+  // 受け取った日時は、応答に出ない
+  EXPECT_EQ(database_.integer("SELECT count(*) FROM presents WHERE "
+                              "received_at = '2030-01-02T03:04:05.678Z' AND "
+                              "user_id = " +
+                              std::to_string(kUser)),
+            1);
 }
 
 TEST_F(Presents, ReceivesUpTo100AtOnce) {
@@ -177,42 +258,26 @@ TEST_F(Presents, RejectsInvalidRequest) {
 }
 
 TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {
-  constexpr std::size_t kSenders = 20;
-  for (int i = 0; i < 5; ++i) {
-    SCOPED_TRACE(i);
+  constexpr int kSenders = 20;
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(set_presents(repeat(coins(10), 150)));
-    std::vector<std::int64_t> received(kSenders);
-    std::latch ready(kSenders);
-    {
-      std::vector<std::jthread> threads;
-      threads.reserve(kSenders);
-      try {
-        for (std::size_t sender = 0; sender < kSenders; ++sender) {
-          threads.emplace_back([&, sender] {
-            ready.arrive_and_wait();
-            try {
-              received[sender] = load_client()
-                                     .send(receive_request())
-                                     .json()
-                                     .at("received_count");
-            } catch (const std::exception& error) {
-              ADD_FAILURE() << error.what();
-            }
-          });
-        }
-      } catch (...) {
-        // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-        ready.count_down(
-            static_cast<std::ptrdiff_t>(kSenders - threads.size()));
-        throw;
-      }
-    }
+    const auto results =
+        send_together(std::vector(kSenders, receive_request()));
+    ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", kSenders}}));
     std::int64_t total = 0;
-    for (const std::int64_t count : received) {
-      total += count;
+    for (const SendResult& result : results) {
+      total += result.response.json().at("received_count").get<std::int64_t>();
     }
     EXPECT_EQ(total, 150);
     EXPECT_EQ(owned_coins(), 1500);
+    EXPECT_EQ(database_.integer("SELECT coins FROM wallets WHERE user_id = " +
+                                std::to_string(kUser)),
+              1500);
+    EXPECT_EQ(database_.integer("SELECT count(*) FROM presents WHERE "
+                                "received_at IS NOT NULL AND user_id = " +
+                                std::to_string(kUser)),
+              150);
   }
 }
 
