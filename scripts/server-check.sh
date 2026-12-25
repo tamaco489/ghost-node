@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # サーバーをビルドして起動し、2 つのポートの応答と、止めたときの終了コードを確かめる。
 # PostgreSQL は、動いていなければ起動し、終わったら止める。データは変えない。
+# 先に just db-load all でデータを入れておく。入っていなければ、サーバーが出す理由と案内を見せて失敗する。
 # 失敗したときと、途中で止めたときは、ログを見られるようにコンテナを残す。
 # 残った DB は、次に成功しても止まらない。止めるときは just db-down を使う。
 # justfile の server-check から呼ぶ。
@@ -46,7 +47,13 @@ db_was_running="$(docker compose ps --quiet --status running db)"
 scripts/db-up.sh
 
 # 件数を 0 から数えるため、動いていても作り直す
-docker compose up --build --force-recreate --wait server
+docker compose build server
+docker compose up --force-recreate --wait server || {
+  status=$?
+  echo "サーバーを起動できない。サーバーのログ:" >&2
+  docker compose logs --no-color --no-log-prefix server >&2 || true
+  exit "$status"
+}
 container="$(docker compose ps --quiet server)"
 
 # ルートのないパスは、どちらのポートでも 404 になる
@@ -54,11 +61,14 @@ check_status 18080 / 404
 check_status 19090 / 404
 check_status 18080 /v1/health 200
 check_body_line '{"status":"ok"}'
+check_status 18080 /v1/master/items/1001 200
+check_body_line '{"category":"weapon","id":1001,"max_stack":1,"name":"鉄の剣","rarity":3,"stamina_recovery":null}'
 # 負荷用のポートの分だけを数える
 check_status 19090 /metrics 200
 check_body_line 'ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="200"} 1'
 check_body_line 'ghost_node_http_requests_total{method="GET",endpoint="unmatched",status="404"} 1'
-check_body_line 'ghost_node_http_connections_accepted_total 2'
+check_body_line 'ghost_node_http_requests_total{method="GET",endpoint="/v1/master/items/{item_id}",status="200"} 1'
+check_body_line 'ghost_node_http_connections_accepted_total 3'
 
 docker stop "$container"
 exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$container")"

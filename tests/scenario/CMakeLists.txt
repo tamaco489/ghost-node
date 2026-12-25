@@ -10,6 +10,7 @@ ghost_add_scenario_test(
   support/metrics.cpp
   error_response.test.cpp
   health.test.cpp
+  master_item.test.cpp
   metrics.test.cpp
   LIBS
   CURL::libcurl

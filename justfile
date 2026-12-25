@@ -2,7 +2,7 @@
 default:
     @just --list
 
-# PostgreSQL、サーバーの順に起動する
+# PostgreSQL、サーバーの順に起動する (最初に just db-load all でデータを入れておく)
 up: db-up server-up
 
 # サーバー、PostgreSQL の順に止める (データは残る)
@@ -97,7 +97,7 @@ server-up: db-up
 server-logs:
     docker compose logs --no-color server
 
-# サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (動いているサーバーは止まる。DB のデータは変えない)
+# サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (先に just db-load all でデータを入れておく。動いているサーバーは止まる。DB のデータは変えない)
 server-check:
     scripts/server-check.sh
 
