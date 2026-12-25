@@ -192,6 +192,9 @@ log="$(compose logs --no-color --no-log-prefix server)"
 check_sanitizer "$log"
 
 # 3. DB が止まったまま起動する。--no-deps: 付けないと、Compose が DB を起動する
+# ctest の前にもビルドしている。イメージの保存方式によっては、同じ中身でも ID が変わり、
+# 前の ID のイメージは消えるので、読み直す
+GHOST_SCENARIO_IMAGE="$(cat "$image_id_file")"
 without_db="$project-without-db"
 compose run --detach --no-deps --name "$without_db" server > /dev/null
 deadline=$((SECONDS + 30))
