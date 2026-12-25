@@ -154,7 +154,7 @@ TEST_F(GuildDatabaseTest, ListsFirstHundredMembersInOrder) {
       "FROM generate_series(1, 150) AS i",
       {kStart});
   const auto transaction = connection_->begin();
-  const auto& guild = std::get<Guild>(read_guild(*transaction, 1));
+  const auto guild = std::get<Guild>(read_guild(*transaction, 1));
   ASSERT_EQ(guild.members.size(), 100U);
   EXPECT_EQ(guild.members.front().user_id, 150);
   EXPECT_EQ(guild.members.back().user_id, 51);
@@ -198,6 +198,7 @@ TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
   std::latch ready(kUsers);
   {
     std::vector<std::jthread> threads;
+    threads.reserve(static_cast<std::size_t>(kUsers));
     for (std::int64_t i = 0; i < kUsers; ++i) {
       threads.emplace_back([&, i] {
         try {
@@ -230,6 +231,7 @@ TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
     std::latch ready(2);
     {
       std::vector<std::jthread> threads;
+      threads.reserve(2);
       for (std::int64_t i = 0; i < 2; ++i) {
         threads.emplace_back([&, i] {
           try {

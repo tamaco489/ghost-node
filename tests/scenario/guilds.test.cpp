@@ -296,11 +296,12 @@ TEST_F(GuildScenario, DoesNotBlockStateAndOtherEndpoints) {
   holder.execute("BEGIN");
   holder.execute("SELECT 1 FROM guilds WHERE id = 1 FOR UPDATE");
   std::atomic<bool> done = false;
+  std::string outcome;
   std::jthread joining([&] {
     try {
-      static_cast<void>(load_client().send(join_request(kUser)));
-    } catch (const std::exception&) {
-      // 結果は、ロックを放したあとの DB で確かめる
+      outcome = outcome_of(load_client().send(join_request(kUser)));
+    } catch (const std::exception& error) {
+      outcome = error.what();
     }
     done = true;
   });
@@ -318,6 +319,7 @@ TEST_F(GuildScenario, DoesNotBlockStateAndOtherEndpoints) {
 
   holder.execute("ROLLBACK");
   joining.join();
+  EXPECT_EQ(outcome, "200");
   EXPECT_EQ(member_rows(1), 1);
 }
 
