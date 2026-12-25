@@ -190,7 +190,7 @@ class DelayedServer {
       : injection_(random_,
                    {{"GET /items/{item_id}",
                      {.defaults = {.min_delay = delay, .max_delay = delay}}}},
-                   {}),
+                   {{std::string(server::kDatabaseTarget), {}}}),
         server_(options(), router(items_), {}, metrics_, injection_,
                 unused_connection),
         thread_([this] { server_.run(); }) {}

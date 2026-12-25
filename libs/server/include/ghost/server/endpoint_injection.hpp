@@ -10,7 +10,7 @@
 
 namespace ghost::server {
 
-// 1 件のリクエストに掛ける遅延と切断。
+// 1 件のリクエストに掛ける遅延と切断と、DB の障害。
 //
 // 遅延と切断は 1 回の呼び出しで両方引くので、先に要ったときに引き、切断の結果を
 // 覚えておく。リクエストの処理は、ループとワーカーの間をキューで渡されながら
@@ -26,6 +26,12 @@ class EndpointInjection {
   // 応答を書かずに接続を閉じるか。まだ引いていなければ、ここで引く。
   [[nodiscard]] bool is_reset();
 
+  // Exchange::take_database_fault の説明を参照。
+  [[nodiscard]] sim::CallDecision take_database_fault();
+
+  // DB の失敗を引いたか。引いていなければ false を返し、ここでは引かない。
+  [[nodiscard]] bool has_database_error() const;
+
  private:
   sim::EndpointDecision decide(std::int64_t units);
 
@@ -34,6 +40,7 @@ class EndpointInjection {
   const std::string endpoint_;
   // 引いたあとだけ、値がある
   std::optional<bool> reset_;
+  std::optional<sim::CallResult> database_;
 };
 
 }  // namespace ghost::server

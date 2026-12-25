@@ -105,6 +105,15 @@ const EndpointSpec* Injection::find_endpoint(std::string_view endpoint) const {
   return found == endpoints_.end() ? nullptr : &found->second;
 }
 
+const TargetSpec* Injection::find_target(std::string_view target) const {
+  const auto found = targets_.find(target);
+  return found == targets_.end() ? nullptr : &found->second.spec;
+}
+
+std::int64_t Injection::fail_next(std::string_view target) const {
+  return find_known(targets_, target).fail_next.load();
+}
+
 EndpointDecision Injection::decide_endpoint(const InjectionSettings& settings,
                                             std::string_view endpoint,
                                             std::int64_t units) {

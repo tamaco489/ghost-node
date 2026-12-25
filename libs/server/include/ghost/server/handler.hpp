@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -13,12 +14,16 @@
 #include "ghost/http/request_parser.hpp"
 #include "ghost/http/response_writer.hpp"
 #include "ghost/router/route_table.hpp"
+#include "ghost/sim/injection.hpp"
 
 namespace ghost::server {
 
 // ワーカーの組。スレッドとキューを組ごとに分けるので、1 つの組がすべて
 // 待っていても、ほかの組の処理は進む。
 enum class WorkerGroup : std::uint8_t { kGeneral, kContention, kAdmin };
+
+// DB の障害を表す、注入の対象の名前。メトリクスの target にも使う。
+inline constexpr std::string_view kDatabaseTarget = "database";
 
 class EndpointInjection;
 
@@ -35,11 +40,21 @@ struct Exchange {
   [[nodiscard]] std::chrono::milliseconds take_delay(
       std::int64_t units = 0) const;
 
+  // このリクエストに掛ける、DB の障害を引く。引いた失敗は、応答を返すときに
+  // サーバーが数えるので、kSuccess でなければ、本来の処理をせずに 500 を返す。
+  //
+  // ふつうは直接呼ばず、auth::on_authenticated_worker に任せる。
+  // 直接呼ぶのは、auth::on_authenticated_precheck のあとだけ。
+  // 本来の処理で DB を使うところまで進んだリクエストで、1 件につき 1 回だけ
+  // 呼ぶ。2 回目は std::logic_error を投げる。
+  // 管理用のポートと、サーバーを使わないテストでは、いつも遅延のない成功を返す。
+  [[nodiscard]] sim::CallDecision take_database_fault() const;
+
   http::Request request;
   router::PathParameters parameters;
   // 合ったルートのパスの形
   std::string pattern;
-  // サーバーが入れる。ハンドラーは take_delay だけを使う。
+  // サーバーが入れる。ハンドラーは、直接使わずに、上の関数を呼ぶ。
   // 注入しないリクエストでは nullptr
   std::shared_ptr<EndpointInjection> injection = nullptr;
 };

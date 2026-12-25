@@ -18,6 +18,7 @@ struct Targets {
   bool clock = false;
   bool random = false;
   bool latency = false;
+  bool faults = false;
 };
 
 std::variant<Targets, http::Error> parse_targets(const std::string& text) {
@@ -27,8 +28,11 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     return *std::move(error);
   }
   if (!names) {
-    return Targets{
-        .limited_items = true, .clock = true, .random = true, .latency = true};
+    return Targets{.limited_items = true,
+                   .clock = true,
+                   .random = true,
+                   .latency = true,
+                   .faults = true};
   }
   Targets targets;
   for (const std::string& name : *names) {
@@ -40,10 +44,12 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.random = true;
     } else if (name == "latency") {
       targets.latency = true;
+    } else if (name == "faults") {
+      targets.faults = true;
     } else {
       return http::invalid_parameter(
           R"(targets must contain only "limited_items", "clock", "random", )"
-          R"(and "latency")");
+          R"("latency", and "faults")");
     }
   }
   return targets;
@@ -70,6 +76,9 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       }
       if (targets.latency) {
         injection.restore_endpoints();
+      }
+      if (targets.faults) {
+        injection.restore_targets();
       }
       return http::Response{.status = 204};
     };
