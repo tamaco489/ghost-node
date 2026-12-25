@@ -254,7 +254,8 @@ TEST_F(StateHandlersDatabaseTest, ResetClearsIdempotencyKeysOnlyWhenChosen) {
   sim::AdjustableClock clock(system_clock);
   sim::Random random;
   sim::Injection injection(random, {}, {});
-  const auto reset = reset_handler(clock, random, injection);
+  ranking::TopCache ranking_cache;
+  const auto reset = reset_handler(clock, random, injection, ranking_cache);
   const auto count_after = [&](const std::string& body) {
     run("INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, "
         "status, response_status, response_body, created_at) VALUES "
