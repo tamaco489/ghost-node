@@ -58,7 +58,7 @@ struct Synthesized {
 //
 // 注入した遅延は、200 と 422 で、合成のトランザクションを始める前に待つ。
 // 400、401、404 では待たない。待つ間は、ロックも、ワーカーも、DB の接続も
-// 使わない。
+// 使わない。待つ間にユーザーが消えたら、待ったあとに 401 を返す。
 //
 // 引数は参照を持ち続けるので、処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler synthesis_handler(const master::Recipes& recipes,
