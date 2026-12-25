@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <string_view>
 
 #include "support/http_client.hpp"
 
@@ -21,6 +22,10 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/users/me",
     "GET /v1/users/me/histories",
     "GET /v1/users/me/inventory",
+    "DELETE /v1/users/me/inventory/{item_uid}",
+    "POST /v1/items/{item_uid}/use",
+    "GET /v1/users/me/presents",
+    "POST /v1/presents/receive-all",
     "GET /v1/users/me/wallet",
     "GET /v1/users/me/stamina",
     "POST /v1/auth/token/refresh",
@@ -33,18 +38,20 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/raids/{raid_id}",
     "POST /v1/raids/{raid_id}/attacks",
     "POST /v1/rankings/{event_id}/scores",
+    "GET /v1/rankings/{event_id}",
     "GET /v1/rankings/{event_id}/me",
+    "POST /v1/rooms",
+    "GET /v1/rooms/{room_id}",
+    "POST /v1/rooms/{room_id}/join",
+    "POST /v1/shop/receipts/verify",
 };
 
 // 遅延が件数に比例するもの。ほかのエンドポイントに per_unit_ms を送ると、400 に
 // なる
 constexpr auto kProportionalEndpoints = {
     "GET /v1/users/me/histories",
+    "POST /v1/presents/receive-all",
 };
-
-// PUT /admin/faults の、すべての対象
-constexpr auto kFaultTargets = {"payment", "store", "room_allocator",
-                                "database"};
 
 }  // namespace
 
@@ -57,8 +64,9 @@ void ScenarioTest::SetUp() {
                   .path = "/admin/reset",
                   .headers = {{"Content-Type", "application/json"}},
                   .body = R"({"targets":["limited_items","guilds",)"
-                          R"("friend_requests","raids","clock","random",)"
-                          R"("latency","faults"]})"});
+                          R"("friend_requests","raids","rooms","receipts",)"
+                          R"("idempotency",)"
+                          R"("clock","random","latency","faults"]})"});
   ASSERT_EQ(reset.status, 204) << reset.body;
   // 初期化で戻る既定値は、0 とは限らない
   for (const std::string endpoint : kLoadEndpoints) {
@@ -74,7 +82,8 @@ void ScenarioTest::SetUp() {
     const HttpResponse latency = put(admin, "/admin/latency", body.dump());
     ASSERT_EQ(latency.status, 200) << latency.body;
   }
-  for (const std::string target : kFaultTargets) {
+  for (const std::string_view name : kFaultTargets) {
+    const std::string target(name);
     SCOPED_TRACE(target);
     nlohmann::json body = {{"target", target},
                            {"latency_ms", {{"min", 0}, {"max", 0}}},

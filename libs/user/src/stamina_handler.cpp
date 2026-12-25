@@ -11,22 +11,6 @@
 #include "ghost/user/stamina_store.hpp"
 
 namespace ghost::user {
-namespace {
-
-http::Response to_response(const Stamina& stamina) {
-  nlohmann::json next_recover_at = nullptr;
-  if (stamina.next_recover_at) {
-    next_recover_at = sim::to_utc_text(*stamina.next_recover_at);
-  }
-  return http::json_response(
-      200, {{"current", stamina.current},
-            {"max", kMaxStamina},
-            {"recover_interval_seconds", kStaminaRecoverInterval.count()},
-            {"next_recover_at", next_recover_at}});
-}
-
-}  // namespace
-
 server::Handler stamina_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
@@ -38,8 +22,9 @@ server::Handler stamina_handler(const sim::Clock& clock) {
         },
         [exchange](const Stamina& stamina) {
           return server::Wait{
-              .delay = exchange->take_delay(),
-              .next = [stamina] { return to_response(stamina); }};
+              .delay = exchange->take_delay(), .next = [stamina] {
+                return http::json_response(200, to_json(stamina));
+              }};
         });
   };
 }

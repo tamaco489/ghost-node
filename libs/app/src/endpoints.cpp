@@ -3,6 +3,7 @@
 #include <chrono>
 #include <string>
 
+#include "ghost/room/room.hpp"
 #include "ghost/server/handler.hpp"
 
 namespace ghost::app {
@@ -27,6 +28,13 @@ sim::Injection::EndpointSpecs endpoint_specs() {
                      .delay_per_unit = milliseconds{2}},
         .unit_delay_limit = milliseconds{500}}},
       {"GET /v1/users/me/inventory", {}},
+      {"DELETE /v1/users/me/inventory/{item_uid}", {}},
+      {"POST /v1/items/{item_uid}/use", {}},
+      {"GET /v1/users/me/presents", {}},
+      // 受け取る件数に比例させる
+      {"POST /v1/presents/receive-all",
+       {.defaults = {.delay_per_unit = milliseconds{5}},
+        .unit_delay_limit = sim::kMaxDelay}},
       {"GET /v1/users/me/wallet", {}},
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},
@@ -61,9 +69,23 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{3},
                      .max_delay = milliseconds{3}},
         .delay_limit = milliseconds{200}}},
+      // 集計し直す 1 件だけが待つ。キャッシュを返すときは引かない
+      {"GET /v1/rankings/{event_id}",
+       {.defaults = {.min_delay = milliseconds{300},
+                     .max_delay = milliseconds{300}}}},
       {"GET /v1/rankings/{event_id}/me",
        {.defaults = {.min_delay = milliseconds{20},
                      .max_delay = milliseconds{50}}}},
+      // 割り当ての遅延は、呼び出し先の room_allocator で待つ
+      {"POST /v1/rooms", {}},
+      {"GET /v1/rooms/{room_id}", {}},
+      // ルームの行をロックしたまま待つ。予約と同じ上限にする
+      {"POST /v1/rooms/{room_id}/join",
+       {.defaults = {.min_delay = milliseconds{5},
+                     .max_delay = milliseconds{5}},
+        .delay_limit = milliseconds{200}}},
+      // ストアの応答の時間は、target_specs の store で決める
+      {"POST /v1/shop/receipts/verify", {}},
   };
 }
 
@@ -80,7 +102,8 @@ sim::Injection::TargetSpecs target_specs() {
        {.defaults = {.min_delay = milliseconds{300},
                      .max_delay = milliseconds{1500},
                      .error_rate = 0.01}}},
-      {"room_allocator",
+      // ルームの割り当て。トランザクションの外で、ループのタイマーで待つ
+      {std::string(room::kAllocatorTarget),
        {.defaults = {.min_delay = milliseconds{100},
                      .max_delay = milliseconds{500}}}},
       {std::string(server::kDatabaseTarget), {}},

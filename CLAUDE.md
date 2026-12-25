@@ -7,20 +7,20 @@
 
 ## 前提
 
-| 項目         | 内容                                                                                                                    |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| 言語         | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) だけは Go                                                     |
-| ビルド       | CMake + Ninja。コンパイラーは Clang                                                                                     |
-| ライブラリ   | JSON は nlohmann/json、DB の接続は libpq                                                                                |
-| 依存の入れ方 | libpq と libcurl は OS のパッケージ、残りは CMake の FetchContent                                                       |
-| 通信         | HTTP/1.1 の REST と JSON                                                                                                |
-| DB           | PostgreSQL 18.7                                                                                                         |
-| 動かす環境   | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                                                    |
-| テスト       | GoogleTest。HTTP のクライアントは libcurl                                                                               |
-| 検査         | C++ は clang-format と clang-tidy、Go は golangci-lint、ワークフローは actionlint と zizmor                             |
-| CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile をビルドして使う。Go は `setup-go` で入れる。action は lockfile で固定する |
-| ポート       | 負荷用 18080、管理用 19090                                                                                              |
-| コマンド     | `justfile` にまとめる                                                                                                   |
+| 項目         | 内容                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 言語         | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) だけは Go                                                                                                 |
+| ビルド       | CMake + Ninja。コンパイラーは Clang。コンパイルの結果は ccache で再利用する                                                                                         |
+| ライブラリ   | JSON は nlohmann/json、DB の接続は libpq                                                                                                                            |
+| 依存の入れ方 | libpq と libcurl は OS のパッケージ、残りは CMake の FetchContent                                                                                                   |
+| 通信         | HTTP/1.1 の REST と JSON                                                                                                                                            |
+| DB           | PostgreSQL 18.7                                                                                                                                                     |
+| 動かす環境   | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                                                                                                |
+| テスト       | GoogleTest。HTTP のクライアントは libcurl                                                                                                                           |
+| 検査         | C++ は clang-format と clang-tidy、Go は golangci-lint、ワークフローは actionlint と zizmor                                                                         |
+| CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile のイメージを使う。Go は `setup-go` で入れる。ccache とイメージは `actions/cache` に残す。action は lockfile で固定する |
+| ポート       | 負荷用 18080、管理用 19090                                                                                                                                          |
+| コマンド     | `justfile` にまとめる                                                                                                                                               |
 
 **この表にない技術は、まだ決まっていない。** 勝手に選ばず、ユーザーに確かめる。決まったらこの表を更新する。
 
@@ -48,7 +48,7 @@
 | `.claude/rules/db/load.md`                      | psql での作り直しとデータの投入                             | `db/`、`scripts/db-*.sh`                                                                                             |
 | `.claude/rules/container/docker.md`             | Dockerfile、`.dockerignore`、Compose、PostgreSQL のコンテナ | `Dockerfile`、`.dockerignore`、`compose.yaml` (`tests/scenario/` のものも)                                           |
 | `.claude/rules/github-actions/common.md`        | 権限、action の固定、外から来る値                           | `.github/workflows/`、`.github/actions/`、`.github/actionlint.yaml`                                                  |
-| `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`                                                                                                          |
+| `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`、`scripts/ci-*.sh`                                                                                       |
 | `.claude/rules/github-actions/cd.md`            | 配るときの権限と順番                                        | `cd-*.yaml`                                                                                                          |
 | `.claude/rules/github-actions/claude-action.md` | Claude を動かす workflow の起動、許可、トークン             | `claude-*.yaml`、`.github/claude/`                                                                                   |
 | `.claude/rules/deps/update.md`                  | 依存のバージョンの上げ方と、そろえる場所                    | `go.mod`、`go.sum`、`.tool-versions`、`Dockerfile`、`compose.yaml`、`cmake/`、`actions.lock`、`scripts/install-*.sh` |
@@ -61,9 +61,12 @@
 
 `docs/` は規約ではなく現状の説明を持つ。**構成や前提を変えたら一緒に更新する。** 英語 (`.md`) と日本語 (`.ja.md`) の両方をそろえる。
 
-| ドキュメント                           | 内容                                     | 更新する条件                                   |
-| -------------------------------------- | ---------------------------------------- | ---------------------------------------------- |
-| [docs/README.ja.md](docs/README.ja.md) | リポジトリの説明、目的、対象外、使う技術 | 前提の表を変えたとき、文書を追加・移動したとき |
+| ドキュメント                                         | 内容                                     | 更新する条件                                   |
+| ---------------------------------------------------- | ---------------------------------------- | ---------------------------------------------- |
+| [docs/README.ja.md](docs/README.ja.md)               | リポジトリの説明、目的、対象外、使う技術 | 前提の表を変えたとき、文書を追加・移動したとき |
+| [docs/usage/running.ja.md](docs/usage/running.ja.md) | サーバーの起動の詳細と、データの入れ方   | 起動の手順、環境変数、投入を変えたとき         |
+| [docs/api/load.ja.md](docs/api/load.ja.md)           | 負荷用のエンドポイントと呼び出しの例     | 負荷用の API を足すか変えたとき                |
+| [docs/api/admin.ja.md](docs/api/admin.ja.md)         | 管理用のエンドポイントと設定             | 管理用の API と設定を変えたとき                |
 
 README とこのファイルでは、負荷テストの標的にする HTTP サーバーとだけ説明し、題材には触れない。
 

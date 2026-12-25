@@ -13,6 +13,7 @@ ghost_add_library(
   src/query.cpp
   src/request_parser.cpp
   src/response_writer.cpp
+  src/sha256.cpp
   src/syntax.cpp)
 target_link_libraries(ghost_http PUBLIC nlohmann_json::nlohmann_json)
 
@@ -28,4 +29,5 @@ ghost_add_unit_test(
   src/percent_encoding.test.cpp
   src/query.test.cpp
   src/request_parser.test.cpp
-  src/response_writer.test.cpp)
+  src/response_writer.test.cpp
+  src/sha256.test.cpp)

@@ -18,6 +18,7 @@ paths:
 ### GoogleTest
 
 - 単体テストは、実装の隣に `<名前>.test.cpp` で置き、`ghost_add_unit_test` で登録する。`tests/scenario/` には、サーバーと DB が要るテストだけを置く
+- テストだけが使うヘッダーは、`src/` に `test_` で始まる名前で置く。CI は、この名前のヘッダーだけの変更では、依存するモジュールのテストを動かさない。製品のコードから読むと、configure が失敗する
 - DB だけが要る結合テストは、実装の隣に `<名前>.integration.test.cpp` で置き、`ghost_add_integration_test` で登録する。接続先は、`scripts/test-db.sh` が渡す環境変数から読む
 - `db/schema/` の表を使う結合テストは `GHOST_TEST_SCHEMA_DB_NAME` の DB につなぎ、表を作り直さない。使う表は、テストの始めに `TRUNCATE` で空にする。同じ表を消し合うので、結合テストは並列に動かさない。`GHOST_TEST_DB_NAME` は、自分で表を作るテスト (`libs/db` と `libs/server`) だけが使う
 - シナリオテストは、`tests/scenario/<機能>.test.cpp` に置き、`tests/scenario/CMakeLists.txt` に足す
@@ -31,7 +32,7 @@ paths:
 - `tests/scenario/support/` の共通の部品で送り、確かめる。`load_client()` と `admin_client()` が、`scripts/test-scenario.sh` の渡す接続先につなぐ
 - `TEST` ではなく、`ScenarioTest` を継いだ型と `TEST_F` で書く。テストごとに、始めに共有の状態を初期化し、負荷用のエンドポイントの遅延と切断、呼び出し先の障害を 0 にする。終わりに戻す処理は書かない
 - 既定の遅延や障害を確かめるテストは、始めに `{"targets":["latency"]}` のように、要る対象だけを `/admin/reset` で戻す。戻さないと 0 のままで、`targets` を省くと、ほかの状態まで消える
-- 負荷用のエンドポイントを足したら、`tests/scenario/support/scenario_test.cpp` の `kLoadEndpoints` に、障害の対象を足したら `kFaultTargets` にも足す。忘れても、失敗するテストはない
+- 負荷用のエンドポイントを足したら、`tests/scenario/support/scenario_test.cpp` の `kLoadEndpoints` に、障害の対象を足したら `scenario_test.hpp` の `kFaultTargets` にも足す。`kLoadEndpoints` は、忘れても失敗するテストがない
 - ユーザーごとの状態は初期化されない。ファイルごとに使うユーザーの範囲を `tests/scenario/support/users.hpp` で割り当て、その中だけを変える
 - `ghost::` のモジュールをリンクしない。サーバーと同じ解析を使うと、同じ誤り方をして見逃す
 - サーバーは、すべてのテストで 1 つを使い続ける。ほかのテストの順番と、先に送った件数に頼らない。`/metrics` は、`MetricsSnapshot` で送る前と後の差を確かめる
@@ -77,7 +78,10 @@ paths:
 | シナリオテスト (ASan と UBSan) | `just test-scenario`      | `build/` と `db/generated/` |
 | シナリオテスト (TSan)          | `just test-scenario-tsan` | `build/` と `db/generated/` |
 
-- テストが 0 件のときに失敗する設定にする。CTest は、既定では 0 件でも成功する
+- `just test-unit "auth friend"` のようにモジュールを渡すと、それをリンクするテストだけをビルドして動かす。`auth:test` と書くと、`auth` 自身のテストだけにする。`test-unit-tsan` と `test-db` も同じ。省くと、すべてを動かす
+- ビルドしていないテストは、ラベルのない `<ターゲット>_NOT_BUILT` になり、`ctest -L` では失敗せずに外れる。一部だけをビルドするときは、`scripts/test-labeled.sh` を使う
+- 渡したモジュールをリンクするテストがないときと、`:test` で自身のテストがないときは、何も動かさずに成功する。`app` は `just build` で確かめる
+- 上を除き、テストが 0 件のときに失敗する設定にする。CTest は、既定では 0 件でも成功する
 
 ## 公式ドキュメント
 

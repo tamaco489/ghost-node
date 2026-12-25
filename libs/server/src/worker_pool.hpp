@@ -3,6 +3,7 @@
 #include <array>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -18,6 +19,14 @@
 namespace ghost::server {
 
 using Connections = std::vector<std::unique_ptr<db::Connection>>;
+
+// 処理を渡すときに、キューの上限を見るか。
+enum class Admission : std::uint8_t {
+  // リクエストの最初の処理。空きがなければ断る
+  kFirst,
+  // 続きの処理。途中で断ると、済んだ分だけが残るので、上限を超えても受け取る
+  kContinuation,
+};
 
 // 上限のあるキューと、そこから処理を取り出すスレッドの組。
 // スレッドは DB の接続を 1 本ずつ持ち、ほかのスレッドには渡さない。
@@ -41,8 +50,9 @@ class WorkerPool {
   WorkerPool(WorkerPool&&) = delete;
   WorkerPool& operator=(WorkerPool&&) = delete;
 
-  // キューに空きがないときと、止めたあとは、受け取らずに false を返す。
-  [[nodiscard]] bool try_submit(Job job);
+  // 受け取らなければ false を返す。最初の処理はキューに空きがないときと、
+  // 止めたあとに、続きの処理は止めたあとにだけ断る。
+  [[nodiscard]] bool try_submit(Job job, Admission admission);
 
   // 待っている処理を捨て、スレッドを終わらせる。動いている処理は待たない。
   void request_stop();
@@ -75,7 +85,8 @@ class WorkerGroups {
  public:
   WorkerGroups(const ServerOptions& options, WorkerConnections connections);
 
-  [[nodiscard]] bool try_submit(WorkerGroup group, WorkerPool::Job job);
+  [[nodiscard]] bool try_submit(WorkerGroup group, WorkerPool::Job job,
+                                Admission admission);
   void request_stop();
   [[nodiscard]] bool has_running_job() const;
 
