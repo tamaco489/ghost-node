@@ -10,6 +10,7 @@ ghost_add_library(
   src/metrics_handler.cpp
   src/random_handler.cpp
   src/reset_handler.cpp
+  src/token_list_handler.cpp
   src/user_handler.cpp)
 target_link_libraries(
   ghost_admin
@@ -25,6 +26,7 @@ ghost_add_unit_test(
   src/metrics_handler.test.cpp
   src/random_handler.test.cpp
   src/reset_handler.test.cpp
+  src/token_list_handler.test.cpp
   src/user_handler.test.cpp
   LIBS
   ghost::db)

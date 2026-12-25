@@ -18,6 +18,7 @@ ghost_add_scenario_test(
   token_refresh.test.cpp
   users_me.test.cpp
   admin_state.test.cpp
+  admin_tokens.test.cpp
   LIBS
   CURL::libcurl
   nlohmann_json::nlohmann_json)
