@@ -219,7 +219,7 @@ TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {
 TEST_F(Presents, WaitsInProportionToCount) {
   ASSERT_EQ(put(admin_, "/admin/latency",
                 R"({"endpoint":"POST /v1/presents/receive-all",)"
-                R"("per_unit_ms":20})")
+                R"("min_ms":0,"max_ms":0,"per_unit_ms":20})")
                 .status,
             200);
   const auto elapsed = [this](const nlohmann::json& presents, int received) {
