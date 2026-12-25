@@ -37,6 +37,12 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
         .delay_limit = milliseconds{200}}},
+      {"GET /v1/guilds/{guild_id}", {}},
+      // ギルドの行をロックしたまま待つ。予約と同じ上限にする
+      {"POST /v1/guilds/{guild_id}/join",
+       {.defaults = {.min_delay = milliseconds{10},
+                     .max_delay = milliseconds{10}},
+        .delay_limit = milliseconds{200}}},
   };
 }
 

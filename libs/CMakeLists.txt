@@ -2,6 +2,7 @@
 add_subdirectory(admin)
 add_subdirectory(auth)
 add_subdirectory(db)
+add_subdirectory(guild)
 add_subdirectory(history)
 add_subdirectory(http)
 add_subdirectory(inventory)
