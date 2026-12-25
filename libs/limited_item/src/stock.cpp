@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "not_found.hpp"
+
 namespace ghost::limited_item {
 namespace {
 
@@ -62,10 +64,7 @@ std::variant<LimitedItem, http::Error> change_stock(
     db::Transaction& transaction, std::int64_t id, const StockChange& change) {
   const auto current = lock_stock(transaction, id);
   if (!current) {
-    return http::Error{
-        .status = 404,
-        .code = "limited_item_not_found",
-        .message = "limited item " + std::to_string(id) + " was not found"};
+    return not_found(id);
   }
 
   LimitedItem item = *current;

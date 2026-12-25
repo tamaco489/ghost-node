@@ -19,17 +19,23 @@ struct UserRange {
 //
 // - 1〜60: 決まった状態のデータが要るテストのために空けておく
 // - 61〜500: 各ファイルに割り当てる
-// - 501〜1000: 同時に送るテストのために空けておく
+// - 501〜1000: 同時に送るテスト (kConcurrentUsers) で使う
 // - 1001 以降: 負荷に使う。テストでは、状態を変えずに読むだけにする
 //
 // 1〜1000 のトークンの期限は、データを入れた時点では切れていない。
 inline constexpr UserRange kTokenRefreshUsers{.first = 61, .last = 80};
 inline constexpr UserRange kAdminStateUsers{.first = 81, .last = 100};
+inline constexpr UserRange kReservationUsers{.first = 101, .last = 120};
 inline constexpr UserRange kUsersMeUsers{.first = 121, .last = 140};
 inline constexpr UserRange kAdminTokensUsers{.first = 141, .last = 160};
 
 inline constexpr std::array kUserRanges{kTokenRefreshUsers, kAdminStateUsers,
-                                        kUsersMeUsers, kAdminTokensUsers};
+                                        kReservationUsers, kUsersMeUsers,
+                                        kAdminTokensUsers};
+
+// 同時に送るテストで使う 500 人。どのファイルのテストも同じ人を使うので、
+// 始める前に、使う状態を戻す。
+inline constexpr UserRange kConcurrentUsers{.first = 501, .last = 1000};
 
 // どの範囲も 61〜500 に入り、互いに重ならないか。
 consteval bool are_valid_user_ranges() {

@@ -10,9 +10,9 @@
 namespace ghost::scenario {
 namespace {
 
-using MasterVersion = ScenarioTest;
-using MasterItems = ScenarioTest;
-using MasterQuests = ScenarioTest;
+using MasterVersionScenario = ScenarioTest;
+using MasterItemsScenario = ScenarioTest;
+using MasterQuestsScenario = ScenarioTest;
 
 constexpr std::size_t kVersionLength = 12;
 
@@ -26,7 +26,7 @@ HttpRequest items_request(const std::string& if_none_match) {
           .headers = {{"If-None-Match", if_none_match}}};
 }
 
-TEST_F(MasterVersion, ReturnsVersionAndUpdatedAt) {
+TEST_F(MasterVersionScenario, ReturnsVersionAndUpdatedAt) {
   const HttpResponse response = load_client().get("/v1/master/version");
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");
@@ -39,7 +39,7 @@ TEST_F(MasterVersion, ReturnsVersionAndUpdatedAt) {
   EXPECT_EQ(updated_at[10], 'T');
 }
 
-TEST_F(MasterItems, ReturnsAllItemsInAscendingIdOrder) {
+TEST_F(MasterItemsScenario, ReturnsAllItemsInAscendingIdOrder) {
   HttpClient client = load_client();
   const HttpResponse response = client.get("/v1/master/items");
   EXPECT_EQ(response.status, 200);
@@ -64,7 +64,7 @@ TEST_F(MasterItems, ReturnsAllItemsInAscendingIdOrder) {
   }
 }
 
-TEST_F(MasterItems, ReturnsNotModifiedWhenEtagMatches) {
+TEST_F(MasterItemsScenario, ReturnsNotModifiedWhenEtagMatches) {
   HttpClient client = load_client();
   const std::string etag = current_etag(client);
   for (const std::string& condition :
@@ -77,7 +77,7 @@ TEST_F(MasterItems, ReturnsNotModifiedWhenEtagMatches) {
   }
 }
 
-TEST_F(MasterItems, ReturnsBodyWhenEtagDiffers) {
+TEST_F(MasterItemsScenario, ReturnsBodyWhenEtagDiffers) {
   HttpClient client = load_client();
   const HttpResponse response = client.send(items_request("\"other\""));
   EXPECT_EQ(response.status, 200);
@@ -85,7 +85,7 @@ TEST_F(MasterItems, ReturnsBodyWhenEtagDiffers) {
   EXPECT_EQ(response.header("etag"), current_etag(client));
 }
 
-TEST_F(MasterQuests, ReturnsQuestsWithDrops) {
+TEST_F(MasterQuestsScenario, ReturnsQuestsWithDrops) {
   const HttpResponse response = load_client().get("/v1/master/quests");
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");
