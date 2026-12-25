@@ -251,6 +251,10 @@ TEST_F(GuildScenario, FillsGuildWhenJoinedConcurrently) {
 TEST_F(GuildScenario, JoinsOnlyOneGuildWhenSameUserJoinsTwoConcurrently) {
   ASSERT_EQ(put_latency(1, 2), 200);
   constexpr std::int64_t kUsers = 50;
+  // 定員が加入する人数より小さいと、先に埋まったギルドへの加入が guild_full
+  // になり、already_in_guild を確かめられない
+  database_.execute("UPDATE guilds SET capacity = " +
+                    std::to_string(kUsers + 1) + " WHERE id IN (1, 2)");
   std::vector<std::int64_t> users;
   std::vector<std::string> guilds;
   for (std::int64_t i = 0; i < kUsers; ++i) {
