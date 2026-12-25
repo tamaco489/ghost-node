@@ -35,6 +35,8 @@
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
 #include "ghost/user/profile.hpp"
+#include "ghost/user/stamina_handler.hpp"
+#include "ghost/wallet/balance_handler.hpp"
 #include "health.hpp"
 
 namespace {
@@ -138,6 +140,10 @@ int main() {
     load.add("GET", "/v1/events",
              ghost::master::event_list_handler(master.events, clock));
     load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
+    load.add("GET", "/v1/users/me/wallet",
+             ghost::wallet::balance_handler(clock));
+    load.add("GET", "/v1/users/me/stamina",
+             ghost::user::stamina_handler(clock));
     load.add("POST", "/v1/auth/token/refresh",
              ghost::auth::token_refresh_handler(clock));
     load.add("GET", "/v1/limited-items/{limited_item_id}",
