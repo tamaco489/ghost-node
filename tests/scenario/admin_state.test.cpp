@@ -2,15 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <functional>
-#include <latch>
-#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -61,49 +57,6 @@ HttpRequest post_request(const std::string& path) {
 
 HttpRequest purchase_request(std::int64_t id) {
   return post_request("/v1/limited-items/" + std::to_string(id) + "/purchases");
-}
-
-// 200、または 409 already_purchased の形。
-std::string outcome_of(const HttpResponse& response) {
-  std::string status = std::to_string(response.status);
-  if (response.status == 200) {
-    return status;
-  }
-  return status + " " +
-         response.json().at("error").at("code").get<std::string>();
-}
-
-// sends を別のスレッドで同時に呼び、結果ごとの件数を返す。
-std::map<std::string, int> send_together(
-    const std::vector<std::function<HttpResponse()>>& sends) {
-  std::vector<std::string> outcomes(sends.size());
-  std::latch ready(static_cast<std::ptrdiff_t>(sends.size()));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(sends.size());
-    try {
-      for (std::size_t i = 0; i < sends.size(); ++i) {
-        threads.emplace_back([&, i] {
-          ready.arrive_and_wait();
-          try {
-            outcomes[i] = outcome_of(sends[i]());
-          } catch (const std::exception& error) {
-            outcomes[i] = error.what();
-          }
-        });
-      }
-    } catch (...) {
-      // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-      ready.count_down(
-          static_cast<std::ptrdiff_t>(sends.size() - threads.size()));
-      throw;
-    }
-  }
-  std::map<std::string, int> counts;
-  for (const std::string& outcome : outcomes) {
-    ++counts[outcome];
-  }
-  return counts;
 }
 
 class AdminState : public ScenarioTest {
@@ -266,6 +219,25 @@ TEST_F(AdminState, ChangesLimitedItemsOfUser) {
             201);
 }
 
+TEST_F(AdminState, RecordsTimeOfLimitedItemsOfUser) {
+  ASSERT_EQ(put(admin_, "/admin/clock",
+                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
+                .status,
+            200);
+  ASSERT_EQ(
+      put_limited_items(nlohmann::json::array({limited_item(1, "purchased")}))
+          .status,
+      200);
+  Database database;
+  EXPECT_EQ(
+      database.integer("SELECT count(*) FROM limited_item_reservations WHERE "
+                       "reserved_at = '2030-01-02T03:04:05.678Z' AND "
+                       "purchased_at = '2030-01-02T03:04:05.678Z' AND "
+                       "limited_item_id = 1 AND user_id = " +
+                       std::to_string(kUser)),
+      1);
+}
+
 TEST_F(AdminState, RejectsLimitedItemsOfUserWithoutChange) {
   ASSERT_NO_FATAL_FAILURE(prepare_buyer(kPrice));
   ASSERT_EQ(put(admin_, kItemPath, R"({"stock_total":0})").status, 200);
@@ -292,7 +264,6 @@ TEST_F(AdminState, RejectsLimitedItemsOfUserWithoutChange) {
 TEST_F(AdminState, DoesNotDeadlockWithPurchases) {
   constexpr int kChanges = 20;
   constexpr int kPurchases = 2 * kChanges;
-  ASSERT_NO_FATAL_FAILURE(prepare_buyer(kPurchases * kPrice));
   // 購入が、在庫の行をロックしてから、ユーザーの行をロックするまでの時間
   ASSERT_EQ(
       put(admin_, "/admin/latency",
@@ -302,39 +273,50 @@ TEST_F(AdminState, DoesNotDeadlockWithPurchases) {
       200);
   const nlohmann::json items = {limited_item(2, "reserved"),
                                 limited_item(1, "reserved")};
-  ASSERT_EQ(put_limited_items(items).status, 200);
-
-  std::vector<std::function<HttpResponse()>> sends;
-  sends.reserve(std::size_t{kChanges} + kPurchases);
+  const HttpRequest change = {
+      .method = "PUT",
+      .path = kUserPath,
+      .headers = {{"Content-Type", "application/json"}},
+      .body = nlohmann::json({{"limited_items", items}}).dump()};
+  std::vector<PortRequest> requests;
+  requests.reserve(std::size_t{kChanges} + kPurchases);
   for (int i = 0; i < kChanges; ++i) {
-    sends.emplace_back([&items] {
-      HttpClient admin = admin_client();
-      return put(admin, kUserPath,
-                 nlohmann::json({{"limited_items", items}}).dump());
-    });
+    requests.push_back({.port = Port::kAdmin, .request = change});
     for (const std::int64_t id : {1, 2}) {
-      sends.emplace_back(
-          [id] { return load_client().send(purchase_request(id)); });
+      requests.push_back(
+          {.port = Port::kLoad, .request = purchase_request(id)});
     }
   }
-  std::map<std::string, int> counts = send_together(sends);
-  // 変更はすべて 200。購入は、予約済みに戻る前なら 409
-  EXPECT_GT(counts["200"], kChanges);
-  EXPECT_EQ(counts["200"] + counts["409 already_purchased"],
-            kChanges + kPurchases)
-      << nlohmann::json(counts).dump();
-
-  // 数が、記録と合うか
   Database database;
-  EXPECT_EQ(database.integer(
-                "SELECT count(*) FROM limited_item_stocks AS stock WHERE "
-                "(reserved_count, sold_count) <> (SELECT count(*), "
-                "count(purchased_at) FROM limited_item_reservations AS r "
-                "WHERE r.limited_item_id = stock.limited_item_id)"),
-            0);
-  EXPECT_EQ(database.integer("SELECT sum(reserved_count) "
-                             "FROM limited_item_stocks"),
-            2);
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"limited_items"}));
+    ASSERT_NO_FATAL_FAILURE(prepare_buyer(kPurchases * kPrice));
+    ASSERT_EQ(put_limited_items(items).status, 200);
+
+    OutcomeCounts counts = count_outcomes(send_together(requests));
+    // 変更はすべて 200。購入は、予約済みに戻る前なら 409
+    EXPECT_GT(counts["200"], kChanges);
+    EXPECT_EQ(counts["200"] + counts["409 already_purchased"],
+              kChanges + kPurchases)
+        << nlohmann::json(counts).dump();
+
+    // 数が、記録と合うか
+    EXPECT_EQ(database.integer(
+                  "SELECT count(*) FROM limited_item_stocks AS stock WHERE "
+                  "(reserved_count, sold_count) <> (SELECT count(*), "
+                  "count(purchased_at) FROM limited_item_reservations AS r "
+                  "WHERE r.limited_item_id = stock.limited_item_id)"),
+              0);
+    EXPECT_EQ(database.integer("SELECT sum(reserved_count) "
+                               "FROM limited_item_stocks"),
+              2);
+    // 200 を返した購入の分だけ、有償ジェムが減ったか
+    EXPECT_EQ(
+        database.integer("SELECT paid_gems FROM wallets WHERE user_id = " +
+                         std::to_string(kUser)),
+        (kPurchases - (counts["200"] - kChanges)) * kPrice);
+  }
 }
 
 TEST_F(AdminState, AcceptsIdempotencyTarget) {

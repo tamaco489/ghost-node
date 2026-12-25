@@ -1,17 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
-#include <map>
 #include <nlohmann/json.hpp>
-#include <stop_token>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -54,50 +50,6 @@ HttpResponse clear_friend_requests(HttpClient& admin) {
                      .path = "/admin/reset",
                      .headers = {{"Content-Type", "application/json"}},
                      .body = R"({"targets":["friend_requests"]})"});
-}
-
-// 結果 (201、または 422 friend_limit_reached の形) ごとの件数。
-using Counts = std::map<std::string, std::int64_t>;
-
-std::string outcome_of(const HttpResponse& response) {
-  std::string status = std::to_string(response.status);
-  if (response.status == 201) {
-    return status;
-  }
-  return status + " " +
-         response.json().at("error").at("code").get<std::string>();
-}
-
-// requests を、別の接続で同時に送り、すべての応答を待つ。
-Counts send_together(const std::vector<HttpRequest>& requests) {
-  std::vector<std::string> outcomes(requests.size());
-  std::latch ready(static_cast<std::ptrdiff_t>(requests.size()));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(requests.size());
-    try {
-      for (std::size_t i = 0; i < requests.size(); ++i) {
-        threads.emplace_back([&, i] {
-          ready.arrive_and_wait();
-          try {
-            outcomes[i] = outcome_of(load_client().send(requests[i]));
-          } catch (const std::exception& error) {
-            outcomes[i] = error.what();
-          }
-        });
-      }
-    } catch (...) {
-      // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-      ready.count_down(
-          static_cast<std::ptrdiff_t>(requests.size() - threads.size()));
-      throw;
-    }
-  }
-  Counts counts;
-  for (const std::string& outcome : outcomes) {
-    ++counts[outcome];
-  }
-  return counts;
 }
 
 std::int64_t friends_of(Database& database, std::int64_t user_id) {
@@ -222,19 +174,19 @@ TEST_F(FriendRequestScenario, WaitsForConflictAndLimitButNotForOthers) {
 }
 
 TEST_F(FriendRequestScenario, NeverExceedsLimitWithConcurrentUsers) {
-  constexpr std::size_t kSenders = 100;
+  constexpr int kSenders = 100;
   const auto friends = friends_of(database_, kTarget);
   ASSERT_LT(friends, kFriendLimit);
-  const auto accepted = kFriendLimit - friends;
+  const auto accepted = static_cast<int>(kFriendLimit - friends);
   auto requests = requests_to(kTarget);
   requests.resize(kSenders);
-  for (int i = 0; i < 10; ++i) {
-    SCOPED_TRACE(i);
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
     ASSERT_EQ(clear_friend_requests(admin_).status, 204);
-    EXPECT_EQ(send_together(requests),
-              Counts({{"201", accepted},
-                      {"422 friend_limit_reached",
-                       static_cast<std::int64_t>(kSenders) - accepted}}));
+    EXPECT_EQ(
+        count_outcomes(send_together(requests)),
+        OutcomeCounts({{"201", accepted},
+                       {"422 friend_limit_reached", kSenders - accepted}}));
     EXPECT_EQ(friends_of(database_, kTarget) +
                   requests_received_by(database_, kTarget),
               kFriendLimit);
@@ -249,50 +201,43 @@ TEST_F(FriendRequestScenario, AcceptsSimultaneousRequestsFromBothSides) {
     requests.push_back(request(id, id + 1));
     requests.push_back(request(id + 1, id));
   }
-  for (int i = 0; i < 10; ++i) {
-    SCOPED_TRACE(i);
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
     ASSERT_EQ(clear_friend_requests(admin_).status, 204);
-    EXPECT_EQ(send_together(requests), Counts({{"201", 20}}));
+    EXPECT_EQ(count_outcomes(send_together(requests)),
+              OutcomeCounts({{"201", 20}}));
     EXPECT_EQ(database_.integer("SELECT count(*) FROM friend_requests"), 20);
   }
 }
 
 TEST_F(FriendRequestScenario, KeepsLimitWhenResetDuringLoad) {
-  constexpr std::size_t kSenders = 500;
+  constexpr int kSenders = 500;
   const auto friends = friends_of(database_, kTarget);
-  // 申請が 10 件以上たまるたびに消す。結果は、止めたあとに読む
-  std::vector<std::string> resets;
-  std::jthread resetter([&resets](const std::stop_token& stop) {
-    try {
-      HttpClient admin = admin_client();
-      Database database;
-      while (!stop.stop_requested()) {
-        if (requests_received_by(database, kTarget) >= 10) {
-          resets.push_back(std::to_string(clear_friend_requests(admin).status));
-        }
-        std::this_thread::sleep_for(1ms);
-      }
-    } catch (const std::exception& error) {
-      resets.emplace_back(error.what());
-    }
-  });
   auto requests = requests_to(kTarget);
   requests.resize(kSenders);
-  Counts counts = send_together(requests);
-  resetter.request_stop();
-  resetter.join();
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_EQ(clear_friend_requests(admin_).status, 204);
+    ConcurrentRequests pending(requests);
+    // 申請が 10 件以上たまるたびに消す
+    int resets = 0;
+    while (!pending.done()) {
+      if (requests_received_by(database_, kTarget) >= 10) {
+        EXPECT_EQ(clear_friend_requests(admin_).status, 204);
+        ++resets;
+      }
+      std::this_thread::sleep_for(1ms);
+    }
+    OutcomeCounts counts = count_outcomes(pending.wait());
 
-  // 申請の最中に、1 回は消したか
-  EXPECT_GE(resets.size(), 1);
-  for (const std::string& reset : resets) {
-    EXPECT_EQ(reset, "204");
+    // 申請の最中に、1 回は消したか
+    EXPECT_GE(resets, 1);
+    const auto received = requests_received_by(database_, kTarget);
+    EXPECT_LE(friends + received, kFriendLimit);
+    EXPECT_GT(counts["201"], received);
+    EXPECT_EQ(counts["201"] + counts["422 friend_limit_reached"], kSenders)
+        << nlohmann::json(counts).dump();
   }
-  const auto received = requests_received_by(database_, kTarget);
-  EXPECT_LE(friends + received, kFriendLimit);
-  EXPECT_GT(counts["201"], received);
-  EXPECT_EQ(counts["201"] + counts["422 friend_limit_reached"],
-            static_cast<std::int64_t>(kSenders))
-      << nlohmann::json(counts).dump();
 }
 
 }  // namespace

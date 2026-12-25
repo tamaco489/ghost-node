@@ -213,7 +213,7 @@ TEST(AttackHandler, ChecksTokenThenIdThenBodyThenRaid) {
   for (const std::string body :
        {"", "[]", "{}", R"({"damage":0})", R"({"damage":100001})",
         R"({"damage":1.5})", R"({"damage":"1"})", R"({"damage":null})",
-        R"({"damage":1,"extra":1})", R"({"damage":1,"damage":1})"}) {
+        R"({"damage":1,"damage":1})"}) {
     SCOPED_TRACE(body);
     const auto invalid = run_handler({.has_raid = false}, "1", body);
     EXPECT_EQ(invalid.response.status, 400);
@@ -235,6 +235,15 @@ TEST(AttackHandler, ChecksTokenThenIdThenBodyThenRaid) {
   EXPECT_EQ(defeated.response.status, 409);
   EXPECT_EQ(nlohmann::json::parse(defeated.response.body)["error"]["code"],
             "raid_defeated");
+}
+
+TEST(AttackHandler, IgnoresUnknownFields) {
+  const auto expected = run_handler({}, "1", R"({"damage":300})");
+  const auto actual = run_handler({}, "1", R"({"damage":300,"extra":1})");
+  EXPECT_EQ(expected.response.status, 200);
+  EXPECT_EQ(actual.response.status, expected.response.status);
+  EXPECT_EQ(actual.response.body, expected.response.body);
+  EXPECT_EQ(actual.events, expected.events);
 }
 
 TEST(AttackHandler, FailsBeforeLockOnlyForValidRequests) {
