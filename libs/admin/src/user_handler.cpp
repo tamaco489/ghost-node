@@ -28,7 +28,11 @@
 namespace ghost::admin {
 namespace {
 
+// 通貨の列 (wallets の bigint) の最大値 (約 9.2 * 10^18) よりずっと小さくし、
+// 設定したあとに増えても、あふれない余裕を残す。
 constexpr std::int64_t kMaxCurrency = 1'000'000'000'000'000;
+// スタミナの列 (staminas.current の int) の最大値 (2'147'483'647) の半分より
+// 小さくし、設定したあとに増えても、あふれない余裕を残す。
 constexpr std::int64_t kMaxStaminaCurrent = 1'000'000'000;
 
 // 値のない項目は変えない。
