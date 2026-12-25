@@ -32,12 +32,26 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"GET /v1/users/me/wallet", {}},
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},
+      {"GET /v1/limited-items/{limited_item_id}", {}},
       // 在庫の行をロックしたまま待つ。16 本のワーカーが 1 つの行に並んでも、
       // ロックを待つ上限 (lock_timeout) の 5 秒に収まる長さまでにする
       {"POST /v1/limited-items/{limited_item_id}/reservations",
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
         .delay_limit = milliseconds{200}}},
+      {"GET /v1/guilds/{guild_id}", {}},
+      // ギルドの行をロックしたまま待つ。予約と同じ上限にする
+      {"POST /v1/guilds/{guild_id}/join",
+       {.defaults = {.min_delay = milliseconds{10},
+                     .max_delay = milliseconds{10}},
+        .delay_limit = milliseconds{200}}},
+      // ギルドの行をロックしたまま待つ。多数のユーザーが共有のコインの 1 行を
+      // 取り合うので、加入より短い既定にする
+      {"POST /v1/guilds/{guild_id}/donations",
+       {.defaults = {.min_delay = milliseconds{5},
+                     .max_delay = milliseconds{5}},
+        .delay_limit = milliseconds{200}}},
+      {"POST /v1/friends/requests", {}},
   };
 }
 

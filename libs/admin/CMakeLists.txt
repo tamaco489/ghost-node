@@ -11,13 +11,15 @@ ghost_add_library(
   src/metrics_handler.cpp
   src/random_handler.cpp
   src/reset_handler.cpp
+  src/settings_handler.cpp
+  src/settings_json.cpp
   src/token_list_handler.cpp
   src/user_handler.cpp)
 target_link_libraries(
   ghost_admin
   PUBLIC ghost::master ghost::metrics ghost::server ghost::sim
-  PRIVATE ghost::auth ghost::db ghost::http ghost::inventory
-          ghost::limited_item ghost::user ghost::wallet)
+  PRIVATE ghost::auth ghost::db ghost::friend ghost::guild ghost::http
+          ghost::inventory ghost::limited_item ghost::user ghost::wallet)
 
 ghost_add_unit_test(
   admin
@@ -29,6 +31,7 @@ ghost_add_unit_test(
   src/metrics_handler.test.cpp
   src/random_handler.test.cpp
   src/reset_handler.test.cpp
+  src/settings_handler.test.cpp
   src/token_list_handler.test.cpp
   src/user_handler.test.cpp
   LIBS

@@ -17,16 +17,20 @@
 #include "ghost/admin/metrics_handler.hpp"
 #include "ghost/admin/random_handler.hpp"
 #include "ghost/admin/reset_handler.hpp"
+#include "ghost/admin/settings_handler.hpp"
 #include "ghost/admin/token_list_handler.hpp"
 #include "ghost/admin/user_handler.hpp"
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
+#include "ghost/friend/friend_request.hpp"
+#include "ghost/guild/guild.hpp"
 #include "ghost/history/history_list.hpp"
 #include "ghost/inventory/discard.hpp"
 #include "ghost/inventory/inventory_list.hpp"
 #include "ghost/item_use/use_item.hpp"
 #include "ghost/limited_item/reservation.hpp"
+#include "ghost/limited_item/status.hpp"
 #include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
@@ -159,8 +163,18 @@ int main() {
              ghost::user::stamina_handler(clock));
     load.add("POST", "/v1/auth/token/refresh",
              ghost::auth::token_refresh_handler(clock));
+    load.add("GET", "/v1/limited-items/{limited_item_id}",
+             ghost::limited_item::status_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
+    load.add("GET", "/v1/guilds/{guild_id}",
+             ghost::guild::guild_handler(clock));
+    load.add("POST", "/v1/guilds/{guild_id}/join",
+             ghost::guild::join_handler(clock));
+    load.add("POST", "/v1/guilds/{guild_id}/donations",
+             ghost::guild::donate_handler(clock));
+    load.add("POST", "/v1/friends/requests",
+             ghost::friends::friend_request_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
@@ -175,6 +189,8 @@ int main() {
     admin.add("PUT", "/admin/users/{user_id}",
               ghost::admin::user_handler(master.items, clock));
     admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
+    admin.add("GET", "/admin/state",
+              ghost::admin::settings_handler(clock, random, injection));
     admin.add("POST", "/admin/reset",
               ghost::admin::reset_handler(clock, random, injection));
 

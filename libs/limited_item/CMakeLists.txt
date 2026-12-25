@@ -1,13 +1,14 @@
 ghost_add_library(limited_item LEVEL 6 SOURCES src/reservation.cpp
-                                               src/stock.cpp)
+                                               src/status.cpp src/stock.cpp)
 target_link_libraries(
   ghost_limited_item
   PUBLIC ghost::db ghost::http ghost::server ghost::sim
   PRIVATE ghost::auth)
 
 ghost_add_unit_test(limited_item SOURCES src/reservation.test.cpp
-                                         src/stock.test.cpp)
+                                         src/status.test.cpp src/stock.test.cpp)
 
 ghost_add_integration_test(
   limited_item SOURCES src/reservation.integration.test.cpp
+  src/status.integration.test.cpp
   src/stock.integration.test.cpp)
