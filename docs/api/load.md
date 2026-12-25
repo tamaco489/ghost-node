@@ -68,6 +68,12 @@ The body of an error response has the form `{"error":{"code":"...","message":"..
 | 501    | `method_not_implemented`     | The method is not a standard one. Returned before 404, even if the path does not exist                                                                                                      |
 | 505    | `http_version_not_supported` | The version is not HTTP/1.1                                                                                                                                                                 |
 
+For 400 `bad_request`, 411, 413, 414, 431, and 505, the response has `Connection: close`, and the connection is closed after it. Other errors, such as 400 `invalid_parameter`, do not close it.
+
+The load endpoints ignore unknown fields in the body. The administration endpoints return 400 for them.
+
+If a PostgreSQL row lock cannot be acquired within 5 seconds, the request returns 500 (`internal_error`). Up to 4096 connections can be open on the load port and 64 on the administration port. A connection beyond the limit is closed immediately without a response; those on the load port are counted in the metric `ghost_node_http_connections_rejected_total`. On both ports, a connection is closed if the next request does not arrive within 120 seconds.
+
 `GET /v1/users/me/histories` and `GET /v1/users/me/inventory` use the same authentication and 401 responses as `GET /v1/users/me`. These two and `GET /v1/users/me/presents` handle pages in the same way. `pagination` has `page`, `page_size`, and `total_count` (the count after filtering, without expired presents). A page beyond the last returns 200 with an empty `data`. An unknown `type` or `category`, a value out of range, or a repeated parameter returns 400.
 
 The endpoints that use and delete an inventory entry also use the same authentication and 401 responses as `GET /v1/users/me`. They return 400 (`invalid_parameter`) if `item_uid` is not an integer of 1 or more, or, for the endpoint that uses an entry, if the body or `quantity` is invalid. Both return 404 (`item_not_found`) if the entry does not exist or belongs to another user. The endpoint that uses an entry returns 422 (`item_not_usable`) if the item is not a `consumable`, and 422 (`insufficient_quantity`) if there are not enough. Using items can raise stamina above its maximum.
@@ -155,6 +161,8 @@ curl -H 'Authorization: Bearer user-123' 'http://127.0.0.1:18080/v1/rankings/1?l
 ```
 
 `POST /v1/rooms` waits for the room allocation (`room_allocator` in `/admin/faults`, 100 to 500 milliseconds by default) without holding a connection or a worker, so other requests do not slow down. It does not call the allocation, and does not wait, if the user is already in a room. If the user joins another room during the wait, it returns 409 (`already_in_room`) without creating a room. The delay of `/admin/latency` is added to the time of the allocation, so it also applies to 409 and 503 after waiting. `POST /v1/rooms/{room_id}/join` makes users compete for the row of one room, which has a capacity. It waits while holding the lock on that row, before checking whether the user is already in a room and whether the room is full, and also waits on 409. It does not wait on 400, 401, and 404. Its default delay is 5 milliseconds and its maximum is 200 milliseconds. `GET /v1/rooms/{room_id}` does not lock the row and has no default delay.
+
+The `1` in the examples is the ID of the first room created right after loading the data. IDs do not go back to 1 even after `POST /admin/reset` deletes the rooms. After a reset, replace it with the `id` in the response of the creation; otherwise, the requests return 404 (`room_not_found`).
 
 ```sh
 curl -X POST -H 'Authorization: Bearer user-123' -d '{"capacity":2}' http://127.0.0.1:18080/v1/rooms
