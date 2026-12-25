@@ -36,6 +36,11 @@ export POSTGRES_PASSWORD
 export GHOST_SCENARIO_HOST=server
 export GHOST_SCENARIO_LOAD_PORT=18080
 export GHOST_SCENARIO_ADMIN_PORT=19090
+# テストが DB の値を確かめるための接続先。tests/scenario/compose.yaml の server と同じにする
+export GHOST_SCENARIO_DB_HOST=db
+export GHOST_SCENARIO_DB_USER=ghost_node
+export GHOST_SCENARIO_DB_PASSWORD="$POSTGRES_PASSWORD"
+export GHOST_SCENARIO_DB_NAME=ghost_node
 
 # 道具のイメージの ID を、toolchain-run.sh が書き出す
 image_id_file="$(mktemp)"
@@ -57,6 +62,10 @@ start_toolchain() {
     --env GHOST_SCENARIO_HOST \
     --env GHOST_SCENARIO_LOAD_PORT \
     --env GHOST_SCENARIO_ADMIN_PORT \
+    --env GHOST_SCENARIO_DB_HOST \
+    --env GHOST_SCENARIO_DB_USER \
+    --env GHOST_SCENARIO_DB_PASSWORD \
+    --env GHOST_SCENARIO_DB_NAME \
     "$@" &
   toolchain=$!
 }
