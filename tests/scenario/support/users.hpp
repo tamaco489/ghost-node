@@ -23,9 +23,10 @@ struct UserRange {
 // - 1001 以降: 負荷に使う。テストでは、状態を変えずに読むだけにする
 //
 // 1〜1000 のトークンの期限は、データを入れた時点では切れていない。
+inline constexpr UserRange kTokenRefreshUsers{.first = 61, .last = 80};
 inline constexpr UserRange kUsersMeUsers{.first = 121, .last = 140};
 
-inline constexpr std::array kUserRanges{kUsersMeUsers};
+inline constexpr std::array kUserRanges{kTokenRefreshUsers, kUsersMeUsers};
 
 // どの範囲も 61〜500 に入り、互いに重ならないか。
 consteval bool are_valid_user_ranges() {

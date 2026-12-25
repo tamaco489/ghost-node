@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <string>
-#include <string_view>
 #include <variant>
 
 #include "ghost/db/connection.hpp"
@@ -37,17 +36,19 @@ struct RefreshedToken {
   sim::Clock::TimePoint expires_at;
 };
 
-// アクセストークンの期限を、今の期限にかかわらず now の 24 時間後にする。
-// リフレッシュトークンの期限は変えない。返した期限は、呼ぶ側が確定するまで
-// 有効にならない。
+// user_id のユーザーのアクセストークンの期限を、今の期限にかかわらず now の
+// 24 時間後にする。リフレッシュトークンの期限は変えない。返した期限は、呼ぶ側が
+// 確定するまで有効にならない。
 //
 // ユーザーの行をロックするので、ほかのトランザクションがロックしていれば待つ。
 // now は待つ前の値のまま使う。同じユーザーの更新が重なると、あとに確定した
 // ほうの期限が残る。
 //
-// 失敗の code は、unauthorized か refresh_token_expired。
+// 失敗の code は、unauthorized (ユーザーがいない) か refresh_token_expired。
+// リフレッシュトークンの形は、呼ぶ側が先に確かめて user_id にする。形の誤りも
+// code は unauthorized だが、ここからは返らないので、呼ぶ側で区別できる。
 [[nodiscard]] std::variant<RefreshedToken, http::Error> refresh(
-    db::Transaction& transaction, std::string_view refresh_token,
+    db::Transaction& transaction, std::int64_t user_id,
     sim::Clock::TimePoint now);
 
 // ユーザーの行を FOR UPDATE でロックする。ほかのトランザクションがロックして
