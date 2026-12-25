@@ -113,6 +113,10 @@ verify-latency:
 _verify-latency: _server-up
     scripts/verify-latency.sh
 
+# 使い捨ての PostgreSQL とサーバーを起動し、件数に比例する遅延が設定した式のとおりに伸びるかを確かめる (手元の Go も使う。測るだけで約 10 分かかり、測る間はほかの重い処理を動かさない)
+verify-per-unit-latency:
+    scripts/heavy.sh scripts/verify-per-unit-latency.sh
+
 # サーバーを止めて、コンテナを消す
 server-down:
     docker compose down server

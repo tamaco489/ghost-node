@@ -57,6 +57,8 @@ curl -X POST -H 'Authorization: Bearer user-123' -d '{"recipe_id":1}' http://127
 curl -X POST -H 'Authorization: Bearer user-123' -d '{"recipe_id":1,"count":3}' http://127.0.0.1:18080/v1/synthesis/bulk
 ```
 
+`GET /v1/users/me/histories`、`POST /v1/presents/receive-all`、`POST /v1/synthesis/bulk` の遅延が、ページ番号、件数、回数に比例して設定どおりに伸びるかは、macOS で `just verify-per-unit-latency` を実行すると確かめられます。1 件ずつ順に送り、応答の時間の中央値を近似した直線の傾きが、設定値の −3%〜+20% に入るかを見ます。遅延の上限と件数の上限で頭打ちになること、`per_unit_ms` を 2 倍にしたときの傾き、素材が足りない 422 の傾きも確かめます。使い捨ての PostgreSQL とサーバーを別に起動するので、動いているサーバーと、入れたデータは変わりません。結果は `tmp/logs/verify-per-unit-latency/` に残り、合わない値があるか、ほかの重い処理が動いていると、終了コードが 1 になります。
+
 ## 競合と呼び出しの例
 
 `POST /v1/auth/token/refresh` には、`Authorization` を付けず、本文でリフレッシュトークンを送ります。使うと、投入したデータでは 2099 年までのアクセストークンの期限が、24 時間後に縮みます。更新を混ぜた負荷のあとは、データを入れ直します。

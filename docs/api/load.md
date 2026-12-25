@@ -57,6 +57,8 @@ curl -X POST -H 'Authorization: Bearer user-123' -d '{"recipe_id":1}' http://127
 curl -X POST -H 'Authorization: Bearer user-123' -d '{"recipe_id":1,"count":3}' http://127.0.0.1:18080/v1/synthesis/bulk
 ```
 
+On macOS, run `just verify-per-unit-latency` to check that the delays of `GET /v1/users/me/histories`, `POST /v1/presents/receive-all`, and `POST /v1/synthesis/bulk` grow as configured, in proportion to the page number, the number of presents, and `count`. It sends requests one at a time, fits a line to the median response times, and checks that the slope is within −3% to +20% of the configured value. It also checks that the delay stops growing at the limits on the delay and on the number of presents, the slope when `per_unit_ms` is doubled, and the slope of the 422 for insufficient materials. It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The results are saved in `tmp/logs/verify-per-unit-latency/`, and the exit code is 1 if any value does not match or if other heavy processes are running.
+
 ## Contention and example requests
 
 `POST /v1/auth/token/refresh` takes the refresh token in the body, without `Authorization`. It shortens access token expirations, which are in 2099 for valid tokens in the loaded data, to 24 hours from now. Load the data again after a load test that includes refreshes.
