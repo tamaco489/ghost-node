@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "test_request.hpp"
 #include "test_worker.hpp"
@@ -31,30 +32,34 @@ TEST(UserHandler, RejectsInvalidRequest) {
   for (const std::string id : {"0", "-1", "01", "a", "9223372036854775808"}) {
     ASSERT_NO_FATAL_FAILURE(expect_rejected(id, "{}"));
   }
-  for (const std::string body :
-       {"", "[]", R"({"access_token_expires_at":null})",
-        R"({"access_token_expires_at":1})",
-        R"({"access_token_expires_at":"2026-01-01T00:00:00"})",
-        R"({"access_token_expires_at":"1969-12-31T23:59:59.999Z"})",
-        R"({"refresh_token_expires_at":"9000-01-01T00:00:00Z"})",
-        // まだ作っていない項目
-        R"({"inventory":[]})", R"({"user_id":1})", R"({"wallet":null})",
-        R"({"wallet":[]})", R"({"wallet":1})", R"({"wallet":{"coins":-1}})",
-        R"({"wallet":{"coins":1.0}})", R"({"wallet":{"coins":null}})",
-        R"({"wallet":{"paid_gems":1000000000000001}})",
-        R"({"wallet":{"free_gems":1000000000000001}})",
-        R"({"wallet":{"coins":1000000000000001}})",
-        R"({"wallet":{"coins":1,"gems":1}})",
-        R"({"wallet":{"coins":1,"coins":1}})", R"({"stamina":null})",
-        R"({"stamina":{}})", R"({"stamina":{"current":1}})",
-        R"({"stamina":{"updated_at":"2026-01-01T00:00:00Z"}})",
-        R"({"stamina":{"current":-1,"updated_at":"2026-01-01T00:00:00Z"}})",
-        R"({"stamina":{"current":1000000001,)"
-        R"("updated_at":"2026-01-01T00:00:00Z"}})",
-        R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00"}})",
-        R"({"stamina":{"current":1,"updated_at":"9000-01-01T00:00:00Z"}})",
-        R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00Z",)"
-        R"("max":1}})"}) {
+  const std::string too_much_stamina =
+      R"({"stamina":{"current":1000000001,)"
+      R"("updated_at":"2026-01-01T00:00:00Z"}})";
+  const std::string unknown_stamina_field =
+      R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00Z",)"
+      R"("max":1}})";
+  for (const std::string& body : std::vector<std::string>{
+           "", "[]", R"({"access_token_expires_at":null})",
+           R"({"access_token_expires_at":1})",
+           R"({"access_token_expires_at":"2026-01-01T00:00:00"})",
+           R"({"access_token_expires_at":"1969-12-31T23:59:59.999Z"})",
+           R"({"refresh_token_expires_at":"9000-01-01T00:00:00Z"})",
+           // まだ作っていない項目
+           R"({"inventory":[]})", R"({"user_id":1})", R"({"wallet":null})",
+           R"({"wallet":[]})", R"({"wallet":1})", R"({"wallet":{"coins":-1}})",
+           R"({"wallet":{"coins":1.0}})", R"({"wallet":{"coins":null}})",
+           R"({"wallet":{"paid_gems":1000000000000001}})",
+           R"({"wallet":{"free_gems":1000000000000001}})",
+           R"({"wallet":{"coins":1000000000000001}})",
+           R"({"wallet":{"coins":1,"gems":1}})",
+           R"({"wallet":{"coins":1,"coins":1}})", R"({"stamina":null})",
+           R"({"stamina":{}})", R"({"stamina":{"current":1}})",
+           R"({"stamina":{"updated_at":"2026-01-01T00:00:00Z"}})",
+           R"({"stamina":{"current":-1,"updated_at":"2026-01-01T00:00:00Z"}})",
+           too_much_stamina,
+           R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00"}})",
+           R"({"stamina":{"current":1,"updated_at":"9000-01-01T00:00:00Z"}})",
+           unknown_stamina_field}) {
     ASSERT_NO_FATAL_FAILURE(expect_rejected("1", body));
   }
 }
