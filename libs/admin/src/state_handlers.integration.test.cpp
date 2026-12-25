@@ -176,12 +176,13 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenWalletAndStaminaOfUser) {
   auto expected = json_of(put_user("1", "{}"));
   const auto other = json_of(put_user("2", "{}"));
 
-  expected["wallet"]["free_gems"] = 0;
-  EXPECT_EQ(json_of(put_user("1", R"({"wallet":{"free_gems":0}})")), expected);
+  // 省いた項目が 0 になっても気付けるように、残す値は 0 にしない
+  expected["wallet"]["free_gems"] = 8;
+  EXPECT_EQ(json_of(put_user("1", R"({"wallet":{"free_gems":8}})")), expected);
   expected["wallet"]["paid_gems"] = 1'000'000'000'000'000;
-  expected["wallet"]["coins"] = 9;
+  expected["wallet"]["coins"] = 0;
   EXPECT_EQ(json_of(put_user(
-                "1", R"({"wallet":{"paid_gems":1000000000000000,"coins":9}})")),
+                "1", R"({"wallet":{"paid_gems":1000000000000000,"coins":0}})")),
             expected);
   expected["stamina"] = {{"current", 1'000'000'000},
                          {"updated_at", "2029-12-31T15:00:00.123Z"}};
