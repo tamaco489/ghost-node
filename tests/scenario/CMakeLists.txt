@@ -19,6 +19,7 @@ ghost_add_scenario_test(
   events.test.cpp
   faults.test.cpp
   friend_request.test.cpp
+  guild_donations.test.cpp
   guilds.test.cpp
   health.test.cpp
   histories.test.cpp

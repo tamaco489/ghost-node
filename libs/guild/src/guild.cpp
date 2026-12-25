@@ -2,12 +2,15 @@
 
 #include <chrono>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
 
+#include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/http/id.hpp"
+#include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 
 namespace ghost::guild {
@@ -66,6 +69,19 @@ http::Response to_response(const Membership& membership) {
             {"capacity", membership.capacity},
             {"joined_at", sim::to_utc_text(membership.joined_at)}});
 }
+
+http::Response to_response(const Donation& donation) {
+  return http::json_response(200, {{"guild_id", donation.guild_id},
+                                   {"donated_coins", donation.donated_coins},
+                                   {"shared_coins", donation.shared_coins},
+                                   {"coins", donation.coins}});
+}
+
+// 検査した寄付のリクエスト。
+struct DonationRequest {
+  std::int64_t guild_id;
+  std::int64_t coins;
+};
 
 }  // namespace
 
@@ -142,6 +158,56 @@ std::variant<Membership, http::Error> join(
                     .joined_at = now};
 }
 
+std::variant<Donation, http::Error> donate(
+    db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
+    std::int64_t coins, const std::function<void()>& wait_in_lock) {
+  // ロックの順番は、ギルドの行、ユーザーの行。ロックを取る文では、その行だけを
+  // 読む
+  // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
+  const db::Result guilds = transaction.execute(
+      "SELECT shared_coins FROM guilds WHERE id = $1 FOR UPDATE", {id});
+  if (guilds.rows.empty()) {
+    return not_found(id);
+  }
+  wait_in_lock();
+
+  const db::Result members = transaction.execute(
+      "SELECT guild_id FROM guild_members WHERE user_id = $1 AND guild_id = $2",
+      {user_id, id});
+  if (members.rows.empty()) {
+    return conflict("not_a_member", id, "the user is not a member");
+  }
+
+  if (!auth::lock_user(transaction, user_id)) {
+    throw std::runtime_error("user " + std::to_string(user_id) +
+                             " disappeared while donating");
+  }
+  const db::Result wallets = transaction.execute(
+      "SELECT coins FROM wallets WHERE user_id = $1", {user_id});
+  if (wallets.rows.empty()) {
+    throw std::runtime_error("user " + std::to_string(user_id) +
+                             " has no wallet");
+  }
+  const auto owned = wallets.rows.at(0).at(0).get<std::int64_t>();
+  if (owned < coins) {
+    return http::Error{.status = 422,
+                       .code = "insufficient_coins",
+                       .message = "the user does not have enough coins"};
+  }
+
+  transaction.execute(
+      "UPDATE wallets SET coins = coins - $1 WHERE user_id = $2",
+      {coins, user_id});
+  transaction.execute(
+      "UPDATE guilds SET shared_coins = shared_coins + $1 WHERE id = $2",
+      {coins, id});
+  return Donation{
+      .guild_id = id,
+      .donated_coins = coins,
+      .shared_coins = guilds.rows.at(0).at(0).get<std::int64_t>() + coins,
+      .coins = owned - coins};
+}
+
 void restore_guilds(db::Transaction& transaction) {
   // UPDATE だけでは、行をロックする順番を決められない。番号の順にそろえ、
   // ほかの処理とのデッドロックを防ぐ
@@ -188,6 +254,40 @@ server::Handler join_handler(const sim::Clock& clock) {
           });
         },
         [](const Membership& membership) { return to_response(membership); });
+  };
+}
+
+server::Handler donate_handler(const sim::Clock& clock) {
+  return [&clock](const server::ExchangePtr& exchange) -> server::Step {
+    return auth::on_authenticated_worker(
+        server::WorkerGroup::kContention, exchange, clock,
+        [exchange](const auth::Authenticated& /*caller*/)
+            -> std::variant<DonationRequest, http::Error> {
+          const auto id = parse_guild_id(*exchange);
+          if (const auto* error = std::get_if<http::Error>(&id)) {
+            return *error;
+          }
+          http::JsonBody body(exchange->request.body);
+          const auto coins =
+              body.required_integer("coins", 1, kMaxDonationCoins);
+          if (const auto error = body.finish(http::UnknownFields::kReject)) {
+            return *error;
+          }
+          return DonationRequest{.guild_id = std::get<std::int64_t>(id),
+                                 .coins = coins};
+        },
+        [exchange](db::Transaction& transaction,
+                   const auth::Authenticated& caller,
+                   const DonationRequest& request) {
+          return donate(transaction, request.guild_id, caller.user_id,
+                        request.coins, [&exchange] {
+                          // 1 つの行の取り合いを再現するため、
+                          // トランザクションを開いたまま、
+                          // ワーカーのスレッドで待つ
+                          std::this_thread::sleep_for(exchange->take_delay());
+                        });
+        },
+        [](const Donation& donation) { return to_response(donation); });
   };
 }
 
