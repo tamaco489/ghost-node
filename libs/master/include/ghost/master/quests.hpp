@@ -42,6 +42,9 @@ class Quests {
   // ID の昇順
   [[nodiscard]] const std::vector<Quest>& quests() const { return quests_; }
 
+  // クエストがなければ nullptr。指す先は、この Quests を壊すまで変わらない。
+  [[nodiscard]] const Quest* find(std::int64_t id) const;
+
   // 全件を ID の昇順で `data` に並べた、200 の応答。
   [[nodiscard]] const http::Response& list_response() const { return list_; }
 

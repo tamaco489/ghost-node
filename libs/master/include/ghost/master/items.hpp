@@ -17,6 +17,8 @@ namespace ghost::master {
 
 // アイテムの、処理で使う値。
 struct Item {
+  // 1〜5
+  std::int32_t rarity;
   // 1 つの枠に持てる数。1 なら、1 個ずつ別の枠になる
   std::int32_t max_stack;
   // 1 個使うと回復するスタミナ。消費アイテム (consumable) だけが持つ
