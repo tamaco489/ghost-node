@@ -315,6 +315,7 @@ check "Claude の実装" "lint" "なし" .github/workflows/claude-implement.yaml
 check "Claude の返答" "lint" "なし" .github/workflows/claude-mention.yaml
 check "検査の workflow と機能" "cpp unit=friend integration=friend image ci lint" "libs/friend/src/friend.cpp" \
   .github/workflows/ci-lint.yaml scripts/install-lint-tools.sh libs/friend/src/friend.cpp
+check "スキルのスクリプト" "lint" "なし" .claude/skills/a/scripts/a.sh
 check "actionlint の設定" "lint" "なし" .github/actionlint.yaml
 check "Claude への指示" "" "なし" .github/claude/mention/settings.json
 check "Issue と PR のひな形" "" "なし" .github/ISSUE_TEMPLATE/config.yml .github/PULL_REQUEST_TEMPLATE/a.txt
