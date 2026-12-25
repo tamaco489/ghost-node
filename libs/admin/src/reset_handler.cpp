@@ -10,6 +10,7 @@
 #include "ghost/guild/guild.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
+#include "ghost/idempotency/idempotency.hpp"
 #include "ghost/limited_item/stock.hpp"
 #include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
@@ -27,6 +28,7 @@ struct Targets {
   bool rankings = false;
   bool rooms = false;
   bool receipts = false;
+  bool idempotency = false;
   bool clock = false;
   bool random = false;
   bool latency = false;
@@ -47,6 +49,7 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
                    .rankings = true,
                    .rooms = true,
                    .receipts = true,
+                   .idempotency = true,
                    .clock = true,
                    .random = true,
                    .latency = true,
@@ -68,6 +71,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.rooms = true;
     } else if (name == "receipts") {
       targets.receipts = true;
+    } else if (name == "idempotency") {
+      targets.idempotency = true;
     } else if (name == "clock") {
       targets.clock = true;
     } else if (name == "random") {
@@ -80,7 +85,7 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       return http::invalid_parameter(
           R"(targets must contain only "limited_items", "guilds", )"
           R"("friend_requests", "raids", "rankings", "rooms", "receipts", )"
-          R"("clock", "random", "latency", and "faults")");
+          R"("idempotency", "clock", "random", "latency", and "faults")");
     }
   }
   return targets;
@@ -115,7 +120,7 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
     };
     if (!targets.limited_items && !targets.guilds && !targets.friend_requests &&
         !targets.raids && !targets.rankings && !targets.rooms &&
-        !targets.receipts) {
+        !targets.receipts && !targets.idempotency) {
       return restore_settings();
     }
     return server::on_worker(
@@ -143,6 +148,11 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
           }
           if (targets.receipts) {
             shop::clear_receipts(*transaction);
+          }
+          // ほかの行を先にロックする。本来の処理も、記録を最後に変えるので、同じ
+          // 順になり、デッドロックを防げる
+          if (targets.idempotency) {
+            idempotency::clear(*transaction);
           }
           transaction->commit();
           return std::monostate{};

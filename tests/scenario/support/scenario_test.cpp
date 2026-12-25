@@ -61,8 +61,9 @@ void ScenarioTest::SetUp() {
                   .path = "/admin/reset",
                   .headers = {{"Content-Type", "application/json"}},
                   .body = R"({"targets":["limited_items","guilds",)"
-                          R"("friend_requests","raids","clock","random",)"
-                          R"("latency","faults"]})"});
+                          R"("friend_requests","raids","rooms","receipts",)"
+                          R"("idempotency","clock","random","latency",)"
+                          R"("faults"]})"});
   ASSERT_EQ(reset.status, 204) << reset.body;
   // 初期化で戻る既定値は、0 とは限らない
   for (const std::string endpoint : kLoadEndpoints) {

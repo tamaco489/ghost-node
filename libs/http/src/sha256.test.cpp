@@ -1,4 +1,4 @@
-#include "sha256.hpp"
+#include "ghost/http/sha256.hpp"
 
 #include <gtest/gtest.h>
 
@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace ghost::notice {
+namespace ghost::http {
 namespace {
 
 // DOC: https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines/example-values
@@ -44,4 +44,4 @@ TEST(Sha256, ReadsBytesAsUnsigned) {
 }
 
 }  // namespace
-}  // namespace ghost::notice
+}  // namespace ghost::http

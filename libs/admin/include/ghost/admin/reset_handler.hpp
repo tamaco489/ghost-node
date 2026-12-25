@@ -18,6 +18,7 @@ namespace ghost::admin {
 // - rankings: ランキングのスコアを、初期のスコアから写し直す
 // - rooms: すべてのルームと参加者を消す
 // - receipts: 使用済みのレシートの記録。付与した通貨は戻さない
+// - idempotency: Idempotency-Key の記録。処理中のものも消す
 // - clock: clock を実時間に戻す
 // - random: random を既定のシードの初めからにする
 // - latency: injection のすべてのエンドポイントを既定値に戻す
