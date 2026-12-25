@@ -6,6 +6,7 @@
 
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
+#include "ghost/inventory/slots.hpp"
 #include "ghost/master/gachas.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/server/handler.hpp"
@@ -16,11 +17,10 @@
 namespace ghost::gacha {
 
 struct DrawnItem {
-  std::int64_t item_id;
+  // 付与したあとの、所持品の枠
+  inventory::Slot slot;
   // 1〜5
   std::int32_t rarity;
-  // 付与した所持品の枠
-  std::int64_t item_uid;
 };
 
 // 引いた結果。

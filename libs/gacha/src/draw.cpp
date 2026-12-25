@@ -14,7 +14,6 @@
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/idempotency/idempotency.hpp"
-#include "ghost/inventory/slots.hpp"
 #include "rules.hpp"
 
 namespace ghost::gacha {
@@ -97,10 +96,10 @@ std::variant<Decision, http::Error> accept(db::Transaction& transaction,
 
 http::Response to_response(const Drawn& drawn) {
   nlohmann::json items = nlohmann::json::array();
-  for (const DrawnItem& item : drawn.items) {
-    items.push_back({{"item_id", item.item_id},
-                     {"rarity", item.rarity},
-                     {"item_uid", item.item_uid}});
+  for (const DrawnItem& drawn_item : drawn.items) {
+    nlohmann::json item = inventory::to_json(drawn_item.slot);
+    item["rarity"] = drawn_item.rarity;
+    items.push_back(std::move(item));
   }
   return http::json_response(200, {{"gacha_id", drawn.gacha_id},
                                    {"items", std::move(items)},
@@ -158,9 +157,8 @@ std::variant<Drawn, http::Error> draw(
     }
     const auto granted =
         inventory::grant_item(transaction, user_id, item_id, *item, 1, now);
-    drawn.items.push_back({.item_id = item_id,
-                           .rarity = item->rarity,
-                           .item_uid = granted.slots.at(0).item_uid});
+    drawn.items.push_back(
+        {.slot = granted.slots.at(0), .rarity = item->rarity});
   }
   history::add_entry(transaction,
                      {.user_id = user_id,
