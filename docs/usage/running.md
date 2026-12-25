@@ -37,3 +37,7 @@ Every target resets the shared tables to their initial state. `master` leaves th
 | `all`    | All tables                      |
 | `master` | Master tables and shared tables |
 | `users`  | User tables and shared tables   |
+
+## Checking the metrics
+
+On macOS, `just verify-metrics` checks that the request counts, durations, and injected fault counts in `GET /metrics` match the requests that were sent. Load the data first, as described above. It starts PostgreSQL and the server, sends requests for about 2 minutes, and fails if any count differs by even one. Containers that were not running before it started are removed when it ends. oha runs in a container, so you do not need to install it. The results are kept in `tmp/logs/verify-metrics/`. During the check, do not run other heavy work or send other requests to the server.
