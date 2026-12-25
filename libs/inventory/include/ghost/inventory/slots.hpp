@@ -7,6 +7,7 @@
 
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
+#include "ghost/master/items.hpp"
 #include "ghost/sim/clock.hpp"
 
 namespace ghost::inventory {
@@ -65,6 +66,30 @@ struct NewSlot {
 void replace_slots(db::Transaction& transaction, std::int64_t user_id,
                    const std::vector<NewSlot>& slots,
                    sim::Clock::TimePoint now);
+
+// 付与の結果。
+struct Granted {
+  // 実際に加えた数。max_stack を超えて切り捨てた分は含まない
+  std::int64_t added;
+  // 付与したアイテムの、付与したあとの枠。max_stack が 1 なら、加えた枠だけを
+  // item_uid の昇順に並べる。2 以上なら、ユーザーの持つ 1 つの枠で、1 つも
+  // 加えられなかったときも入れる
+  std::vector<Slot> slots;
+};
+
+// user_id のユーザーに、item_id のアイテムを quantity 個付与する。
+//
+// max_stack が 1 のアイテムは、1 個ずつ別の枠を作る。多くの行を書くので、
+// quantity の上限は呼ぶ側が決める。2 以上のアイテムは 1 つの枠にまとめ、
+// max_stack を超える分を切り捨てる。
+// 新しい枠の acquired_at は now にする。すでにある枠の acquired_at は変えない。
+//
+// quantity が 1 より小さければ std::invalid_argument を投げる。
+[[nodiscard]] Granted grant_item(db::Transaction& transaction,
+                                 std::int64_t user_id, std::int64_t item_id,
+                                 const master::Item& item,
+                                 std::int64_t quantity,
+                                 sim::Clock::TimePoint now);
 
 // 枠がないときの、404 の item_not_found。ほかのユーザーの枠かは、分からない
 // ようにする。

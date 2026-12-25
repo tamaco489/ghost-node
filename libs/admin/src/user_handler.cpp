@@ -19,9 +19,11 @@
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "ghost/present/presents.hpp"
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "ghost/wallet/balance.hpp"
+#include "present_change.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -41,7 +43,9 @@ struct UserChange {
   std::optional<user::StoredStamina> stamina;
   // 空なら、所持品をすべて消す
   std::optional<std::vector<inventory::NewSlot>> inventory;
-  // inventory に書かれた、マスターにないアイテム
+  // 空なら、プレゼントをすべて消す
+  std::optional<std::vector<present::NewPresent>> presents;
+  // inventory か presents に書かれた、マスターにないアイテム
   std::optional<std::int64_t> unknown_item_id;
 };
 
@@ -53,6 +57,7 @@ struct UserState {
   // 回復を計算しない、DB の値
   user::StoredStamina stamina;
   std::vector<inventory::Slot> inventory;
+  std::vector<present::Present> presents;
 };
 
 using UserResult = std::variant<UserState, http::Error>;
@@ -76,6 +81,27 @@ std::optional<http::Error> check_slots(
     if (item->max_stack > 1 && !stacked.insert(slot.item_id).second) {
       return http::invalid_parameter("inventory: " + name +
                                      " is stackable and must appear once");
+    }
+  }
+  return std::nullopt;
+}
+
+// マスターにないアイテムを 1 つ返す。なければ nullopt。
+std::optional<std::int64_t> find_unknown_item(const UserChange& change,
+                                              const master::Items& items) {
+  if (change.inventory) {
+    for (const inventory::NewSlot& slot : *change.inventory) {
+      if (items.find(slot.item_id) == nullptr) {
+        return slot.item_id;
+      }
+    }
+  }
+  if (change.presents) {
+    for (const present::NewPresent& present : *change.presents) {
+      const auto& item_id = present.reward.item_id;
+      if (item_id && items.find(*item_id) == nullptr) {
+        return item_id;
+      }
     }
   }
   return std::nullopt;
@@ -115,11 +141,17 @@ std::variant<UserChange, http::Error> parse_change(const std::string& text,
         slots.push_back({.item_id = item_id,
                          .quantity = static_cast<std::int32_t>(quantity)});
       });
+  const auto present_inputs = read_presents(body);
   if (auto error = body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
   if (auto error = check_slots(slots, items)) {
     return *std::move(error);
+  }
+  auto presents = to_new_presents(
+      present_inputs.value_or(std::vector<PresentInput>()), items);
+  if (auto* error = std::get_if<http::Error>(&presents)) {
+    return std::move(*error);
   }
   auto access =
       parse_optional_date_time("access_token_expires_at", access_text);
@@ -142,20 +174,19 @@ std::variant<UserChange, http::Error> parse_change(const std::string& text,
                     .balance = balance,
                     .stamina = std::nullopt,
                     .inventory = std::nullopt,
+                    .presents = std::nullopt,
                     .unknown_item_id = std::nullopt};
   if (const auto& updated_at = std::get<0>(stamina_time)) {
     change.stamina = {.current = static_cast<std::int32_t>(stamina_current),
                       .updated_at = *updated_at};
   }
   if (has_inventory) {
-    for (const inventory::NewSlot& slot : slots) {
-      if (items.find(slot.item_id) == nullptr) {
-        change.unknown_item_id = slot.item_id;
-        break;
-      }
-    }
     change.inventory = std::move(slots);
   }
+  if (present_inputs) {
+    change.presents = std::get<0>(std::move(presents));
+  }
+  change.unknown_item_id = find_unknown_item(change, items);
   return change;
 }
 
@@ -170,7 +201,7 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
   if (change.unknown_item_id) {
     return http::Error{.status = 422,
                        .code = "unknown_reference",
-                       .message = "inventory: item " +
+                       .message = "item " +
                                   std::to_string(*change.unknown_item_id) +
                                   " does not exist"};
   }
@@ -191,6 +222,10 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
     inventory::replace_slots(transaction, user_id, *change.inventory,
                              clock.now());
   }
+  if (change.presents) {
+    present::replace_presents(transaction, user_id, *change.presents,
+                              clock.now());
+  }
   const db::Result result = transaction.execute(
       "SELECT access_token_expires_at, refresh_token_expires_at "
       "FROM users WHERE id = $1",
@@ -201,7 +236,8 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
                    .refresh_token_expires_at = row.at(1).get<db::Timestamp>(),
                    .balance = wallet::read_balance(transaction, user_id),
                    .stamina = user::read_stamina(transaction, user_id),
-                   .inventory = inventory::read_slots(transaction, user_id)};
+                   .inventory = inventory::read_slots(transaction, user_id),
+                   .presents = present::read_unreceived(transaction, user_id)};
 }
 
 std::string to_text(db::Timestamp time) {
@@ -213,6 +249,10 @@ http::Response to_response(const UserState& state) {
   for (const inventory::Slot& slot : state.inventory) {
     slots.push_back(inventory::to_json(slot));
   }
+  nlohmann::json presents = nlohmann::json::array();
+  for (const present::Present& present : state.presents) {
+    presents.push_back(present::to_json(present));
+  }
   return http::json_response(
       200,
       {{"user_id", state.user_id},
@@ -222,7 +262,8 @@ http::Response to_response(const UserState& state) {
        {"stamina",
         {{"current", state.stamina.current},
          {"updated_at", sim::to_utc_text(state.stamina.updated_at)}}},
-       {"inventory", std::move(slots)}});
+       {"inventory", std::move(slots)},
+       {"presents", std::move(presents)}});
 }
 
 }  // namespace

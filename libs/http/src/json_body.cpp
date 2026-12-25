@@ -140,6 +140,15 @@ std::optional<std::int64_t> JsonBody::optional_integer(std::string_view name,
   return std::nullopt;
 }
 
+std::optional<std::int64_t> JsonBody::required_nullable_integer(
+    std::string_view name, std::int64_t min, std::int64_t max) {
+  const auto* value = find(name);
+  if (value != nullptr && value->is_null()) {
+    return std::nullopt;
+  }
+  return required_integer(name, min, max);
+}
+
 std::optional<double> JsonBody::optional_number(std::string_view name,
                                                 double min, double max) {
   const auto* value = find(name);
@@ -178,6 +187,15 @@ std::optional<std::string> JsonBody::optional_string(std::string_view name) {
   return value->get<std::string>();
 }
 
+std::optional<std::string> JsonBody::optional_nullable_string(
+    std::string_view name) {
+  const auto* value = find(name);
+  if (value != nullptr && value->is_null()) {
+    return std::nullopt;
+  }
+  return optional_string(name);
+}
+
 std::optional<std::vector<std::string>> JsonBody::optional_strings(
     std::string_view name) {
   const auto* value = find(name);
@@ -212,6 +230,16 @@ void JsonBody::optional_object(std::string_view name,
   if (const auto* value = find(name)) {
     read_object(std::string(name), *value, unknown_fields, read);
   }
+}
+
+void JsonBody::required_object(std::string_view name,
+                               UnknownFields unknown_fields,
+                               const std::function<void(JsonBody&)>& read) {
+  if (find(name) == nullptr) {
+    fail(std::format("{} is required", name));
+    return;
+  }
+  optional_object(name, unknown_fields, read);
 }
 
 bool JsonBody::optional_objects(std::string_view name,
