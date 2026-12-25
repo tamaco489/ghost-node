@@ -44,6 +44,10 @@ fmt-check:
 tidy:
     scripts/heavy.sh scripts/toolchain-run.sh scripts/tidy.sh
 
+# PR で変えた .cpp だけを静的解析する (判定できないときは、すべて)
+tidy-pr:
+    scripts/heavy.sh scripts/ci-tidy.sh
+
 # Go のコードの書式と lint を検査する
 [working-directory('tools/sqlgen')]
 go-lint:
