@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ランキングの上位の一覧の遅延が、キャッシュを返す速い応答と、集計し直す遅い応答の二山に分かれるかを
 # 確かめる。動いているサーバーの GET /v1/rankings/{event_id} に、curl で送る。
-#   1. 1 秒に 10 件ほどを 1500 件続けて送り、遅い応答の間隔、割合、分布と、集計した時刻の古さを確かめる
+#   1. 1 秒に 10 件ほどを 1500 件続けて送り、遅い応答の間隔、割合、分布、2 つの山の
+#      位置と、集計した時刻の古さを確かめる
 #   2. キャッシュが切れた直後に 20 件を同時に送り、待つのが 1 件だけかを確かめる
 # 3 分半ほどかかる。始める前にほかの重い処理を見つけたら、測らずに 1 で終わる。始めたあとに
 # 見つけたら、最後まで測るが、合格にせず、1 で終わる。
@@ -23,6 +24,12 @@ readonly burst_count=20
 # 速い応答の上限と、遅い応答の下限 (ms)。下限は、注入する遅延の既定の値。この間に値があれば不合格
 readonly fast_max_ms=50
 readonly slow_min_ms=300
+# 山の位置の上限 (ms)。速い山は p50、遅い山は最大で見る。山が 2 つに分かれていても、どちらかが
+# 全体に遅ければ不合格にする。速い応答は 3ms 前後、遅い応答は注入する 300ms に集計の SQL の時間を
+# 足した値になる見込みで、余裕を見て決めた。仮の値で、測った値を見て決める。不合格を合格にする
+# ために広げない
+readonly fast_p50_max_ms=10
+readonly slow_max_ms=400
 # キャッシュの期限と、遅い応答の間隔の上限 (秒)
 readonly lifetime=30
 readonly interval_max=30.6
@@ -161,6 +168,23 @@ judge_gap() {
   fi
 }
 
+# steady の 2 つの山の位置を確かめる。「速い山の p50 遅い山の最大」を peaks.txt に書く。山に値が
+# なければ - にし、不合格にする。burst は 20 件を同時に送るので、混み合う分が入り、使わない
+judge_peaks() {
+  local fast slow
+  LC_ALL=C sort -n -k 2,2 "$dir/steady.txt" | awk -v low="$fast_max_ms" -v high="$slow_min_ms" '
+    $2 <= low { fast[++n] = $2 }
+    $2 >= high { slow = $2 }
+    END { print (n ? fast[int((n + 1) / 2)] : "-"), (slow == "" ? "-" : slow) }' > "$dir/peaks.txt"
+  read -r fast slow <<< "$(cat "$dir/peaks.txt")"
+  if ! awk -v value="$fast" -v max="$fast_p50_max_ms" 'BEGIN { exit !(value != "-" && value + 0 <= max + 0) }'; then
+    fail "steady の速い山の p50 が ${fast}ms で、上限の ${fast_p50_max_ms}ms 以下ではない"
+  fi
+  if ! awk -v value="$slow" -v max="$slow_max_ms" 'BEGIN { exit !(value != "-" && value + 0 <= max + 0) }'; then
+    fail "steady の遅い応答の最大が ${slow}ms で、上限の ${slow_max_ms}ms 以下ではない"
+  fi
+}
+
 # steady の遅い応答を slow.txt に「番号 ミリ秒 集計した時刻 前との間隔 送る間隔 待つ間に送った件数」で
 # 書き、間隔、件数、集計の回数を確かめる。$1: 始める前にキャッシュにあった、集計した時刻
 # 間隔は、サーバーが集計した時刻で比べる。送った時刻は、curl の起動の時間でずれるため、参考にする
@@ -209,7 +233,11 @@ judge_slow() {
 }
 
 # 受けたときに、集計した時刻が古すぎないかを確かめる。$1: 時計の差、$2: 差の誤差
-# 切れたあとの最初の 1 件が届くまでは集計が始まらないので、上限に、送る間隔の最大を足す
+# 上限は、期限と、遅い応答の時間の最大に、次の 2 つを足す。どちらも、サーバーが正しくても古く見える分
+#   送る間隔の最大: 集計は、切れたあとの最初の 1 件が届いてから始まる。届くまでの分だけ始まりが遅れ、
+#     集計を待つ間に返る前のキャッシュも、その分だけ古くなる
+#   時計の差の誤差: 受けた時刻は Mac、集計した時刻はサーバーの時計で、差は、往復の時間の分だけ
+#     正しく測れない。測る間に差が変わった分も入る
 # 「最大の古さ 番号 上限 送る間隔を足さない上限 それを超えた件数」を age.txt に書く
 judge_age() {
   local oldest number limit
@@ -296,6 +324,11 @@ write_summary() {
         high "ms 以上 " high + 10 "ms 未満|" high + 10 "ms 以上 " high + 50 "ms 未満|" high + 50 "ms 以上", name, "|")
       for (i = 1; i <= 8; i++) printf "| %s | %d | %d |\n", name[i], count[1, i], count[2, i]
     }' "$dir/steady.txt" "$dir/burst.txt"
+  printf '\n## 山の位置 (steady、ms)\n\n'
+  echo "上限は仮の値。"
+  printf '\n| 確認 | 上限 | 実際 |\n| --- | --- | --- |\n'
+  awk -v fast="$fast_p50_max_ms" -v slow="$slow_max_ms" '{
+    printf "| 速い山の p50 | %s | %s |\n| 遅い応答の最大 | %s | %s |\n", fast, $1, slow, $2 }' "$dir/peaks.txt"
   printf '\n## 遅い応答の間隔と割合\n\n'
   echo "合格は、集計の間隔が ${lifetime}.0〜$interval_max 秒。送る間隔は参考の値。"
   printf '\n| 番号 | 値 (ms) | 集計の間隔 (秒) | 送る間隔 (秒) | 待つ間に送った件数 |\n| --- | --- | --- | --- | --- |\n'
@@ -384,6 +417,7 @@ main() {
   error="$(awk -v a="$offset" -v b="$offset_after" -v x="$error" -v y="$error_after" \
     'BEGIN { d = a - b; if (d < 0) d = -d; printf "%.4f", d + (x > y ? x : y) }')"
   judge_gap steady
+  judge_peaks
   judge_slow "$first_at"
   judge_age "$offset" "$error"
   judge_burst "$last_at"
