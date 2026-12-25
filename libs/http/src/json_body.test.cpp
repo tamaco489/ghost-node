@@ -320,6 +320,33 @@ TEST(JsonBodyTest, RequiresObject) {
   EXPECT_EQ(error_of(R"({"o":{}})"), "o: i is required");
 }
 
+TEST(JsonBodyTest, ReadsNullableObject) {
+  JsonBody body(R"({"o":{"i":3},"n":null})");
+  std::vector<std::int64_t> numbers;
+  const auto read = [&numbers](JsonBody& fields) {
+    numbers.push_back(fields.required_integer("i", 0, 9));
+  };
+  EXPECT_TRUE(body.optional_nullable_object("o", UnknownFields::kReject, read));
+  EXPECT_TRUE(body.optional_nullable_object("n", UnknownFields::kReject, read));
+  EXPECT_FALSE(
+      body.optional_nullable_object("missing", UnknownFields::kReject, read));
+  EXPECT_EQ(error_message(body, UnknownFields::kReject), "");
+  EXPECT_EQ(numbers, std::vector<std::int64_t>{3});
+
+  const auto error_of = [](std::string_view text) {
+    JsonBody invalid(text);
+    invalid.optional_nullable_object(
+        "o", UnknownFields::kReject, [](JsonBody& fields) {
+          static_cast<void>(fields.required_integer("i", 0, 9));
+        });
+    return error_message(invalid, UnknownFields::kReject);
+  };
+  EXPECT_EQ(error_of(R"({"o":[]})"), "o must be an object");
+  EXPECT_EQ(error_of(R"({"o":{}})"), "o: i is required");
+  EXPECT_EQ(error_of(R"({"o":{"i":1,"x":1}})"),
+            R"(o: unexpected field "x" in request body)");
+}
+
 TEST(JsonBodyTest, KeepsFirstError) {
   JsonBody body(R"({"a":"x","c":1})");
   static_cast<void>(body.required_integer("a", 0, 1));

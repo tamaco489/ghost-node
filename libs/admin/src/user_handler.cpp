@@ -22,11 +22,13 @@
 #include "ghost/inventory/slots.hpp"
 #include "ghost/login_bonus/state.hpp"
 #include "ghost/present/presents.hpp"
+#include "ghost/quest/progress.hpp"
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "ghost/wallet/balance.hpp"
 #include "login_bonus_change.hpp"
 #include "present_change.hpp"
+#include "quest_change.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -49,8 +51,9 @@ struct UserChange {
   // 空なら、プレゼントをすべて消す
   std::optional<std::vector<present::NewPresent>> presents;
   std::optional<LoginBonusChange> bonus;
-  // inventory か presents に書かれた、マスターにないアイテム
-  std::optional<std::int64_t> unknown_item_id;
+  std::optional<QuestChange> quest_in_progress;
+  // 本文に書かれた、マスターにないもの (例: item 9999)
+  std::optional<std::string> unknown_reference;
 };
 
 struct UserState {
@@ -63,6 +66,7 @@ struct UserState {
   std::vector<inventory::Slot> inventory;
   std::vector<present::Present> presents;
   login_bonus::State bonus;
+  std::optional<quest::Progress> quest_in_progress;
 };
 
 using UserResult = std::variant<UserState, http::Error>;
@@ -91,13 +95,15 @@ std::optional<http::Error> check_slots(
   return std::nullopt;
 }
 
-// マスターにないアイテムを 1 つ返す。なければ nullopt。
-std::optional<std::int64_t> find_unknown_item(const UserChange& change,
-                                              const master::Items& items) {
+// マスターにないアイテムかクエストを 1 つ、エラーの文章に入れる形で返す。
+// なければ nullopt。
+std::optional<std::string> find_unknown_reference(
+    const UserChange& change, const master::Items& items,
+    const master::Quests& quests) {
   if (change.inventory) {
     for (const inventory::NewSlot& slot : *change.inventory) {
       if (items.find(slot.item_id) == nullptr) {
-        return slot.item_id;
+        return "item " + std::to_string(slot.item_id);
       }
     }
   }
@@ -105,15 +111,22 @@ std::optional<std::int64_t> find_unknown_item(const UserChange& change,
     for (const present::NewPresent& present : *change.presents) {
       const auto& item_id = present.reward.item_id;
       if (item_id && items.find(*item_id) == nullptr) {
-        return item_id;
+        return "item " + std::to_string(*item_id);
       }
+    }
+  }
+  if (change.quest_in_progress) {
+    const auto& progress = change.quest_in_progress->progress;
+    if (progress && quests.find(progress->quest_id) == nullptr) {
+      return "quest " + std::to_string(progress->quest_id);
     }
   }
   return std::nullopt;
 }
 
-std::variant<UserChange, http::Error> parse_change(const std::string& text,
-                                                   const master::Items& items) {
+std::variant<UserChange, http::Error> parse_change(
+    const std::string& text, const master::Items& items,
+    const master::Quests& quests) {
   http::JsonBody body(text);
   const auto access_text = body.optional_string("access_token_expires_at");
   const auto refresh_text = body.optional_string("refresh_token_expires_at");
@@ -148,6 +161,7 @@ std::variant<UserChange, http::Error> parse_change(const std::string& text,
       });
   const auto present_inputs = read_presents(body);
   const auto bonus_input = read_login_bonus(body);
+  const auto quest_input = read_quest(body);
   if (auto error = body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
@@ -161,6 +175,10 @@ std::variant<UserChange, http::Error> parse_change(const std::string& text,
   }
   auto bonus = to_login_bonus_change(bonus_input);
   if (auto* error = std::get_if<http::Error>(&bonus)) {
+    return std::move(*error);
+  }
+  auto quest_in_progress = to_quest_change(quest_input);
+  if (auto* error = std::get_if<http::Error>(&quest_in_progress)) {
     return std::move(*error);
   }
   auto access =
@@ -186,7 +204,8 @@ std::variant<UserChange, http::Error> parse_change(const std::string& text,
                     .inventory = std::nullopt,
                     .presents = std::nullopt,
                     .bonus = std::get<0>(bonus),
-                    .unknown_item_id = std::nullopt};
+                    .quest_in_progress = std::get<0>(quest_in_progress),
+                    .unknown_reference = std::nullopt};
   if (const auto& updated_at = std::get<0>(stamina_time)) {
     change.stamina = {.current = static_cast<std::int32_t>(stamina_current),
                       .updated_at = *updated_at};
@@ -197,7 +216,7 @@ std::variant<UserChange, http::Error> parse_change(const std::string& text,
   if (present_inputs) {
     change.presents = std::get<0>(std::move(presents));
   }
-  change.unknown_item_id = find_unknown_item(change, items);
+  change.unknown_reference = find_unknown_reference(change, items, quests);
   return change;
 }
 
@@ -219,12 +238,11 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
     }
     bonus = std::get<login_bonus::State>(changed);
   }
-  if (change.unknown_item_id) {
-    return http::Error{.status = 422,
-                       .code = "unknown_reference",
-                       .message = "item " +
-                                  std::to_string(*change.unknown_item_id) +
-                                  " does not exist"};
+  if (change.unknown_reference) {
+    return http::Error{
+        .status = 422,
+        .code = "unknown_reference",
+        .message = *change.unknown_reference + " does not exist"};
   }
   if (change.access_token_expires_at || change.refresh_token_expires_at) {
     transaction.execute(
@@ -250,19 +268,25 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
   if (bonus) {
     login_bonus::write_state(transaction, user_id, *bonus);
   }
+  if (change.quest_in_progress) {
+    quest::replace_progress(transaction, user_id,
+                            change.quest_in_progress->progress);
+  }
   const db::Result result = transaction.execute(
       "SELECT access_token_expires_at, refresh_token_expires_at "
       "FROM users WHERE id = $1",
       {user_id});
   const db::Row& row = result.rows.at(0);
-  return UserState{.user_id = user_id,
-                   .access_token_expires_at = row.at(0).get<db::Timestamp>(),
-                   .refresh_token_expires_at = row.at(1).get<db::Timestamp>(),
-                   .balance = wallet::read_balance(transaction, user_id),
-                   .stamina = user::read_stamina(transaction, user_id),
-                   .inventory = inventory::read_slots(transaction, user_id),
-                   .presents = present::read_unreceived(transaction, user_id),
-                   .bonus = login_bonus::read_state(transaction, user_id)};
+  return UserState{
+      .user_id = user_id,
+      .access_token_expires_at = row.at(0).get<db::Timestamp>(),
+      .refresh_token_expires_at = row.at(1).get<db::Timestamp>(),
+      .balance = wallet::read_balance(transaction, user_id),
+      .stamina = user::read_stamina(transaction, user_id),
+      .inventory = inventory::read_slots(transaction, user_id),
+      .presents = present::read_unreceived(transaction, user_id),
+      .bonus = login_bonus::read_state(transaction, user_id),
+      .quest_in_progress = quest::read_progress(transaction, user_id)};
 }
 
 std::string to_text(db::Timestamp time) {
@@ -282,6 +306,10 @@ http::Response to_response(const UserState& state) {
   if (state.bonus.last_date) {
     last_date = std::format("{:%Y-%m-%d}", *state.bonus.last_date);
   }
+  nlohmann::json quest_in_progress = nullptr;
+  if (state.quest_in_progress) {
+    quest_in_progress = quest::to_json(*state.quest_in_progress);
+  }
   return http::json_response(
       200,
       {{"user_id", state.user_id},
@@ -294,19 +322,22 @@ http::Response to_response(const UserState& state) {
        {"inventory", std::move(slots)},
        {"presents", std::move(presents)},
        {"last_login_bonus_date", std::move(last_date)},
-       {"login_bonus_consecutive_days", state.bonus.consecutive_days}});
+       {"login_bonus_consecutive_days", state.bonus.consecutive_days},
+       {"quest_in_progress", std::move(quest_in_progress)}});
 }
 
 }  // namespace
 
 server::Handler user_handler(const master::Items& items,
+                             const master::Quests& quests,
                              const sim::Clock& clock) {
-  return [&items, &clock](const server::ExchangePtr& exchange) -> server::Step {
+  return [&items, &quests,
+          &clock](const server::ExchangePtr& exchange) -> server::Step {
     const auto user_id = http::parse_id(exchange->parameters.at("user_id"));
     if (!user_id) {
       return http::error_response(http::invalid_id("user_id"));
     }
-    auto change = parse_change(exchange->request.body, items);
+    auto change = parse_change(exchange->request.body, items, quests);
     if (const auto* error = std::get_if<http::Error>(&change)) {
       return http::error_response(*error);
     }
