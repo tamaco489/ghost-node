@@ -23,6 +23,7 @@
 #include "ghost/sim/clock.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
+#include "ghost/user/profile.hpp"
 #include "health.hpp"
 
 namespace {
@@ -97,6 +98,7 @@ int main() {
     load.add("GET", "/v1/health", ghost::app::health);
     load.add("GET", "/v1/master/items/{item_id}",
              ghost::master::item_handler(items));
+    load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(

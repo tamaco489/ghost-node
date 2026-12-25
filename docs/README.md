@@ -9,7 +9,7 @@ An HTTP server written in C++ that serves as a target for load testing tools.
 Its behavior is known in advance. Putting load on it and comparing the results with what the tool reports shows whether the load testing tool measures correctly.
 
 > [!NOTE]
-> This project is under development. The only endpoints are a health check, item master data, metrics, and administration of the time, random numbers, and delays.
+> This project is under development. The only endpoints are the ones in the table under [Usage](#usage).
 
 ## Goals
 
@@ -64,14 +64,15 @@ At startup, the server reads the item master data from PostgreSQL and opens 33 c
 
 If PostgreSQL stops after startup, the server keeps running. A request that uses a lost connection gets a 500, and the server reconnects before the next use of that connection.
 
-| Endpoint                         | Port           | Details                                                                                                                                                                                                               |
-| -------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/health`                 | Load           | Returns `{"status":"ok"}`                                                                                                                                                                                             |
-| `GET /v1/master/items/{item_id}` | Load           | Returns one item of the master data as JSON. The response comes from the data read at startup, without using PostgreSQL. Returns 400 if `item_id` is not an integer of 1 or greater, and 404 if there is no such item |
-| `GET /metrics`                   | Administration | Returns the request counts, request durations, and connection counts of the load port, in the Prometheus text format                                                                                                  |
-| `PUT /admin/clock`               | Administration | Sets the server's current time. `mode` is `fixed` (stops at `now`), `offset` (moves forward by `advance_seconds` and keeps running), or `real` (returns to real time). Returns the new time                           |
-| `PUT /admin/random`              | Administration | Restarts the random numbers from `seed` (an integer from 0 to 2^53 − 1). Returns 204                                                                                                                                  |
-| `PUT /admin/latency`             | Administration | Sets the delay (`min_ms` to `max_ms`) and the rate of closing the connection without a response (`reset_rate`) for one load endpoint. Returns the new settings                                                        |
+| Endpoint                         | Port           | Details                                                                                                                                                                                                                                                                                                           |
+| -------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health`                 | Load           | Returns `{"status":"ok"}`                                                                                                                                                                                                                                                                                         |
+| `GET /v1/master/items/{item_id}` | Load           | Returns one item of the master data as JSON. The response comes from the data read at startup, without using PostgreSQL. Returns 400 if `item_id` is not an integer of 1 or greater, and 404 if there is no such item                                                                                             |
+| `GET /v1/users/me`               | Load           | Returns the profile of the user the token belongs to (`id`, `name`, `level`, and `created_at`) as JSON. Send the token as `Authorization: Bearer user-{user_id}`. Returns 401 (`unauthorized`) if the header is missing or malformed or there is no such user, and 401 (`token_expired`) if the token has expired |
+| `GET /metrics`                   | Administration | Returns the request counts, request durations, and connection counts of the load port, in the Prometheus text format                                                                                                                                                                                              |
+| `PUT /admin/clock`               | Administration | Sets the server's current time. `mode` is `fixed` (stops at `now`), `offset` (moves forward by `advance_seconds` and keeps running), or `real` (returns to real time). Returns the new time                                                                                                                       |
+| `PUT /admin/random`              | Administration | Restarts the random numbers from `seed` (an integer from 0 to 2^53 − 1). Returns 204                                                                                                                                                                                                                              |
+| `PUT /admin/latency`             | Administration | Sets the delay (`min_ms` to `max_ms`) and the rate of closing the connection without a response (`reset_rate`) for one load endpoint. Returns the new settings                                                                                                                                                    |
 
 Other paths return 404. In the metrics, a request whose connection closed before the response was fully written is counted with `status="499"`.
 
