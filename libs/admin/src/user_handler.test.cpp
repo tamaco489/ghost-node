@@ -152,6 +152,25 @@ TEST(UserHandler, RejectsInvalidQuestInProgress) {
   }
 }
 
+TEST(UserHandler, RejectsInvalidLimitedItems) {
+  for (const std::string& value : std::vector<std::string>{
+           "null",
+           "{}",
+           R"([{"limited_item_id":1}])",
+           R"([{"status":"reserved"}])",
+           R"([{"limited_item_id":0,"status":"reserved"}])",
+           R"([{"limited_item_id":1,"status":null}])",
+           R"([{"limited_item_id":1,"status":"Reserved"}])",
+           R"([{"limited_item_id":1,"status":"none","x":1}])",
+           R"([{"limited_item_id":1,"status":"none"},)"
+           R"({"limited_item_id":2,"status":"none"},)"
+           R"({"limited_item_id":1,"status":"none"}])",
+       }) {
+    SCOPED_TRACE(value);
+    expect_rejected("1", std::format(R"({{"limited_items":{}}})", value));
+  }
+}
+
 TEST(UserHandler, LocksUserBeforeChange) {
   FakeConnection connection([](const std::string& sql) {
     const db::Timestamp time = std::chrono::sys_days{std::chrono::year{2026} /
@@ -169,7 +188,8 @@ TEST(UserHandler, LocksUserBeforeChange) {
     }
     if (sql.find("FROM inventories") != std::string::npos ||
         sql.find("FROM presents") != std::string::npos ||
-        sql.find("FROM quest_progress") != std::string::npos) {
+        sql.find("FROM quest_progress") != std::string::npos ||
+        sql.find("FROM limited_item_reservations") != std::string::npos) {
       return db::Result{};
     }
     return db::Result{.rows = {{time, time}}, .affected_rows = 1};
@@ -181,12 +201,12 @@ TEST(UserHandler, LocksUserBeforeChange) {
                       R"("updated_at":"2026-01-01T00:00:00Z"}})"),
       connection);
   EXPECT_EQ(changed.status, 200);
-  ASSERT_EQ(connection.statements.size(), 12U);
+  ASSERT_EQ(connection.statements.size(), 13U);
   EXPECT_TRUE(connection.statements.at(0).ends_with("FOR UPDATE"));
   EXPECT_TRUE(connection.statements.at(1).starts_with("UPDATE users"));
   EXPECT_TRUE(connection.statements.at(2).starts_with("UPDATE wallets"));
   EXPECT_TRUE(connection.statements.at(3).starts_with("UPDATE staminas"));
-  EXPECT_EQ(connection.statements.at(11), "COMMIT");
+  EXPECT_EQ(connection.statements.at(12), "COMMIT");
 
   // 変える項目がなければ、書き込まない
   connection.statements.clear();
@@ -195,6 +215,33 @@ TEST(UserHandler, LocksUserBeforeChange) {
   for (const std::string& sql : connection.statements) {
     EXPECT_FALSE(sql.starts_with("UPDATE")) << sql;
   }
+}
+
+// 購入と逆の順にロックすると、同じユーザーの購入とデッドロックする
+TEST(UserHandler, LocksStocksBeforeUser) {
+  // 在庫の行はあり、ユーザーはいない
+  FakeConnection connection([](const std::string& sql) {
+    if (sql.find("FROM limited_item_stocks") != std::string::npos) {
+      return db::Result{.rows = {{std::int32_t{1}}}};
+    }
+    return db::Result{};
+  });
+  const http::Response response = run_to_end(
+      first_step("1",
+                 R"({"limited_items":[{"limited_item_id":2,"status":"none"},)"
+                 R"({"limited_item_id":1,"status":"reserved"}]})"),
+      connection);
+  EXPECT_EQ(response.status, 404);
+  EXPECT_EQ(error_code(response), "user_not_found");
+  ASSERT_EQ(connection.statements.size(), 3U);
+  for (const std::string& sql : connection.statements) {
+    EXPECT_TRUE(sql.ends_with("FOR UPDATE")) << sql;
+  }
+  EXPECT_NE(connection.statements.at(0).find("limited_item_stocks"),
+            std::string::npos);
+  EXPECT_NE(connection.statements.at(1).find("limited_item_stocks"),
+            std::string::npos);
+  EXPECT_NE(connection.statements.at(2).find("FROM users"), std::string::npos);
 }
 
 }  // namespace
