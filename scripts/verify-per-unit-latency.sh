@@ -8,13 +8,15 @@
 #   2. 履歴は 250 ページ目から、プレゼントは 100 件で、頭打ちになること
 #   3. per_unit_ms を 2 倍にすると、傾きも 2 倍の範囲に入ること
 #   4. 素材が足りない 422 でも、傾きが成功と同じ範囲に入ること
-#   5. 注入を 0 にして測った中央値との差が、件数ごとに、設定した式の値の ±5ms に入ること
+#   5. 件数ごとに、設定した式の値と同じ長さの固定の遅延を対照にして、中央値の差が ±5ms に入ること。
+#      どの応答も式の値より早くないことと、対照が注入 0 より長い分が、式の値 + 15ms 以下なことも見る
 # どの応答でも、ステータスと、本文の件数などが期待どおりかを確かめ、違えば、時間が合っていても
 # 不合格にする。合わない値があっても最後まで確かめ、1 つでもあれば 1 で終わる。
 # ほかの重い処理が動いていると、値がずれる。測る前に見つけたら、測らずに 1 で終わる。測り始めた
 # あとに見つけたら、最後まで測るが、合格にせず、1 で終わる。
 # どう終わっても、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
 # 記録 (summary.md と生の値) は tmp/logs/verify-per-unit-latency/<日時>/ に残す。
+# 起動と投入を含めて 28 分ほどかかる。
 # Mac で動かす。SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
 # verify.just の verify-per-unit-latency から呼ぶ。
 # 使い方: scripts/verify-per-unit-latency.sh
@@ -39,9 +41,20 @@ readonly initial_coins=1000000
 readonly max_received=100
 # 頭打ちにならなければ、比べる 2 点の差は 100ms 以上になる
 readonly plateau_limit_ms=20
-# 注入の分と式の値の差を許す幅。仮の値で、測った値を見て決める。不合格を合格にするために広げない
-# 決めるときは、合成の回数 (既定の設定は 100 回、注入 0 は 20 回) も見直す
-readonly injected_tolerance_ms=5
+# コンテナの中では、タイマーを動かすだけでも、最大で約 10ms 遅れる。Mac の上のタイマーも同じくらい
+# 遅れ、OS がタイマーをまとめる動き (timer coalescing) を避ける指定にすると、0.1ms 未満になる
+# コンテナの中の遅れも同じ動きの影響とみられるが、確かめていない。12.5ms を超えて遅れる応答が、
+# まれに出る理由は分かっていない
+#
+# 既定の設定と対照を、件数ごとに測る回数。偶数にして、先に送る側を半分ずつにする
+# 20 回では、設定どおりでも、遅れのばらつきで、中央値の差が次の幅を超える件数が出ることがある
+readonly pair_rounds=100
+# 既定の設定と対照の、中央値の差を許す幅。遅れは両方に同じように乗り、差には、ばらつきだけが残る
+# 100 回の中央値の差なら、ばらつきは 3ms ほどに収まる見込み。不合格を合格にするために広げない
+readonly pair_tolerance_ms=5
+# 対照の中央値が、注入 0 の中央値 + 設定した値より長くてよい分。両方に共通の余分な遅れを見つける
+# タイマーだけの遅れの最大 (約 10ms) に、余裕の 5ms を足した
+readonly shared_delay_limit_ms=15
 readonly newline=$'\n'
 
 # 比べた値を記録する。$1: 項目、$2: 期待した値、$3: 実際の値、$4: 合えば true
@@ -93,13 +106,18 @@ use_defaults() {
   check_equal "$1: 遅延の設定" 既定 "$latencies"
 }
 
-# 既定の設定に戻してから、種類 $2 の per_unit_ms を $4 に変える。$1: 測定の名前、$3: 比例しない分
-# min_ms と max_ms は省けないので、注入を 0 にするとき以外は、既定と同じ値を書く
-use_unit_delay() {
+# 種類 $1 の遅延を、比例しない分 $2 と、1 件あたり $3 に変える。min_ms と max_ms は省けない
+put_delay() {
   local changed_endpoint
-  changed_endpoint="$(endpoint_of "$2")"
+  changed_endpoint="$(endpoint_of "$1")"
+  admin PUT /admin/latency "{\"endpoint\":\"$changed_endpoint\",\"min_ms\":$2,\"max_ms\":$2,\"per_unit_ms\":$3}" 200
+}
+
+# 既定の設定に戻してから、種類 $2 の per_unit_ms を $4 に変える。$1: 測定の名前、$3: 比例しない分
+# 注入を 0 にするとき以外は、比例しない分に、既定と同じ値を書く
+use_unit_delay() {
   restore_settings
-  admin PUT /admin/latency "{\"endpoint\":\"$changed_endpoint\",\"min_ms\":$3,\"max_ms\":$3,\"per_unit_ms\":$4}" 200
+  put_delay "$2" "$3" "$4"
   echo "$1: $(cat "$dir/admin-response.txt")" >> "$dir/settings.txt"
 }
 
@@ -215,29 +233,33 @@ expect_response() {
   esac
 }
 
-# $1 の名前で、種類 $2 を、残りの引数の件数ごとに $3 回測る
-# 件数ごとにまとめず、1 回ずつ順に回す。途中で遅くなっても、1 つの件数だけに偏らせない
-# 件数ごとの値を $1-<件数>.txt に、中央値を $1.medians.txt に残す
-measure_points() {
-  local name="$1" kind="$2" rounds="$3" round point summary
-  shift 3
-  echo "$name: 件数 $* を $rounds 回ずつ測る"
+# $1 の名前で残す測定の、値のファイルを空にする。残りの引数: 件数
+start_points() {
+  local name="$1" point
+  shift
   : > "$dir/$name.unexpected.txt"
   for point in "$@"; do
     : > "$dir/$name-$point.txt"
   done
-  for ((round = 1; round <= rounds; round++)); do
-    for point in "$@"; do
-      reset_user "$kind" "$point"
-      send_kind "$kind" "$point"
-      echo "$round $elapsed" >> "$dir/$name-$point.txt"
-      summarize_response "$kind"
-      expect_response "$kind" "$point"
-      if [ "$actual" != "$expected" ]; then
-        echo "$round 回目の件数 $point: 期待 ${expected}、実際 ${actual}、本文 $body" >> "$dir/$name.unexpected.txt"
-      fi
-    done
-  done
+}
+
+# $1 の名前で、種類 $2 を、件数 $4 で 1 回測る。$3: 何回目か
+# 値を $1-<件数>.txt に、期待と違う応答を $1.unexpected.txt に足す
+measure_once() {
+  reset_user "$2" "$4"
+  send_kind "$2" "$4"
+  echo "$3 $elapsed" >> "$dir/$1-$4.txt"
+  summarize_response "$2"
+  expect_response "$2" "$4"
+  if [ "$actual" != "$expected" ]; then
+    echo "$3 回目の件数 $4: 期待 ${expected}、実際 ${actual}、本文 $body" >> "$dir/$1.unexpected.txt"
+  fi
+}
+
+# $1 の名前で測った値を、残りの引数の件数ごとにまとめ、中央値を $1.medians.txt に残す
+finish_points() {
+  local name="$1" point summary
+  shift
   for point in "$@"; do
     summary="$(stats "$dir/$name-$point.txt")"
     awk -v point="$point" '{ print point, $3 }' <<< "$summary" >> "$dir/$name.medians.txt"
@@ -245,7 +267,68 @@ measure_points() {
       '{ printf "| %s | %s | %s | %s | %s | %s | %s |\n", name, point, $1, $2, $3, $4, $5 }' <<< "$summary" >> "$dir/points.txt"
   done
   check_equal "$name: 期待と違う応答の数" 0 "$(awk 'END { print NR }' "$dir/$name.unexpected.txt")"
+}
+
+# $1 の名前で、種類 $2 を、残りの引数の件数ごとに $3 回測る
+# 件数ごとにまとめず、1 回ずつ順に回す。途中で遅くなっても、1 つの件数だけに偏らせない
+measure_points() {
+  local name="$1" kind="$2" rounds="$3" round point
+  shift 3
+  echo "$name: 件数 $* を $rounds 回ずつ測る"
+  start_points "$name" "$@"
+  for ((round = 1; round <= rounds; round++)); do
+    for point in "$@"; do
+      measure_once "$name" "$kind" "$round" "$point"
+    done
+  done
+  finish_points "$name" "$@"
   watch_load "$name のあと"
+}
+
+# 設定した式の値を出す。比例しない分 $1 + 1 件あたりの遅延 $2 × 件数 $4。件数が $3 を超えると、$3 の値で止まる
+formula_ms() {
+  echo "$(($1 + $2 * ($4 > $3 ? $3 : $4)))"
+}
+
+# 種類 $1 を件数 $3 で、既定の設定と、対照 (件数に比例しない $4 ミリ秒の遅延) で 1 回ずつ測る
+# $2: 何回目か。回ごとに順番を入れ替え、先に送る側を偏らせない。対照の値は、$1-control の名前で残す
+# 既定の設定は、毎回 /admin/reset で戻す。値を書くと、既定の値を確かめたことにならない
+measure_pair() {
+  local side sides=("$1" "$1-control")
+  if (($2 % 2 == 0)); then
+    sides=("$1-control" "$1")
+  fi
+  for side in "${sides[@]}"; do
+    if [ "$side" = "$1" ]; then
+      admin POST /admin/reset '{"targets":["latency"]}' 204
+    else
+      put_delay "$1" "$4" 0
+    fi
+    measure_once "$side" "$1" "$2" "$3"
+  done
+}
+
+# 種類 $1 を、残りの引数の件数ごとに、既定の設定と対照で、1 件ずつ交互に測る
+# $2、$3、$4: formula_ms の $1、$2、$3
+measure_pairs() {
+  local kind="$1" fixed="$2" unit="$3" max="$4" round point value
+  shift 4
+  use_defaults "$kind"
+  echo "$kind: 件数 $* を、既定の設定と対照で、$pair_rounds 回ずつ交互に測る"
+  start_points "$kind" "$@"
+  start_points "$kind-control" "$@"
+  for ((round = 1; round <= pair_rounds; round++)); do
+    for point in "$@"; do
+      value="$(formula_ms "$fixed" "$unit" "$max" "$point")"
+      measure_pair "$kind" "$round" "$point" "$value"
+    done
+  done
+  finish_points "$kind" "$@"
+  finish_points "$kind-control" "$@"
+  watch_load "$kind と対照のあと"
+  # 対照の設定を残さない。/admin/reset で既定に戻ることも、ここで確かめる
+  put_delay "$kind" 1 0
+  use_defaults "$kind と対照のあと"
 }
 
 # 件数と中央値のファイル $1 の、件数が $2 以下の点を、最小二乗法で直線に近似し、傾きと切片を出す
@@ -306,21 +389,41 @@ judge_plateau() {
   check_range "$1: 件数 $2 と $3 の中央値の差" 0 "$plateau_limit_ms" "${difference#-}" ms
 }
 
-# $1 の注入の分 ($1 の中央値 − 注入 0 で測った $1-zero の中央値) を、続きの引数の件数ごとに、式の値と比べる
-# 注入の設定に連動する余分な遅延が、すべての件数に同じだけ乗ると、傾きでは分からないので、値を見る
-# 設定に関係なく乗る遅延は、両方の中央値に乗って消えるので、ここでも分からない
-# 式の値は、比例しない分 $2 + 1 件あたりの遅延 $3 × 件数。件数が $4 を超えると、$4 の値で止まる
-judge_injected() {
-  local name="$1" fixed="$2" unit="$3" max="$4" point injected expected
+# 測定 $1 の件数 $2 の値が、1 件ずつ、すべて $3 ミリ秒以上かを確かめる
+# タイマーは期限より前に起きないので、早い応答があれば、待つ時間が足りていない
+judge_not_early() {
+  local file="$dir/$1-$2.txt" early=""
+  if [ -e "$file" ]; then
+    early="$(awk -v low="$3" -v rounds="$pair_rounds" '
+      $2 !~ /^[0-9]+([.][0-9]+)?$/ { next }
+      { n++; if ($2 + 0 < low + 0) early++ }
+      END { if (n == rounds) print early + 0; else printf "値が %d 件ある (測ったのは %d 回)\n", n, rounds }' "$file")"
+  fi
+  check_equal "$1: 件数 $2 の、${3}ms より早い応答の数" 0 "$early"
+}
+
+# 種類 $1 の件数 $2 の遅延の長さを、$3 ミリ秒の対照と比べる
+judge_pair() {
+  local control="$dir/$1-control.medians.txt" difference
+  difference="$(median_difference "$dir/$1.medians.txt" "$2" "$control" "$2")"
+  check_range "$1: 件数 $2 の中央値と、対照 (${3}ms) の中央値の差" "-$pair_tolerance_ms" "$pair_tolerance_ms" "$difference" ms
+  judge_not_early "$1" "$2" "$3"
+  judge_not_early "$1-control" "$2" "$3"
+  difference="$(median_difference "$control" "$2" "$dir/$1-zero.medians.txt" "$2")"
+  check_range "$1-control: 件数 $2 の中央値と、注入 0 の中央値の差 (設定は ${3}ms)" 0 "$(($3 + shared_delay_limit_ms))" "$difference" ms
+}
+
+# 種類 $1 の遅延の長さを、残りの引数の件数ごとに確かめる。$2、$3、$4: formula_ms の $1、$2、$3
+# すべての件数に同じだけ余分な遅延が乗ると、傾きでは分からないので、値を見る
+judge_pairs() {
+  local name="$1" fixed="$2" unit="$3" max="$4" point value
   shift 4
   if [ "$#" -eq 0 ]; then
-    record "$name: 注入の分を比べる件数" "1 つ以上" "" false
+    record "$name: 対照と比べる件数" "1 つ以上" "" false
   fi
   for point in "$@"; do
-    expected=$((fixed + unit * (point > max ? max : point)))
-    injected="$(median_difference "$dir/$name.medians.txt" "$point" "$dir/$name-zero.medians.txt" "$point")"
-    check_range "$name: 件数 $point の注入の分 (式の値 ${expected}ms)" \
-      "$((expected - injected_tolerance_ms))" "$((expected + injected_tolerance_ms))" "$injected" ms
+    value="$(formula_ms "$fixed" "$unit" "$max" "$point")"
+    judge_pair "$name" "$point" "$value"
   done
 }
 
@@ -351,8 +454,7 @@ wait_until_quiet() {
 
 verify_history() {
   local points=(1 50 100 150 200 250 300 400) double_points=(1 50 100)
-  use_defaults history
-  measure_points history history 20 "${points[@]}"
+  measure_pairs history 5 2 250 "${points[@]}"
   judge_slope history 2 250 "${points[@]}"
   # 1 件あたりの遅延が長すぎると、手前で頭打ちになり、250 までの傾きが範囲に収まることがある
   judge_slope history 2 150 "${points[@]}"
@@ -360,7 +462,7 @@ verify_history() {
   judge_plateau history 250 400
   use_unit_delay history-zero history 0 0
   measure_points history-zero history 20 "${points[@]}"
-  judge_injected history 5 2 250 "${points[@]}"
+  judge_pairs history 5 2 250 "${points[@]}"
   # 比例する分の上限は変わらず、125 ページで頭打ちになるので、その手前までを測る
   use_unit_delay history-double history 5 4
   measure_points history-double history 20 "${double_points[@]}"
@@ -369,29 +471,27 @@ verify_history() {
 
 verify_present() {
   local points=(1 25 50 75 100 150) double_points=(1 50 100)
-  use_defaults present
-  measure_points present present 20 "${points[@]}"
+  measure_pairs present 0 5 100 "${points[@]}"
   judge_slope present 5 100 "${points[@]}"
   judge_plateau present 100 150
   use_unit_delay present-zero present 0 0
   measure_points present-zero present 20 "${points[@]}"
-  judge_injected present 0 5 100 "${points[@]}"
+  judge_pairs present 0 5 100 "${points[@]}"
   use_unit_delay present-double present 0 10
   measure_points present-double present 20 "${double_points[@]}"
   judge_slope present-double 10 100 "${double_points[@]}"
 }
 
-# 合成は、成功と失敗で DB の処理の量が違うので、回数を増やす。注入 0 は、許す幅が広いので 20 回にする
+# 合成は、成功と失敗で DB の処理の量が違うので、2 倍の測定も回数を増やす
 verify_synthesis() {
   local points=(1 5 10 15 20) double_points=(1 10 20) shortage_points=(1 10 20)
-  use_defaults synthesis
-  measure_points synthesis synthesis 100 "${points[@]}"
+  measure_pairs synthesis 0 30 20 "${points[@]}"
   judge_slope synthesis 30 20 "${points[@]}"
   measure_points synthesis-shortage shortage 20 "${shortage_points[@]}"
   judge_slope synthesis-shortage 30 20 "${shortage_points[@]}"
   use_unit_delay synthesis-zero synthesis 0 0
   measure_points synthesis-zero synthesis 20 "${points[@]}"
-  judge_injected synthesis 0 30 20 "${points[@]}"
+  judge_pairs synthesis 0 30 20 "${points[@]}"
   use_unit_delay synthesis-double synthesis 0 60
   measure_points synthesis-double synthesis 100 "${double_points[@]}"
   judge_slope synthesis-double 60 20 "${double_points[@]}"
@@ -456,9 +556,10 @@ write_report() {
   write_conditions
   echo "| DB | 使い捨ての PostgreSQL に、\`scripts/db-load.sh all\` で入れたデータ |"
   echo "| かかった時間 | $SECONDS 秒 |"
-  printf '\n名前に double か zero が付く測定では、遅延の設定を次のとおりに変えた。ほかの測定では、既定のまま変えていない。\n\n'
+  printf '\n名前に double か zero が付く測定では、遅延の設定を次のとおりに変えた。\n\n'
   # shellcheck disable=SC2016 # ` は Markdown のコードブロック
   printf '```text\n%s\n```\n' "$(cat "$dir/settings.txt")"
+  printf '\n名前に control が付く測定は対照で、件数ごとに、式の値と同じ長さの、件数に比例しない遅延を設定した。ほかの測定では、既定のまま変えていない。\n'
   printf '\nここで作ったサーバーと DB のほかに動いていたもの。\n\n'
   echo "| いつ | load average | ほかのコンテナの CPU の合計 | CPU が最大のプロセス | 重い処理 |"
   echo "| --- | --- | --- | --- | --- |"
@@ -472,7 +573,7 @@ write_report() {
   printf '\n| 測定 | 近似に使った件数 | 設定した 1 件あたりの遅延 | 傾き | 切片 |\n| --- | --- | --- | --- | --- |\n'
   cat "$dir/slopes.txt"
   printf '\n## 比べた値\n\n'
-  echo "注入の分は、名前に zero が付く測定 (注入 0) との中央値の差。許す幅の ±${injected_tolerance_ms}ms は仮の値。"
+  echo "対照との差を許す幅は ±${pair_tolerance_ms}ms。対照と注入 0 (名前に zero が付く測定) の差の上限は、設定した値 + ${shared_delay_limit_ms}ms で、タイマーだけの遅れの最大 (約 10ms) と余裕 (5ms) から決めた。"
   echo
   echo "| 確認 | 期待 | 実際 | 判定 |"
   echo "| --- | --- | --- | --- |"
@@ -481,8 +582,10 @@ write_report() {
   echo "- 並行に送ったときの遅延"
   echo "- コインが足りない 422 の遅延"
   echo "- 2 倍にしたときの、頭打ちになる件数"
-  echo "- 素材が足りない 422 と、2 倍にしたときの、件数ごとの注入の分 (傾きだけを確かめた)"
+  echo "- 素材が足りない 422 と、2 倍にしたときの、件数ごとの遅延の長さ (傾きだけを確かめた)"
   echo "- 注入を 0 にしても乗る、余分な遅延"
+  echo "- 既定の設定と対照の両方に乗る余分な遅れのうち、タイマーの遅れと足して ${shared_delay_limit_ms}ms までのもの"
+  echo "- 既定の設定だけに乗る、${pair_tolerance_ms}ms 未満の遅れ (少し超えるものも、ばらつきで見落とす件数がある)"
 }
 
 # 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が

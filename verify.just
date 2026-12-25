@@ -30,7 +30,7 @@ verify-db-load:
 verify-user-data:
     scripts/heavy.sh scripts/verify-user-data.sh
 
-# 使い捨ての PostgreSQL とサーバーを起動し、件数に比例する遅延が設定した式のとおりに伸びるかを確かめる (手元の Go も使う。測るだけで約 10 分かかり、測る間はほかの重い処理を動かさない)
+# 使い捨ての PostgreSQL とサーバーを起動し、件数に比例する遅延が設定した式のとおりに伸びるかを確かめる (手元の Go も使う。全体で 28 分ほどかかり、測る間はほかの重い処理を動かさない)
 verify-per-unit-latency:
     scripts/heavy.sh scripts/verify-per-unit-latency.sh
 

@@ -16,7 +16,7 @@ All of them run on macOS. The durations are rough. "Local DB and server" means t
 | `just verify-fault-rate`       | Rates and counts of the injected errors and timeouts | About 2 minutes  | Both unchanged (starts disposable ones)                                                                                            | [Admin API](../api/admin.md#settings-and-responses)                 |
 | `just verify-db-load`          | Repeated loading and failed loading                  | About 2 minutes  | Both unchanged (starts disposable ones)                                                                                            | [Loading the data](#loading-the-data)                               |
 | `just verify-user-data`        | Number and distribution of users in the data         | About 1 minute   | Both unchanged (starts disposable ones)                                                                                            | [Loading the data](#loading-the-data)                               |
-| `just verify-per-unit-latency` | How the latency grows with the number of items       | About 11 minutes | Both unchanged (starts disposable ones)                                                                                            | [Load API](../api/load.md#endpoints)                                |
+| `just verify-per-unit-latency` | How the latency grows with the number of items       | About 28 minutes | Both unchanged (starts disposable ones)                                                                                            | [Load API](../api/load.md#endpoints)                                |
 
 ## Startup and connections
 
@@ -67,6 +67,12 @@ just verify-latency
 It first builds the server from the current source and starts it. If the source or other inputs have changed, the running server is recreated, so open connections are dropped and settings changed through `/admin/`, such as faults, return to their initial state. When it ends, even if you stop it partway, the clock, random number, and latency settings return to their initial state. The data does not change.
 
 The check takes 5 to 8 minutes. During the check, do not run other heavy work or send requests to the server from elsewhere. The results are kept in `tmp/logs/verify-latency/`.
+
+In containers on the Mac used for development (Apple M5, OrbStack), delays of 50 milliseconds or more can be 0 to about 10 milliseconds longer than configured. Take this into account when you read the results of a load testing tool.
+
+- Confirmed: just running a timer in a container, without the server, is up to about 10 milliseconds late (1, 5, 50, 100, 250, and 500 milliseconds, 40 times each, in 5 runs). The 1 and 5 millisecond waits were up to about 4 milliseconds late. Timers directly on the Mac are late by about the same amount, and by less than 0.1 milliseconds when set to avoid timer coalescing, where the OS groups timers together
+- Assumed: the lateness in containers comes from the same behavior
+- Unknown: why a response is occasionally more than 12.5 milliseconds late
 
 ## Checking how connections behave
 
