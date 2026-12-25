@@ -6,7 +6,8 @@ ghost_add_library(
   src/purchase.cpp
   src/reservation.cpp
   src/status.cpp
-  src/stock.cpp)
+  src/stock.cpp
+  src/user_item.cpp)
 target_link_libraries(
   ghost_limited_item
   PUBLIC ghost::db
@@ -28,4 +29,5 @@ ghost_add_integration_test(
   src/purchase.integration.test.cpp
   src/reservation.integration.test.cpp
   src/status.integration.test.cpp
-  src/stock.integration.test.cpp)
+  src/stock.integration.test.cpp
+  src/user_item.integration.test.cpp)

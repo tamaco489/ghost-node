@@ -20,12 +20,14 @@
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "ghost/limited_item/user_item.hpp"
 #include "ghost/login_bonus/state.hpp"
 #include "ghost/present/presents.hpp"
 #include "ghost/quest/progress.hpp"
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "ghost/wallet/balance.hpp"
+#include "limited_item_change.hpp"
 #include "login_bonus_change.hpp"
 #include "present_change.hpp"
 #include "quest_change.hpp"
@@ -52,6 +54,8 @@ struct UserChange {
   std::optional<std::vector<present::NewPresent>> presents;
   std::optional<LoginBonusChange> bonus;
   std::optional<QuestChange> quest_in_progress;
+  // ここにない限定アイテムは変えない
+  std::vector<limited_item::UserItem> limited_items;
   // 本文に書かれた、マスターにないもの (例: item 9999)
   std::optional<std::string> unknown_reference;
 };
@@ -67,6 +71,8 @@ struct UserState {
   std::vector<present::Present> presents;
   login_bonus::State bonus;
   std::optional<quest::Progress> quest_in_progress;
+  // 予約済みか購入済みのものだけ
+  std::vector<limited_item::UserItem> limited_items;
 };
 
 using UserResult = std::variant<UserState, http::Error>;
@@ -162,6 +168,7 @@ std::variant<UserChange, http::Error> parse_change(
   const auto present_inputs = read_presents(body);
   const auto bonus_input = read_login_bonus(body);
   const auto quest_input = read_quest(body);
+  const auto limited_item_inputs = read_limited_items(body);
   if (auto error = body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
@@ -179,6 +186,10 @@ std::variant<UserChange, http::Error> parse_change(
   }
   auto quest_in_progress = to_quest_change(quest_input);
   if (auto* error = std::get_if<http::Error>(&quest_in_progress)) {
+    return std::move(*error);
+  }
+  auto limited_items = to_user_items(limited_item_inputs);
+  if (auto* error = std::get_if<http::Error>(&limited_items)) {
     return std::move(*error);
   }
   auto access =
@@ -205,6 +216,7 @@ std::variant<UserChange, http::Error> parse_change(
                     .presents = std::nullopt,
                     .bonus = std::get<0>(bonus),
                     .quest_in_progress = std::get<0>(quest_in_progress),
+                    .limited_items = std::get<0>(std::move(limited_items)),
                     .unknown_reference = std::nullopt};
   if (const auto& updated_at = std::get<0>(stamina_time)) {
     change.stamina = {.current = static_cast<std::int32_t>(stamina_current),
@@ -222,6 +234,10 @@ std::variant<UserChange, http::Error> parse_change(
 
 UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
                         const UserChange& change, const sim::Clock& clock) {
+  // ロックの順番は、在庫の行、ユーザーの行。限定アイテムの購入とそろえる
+  // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
+  const auto unknown_limited_item =
+      limited_item::lock_stocks(transaction, change.limited_items);
   if (!auth::lock_user(transaction, user_id)) {
     return http::Error{
         .status = 404,
@@ -238,11 +254,18 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
     }
     bonus = std::get<login_bonus::State>(changed);
   }
-  if (change.unknown_reference) {
-    return http::Error{
-        .status = 422,
-        .code = "unknown_reference",
-        .message = *change.unknown_reference + " does not exist"};
+  auto unknown_reference = change.unknown_reference;
+  if (!unknown_reference && unknown_limited_item) {
+    unknown_reference = "limited item " + std::to_string(*unknown_limited_item);
+  }
+  if (unknown_reference) {
+    return http::Error{.status = 422,
+                       .code = "unknown_reference",
+                       .message = *unknown_reference + " does not exist"};
+  }
+  if (auto error = limited_item::change_user_items(
+          transaction, user_id, change.limited_items, clock.now())) {
+    return *std::move(error);
   }
   if (change.access_token_expires_at || change.refresh_token_expires_at) {
     transaction.execute(
@@ -286,7 +309,8 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
       .inventory = inventory::read_slots(transaction, user_id),
       .presents = present::read_unreceived(transaction, user_id),
       .bonus = login_bonus::read_state(transaction, user_id),
-      .quest_in_progress = quest::read_progress(transaction, user_id)};
+      .quest_in_progress = quest::read_progress(transaction, user_id),
+      .limited_items = limited_item::read_user_items(transaction, user_id)};
 }
 
 std::string to_text(db::Timestamp time) {
@@ -310,6 +334,10 @@ http::Response to_response(const UserState& state) {
   if (state.quest_in_progress) {
     quest_in_progress = quest::to_json(*state.quest_in_progress);
   }
+  nlohmann::json limited_items = nlohmann::json::array();
+  for (const limited_item::UserItem& item : state.limited_items) {
+    limited_items.push_back(limited_item::to_json(item));
+  }
   return http::json_response(
       200,
       {{"user_id", state.user_id},
@@ -323,7 +351,8 @@ http::Response to_response(const UserState& state) {
        {"presents", std::move(presents)},
        {"last_login_bonus_date", std::move(last_date)},
        {"login_bonus_consecutive_days", state.bonus.consecutive_days},
-       {"quest_in_progress", std::move(quest_in_progress)}});
+       {"quest_in_progress", std::move(quest_in_progress)},
+       {"limited_items", std::move(limited_items)}});
 }
 
 }  // namespace
