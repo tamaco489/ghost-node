@@ -7,6 +7,7 @@ find_package(PostgreSQL REQUIRED)
 ghost_add_scenario_test(
   SOURCES
   main.cpp
+  support/concurrent_requests.cpp
   support/database.cpp
   support/error_response.cpp
   support/http_client.cpp

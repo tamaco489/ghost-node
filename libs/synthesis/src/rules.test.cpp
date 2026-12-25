@@ -116,6 +116,19 @@ TEST(SynthesisRules, FollowsSuccessRate) {
   EXPECT_EQ(draw(10000, random, 1000), std::vector<bool>(1000, true));
 }
 
+TEST(SynthesisRules, SucceedsWhenRollIsBelowRate) {
+  sim::Random reference(7);
+  sim::Random random(7);
+  for (int i = 0; i < 100; ++i) {
+    SCOPED_TRACE(i);
+    const auto roll =
+        static_cast<int>(reference.uniform(sim::kDrawStream, 0, 9999));
+    // 成功率が引いた値と同じなら失敗、1 大きければ成功
+    const int above = i % 2;
+    EXPECT_EQ(draw(roll + above, random, 1), std::vector<bool>{above == 1});
+  }
+}
+
 TEST(SynthesisRules, DrawsSameResultsForSameSeed) {
   sim::Random first(7);
   sim::Random second(7);

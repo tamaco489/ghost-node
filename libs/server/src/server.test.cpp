@@ -1148,8 +1148,8 @@ TEST(ServerMetrics, CountsEachRequestOnceWithRouteAndStatus) {
                     {labels("other", "/items/{id}", 405), 1},
                     {labels("GET", "unmatched", 404), 1},
                     {labels("other", "unmatched", 501), 1},
-                    {labels("GET", "unmatched", 400), 1},
-                    {labels("other", "unmatched", 400), 1}}));
+                    // 解析できないリクエストと、パスの % が壊れた GET
+                    {labels("other", "unmatched", 400), 2}}));
 }
 
 TEST(ServerMetrics, CountsDisconnectWhileProcessingAs499) {
