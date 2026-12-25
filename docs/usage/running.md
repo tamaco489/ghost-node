@@ -20,7 +20,7 @@ All of them run on macOS. The durations are rough. "Local DB and server" means t
 
 ### Sending from the Mac
 
-Requests sent at the same time from the Mac to a container can be delayed by about 200 ms. In 140 runs that each sent 100 requests at the same time over open connections, 19 runs had such a delay, up to about 200 ms. The delay did not appear in the server's processing time, nor in 140 runs with the client in a container on the server's network. To measure response times under simultaneous requests, run the client in a container on the same network.
+When requests are sent at the same time from the Mac to a container, a delay of about 200 ms can be added to the response time. In 140 runs that each sent 100 requests at the same time over open connections, 19 runs had such a delay, up to about 200 ms. With a new connection for each request, 1 of 140 runs had a delay, up to about 1 second. The delay did not appear in the server's processing time, nor in 140 runs of either kind with the client in a container on the server's network. To measure response times under simultaneous requests, run the client in a container on the same network.
 
 ## Startup and connections
 
