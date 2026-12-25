@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -21,6 +22,7 @@ namespace ghost::scenario {
 namespace {
 
 using namespace std::chrono_literals;
+using SteadyClock = std::chrono::steady_clock;
 
 constexpr std::int64_t kUser = kFriendRequestUsers.first;
 constexpr std::int64_t kTarget = kUser + 1;
@@ -111,6 +113,15 @@ std::int64_t requests_received_by(Database& database, std::int64_t user_id) {
 
 class FriendRequestScenario : public ScenarioTest {
  protected:
+  int put_latency(int milliseconds) {
+    return put(admin_, "/admin/latency",
+               nlohmann::json({{"endpoint", "POST /v1/friends/requests"},
+                               {"min_ms", milliseconds},
+                               {"max_ms", milliseconds}})
+                   .dump())
+        .status;
+  }
+
   HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
@@ -179,6 +190,35 @@ TEST_F(FriendRequestScenario, RejectsUserWithFullFriends) {
   EXPECT_TRUE(is_error(response, 422, "friend_limit_reached"));
   EXPECT_EQ(response.json()["error"]["message"],
             "user 1 has reached the friend limit");
+}
+
+TEST_F(FriendRequestScenario, WaitsForConflictAndLimitButNotForOthers) {
+  const auto elapsed = [this](const HttpRequest& sent,
+                              const std::string& outcome) {
+    const auto start = SteadyClock::now();
+    EXPECT_EQ(outcome_of(load_.send(sent)), outcome);
+    return SteadyClock::now() - start;
+  };
+  ASSERT_EQ(put_latency(300), 200);
+  EXPECT_GE(elapsed(request(kUser, kTarget), "201"), 300ms);
+  EXPECT_GE(elapsed(request(kUser, kTarget), "409 already_requested"), 300ms);
+  EXPECT_GE(elapsed(request(kUser, kFullUser), "422 friend_limit_reached"),
+            300ms);
+
+  // 待たないことを見る。混んだ環境で遅れても、待った場合と見分けられる幅にする
+  ASSERT_EQ(put_latency(3000), 200);
+  HttpRequest without_token = request(kUser, kTarget);
+  without_token.headers.clear();
+  EXPECT_LT(elapsed(without_token, "401 unauthorized"), 2000ms);
+  EXPECT_LT(elapsed(request(kUser, kUser), "400 invalid_parameter"), 2000ms);
+  EXPECT_LT(
+      elapsed(request(kUser, 9'223'372'036'854'775'807), "404 user_not_found"),
+      2000ms);
+  ASSERT_EQ(
+      put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
+          .status,
+      200);
+  EXPECT_LT(elapsed(request(kUser, kTarget), "500 internal_error"), 2000ms);
 }
 
 TEST_F(FriendRequestScenario, NeverExceedsLimitWithConcurrentUsers) {

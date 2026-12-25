@@ -88,17 +88,22 @@ http::Response to_response(int status, const Room& room) {
 
 // 注入したエンドポイントの遅延を、ループのタイマーで待ってから応答する。
 server::Step respond_after_delay(const server::ExchangePtr& exchange,
-                                 int status, Room room) {
-  return server::Wait{.delay = exchange->take_delay(),
-                      .next = [status, room = std::move(room)] {
-                        return to_response(status, room);
-                      }};
+                                 http::Response response) {
+  return server::Wait{
+      .delay = exchange->take_delay(),
+      .next = [response = std::move(response)] { return response; }};
 }
 
 // 作成の検査を通ったリクエスト。
 struct Creation {
   std::int64_t owner_user_id;
   std::int32_t capacity;
+};
+
+// ルームを足した結果。409 も遅延を待ってから返すので、待たずに返す 500 と
+// 分けて、値として渡す
+struct Outcome {
+  std::variant<Room, http::Error> result;
 };
 
 // 割り当てと DB の障害の遅延を待ったあと、ルームを足して確定する。
@@ -108,8 +113,8 @@ server::Step insert_room(const server::ExchangePtr& exchange,
                          const sim::CallDecision& fault) {
   return server::on_worker(
       server::WorkerGroup::kGeneral,
-      [&clock, creation, address,
-       fault](db::Connection& connection) -> std::variant<Room, http::Error> {
+      [&clock, creation, address, fault](
+          db::Connection& connection) -> std::variant<Outcome, http::Error> {
         const auto transaction = connection.begin();
         if (fault.result != sim::CallResult::kSuccess) {
           return http::internal_error();
@@ -119,13 +124,19 @@ server::Step insert_room(const server::ExchangePtr& exchange,
         if (std::holds_alternative<Room>(result)) {
           transaction->commit();
         }
-        return result;
+        return Outcome{std::move(result)};
       },
-      [exchange](std::variant<Room, http::Error> result) -> server::Step {
-        if (const auto* error = std::get_if<http::Error>(&result)) {
+      [exchange](
+          const std::variant<Outcome, http::Error>& outcome) -> server::Step {
+        if (const auto* error = std::get_if<http::Error>(&outcome)) {
           return http::error_response(*error);
         }
-        return respond_after_delay(exchange, 201, std::get<Room>(result));
+        const auto& result = std::get<Outcome>(outcome).result;
+        if (const auto* error = std::get_if<http::Error>(&result)) {
+          return respond_after_delay(exchange, http::error_response(*error));
+        }
+        return respond_after_delay(exchange,
+                                   to_response(201, std::get<Room>(result)));
       });
 }
 
@@ -145,7 +156,8 @@ server::Step allocate(const server::ExchangePtr& exchange,
       .next = [exchange, &clock, creation, allocation,
                address = std::move(address)]() -> server::Step {
         if (allocation.result != sim::CallResult::kSuccess) {
-          return http::error_response(room_server_unavailable());
+          return respond_after_delay(
+              exchange, http::error_response(room_server_unavailable()));
         }
         const sim::CallDecision fault = exchange->take_database_fault();
         return server::Wait{
@@ -308,8 +320,8 @@ server::Handler room_handler(const sim::Clock& clock) {
         },
         [](db::Transaction& transaction, const auth::Authenticated& /*caller*/,
            std::int64_t id) { return read_room(transaction, id); },
-        [exchange](Room room) {
-          return respond_after_delay(exchange, 200, std::move(room));
+        [exchange](const Room& room) {
+          return respond_after_delay(exchange, to_response(200, room));
         });
   };
 }

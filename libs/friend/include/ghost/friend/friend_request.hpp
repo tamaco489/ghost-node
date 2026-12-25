@@ -45,8 +45,8 @@ struct FriendRequest {
 void clear_friend_requests(db::Transaction& transaction);
 
 // トークンのユーザーから、本文の target_user_id のユーザーに、フレンド申請を
-// 送る処理を作る。注入した遅延は、201 のときだけ、行のロックを放したあとに
-// 待つ。
+// 送る処理を作る。注入した遅延は、行のロックを放したあとに待つ。201、409、422
+// で待ち、400、401、404 と、注入した DB の失敗の 500 では待たない。
 //
 // clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler friend_request_handler(const sim::Clock& clock);

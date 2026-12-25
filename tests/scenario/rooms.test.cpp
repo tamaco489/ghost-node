@@ -122,8 +122,28 @@ bool wait_until(const std::function<bool()>& done) {
   return true;
 }
 
+struct TimedOutcome {
+  std::string outcome;
+  SteadyClock::duration elapsed{};
+};
+
+TimedOutcome send_timed(HttpClient& client, const HttpRequest& request) {
+  const auto start = SteadyClock::now();
+  std::string outcome = outcome_of(client.send(request));
+  return {.outcome = std::move(outcome), .elapsed = SteadyClock::now() - start};
+}
+
 class RoomScenario : public ScenarioTest {
  protected:
+  int put_create_latency(int milliseconds) {
+    return put(admin_, "/admin/latency",
+               nlohmann::json({{"endpoint", "POST /v1/rooms"},
+                               {"min_ms", milliseconds},
+                               {"max_ms", milliseconds}})
+                   .dump())
+        .status;
+  }
+
   int put_join_latency(int min_ms, int max_ms) {
     return put(admin_, "/admin/latency",
                nlohmann::json({{"endpoint", kJoinEndpoint},
@@ -305,6 +325,67 @@ TEST_F(RoomScenario, WaitsForAllocationByDefault) {
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(create_request(kUser)).status, 201);
   EXPECT_GE(SteadyClock::now() - start, 100ms);
+}
+
+TEST_F(RoomScenario, AddsEndpointDelayWhenAllocationFails) {
+  ASSERT_EQ(put_create_latency(300), 200);
+  ASSERT_EQ(put_allocator({{"latency_ms", {{"min", 200}, {"max", 200}}},
+                           {"fail_next", 1}}),
+            200);
+  const TimedOutcome failed = send_timed(load_, create_request(kUser));
+  EXPECT_EQ(failed.outcome, "503 room_server_unavailable");
+  EXPECT_GE(failed.elapsed, 500ms);
+}
+
+// 同じユーザーの 2 件が、どちらも割り当てを待っている間は、まだルームにいない。
+// 先に確定した 1 件だけが 201 になり、残りは割り当てのあとの 409 になる
+TEST_F(RoomScenario, AddsEndpointDelayWhenUserJoinsDuringAllocation) {
+  ASSERT_EQ(put_create_latency(500), 200);
+  // 混んだ環境でも、2 件が割り当ての待ちで重なる長さにする
+  ASSERT_EQ(put_allocator({{"latency_ms", {{"min", 2000}, {"max", 2000}}}}),
+            200);
+  std::vector<TimedOutcome> results(2);
+  std::latch ready(static_cast<std::ptrdiff_t>(results.size()));
+  {
+    std::vector<std::jthread> threads;
+    threads.reserve(results.size());
+    for (TimedOutcome& result : results) {
+      threads.emplace_back([&result, &ready] {
+        ready.arrive_and_wait();
+        try {
+          HttpClient client = load_client();
+          result = send_timed(client, create_request(kUser));
+        } catch (const std::exception& error) {
+          result.outcome = error.what();
+        }
+      });
+    }
+  }
+  Counts counts;
+  for (const TimedOutcome& result : results) {
+    SCOPED_TRACE(result.outcome);
+    ++counts[result.outcome];
+    EXPECT_GE(result.elapsed, 2500ms);
+  }
+  EXPECT_EQ(counts, Counts({{"201", 1}, {"409 already_in_room", 1}}));
+  // 409 になった作成のルームは残らない
+  EXPECT_EQ(rooms_of(kUser), 1);
+}
+
+TEST_F(RoomScenario, DoesNotWaitBeforeAllocationOrForDatabaseFault) {
+  ASSERT_FALSE(create(kUser, 4).empty());
+  ASSERT_EQ(put_create_latency(3000), 200);
+  const TimedOutcome in_room = send_timed(load_, create_request(kUser));
+  EXPECT_EQ(in_room.outcome, "409 already_in_room");
+  EXPECT_LT(in_room.elapsed, 2000ms);
+
+  ASSERT_EQ(
+      put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
+          .status,
+      200);
+  const TimedOutcome failed = send_timed(load_, create_request(kSecondUser));
+  EXPECT_EQ(failed.outcome, "500 internal_error");
+  EXPECT_LT(failed.elapsed, 2000ms);
 }
 
 // 時間ではなく順番で確かめる。ワーカーの数より多くの作成が割り当てを待って

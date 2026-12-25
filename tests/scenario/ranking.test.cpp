@@ -318,6 +318,31 @@ TEST_F(RankingScenario, DoesNotWaitForInvalidRequests) {
   EXPECT_LT(SteadyClock::now() - start, 200ms);
 }
 
+TEST_F(RankingScenario, MissingEventDoesNotUseDatabaseFault) {
+  ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 3000}, {"max", 3000}}},
+                                {"fail_next", 2}}),
+            200);
+  const auto start = SteadyClock::now();
+  HttpClient client = load_client();
+  EXPECT_EQ(client.send(score_request(kUser, -1, kRaid)).status, 400);
+  EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kRaid)), 404,
+                       "event_not_found"));
+  EXPECT_TRUE(
+      is_error(client.send(me_request(kUser, kRaid)), 404, "event_not_found"));
+  EXPECT_LT(SteadyClock::now() - start, 3000ms);
+  EXPECT_EQ(put(admin_, "/admin/faults", R"({"target":"database"})")
+                .json()["fail_next"],
+            2);
+
+  // イベントがあれば、どちらも障害を引く
+  ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 0}, {"max", 0}}}}),
+            200);
+  EXPECT_TRUE(
+      is_error(client.send(score_request(kUser, 1)), 500, "internal_error"));
+  EXPECT_TRUE(is_error(client.send(me_request(kUser)), 500, "internal_error"));
+  EXPECT_EQ(client.send(me_request(kUser)).status, 200);
+}
+
 TEST_F(RankingScenario, KeepsHighestScoreOfSameUserSentConcurrently) {
   const std::int64_t user_id = kConcurrentUsers.first;
   ASSERT_EQ(put_latency(kScoreEndpoint, 1, 2), 200);

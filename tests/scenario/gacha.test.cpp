@@ -379,6 +379,52 @@ TEST_F(GachaScenario, DatabaseFaultChangesNothingAndReleasesKey) {
   EXPECT_EQ(gems(), 5700);
 }
 
+TEST_F(GachaScenario, WaitsOnlyForFaultDelayWhenDatabaseFails) {
+  ASSERT_EQ(put_latency(3000), 200);
+  ASSERT_EQ(put(admin_, "/admin/faults",
+                R"({"target":"database","fail_next":1,)"
+                R"("latency_ms":{"min":300,"max":300}})")
+                .status,
+            200);
+  auto start = SteadyClock::now();
+  EXPECT_TRUE(is_error(load_.send(draw_request(1)), 500, "internal_error"));
+  const auto failed = SteadyClock::now() - start;
+  EXPECT_GE(failed, 300ms);
+  EXPECT_LT(failed, 2000ms);
+
+  // 失敗でなければ、両方を待つ
+  ASSERT_EQ(put_latency(300), 200);
+  start = SteadyClock::now();
+  EXPECT_EQ(load_.send(draw_request(1)).status, 200);
+  EXPECT_GE(SteadyClock::now() - start, 600ms);
+}
+
+TEST_F(GachaScenario, DatabaseFaultDoesNotShiftDraws) {
+  using Items = std::vector<std::pair<std::int64_t, int>>;
+  // 遅延の幅を 0 にせず、遅延の乱数も引かせる
+  ASSERT_EQ(put(admin_, "/admin/latency",
+                R"({"endpoint":"POST /v1/gacha/{gacha_id}/draws",)"
+                R"("min_ms":1,"max_ms":5})")
+                .status,
+            200);
+  const auto draw_after_failures = [this](int failures) -> Items {
+    EXPECT_EQ(put(admin_, "/admin/random", R"({"seed":7})").status, 204);
+    EXPECT_EQ(
+        put(admin_, "/admin/faults",
+            nlohmann::json({{"target", "database"}, {"fail_next", failures}})
+                .dump())
+            .status,
+        200);
+    for (int i = 0; i < failures; ++i) {
+      EXPECT_EQ(load_.send(draw_request(10)).status, 500);
+    }
+    return items_of(load_.send(draw_request(10)));
+  };
+  const Items without_failure = draw_after_failures(0);
+  EXPECT_EQ(without_failure.size(), 10U);
+  EXPECT_EQ(draw_after_failures(2), without_failure);
+}
+
 TEST_F(GachaScenario, ReplayDoesNotUseDatabaseFault) {
   const HttpResponse first = load_.send(draw_request(1, "replay-fault"));
   ASSERT_EQ(first.status, 200) << first.body;
