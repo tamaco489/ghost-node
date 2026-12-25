@@ -68,7 +68,7 @@ constexpr const char* kCondition =
 TokenPage read_tokens(db::Connection& connection, const TokenQuery& query,
                       db::Timestamp now) {
   const auto transaction = connection.begin();
-  TokenPage page{.request = query.page};
+  TokenPage page{.request = query.page, .total_count = 0, .tokens = {}};
   const db::Result count = transaction->execute(
       std::string("SELECT count(*) FROM users WHERE ") + kCondition,
       {now, query.status});
