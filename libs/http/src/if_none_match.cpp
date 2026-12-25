@@ -28,6 +28,8 @@ bool is_entity_tag(std::string_view tag) {
 
 }  // namespace
 
+// 呼ぶ側が渡す順番は、名前と単体テストで確かめる
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 bool if_none_match_matches(std::string_view header_value,
                            std::string_view etag) {
   const std::string_view target = strip_weak_prefix(etag);

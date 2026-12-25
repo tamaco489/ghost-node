@@ -116,7 +116,7 @@ TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
     }
     return "";
   };
-  for (const std::string text :
+  for (const std::string& text :
        {failure([](db::Connection& c) { const Version v(c); }),
         failure([](db::Connection& c) { const Quests q(c); })}) {
     SCOPED_TRACE(text);
