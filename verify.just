@@ -13,3 +13,11 @@ _verify-latency: _server-up
 # 使い捨ての PostgreSQL とサーバーを起動し、件数に比例する遅延が設定した式のとおりに伸びるかを確かめる (手元の Go も使う。測るだけで約 10 分かかり、測る間はほかの重い処理を動かさない)
 verify-per-unit-latency:
     scripts/heavy.sh scripts/verify-per-unit-latency.sh
+
+# サーバーをビルドして起動し、接続の使い回し、切断、上限、期限の動きと /metrics の接続の数を確かめる (先に just db-load all でデータを入れておく。2 分半ほどかかり、その間はほかの重い処理を動かさず、負荷用のポートにつながない)
+verify-connections:
+    scripts/heavy.sh just _verify-connections
+
+# verify-connections の中身。起動と確認の間にほかの処理が入ると、別のサーバーを確かめるので、1 つのロックで包む
+_verify-connections: _server-up
+    scripts/verify-connections.sh
