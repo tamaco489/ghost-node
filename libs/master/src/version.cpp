@@ -8,8 +8,8 @@
 
 #include "ghost/db/error.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/master/no_data.hpp"
 #include "ghost/sim/clock.hpp"
-#include "no_data.hpp"
 
 namespace ghost::master {
 namespace {

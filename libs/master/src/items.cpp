@@ -11,7 +11,7 @@
 #include "ghost/http/id.hpp"
 #include "ghost/http/if_none_match.hpp"
 #include "ghost/http/json_response.hpp"
-#include "no_data.hpp"
+#include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
