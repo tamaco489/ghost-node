@@ -1,3 +1,5 @@
+#include "ghost/guild/guild.hpp"
+
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -19,7 +21,6 @@
 
 #include "ghost/db/connection.hpp"
 #include "ghost/db/error.hpp"
-#include "ghost/guild/guild.hpp"
 
 namespace ghost::guild {
 namespace {
@@ -293,16 +294,15 @@ TEST_F(GuildDatabaseTest, HandlesRequest) {
             "2026-01-01T00:00:00.001Z");
   EXPECT_EQ(post("2").status, 409);
   EXPECT_EQ(nlohmann::json::parse(get().body),
-            nlohmann::json(
-                {{"id", 1},
-                 {"name", "first"},
-                 {"capacity", 30},
-                 {"member_count", 1},
-                 {"members",
-                  {{{"user_id", 1},
-                    {"name", "user-1"},
-                    {"joined_at", "2026-01-01T00:00:00.001Z"}}}},
-                 {"shared_coins", 700}}));
+            nlohmann::json({{"id", 1},
+                            {"name", "first"},
+                            {"capacity", 30},
+                            {"member_count", 1},
+                            {"members",
+                             {{{"user_id", 1},
+                               {"name", "user-1"},
+                               {"joined_at", "2026-01-01T00:00:00.001Z"}}}},
+                            {"shared_coins", 700}}));
 }
 
 }  // namespace

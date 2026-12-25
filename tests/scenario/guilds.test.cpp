@@ -34,16 +34,18 @@ constexpr std::int64_t kOtherUser = kGuildUsers.first + 1;
 
 HttpRequest request(std::string method, std::int64_t user_id,
                     const std::string& path) {
-  return {.method = std::move(method),
-          .path = path,
-          .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
+  return {
+      .method = std::move(method),
+      .path = path,
+      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
 }
 
 HttpRequest join_request(std::int64_t user_id, const std::string& guild = "1") {
   return request("POST", user_id, "/v1/guilds/" + guild + "/join");
 }
 
-HttpRequest state_request(std::int64_t user_id, const std::string& guild = "1") {
+HttpRequest state_request(std::int64_t user_id,
+                          const std::string& guild = "1") {
   return request("GET", user_id, "/v1/guilds/" + guild);
 }
 
@@ -100,7 +102,8 @@ class GuildScenario : public ScenarioTest {
     if (HasFatalFailure()) {
       return;
     }
-    database_.execute("UPDATE guilds SET capacity = 30 WHERE id BETWEEN 1 AND 5");
+    database_.execute(
+        "UPDATE guilds SET capacity = 30 WHERE id BETWEEN 1 AND 5");
   }
 
   int put_latency(int min_ms, int max_ms) {
@@ -132,13 +135,12 @@ TEST_F(GuildScenario, ReadsStateOfEmptyGuild) {
   const HttpResponse state = client.send(state_request(kUser));
   ASSERT_EQ(state.status, 200) << state.body;
   EXPECT_EQ(state.header("content-type"), "application/json");
-  EXPECT_EQ(state.json(),
-            nlohmann::json({{"id", 1},
-                            {"name", "はじまりの騎士団"},
-                            {"capacity", 30},
-                            {"member_count", 0},
-                            {"members", nlohmann::json::array()},
-                            {"shared_coins", 150000}}));
+  EXPECT_EQ(state.json(), nlohmann::json({{"id", 1},
+                                          {"name", "はじまりの騎士団"},
+                                          {"capacity", 30},
+                                          {"member_count", 0},
+                                          {"members", nlohmann::json::array()},
+                                          {"shared_coins", 150000}}));
 }
 
 TEST_F(GuildScenario, JoinsAndListsMember) {
@@ -150,11 +152,11 @@ TEST_F(GuildScenario, JoinsAndListsMember) {
   const HttpResponse joined = client.send(join_request(kUser));
   ASSERT_EQ(joined.status, 200) << joined.body;
   EXPECT_EQ(joined.header("content-type"), "application/json");
-  EXPECT_EQ(joined.json(), nlohmann::json({{"guild_id", 1},
-                                           {"member_count", 1},
-                                           {"capacity", 30},
-                                           {"joined_at",
-                                            "2030-01-02T03:04:05.678Z"}}));
+  EXPECT_EQ(joined.json(),
+            nlohmann::json({{"guild_id", 1},
+                            {"member_count", 1},
+                            {"capacity", 30},
+                            {"joined_at", "2030-01-02T03:04:05.678Z"}}));
 
   const nlohmann::json state = client.send(state_request(kOtherUser)).json();
   EXPECT_EQ(state["member_count"], 1);
@@ -171,15 +173,18 @@ TEST_F(GuildScenario, RejectsInvalidRequest) {
   for (const bool join : {false, true}) {
     SCOPED_TRACE(join);
     const auto make = [join](std::int64_t user_id, const std::string& guild) {
-      return join ? join_request(user_id, guild) : state_request(user_id, guild);
+      return join ? join_request(user_id, guild)
+                  : state_request(user_id, guild);
     };
     HttpRequest without_token = make(kUser, "0");
     without_token.headers.clear();
     const HttpResponse unauthorized = client.send(without_token);
     EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
     EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
-    EXPECT_TRUE(is_error(client.send(make(kUser, "0")), 400, "invalid_parameter"));
-    EXPECT_TRUE(is_error(client.send(make(kUser, "x")), 400, "invalid_parameter"));
+    EXPECT_TRUE(
+        is_error(client.send(make(kUser, "0")), 400, "invalid_parameter"));
+    EXPECT_TRUE(
+        is_error(client.send(make(kUser, "x")), 400, "invalid_parameter"));
     const HttpResponse missing = client.send(make(kUser, "99999"));
     EXPECT_TRUE(is_error(missing, 404, "guild_not_found"));
     EXPECT_EQ(missing.json()["error"]["message"], "guild 99999 was not found");
@@ -300,9 +305,8 @@ TEST_F(GuildScenario, DoesNotBlockStateAndOtherEndpoints) {
     done = true;
   });
   const auto deadline = SteadyClock::now() + 20s;
-  while (database_.integer(
-             "SELECT count(*) FROM pg_stat_activity "
-             "WHERE wait_event_type = 'Lock'") < 1 &&
+  while (database_.integer("SELECT count(*) FROM pg_stat_activity "
+                           "WHERE wait_event_type = 'Lock'") < 1 &&
          SteadyClock::now() < deadline) {
     std::this_thread::sleep_for(1ms);
   }

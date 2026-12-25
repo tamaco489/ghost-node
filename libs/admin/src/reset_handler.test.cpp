@@ -113,8 +113,8 @@ TEST_F(ResetHandler, KeepsSettingsWhenOnlyLimitedItemsAreGiven) {
 }
 
 TEST_F(ResetHandler, RestoresOnlyGuildsInLockOrder) {
-  const http::Response response = run_to_end(
-      first_step(R"({"targets":["guilds","guilds"]})"), connection_);
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["guilds","guilds"]})"), connection_);
   EXPECT_EQ(response.status, 204);
   EXPECT_EQ(restored(), "");
   ASSERT_EQ(connection_.statements.size(), 4U);
