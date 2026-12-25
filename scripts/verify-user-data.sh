@@ -90,6 +90,17 @@ query() {
     -h 127.0.0.1 -U ghost_node -d ghost_node -At -F $'\t' -c "$1" < /dev/null
 }
 
+# 標準入力の行を、使い捨ての DB の一時的な表 input ($1: 列の定義、$2: 読む列) に入れ、SQL $3 の
+# 結果を query と同じ形で出す。JSON を、道具を足さずに読むために使う。行はタブ区切りで、
+# JSON では制御文字が \u で書かれるので、本文の中にタブと引用符の代わりの文字は出ない
+query_input() {
+  docker compose exec -T db psql --no-psqlrc --quiet -v ON_ERROR_STOP=1 \
+    -h 127.0.0.1 -U ghost_node -d ghost_node -At -F $'\t' \
+    -c "CREATE TEMPORARY TABLE input (n bigint GENERATED ALWAYS AS IDENTITY, $1)" \
+    -c "\\copy input ($2) FROM pstdin WITH (FORMAT csv, DELIMITER E'\\t', QUOTE E'\\x02')" \
+    -c "$3"
+}
+
 request() {
   curl --disable --silent --show-error --noproxy '*' --max-time 30 "$@"
 }
@@ -127,10 +138,14 @@ fetch_tokens() {
   : > "$2.totals.txt"
   for ((page = 1; page <= max_pages; page++)); do
     request --fail "http://$admin_address/admin/tokens?status=$1&page_size=$page_size&page=$page" |
-      jq -r '"total\t\(.pagination.total_count)",
-        (.data[] | [.user_id, .access_token_expires_at, .refresh_token_expires_at,
-          (if .access_token == "user-\(.user_id)" and .refresh_token == "refresh-\(.user_id)"
-            then "ok" else "ng" end)] | @tsv)' > "$dir/page.tsv"
+      query_input 'body jsonb' body "
+        SELECT 'total', body #>> '{pagination,total_count}', '', '' FROM input
+        UNION ALL
+        (SELECT token ->> 'user_id', token ->> 'access_token_expires_at', token ->> 'refresh_token_expires_at',
+          CASE WHEN token ->> 'access_token' = 'user-' || (token ->> 'user_id')
+            AND token ->> 'refresh_token' = 'refresh-' || (token ->> 'user_id') THEN 'ok' ELSE 'ng' END
+        FROM input, jsonb_array_elements(body -> 'data') WITH ORDINALITY AS tokens (token, position)
+        ORDER BY position)" > "$dir/page.tsv"
     awk -F '\t' '$1 == "total" { print $2 }' "$dir/page.tsv" >> "$2.totals.txt"
     awk -F '\t' '$1 != "total"' "$dir/page.tsv" >> "$2.tsv"
     rows="$(count_lines "$dir/page.tsv")"
@@ -182,9 +197,10 @@ refresh_config() {
 # ので、1 件ずつ起動するより速い。設定にはトークンが入るので、ファイルに書かずに渡す
 send_all() {
   curl --disable --silent --show-error --fail-early --config - |
-    jq -R -r 'split("\t") as [$body, $status, $id]
-      | ($body | try fromjson catch {}) as $json
-      | [$id, $status, ($json.error.code // "-"), ($json.id // "-" | tostring)] | @tsv' > "$1"
+    query_input 'body text, status text, id text' 'body, status, id' "
+      SELECT id, status, COALESCE(json #>> '{error,code}', '-'), COALESCE(json ->> 'id', '-')
+      FROM (SELECT n, id, status, CASE WHEN body IS JSON THEN body::jsonb END AS json FROM input) AS responses
+      ORDER BY n" > "$1"
 }
 
 # send_all の結果 $1 のうち、ステータスが $2 で、code が $3 の行の番号を出す
