@@ -510,7 +510,7 @@ query() {
       . as $rows
       | [$names | split("\n")[] | select(startswith("\($api)-") and (endswith("-d") | not)) | . as $name
           | ($rows | map(select(.name == $name)) | last) as $row
-          | {name: $name, value: ($rows | values($name).rps_max?), limit: (1000 / $row.latency * $row.items)}]
+          | {name: $name, value: ($rows | values($name).rps_max?), limit: (if $row == null then null else 1000 / $row.latency * $row.items end)}]
       | if any(.value == null) then missing else
           {ok: all(.[]; .value <= .limit),
            detail: (map("\(.name) は \(.value | ms) (上限 \(.limit | ms))") | join("、"))}
