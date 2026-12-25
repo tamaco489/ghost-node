@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -13,6 +14,14 @@
 #include "ghost/server/handler.hpp"
 
 namespace ghost::master {
+
+// アイテムの、処理で使う値。
+struct Item {
+  // 1 つの枠に持てる数。1 なら、1 個ずつ別の枠になる
+  std::int32_t max_stack;
+  // 1 個使うと回復するスタミナ。消費アイテム (consumable) だけが持つ
+  std::optional<std::int32_t> stamina_recovery;
+};
 
 // アイテムのマスター。起動のときに 1 回だけ読み、あとは変わらないので、複数の
 // スレッドから同時に読める。DB を変えたら、サーバーを再起動して読み直す。
@@ -28,6 +37,9 @@ class Items {
   // そのまま投げる。
   explicit Items(db::Connection& connection);
 
+  // アイテムがなければ nullptr。指す先は、この Items を壊すまで変わらない。
+  [[nodiscard]] const Item* find(std::int64_t id) const;
+
   // アイテムを 1 件返すときの、本文まで組み立てた 200 の応答。アイテムが
   // なければ nullptr。指す先は、この Items を壊すまで変わらない。
   [[nodiscard]] const http::Response* find_response(std::int64_t id) const;
@@ -42,6 +54,7 @@ class Items {
   }
 
  private:
+  std::unordered_map<std::int64_t, Item> items_;
   std::unordered_map<std::int64_t, http::Response> responses_;
   http::Response list_;
   IdsByCategory ids_by_category_{

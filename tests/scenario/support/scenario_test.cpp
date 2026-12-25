@@ -22,6 +22,10 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/users/me",
     "GET /v1/users/me/histories",
     "GET /v1/users/me/inventory",
+    "DELETE /v1/users/me/inventory/{item_uid}",
+    "POST /v1/items/{item_uid}/use",
+    "GET /v1/users/me/presents",
+    "POST /v1/presents/receive-all",
     "GET /v1/users/me/wallet",
     "GET /v1/users/me/stamina",
     "POST /v1/auth/token/refresh",
@@ -46,6 +50,7 @@ constexpr auto kLoadEndpoints = {
 // なる
 constexpr auto kProportionalEndpoints = {
     "GET /v1/users/me/histories",
+    "POST /v1/presents/receive-all",
 };
 
 }  // namespace
