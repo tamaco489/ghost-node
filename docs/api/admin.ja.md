@@ -49,7 +49,7 @@
 
 `payment` の障害は、認証、本文、`Idempotency-Key`、商品の検査を通った新しい購入の `POST /v1/shop/paid-currency/purchases` に、1 件につき 1 回だけ掛かります。失敗すると、遅延を待ったあとに 502 (`payment_gateway_error`) を返します。`timeout_rate` に当たるか、選ばれた遅延が 3 秒以上なら、3 秒待って 504 (`payment_gateway_timeout`) を返します。遅延が 3 秒以上のときは、`fail_next` が残っていても 504 になり、`fail_next` も 1 減ります。`/admin/latency` の遅延は、この遅延に足します。3 秒とは比べないので、504 は 3 秒より遅く返ることがあります。注入した失敗は `ghost_node_fault_injections_total{target="payment",kind="error"}`、タイムアウトは `kind="timeout"` で数えます。
 
-設定した失敗の率と `fail_next` の回数が、応答とメトリクスに設定どおりに出るかは、macOS で `just verify-fault-rate` を実行すると確かめられます。`payment`、`store`、`database` に、それぞれ 10000 件を、シードを決めて何度か送ります。使い捨ての PostgreSQL とサーバーを別に起動するので、動いているサーバーと、入れたデータは変わりません。結果は `tmp/logs/verify-fault-rate/` に残り、合わない値があると、終了コードが 1 になります。
+設定した失敗とタイムアウトの率、`fail_next` の回数が、応答とメトリクスに設定どおりに出るかは、macOS で `just verify-fault-rate` を実行すると確かめられます。`payment`、`store`、`database` に、それぞれ 10000 件を、シードを決めて何度か送ります。`payment` には、`timeout_rate` だけを設定した 10000 件も並行に 1 回送り、504 の件数を確かめます。使い捨ての PostgreSQL とサーバーを別に起動するので、動いているサーバーと、入れたデータは変わりません。結果は `tmp/logs/verify-fault-rate/` に残り、合わない値があると、終了コードが 1 になります。
 
 `store` の障害は、認証と本文の検査を通り、まだ使われていないレシートの `POST /v1/shop/receipts/verify` に、1 件につき 1 回だけ掛かります。失敗すると、遅延を待ったあとに 503 (`store_unavailable`) を返します。`/admin/latency` の遅延は、この遅延に足します。注入した失敗は `ghost_node_fault_injections_total{target="store",kind="error"}` で数えます。
 

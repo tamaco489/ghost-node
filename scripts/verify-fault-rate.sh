@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 管理 API で設定した失敗の率と、次の N 回だけの失敗 (fail_next) が、設定どおりに出るかを確かめる。
+# 管理 API で設定した失敗とタイムアウトの率と、次の N 回だけの失敗 (fail_next) が、設定どおりに
+# 出るかを確かめる。
 # 使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、ポートで動かし、手元の
 # サーバーと DB には触れない。購入の記録と、増えた通貨は、管理 API では戻せないため。
 # payment、store、database のそれぞれで、遅延とタイムアウトを 0 にして、次のことを確かめる。
@@ -8,6 +9,8 @@
 #   2. 同じシードで 10000 件を 2 回、1 件ずつ順に送ると、同じ番号が失敗すること
 #   3. 同じシードで 10000 件を 8 本で並行に送っても、失敗の合計が変わらないこと
 #   4. fail_next の 500 件がすべて失敗し、そのあとは、率だけのときと同じ番号が失敗すること
+# 続けて、payment のタイムアウトの率だけを設定し、10000 件を 8 本で並行に 1 回送って、504 の件数が
+# 範囲に入ることを確かめる。504 は 1 件に 3 秒かかるので、順には送らない。
 # どの送信でも、割り当てた失敗のほかの応答がないことと、/metrics の失敗の数が合うことを確かめる。
 # payment と store では、成功した分だけ有償ジェムと記録が増えることも確かめる。
 # 合わない値があっても最後まで確かめ、1 つでもあれば 1 で終わる。途中で動かせなくなったときも、
@@ -59,10 +62,16 @@ count_lines() {
   awk 'END { print NR }' "$1"
 }
 
-# 対象 $1 の失敗に割り当てた、ステータスと code を出す
+# 対象 $1 の失敗に割り当てた、ステータスと code を出す。$2: 失敗の種類 (error か timeout)
 expected_error() {
   case "$1" in
-    payment) echo "502 payment_gateway_error" ;;
+    payment)
+      if [ "$2" = timeout ]; then
+        echo "504 payment_gateway_timeout"
+        return
+      fi
+      echo "502 payment_gateway_error"
+      ;;
     store) echo "503 store_unavailable" ;;
     database) echo "500 internal_error" ;;
   esac
@@ -88,12 +97,13 @@ restore_settings() {
 }
 
 # 設定を初期状態に戻してから、対象 $1 の失敗の率を $2、fail_next を $3、シードを $4 にする
+# $5: payment のタイムアウトの率。省くと 0
 # 初期状態では database の失敗の率が 0 なので、payment と store の送信に database の失敗は混ざらない
 configure() {
   local timeout_rate=""
   # payment のほかでは、0 でも指定できない
   if [ "$1" = payment ]; then
-    timeout_rate=',"timeout_rate":0'
+    timeout_rate=",\"timeout_rate\":${5:-0}"
   fi
   restore_settings
   admin PUT /admin/faults "{\"target\":\"$1\",\"latency_ms\":{\"min\":0,\"max\":0},\"error_rate\":$2$timeout_rate,\"fail_next\":$3}" 200
@@ -177,9 +187,10 @@ send() {
 
 # $1.tsv を数え、「応答、成功、割り当てた失敗、それ以外、前半の失敗、後半の失敗、開いた接続」の数を
 # 出す。失敗した番号を $1.failed.txt に、それ以外の応答を $1.other.txt に残す。$2: 対象、$3: 件数
+# $4: 失敗の種類
 tally() {
   local expected
-  expected="$(expected_error "$2")"
+  expected="$(expected_error "$2" "$4")"
   : > "$dir/$1.failed.txt"
   : > "$dir/$1.other.txt"
   awk -F '\t' -v expected="$expected" -v half="$(($3 / 2))" \
@@ -191,9 +202,10 @@ tally() {
     END { print NR, ok + 0, failed + 0, other + 0, first + 0, second + 0, connections + 0 }' "$dir/$1.tsv"
 }
 
-# $1 の前後の /metrics の差から、「対象 $2 の失敗、それ以外の注入」の数を出す。前にない系列は 0 とみなす
+# $1 の前後の /metrics の差から、「対象 $2 の種類 $3 の失敗、それ以外の注入」の数を出す
+# 前にない系列は 0 とみなす
 count_injected() {
-  awk -v own="ghost_node_fault_injections_total{target=\"$2\",kind=\"error\"}" '
+  awk -v own="ghost_node_fault_injections_total{target=\"$2\",kind=\"$3\"}" '
     index($0, "ghost_node_fault_injections_total{") != 1 { next }
     FNR == NR { before[$1] = $2; next }
     $1 == own { injected = $2 - before[$1]; next }
@@ -220,18 +232,23 @@ count_grants() {
     "$dir/$1.before.tsv" "$dir/$1.tsv" "$dir/$1.after.tsv"
 }
 
-# $1 の名前で送って件数を数え、どの送信でも成り立つことを確かめる。引数は send と同じ
+# $1 の名前で送って件数を数え、どの送信でも成り立つことを確かめる。引数は send と同じで、
+# $5 に失敗の種類を足せる。省くと error
 # failed、first_half、second_half に失敗の数を、clean に、ここで不合格がなければ true を入れる
 run() {
   local total ok other connections injected rest wrong unequal records problems
+  local kind="${5:-error}" kind_name=失敗
+  if [ "$kind" = timeout ]; then
+    kind_name=タイムアウト
+  fi
   problems="$(count_lines "$dir/failures.txt")"
   send "$@"
-  read -r total ok failed other first_half second_half connections <<< "$(tally "$1" "$2" "$3")"
+  read -r total ok failed other first_half second_half connections <<< "$(tally "$1" "$2" "$3" "$kind")"
   echo "| $1 | $total | $4 | $ok | $failed | $other | $first_half | $second_half | $connections | $elapsed |" >> "$dir/runs.txt"
   check_equal "$1: 応答の数" "$3" "$total"
-  check_equal "$1: 200 と、割り当てた失敗 ($(expected_error "$2")) のほかの応答" 0 "$other"
-  read -r injected rest <<< "$(count_injected "$1" "$2")"
-  check_equal "$1: /metrics の $2 の失敗の増えた数" "$failed" "$injected"
+  check_equal "$1: 200 と、割り当てた失敗 ($(expected_error "$2" "$kind")) のほかの応答" 0 "$other"
+  read -r injected rest <<< "$(count_injected "$1" "$2" "$kind")"
+  check_equal "$1: /metrics の $2 の${kind_name}の増えた数" "$failed" "$injected"
   check_equal "$1: /metrics のほかの注入の増えた数" 0 "$rest"
   if [ "$2" != database ]; then
     read -r wrong unequal records <<< "$(count_grants "$1" "$2" "$4")"
@@ -329,6 +346,15 @@ verify_target() {
   check_equal "$1: 送り終えたあとの fail_next の残り" 0 "$remaining"
 }
 
+# payment のタイムアウトの率を確かめる。$1: 率、$2 と $3: 504 の件数の範囲
+# 並行に送ると、番号の順と乱数を引く順が違うので、件数だけを見て、番号や偏りは見ない
+verify_payment_timeout() {
+  local name=payment-timeout-seed1-parallel
+  configure payment 0 0 1 "$1"
+  run "$name" payment "$requests" "$parallel_workers" timeout
+  check_range "$name: タイムアウトの件数" "$2" "$3" "$failed"
+}
+
 # 使い捨ての DB にデータを入れる。裏で動かし、続けて wait で待つ
 start_load() {
   # プロセスのグループを分け、Ctrl-C を直接届かせない。SQL を生成する Go が途中で止まると、
@@ -407,7 +433,7 @@ write_report() {
   printf '\n| 確認 | 期待 | 実際 | 判定 |\n| --- | --- | --- | --- |\n'
   cat "$dir/checks.txt"
   printf '\n## 確かめていないこと\n\n'
-  echo "- タイムアウト (504) の率"
+  echo "- 504 を返すまでの時間 (3 秒)"
   echo "- \`room_allocator\` の失敗"
 }
 
@@ -553,6 +579,7 @@ YAML
   verify_target payment 0.02 158 242 42 4
   verify_target store 0.01 71 129 29 3
   verify_target database 0.1 910 1090 90 7
+  verify_payment_timeout 0.005 29 71
 
   restore_settings
   sample_load 終わり
