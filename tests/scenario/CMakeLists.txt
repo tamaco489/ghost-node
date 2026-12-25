@@ -35,6 +35,8 @@ ghost_add_scenario_test(
   raid.test.cpp
   ranking.test.cpp
   reservation.test.cpp
+  rooms.test.cpp
+  synthesis.test.cpp
   token_refresh.test.cpp
   users_me.test.cpp
   wallet_stamina.test.cpp

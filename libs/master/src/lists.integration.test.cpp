@@ -11,6 +11,7 @@
 #include "ghost/master/gachas.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
+#include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
 
 namespace ghost::master {
@@ -44,8 +45,8 @@ class MasterListsDatabaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
     run(*connection_,
-        "TRUNCATE master_meta, items, quests, quest_drops, events, gachas, "
-        "gacha_items");
+        "TRUNCATE master_meta, items, quests, quest_drops, events, recipes, "
+        "recipe_materials, gachas, gacha_items");
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -111,6 +112,29 @@ TEST_F(MasterListsDatabaseTest, ReadsQuestsWithDrops) {
                                {"drops", nlohmann::json::array()}}}}}));
 }
 
+TEST_F(MasterListsDatabaseTest, ReadsRecipesOnce) {
+  run(*connection_,
+      "INSERT INTO recipes (id, output_item_id, coins_cost, success_rate) "
+      "VALUES (9000000000, 1002, 5000000000, 7000)");
+  run(*connection_,
+      "INSERT INTO recipe_materials (recipe_id, item_id, quantity) VALUES "
+      "(9000000000, 3031, 2), (9000000000, 3001, 10)");
+  const Recipes recipes(*connection_);
+  // 読んだあとの変更は、見えない
+  run(*connection_, "TRUNCATE recipes, recipe_materials");
+
+  const Recipe* recipe = recipes.find(9'000'000'000);
+  ASSERT_NE(recipe, nullptr);
+  EXPECT_EQ(recipe->output_item_id, 1002);
+  EXPECT_EQ(recipe->coins_cost, 5'000'000'000);
+  EXPECT_EQ(recipe->success_rate_basis_points, 7000);
+  ASSERT_EQ(recipe->materials.size(), 2U);
+  EXPECT_EQ(recipe->materials[0].item_id, 3001);
+  EXPECT_EQ(recipe->materials[0].quantity, 10);
+  EXPECT_EQ(recipe->materials[1].item_id, 3031);
+  EXPECT_EQ(recipes.find(1), nullptr);
+}
+
 TEST_F(MasterListsDatabaseTest, ReadsEventsOnce) {
   run(*connection_,
       "INSERT INTO events (id, name, type, starts_at, ends_at) VALUES "
@@ -168,6 +192,7 @@ TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
   for (const std::string& text :
        {failure([](db::Connection& c) { const Version v(c); }),
         failure([](db::Connection& c) { const Quests q(c); }),
+        failure([](db::Connection& c) { const Recipes r(c); }),
         failure([](db::Connection& c) { const Events e(c); }),
         failure([](db::Connection& c) { const Gachas g(c); })}) {
     SCOPED_TRACE(text);

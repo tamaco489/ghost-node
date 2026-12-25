@@ -38,6 +38,7 @@
 #include "ghost/master/gachas.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
+#include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/notice/notices.hpp"
@@ -45,11 +46,13 @@
 #include "ghost/present/receive_all.hpp"
 #include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
+#include "ghost/room/room.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
+#include "ghost/synthesis/synthesize.hpp"
 #include "ghost/user/profile.hpp"
 #include "ghost/user/stamina_handler.hpp"
 #include "ghost/wallet/balance_handler.hpp"
@@ -101,6 +104,7 @@ struct Master {
   ghost::master::Version version;
   ghost::master::Items items;
   ghost::master::Quests quests;
+  ghost::master::Recipes recipes;
   ghost::master::Events events;
   ghost::master::Gachas gachas;
   ghost::notice::Notices notices;
@@ -112,12 +116,14 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   ghost::master::Version version(*connection);
   ghost::master::Items items(*connection);
   ghost::master::Quests quests(*connection);
+  ghost::master::Recipes recipes(*connection);
   ghost::master::Events events(*connection);
   ghost::master::Gachas gachas(*connection);
   ghost::notice::Notices notices(*connection);
   return {.version = std::move(version),
           .items = std::move(items),
           .quests = std::move(quests),
+          .recipes = std::move(recipes),
           .events = std::move(events),
           .gachas = std::move(gachas),
           .notices = std::move(notices)};
@@ -175,6 +181,12 @@ int main() {
              ghost::present::present_list_handler(clock));
     load.add("POST", "/v1/presents/receive-all",
              ghost::present::receive_all_handler(master.items, clock));
+    load.add("POST", "/v1/synthesis",
+             ghost::synthesis::synthesis_handler(master.recipes, master.items,
+                                                 clock, random));
+    load.add("POST", "/v1/synthesis/bulk",
+             ghost::synthesis::bulk_synthesis_handler(
+                 master.recipes, master.items, clock, random));
     load.add(
         "POST", "/v1/gacha/{gacha_id}/draws",
         ghost::gacha::draw_handler(master.gachas, master.items, clock, random));
@@ -203,6 +215,10 @@ int main() {
              ghost::ranking::score_handler(master.events, clock));
     load.add("GET", "/v1/rankings/{event_id}/me",
              ghost::ranking::my_rank_handler(master.events, clock));
+    load.add("POST", "/v1/rooms", ghost::room::create_handler(clock, random));
+    load.add("GET", "/v1/rooms/{room_id}", ghost::room::room_handler(clock));
+    load.add("POST", "/v1/rooms/{room_id}/join",
+             ghost::room::join_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(

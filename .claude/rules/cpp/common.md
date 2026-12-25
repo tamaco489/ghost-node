@@ -27,6 +27,7 @@ paths:
 ### モジュール
 
 - `libs/<モジュール>/` ごとに CMake のターゲットを 1 つ作る。公開ヘッダーは `include/ghost/<モジュール>/`、実装と非公開のヘッダーは `src/` に置き、namespace をディレクトリとそろえる
+- モジュールを足したら、`libs/CMakeLists.txt` の一覧にも足す
 - ターゲットは `ghost_add_library` か `ghost_add_executable` で作る。`add_library` を直接使うと、警告とサニタイザーが付かない
 - モジュールには段の番号を付け、番号が自分より小さいモジュールだけに依存する。同じ段どうしも依存しない。破ると configure が失敗する
 - ほかのモジュールは `ghost::<モジュール>` で参照する。公開ヘッダーに型が出る依存だけを `PUBLIC` にし、ほかは `PRIVATE` にする

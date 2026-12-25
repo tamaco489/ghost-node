@@ -178,6 +178,32 @@ TEST_F(SlotsDatabaseTest, FailsToTakeFromMissingSlot) {
   }
 }
 
+TEST_F(SlotsDatabaseTest, TakesFromOldestSlotsFirst) {
+  // 4 は 1 より古く、5 は 1 と同じ日時
+  run("INSERT INTO inventories "
+      "(item_uid, user_id, item_id, quantity, acquired_at) VALUES "
+      "(5, $1, 4001, 5, $2), (4, $1, 4001, 5, $3)",
+      {kUser, kNow + 1999us, kNow});
+  const auto transaction = connection_->begin();
+  const auto slots = read_oldest_slots(*transaction, kUser, 4001);
+  std::vector<std::int64_t> item_uids;
+  for (const Slot& slot : slots) {
+    item_uids.push_back(slot.item_uid);
+  }
+  EXPECT_EQ(item_uids, (std::vector<std::int64_t>{4, 1, 5}));
+  EXPECT_EQ(total_quantity(slots), 15);
+  for (const std::int64_t quantity : {-1, 0, 16}) {
+    SCOPED_TRACE(quantity);
+    EXPECT_THROW(take_from_slots(*transaction, slots, quantity),
+                 std::invalid_argument);
+  }
+  take_from_slots(*transaction, slots, 7);
+  transaction->commit();
+  EXPECT_EQ(rows(kUser),
+            (std::vector<Row>{{2, 1001, 1}, {1, 4001, 3}, {5, 4001, 5}}));
+  EXPECT_EQ(rows(kOther), (std::vector<Row>{{3, 4001, 7}}));
+}
+
 TEST_F(SlotsDatabaseTest, ReplacesSlotsInGivenOrder) {
   const auto replace = [this](const std::vector<NewSlot>& slots) {
     const auto transaction = connection_->begin();
