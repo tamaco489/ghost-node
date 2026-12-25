@@ -13,4 +13,5 @@ cd "$(dirname "$0")/.."
 
 # 検査に使う compile_commands.json を作る
 cmake --preset release
-run-clang-tidy -quiet -p build/release "^$PWD/(libs|tests)/"
+# ビルドと同じ並列数にする。0 は、コアの数に任せる
+run-clang-tidy -quiet -j "${CMAKE_BUILD_PARALLEL_LEVEL:-0}" -p build/release "^$PWD/(libs|tests)/"
