@@ -39,6 +39,8 @@
 #include "ghost/notice/notices.hpp"
 #include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
+#include "ghost/ranking/top.hpp"
+#include "ghost/ranking/top_cache.hpp"
 #include "ghost/room/room.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/shop/paid_currency_handler.hpp"
@@ -142,6 +144,7 @@ int main() {
     ghost::sim::Random random;
     ghost::sim::Injection injection(random, ghost::app::endpoint_specs(),
                                     ghost::app::target_specs());
+    ghost::ranking::TopCache ranking_cache;
     // 管理用の処理が接続の数を読むので、ルートより先に置き場所を作る。
     // 処理が動くのは run の中だけなので、そのときには必ず入っている
     std::optional<ghost::server::Server> server;
@@ -188,6 +191,8 @@ int main() {
              ghost::raid::attack_handler(clock));
     load.add("POST", "/v1/rankings/{event_id}/scores",
              ghost::ranking::score_handler(master.events, clock));
+    load.add("GET", "/v1/rankings/{event_id}",
+             ghost::ranking::top_handler(master.events, clock, ranking_cache));
     load.add("GET", "/v1/rankings/{event_id}/me",
              ghost::ranking::my_rank_handler(master.events, clock));
     load.add("POST", "/v1/rooms", ghost::room::create_handler(clock, random));
@@ -215,8 +220,9 @@ int main() {
     admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
     admin.add("GET", "/admin/state",
               ghost::admin::settings_handler(clock, random, injection));
-    admin.add("POST", "/admin/reset",
-              ghost::admin::reset_handler(clock, random, injection));
+    admin.add(
+        "POST", "/admin/reset",
+        ghost::admin::reset_handler(clock, random, injection, ranking_cache));
 
     // DB の接続をすべて開き終えるまで戻らない。マスターの読み込みからここまでに
     // 届いた止めるシグナルは、開き終えてから効く

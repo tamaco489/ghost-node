@@ -31,7 +31,7 @@ paths:
 - `tests/scenario/support/` の共通の部品で送り、確かめる。`load_client()` と `admin_client()` が、`scripts/test-scenario.sh` の渡す接続先につなぐ
 - `TEST` ではなく、`ScenarioTest` を継いだ型と `TEST_F` で書く。テストごとに、始めに共有の状態を初期化し、負荷用のエンドポイントの遅延と切断、呼び出し先の障害を 0 にする。終わりに戻す処理は書かない
 - 既定の遅延や障害を確かめるテストは、始めに `{"targets":["latency"]}` のように、要る対象だけを `/admin/reset` で戻す。戻さないと 0 のままで、`targets` を省くと、ほかの状態まで消える
-- 負荷用のエンドポイントを足したら、`tests/scenario/support/scenario_test.cpp` の `kLoadEndpoints` に、障害の対象を足したら `kFaultTargets` にも足す。忘れても、失敗するテストはない
+- 負荷用のエンドポイントを足したら、`tests/scenario/support/scenario_test.cpp` の `kLoadEndpoints` に、障害の対象を足したら `scenario_test.hpp` の `kFaultTargets` にも足す。`kLoadEndpoints` は、忘れても失敗するテストがない
 - ユーザーごとの状態は初期化されない。ファイルごとに使うユーザーの範囲を `tests/scenario/support/users.hpp` で割り当て、その中だけを変える
 - `ghost::` のモジュールをリンクしない。サーバーと同じ解析を使うと、同じ誤り方をして見逃す
 - サーバーは、すべてのテストで 1 つを使い続ける。ほかのテストの順番と、先に送った件数に頼らない。`/metrics` は、`MetricsSnapshot` で送る前と後の差を確かめる
