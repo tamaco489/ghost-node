@@ -18,6 +18,8 @@
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/master/items.hpp"
+#include "ghost/master/quests.hpp"
+#include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
@@ -68,10 +70,22 @@ int run_until_signal(ghost::server::Server& server, const sigset_t& signals) {
   return code;
 }
 
+// 起動のときに読むマスター。
+struct Master {
+  ghost::master::Version version;
+  ghost::master::Items items;
+  ghost::master::Quests quests;
+};
+
 // ワーカーの接続とは別の接続で読み、読み終えたら閉じる。
-ghost::master::Items load_items(const ghost::db::ConnectionOptions& database) {
+Master load_master(const ghost::db::ConnectionOptions& database) {
   const auto connection = ghost::db::connect(database);
-  return ghost::master::Items(*connection);
+  ghost::master::Version version(*connection);
+  ghost::master::Items items(*connection);
+  ghost::master::Quests quests(*connection);
+  return {.version = std::move(version),
+          .items = std::move(items),
+          .quests = std::move(quests)};
 }
 
 }  // namespace
@@ -85,7 +99,7 @@ int main() {
           return std::getenv(name);
         });
     // ルートの処理が参照するので、サーバーより先に作り、あとに壊す
-    const ghost::master::Items items = load_items(database);
+    const Master master = load_master(database);
     const ghost::sim::SystemClock system_clock;
     ghost::sim::AdjustableClock clock(system_clock);
     ghost::metrics::Metrics metrics;
@@ -97,8 +111,14 @@ int main() {
 
     ghost::server::Server::Router load;
     load.add("GET", "/v1/health", ghost::app::health);
+    load.add("GET", "/v1/master/version",
+             ghost::master::version_handler(master.version));
+    load.add("GET", "/v1/master/items",
+             ghost::master::item_list_handler(master.items, master.version));
     load.add("GET", "/v1/master/items/{item_id}",
-             ghost::master::item_handler(items));
+             ghost::master::item_handler(master.items));
+    load.add("GET", "/v1/master/quests",
+             ghost::master::quest_list_handler(master.quests));
     load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
     load.add("POST", "/v1/auth/token/refresh",
              ghost::auth::token_refresh_handler(clock));
