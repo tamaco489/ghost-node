@@ -326,10 +326,19 @@ restore_records() {
   admin PUT "/admin/users/$user_id" "{\"wallet\":{\"paid_gems\":$gems_before}}" 200
 }
 
+# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
+# bash に残り、次に書くファイルに混ざるため
+show() {
+  (echo "$1" 2> /dev/null) || true
+}
+
 restore_all() {
   local status=$?
-  # 片付けの途中で止められると、設定と残高が残る
-  trap '' INT TERM
+  # 片付けの途中で止められると、設定と残高が残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
+  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  trap '' INT TERM PIPE
+  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  echo -n > /dev/null
   if [ -n "$burst_pid" ]; then
     kill "$burst_pid" 2> /dev/null || true
     wait "$burst_pid" 2> /dev/null || true
@@ -337,12 +346,12 @@ restore_all() {
   # サブシェルで動かし、失敗しても残りを続けられるようにする
   if [ -n "$gems_before" ]; then
     (restore_records) || {
-      echo "ユーザー $user_id の残高 (始める前は $gems_before) か、冪等性の記録を戻せない" >&2
+      show "ユーザー $user_id の残高 (始める前は $gems_before) か、冪等性の記録を戻せない" >&2
       [ "$status" -ne 0 ] || status=1
     }
   fi
   (reset_injection) || {
-    echo "設定を初期状態に戻せない。just server-up などで、サーバーを起動し直す" >&2
+    show "設定を初期状態に戻せない。just server-up などで、サーバーを起動し直す" >&2
     [ "$status" -ne 0 ] || status=1
   }
   exit "$status"
