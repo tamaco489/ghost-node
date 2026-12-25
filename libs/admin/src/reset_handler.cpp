@@ -11,6 +11,7 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/limited_item/stock.hpp"
+#include "ghost/shop/receipt.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -19,6 +20,7 @@ struct Targets {
   bool limited_items = false;
   bool guilds = false;
   bool friend_requests = false;
+  bool receipts = false;
   bool clock = false;
   bool random = false;
   bool latency = false;
@@ -35,6 +37,7 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     return Targets{.limited_items = true,
                    .guilds = true,
                    .friend_requests = true,
+                   .receipts = true,
                    .clock = true,
                    .random = true,
                    .latency = true,
@@ -48,6 +51,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.guilds = true;
     } else if (name == "friend_requests") {
       targets.friend_requests = true;
+    } else if (name == "receipts") {
+      targets.receipts = true;
     } else if (name == "clock") {
       targets.clock = true;
     } else if (name == "random") {
@@ -59,7 +64,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     } else {
       return http::invalid_parameter(
           R"(targets must contain only "limited_items", "guilds", )"
-          R"("friend_requests", "clock", "random", "latency", and "faults")");
+          R"("friend_requests", "receipts", "clock", "random", "latency", )"
+          R"(and "faults")");
     }
   }
   return targets;
@@ -92,7 +98,8 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       }
       return http::Response{.status = 204};
     };
-    if (!targets.limited_items && !targets.guilds && !targets.friend_requests) {
+    if (!targets.limited_items && !targets.guilds && !targets.friend_requests &&
+        !targets.receipts) {
       return restore_settings();
     }
     return server::on_worker(
@@ -107,6 +114,9 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
           }
           if (targets.friend_requests) {
             friends::clear_friend_requests(*transaction);
+          }
+          if (targets.receipts) {
+            shop::clear_receipts(*transaction);
           }
           transaction->commit();
           return std::monostate{};
