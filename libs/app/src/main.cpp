@@ -31,6 +31,7 @@
 #include "ghost/inventory/discard.hpp"
 #include "ghost/inventory/inventory_list.hpp"
 #include "ghost/item_use/use_item.hpp"
+#include "ghost/limited_item/purchase.hpp"
 #include "ghost/limited_item/reservation.hpp"
 #include "ghost/limited_item/status.hpp"
 #include "ghost/login_bonus/receive.hpp"
@@ -38,6 +39,7 @@
 #include "ghost/master/items.hpp"
 #include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/master/quests.hpp"
+#include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/notice/notices.hpp"
@@ -52,12 +54,14 @@
 #include "ghost/ranking/top_cache.hpp"
 #include "ghost/room/room.hpp"
 #include "ghost/server/server.hpp"
+#include "ghost/shop/paid_currency_handler.hpp"
 #include "ghost/shop/products.hpp"
 #include "ghost/shop/receipt_handler.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
+#include "ghost/synthesis/synthesize.hpp"
 #include "ghost/user/profile.hpp"
 #include "ghost/user/stamina_handler.hpp"
 #include "ghost/wallet/balance_handler.hpp"
@@ -109,6 +113,7 @@ struct Master {
   ghost::master::Version version;
   ghost::master::Items items;
   ghost::master::Quests quests;
+  ghost::master::Recipes recipes;
   ghost::master::Events events;
   ghost::master::LoginBonusRewards login_bonus_rewards;
   ghost::notice::Notices notices;
@@ -121,6 +126,7 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   ghost::master::Version version(*connection);
   ghost::master::Items items(*connection);
   ghost::master::Quests quests(*connection);
+  ghost::master::Recipes recipes(*connection);
   ghost::master::Events events(*connection);
   ghost::master::LoginBonusRewards login_bonus_rewards(*connection);
   ghost::notice::Notices notices(*connection);
@@ -128,6 +134,7 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   return {.version = std::move(version),
           .items = std::move(items),
           .quests = std::move(quests),
+          .recipes = std::move(recipes),
           .events = std::move(events),
           .login_bonus_rewards = std::move(login_bonus_rewards),
           .notices = std::move(notices),
@@ -187,6 +194,12 @@ int main() {
              ghost::present::present_list_handler(clock));
     load.add("POST", "/v1/presents/receive-all",
              ghost::present::receive_all_handler(master.items, clock));
+    load.add("POST", "/v1/synthesis",
+             ghost::synthesis::synthesis_handler(master.recipes, master.items,
+                                                 clock, random));
+    load.add("POST", "/v1/synthesis/bulk",
+             ghost::synthesis::bulk_synthesis_handler(
+                 master.recipes, master.items, clock, random));
     load.add(
         "POST", "/v1/login-bonus",
         ghost::login_bonus::receive_handler(master.login_bonus_rewards, clock));
@@ -207,6 +220,8 @@ int main() {
              ghost::limited_item::status_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
+    load.add("POST", "/v1/limited-items/{limited_item_id}/purchases",
+             ghost::limited_item::purchase_handler(master.items, clock));
     load.add("GET", "/v1/guilds/{guild_id}",
              ghost::guild::guild_handler(clock));
     load.add("POST", "/v1/guilds/{guild_id}/join",
@@ -228,6 +243,8 @@ int main() {
     load.add("GET", "/v1/rooms/{room_id}", ghost::room::room_handler(clock));
     load.add("POST", "/v1/rooms/{room_id}/join",
              ghost::room::join_handler(clock));
+    load.add("POST", "/v1/shop/paid-currency/purchases",
+             ghost::shop::paid_currency_handler(master.products, clock));
     load.add("POST", "/v1/shop/receipts/verify",
              ghost::shop::receipt_handler(master.products, clock));
     ghost::server::Server::Router admin;
