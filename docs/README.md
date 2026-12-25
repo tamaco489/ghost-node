@@ -54,6 +54,8 @@ The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for ad
 
 On macOS, heavy commands such as builds, tests, and data loading run one at a time. If one is already running, even in another working copy, the next command shows what it is and waits for it to finish before starting.
 
+On macOS, `just verify-payment-timeout` checks that the purchase endpoint turns a payment timeout into a 504 after 3 seconds, and that other requests do not slow down while it waits. It takes about 3 minutes. The clock, random numbers, latency, and faults return to their initial state before the check and at the end. All idempotency records are deleted, including those of other users. The balance of user 191 is restored, but one purchase record and one history row remain. The results are kept in `tmp/logs/verify-payment-timeout/`. During the check, do not run other heavy work or connect to the load port from elsewhere.
+
 At startup, the server reads the master data from PostgreSQL and opens 33 connections (one per worker thread) before it accepts requests. If the data has not been loaded or any connection cannot be opened, it logs the reason and exits. For this reason, load the data with `just db-load all` before the first start. The master data is read only at startup, so restart the server after reloading the data. The server reads where to connect from the following environment variables, and if any are missing, it prints their names and exits. When you run it with `just`, [compose.yaml](../compose.yaml) sets them.
 
 | Environment variable | Details       |

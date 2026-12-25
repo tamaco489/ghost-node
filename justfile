@@ -113,6 +113,14 @@ verify-latency:
 _verify-latency: _server-up
     scripts/verify-latency.sh
 
+# サーバーをビルドして起動し、購入の API の決済のタイムアウトが 3 秒で返るかを確かめる (先に just db-load all でデータを入れておく。3 分ほどかかり、測る間はほかの重い処理を動かさない。DB に購入の記録と履歴が 1 行ずつ残る)
+verify-payment-timeout:
+    scripts/heavy.sh just _verify-payment-timeout
+
+# verify-payment-timeout の中身。1 つのロックで包む理由は _verify-latency と同じ
+_verify-payment-timeout: _server-up
+    scripts/verify-payment-timeout.sh
+
 # サーバーを止めて、コンテナを消す
 server-down:
     docker compose down server
