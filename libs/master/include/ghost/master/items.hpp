@@ -5,6 +5,7 @@
 
 #include "ghost/db/connection.hpp"
 #include "ghost/http/response_writer.hpp"
+#include "ghost/master/version.hpp"
 #include "ghost/server/handler.hpp"
 
 namespace ghost::master {
@@ -24,9 +25,23 @@ class Items {
   // なければ nullptr。指す先は、この Items を壊すまで変わらない。
   [[nodiscard]] const http::Response* find_response(std::int64_t id) const;
 
+  // 全件を ID の昇順で `data` に並べた、200 の応答。ETag は付いていない。
+  [[nodiscard]] const http::Response& list_response() const { return list_; }
+
  private:
   std::unordered_map<std::int64_t, http::Response> responses_;
+  http::Response list_;
 };
+
+// アイテムの一覧を返す処理を作る。DB は使わない。
+//
+// ETag は、マスターのバージョンを引用符で囲んだ値。If-None-Match が一致すれば、
+// 同じ ETag を付けた、本文のない 304 を返す。注入した遅延は、200 と 304 の
+// どちらでも待つ。
+//
+// 応答は作るときにコピーするので、items と version は作ったあとに壊してよい。
+[[nodiscard]] server::Handler item_list_handler(const Items& items,
+                                                const Version& version);
 
 // パスの変数 item_id のアイテムを 1 件返す処理を作る。DB は使わない。
 // 注入した遅延を待つのは、200 を返すときだけ。

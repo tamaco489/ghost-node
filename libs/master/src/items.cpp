@@ -4,11 +4,14 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "ghost/db/error.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/id.hpp"
+#include "ghost/http/if_none_match.hpp"
 #include "ghost/http/json_response.hpp"
+#include "no_data.hpp"
 
 namespace ghost::master {
 namespace {
@@ -16,18 +19,14 @@ namespace {
 // DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
 constexpr std::string_view kUndefinedTable = "42P01";
 
-[[noreturn]] void throw_no_data(const std::string& reason) {
-  throw std::runtime_error(
-      reason + "。just db-load all でデータを入れてから、もう一度起動する");
-}
-
 db::Result read_items(db::Connection& connection) {
   const auto transaction = connection.begin();
   try {
-    // db::Value は smallint を扱わないので、rarity を int に変える
+    // db::Value は smallint を扱わないので、rarity を int に変える。
+    // 一覧の並びを決めるため、ID の昇順で読む
     db::Result result = transaction->execute(
         "SELECT id, name, category, rarity::int, max_stack, stamina_recovery "
-        "FROM items",
+        "FROM items ORDER BY id",
         {});
     transaction->commit();
     return result;
@@ -39,7 +38,7 @@ db::Result read_items(db::Connection& connection) {
   }
 }
 
-http::Response make_response(const db::Row& row) {
+nlohmann::json make_json(const db::Row& row) {
   nlohmann::json body = {{"id", row.at(0).get<std::int64_t>()},
                          {"name", row.at(1).get<std::string>()},
                          {"category", row.at(2).get<std::string>()},
@@ -49,7 +48,7 @@ http::Response make_response(const db::Row& row) {
   if (const auto recovery = row.at(5).get_optional<std::int32_t>()) {
     body["stamina_recovery"] = *recovery;
   }
-  return http::json_response(200, body);
+  return body;
 }
 
 }  // namespace
@@ -60,14 +59,37 @@ Items::Items(db::Connection& connection) {
     throw_no_data("アイテムのマスター (items) が 1 件もない");
   }
   responses_.reserve(result.rows.size());
+  nlohmann::json list = nlohmann::json::array();
   for (const db::Row& row : result.rows) {
-    responses_.emplace(row.at(0).get<std::int64_t>(), make_response(row));
+    const nlohmann::json item = make_json(row);
+    responses_.emplace(row.at(0).get<std::int64_t>(),
+                       http::json_response(200, item));
+    list.push_back(item);
   }
+  list_ = http::json_response(200, {{"data", std::move(list)}});
 }
 
 const http::Response* Items::find_response(std::int64_t id) const {
   const auto found = responses_.find(id);
   return found == responses_.end() ? nullptr : &found->second;
+}
+
+server::Handler item_list_handler(const Items& items, const Version& version) {
+  const std::string etag = "\"" + version.version() + "\"";
+  http::Response ok = items.list_response();
+  ok.headers.push_back({.name = "ETag", .value = etag});
+  http::Response not_modified = {.status = 304,
+                                 .headers = {{.name = "ETag", .value = etag}}};
+  return [ok = std::move(ok), not_modified = std::move(not_modified),
+          etag](const server::ExchangePtr& exchange) -> server::Step {
+    const std::string* condition =
+        exchange->request.find_header("If-None-Match");
+    const bool unchanged =
+        condition != nullptr && http::if_none_match_matches(*condition, etag);
+    const http::Response* response = unchanged ? &not_modified : &ok;
+    return server::Wait{.delay = exchange->take_delay(),
+                        .next = [response] { return *response; }};
+  };
 }
 
 server::Handler item_handler(const Items& items) {
