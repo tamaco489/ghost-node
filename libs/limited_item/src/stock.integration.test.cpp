@@ -64,8 +64,8 @@ void reserve(db::Transaction& transaction, std::int64_t id,
 
 class StockDatabaseTest : public ::testing::Test {
  protected:
-  // 初期値は、1 が在庫 10、価格 100、2 が在庫 20、価格
-  // 200。表の中の行の並びは、 番号の逆にする
+  // 初期値は、1 が在庫 10、価格 100、2 が在庫 20、価格 200。
+  // 表の中の行の並びは、番号の逆にする
   void SetUp() override {
     run("TRUNCATE limited_items, limited_item_stocks, "
         "limited_item_reservations",
@@ -237,6 +237,33 @@ TEST_F(StockDatabaseTest, ChangesOnlyGivenFields) {
   EXPECT_EQ(state(2), other);
 }
 
+// 読むときに切り捨てるミリ秒未満も、省いた日時では残るか
+TEST_F(StockDatabaseTest, KeepsOmittedPeriodToMicrosecond) {
+  constexpr db::Timestamp kPreciseStart = kStart + 500us;
+  constexpr db::Timestamp kPreciseEnd = kEnd + 500us;
+  run("UPDATE limited_item_stocks SET sale_starts_at = $1, sale_ends_at = $2",
+      {kPreciseStart, kPreciseEnd});
+  // 1 つだけ指定したときは、もう片方も残る
+  const auto expect_period = [this](const StockChange& change,
+                                    db::Timestamp starts_at,
+                                    db::Timestamp ends_at) {
+    ASSERT_TRUE(std::holds_alternative<LimitedItem>(this->change(1, change)));
+    const db::Result result =
+        run("SELECT sale_starts_at, sale_ends_at FROM limited_item_stocks "
+            "WHERE limited_item_id = 1",
+            {});
+    const db::Row& row = result.rows.at(0);
+    EXPECT_TRUE(row.at(0).get<db::Timestamp>() == starts_at);
+    EXPECT_TRUE(row.at(1).get<db::Timestamp>() == ends_at);
+  };
+  ASSERT_NO_FATAL_FAILURE(
+      expect_period({.stock_total = 5}, kPreciseStart, kPreciseEnd));
+  ASSERT_NO_FATAL_FAILURE(expect_period({.sale_starts_at = kStart + 1ms},
+                                        kStart + 1ms, kPreciseEnd));
+  ASSERT_NO_FATAL_FAILURE(
+      expect_period({.sale_ends_at = kEnd + 1ms}, kStart + 1ms, kEnd + 1ms));
+}
+
 TEST_F(StockDatabaseTest, ClearsRecordsOfOneItem) {
   add_records(1);
   add_records(2);
@@ -302,10 +329,11 @@ TEST_F(StockDatabaseTest, FailsToRestoreItemWithoutInitialValues) {
 
 // 在庫の行を待っている間に確定した予約も、数と一緒に消えるか
 TEST_F(StockDatabaseTest, RemovesReservationCommittedWhileWaiting) {
+  bool changed = false;
   const std::vector<std::function<void(db::Transaction&)>> actions = {
-      restore_stocks, [](db::Transaction& transaction) {
-        EXPECT_TRUE(std::holds_alternative<LimitedItem>(
-            change_stock(transaction, 1, {.clear_records = true})));
+      restore_stocks, [&changed](db::Transaction& transaction) {
+        changed = std::holds_alternative<LimitedItem>(
+            change_stock(transaction, 1, {.clear_records = true}));
       }};
   for (std::size_t i = 0; i < actions.size(); ++i) {
     SCOPED_TRACE(i);
@@ -315,6 +343,7 @@ TEST_F(StockDatabaseTest, RemovesReservationCommittedWhileWaiting) {
     EXPECT_EQ(count_reservations(1), 0);
     EXPECT_EQ(state(1)["reserved_count"], 0);
   }
+  EXPECT_TRUE(changed);
 }
 
 // 在庫の判定に、待っている間に確定した予約数を使うか

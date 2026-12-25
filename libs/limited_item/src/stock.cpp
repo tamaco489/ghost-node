@@ -96,12 +96,16 @@ std::variant<LimitedItem, http::Error> change_stock(
         "DELETE FROM limited_item_reservations WHERE limited_item_id = $1",
         {id});
   }
+  // item の日時はミリ秒に切り捨てているので、省いた日時を書き戻さない
+  const std::optional<db::Timestamp> starts_at = change.sale_starts_at;
+  const std::optional<db::Timestamp> ends_at = change.sale_ends_at;
   transaction.execute(
       "UPDATE limited_item_stocks SET price_paid_gems = $2, stock_total = $3, "
-      "reserved_count = $4, sold_count = $5, sale_starts_at = $6, "
-      "sale_ends_at = $7 WHERE limited_item_id = $1",
+      "reserved_count = $4, sold_count = $5, "
+      "sale_starts_at = COALESCE($6, sale_starts_at), "
+      "sale_ends_at = COALESCE($7, sale_ends_at) WHERE limited_item_id = $1",
       {id, item.price_paid_gems, item.stock_total, item.reserved_count,
-       item.sold_count, item.sale_starts_at, item.sale_ends_at});
+       item.sold_count, starts_at, ends_at});
   return item;
 }
 
