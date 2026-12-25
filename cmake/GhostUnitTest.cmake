@@ -6,6 +6,10 @@ if(BUILD_TESTING)
 
   set(INSTALL_GTEST OFF)
 
+  # 登録したテストの一覧。1 行が「<ラベル> <ターゲット>」で、scripts/test-labeled.sh が読む
+  set(ghost_test_list "${PROJECT_BINARY_DIR}/ghost_tests.txt")
+  file(WRITE "${ghost_test_list}" "")
+
   # SYSTEM: 自分たちの警告を、GoogleTest のヘッダーにかけない
   # DOC: https://github.com/google/googletest/releases/tag/v1.18.0
   FetchContent_Declare(
@@ -55,10 +59,13 @@ function(ghost_add_labeled_test module target label pattern)
                       ${arg_LIBS})
   # TIMEOUT: 終わらない待ちを早く見つける。既定は 1500 秒
   # --gtest_fail_if_no_test_linked: ビルドの最後にテストの一覧を取るとき、0 件なら失敗させる
+  # LABELS: ターゲットの名前も付け、実行ファイルごとに選べるようにする。gtest_discover_tests が
+  # リストを 1 回展開するので、; を \ で守る
+  file(APPEND "${ghost_test_list}" "${label} ${target}\n")
   gtest_discover_tests(
     ${target}
     DISCOVERY_EXTRA_ARGS --gtest_fail_if_no_test_linked
-    PROPERTIES LABELS ${label} TIMEOUT 120)
+    PROPERTIES LABELS "${label}\\;${target}" TIMEOUT 120)
 endfunction()
 
 # モジュールの単体テストの実行ファイル ghost_<モジュール>_test を作り、
