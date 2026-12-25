@@ -33,6 +33,22 @@ paths:
 - 必須のチェックにする workflow には `paths` を付けない。飛ばされると、待ちのまま残ってマージできない
 - 必須のチェックの名前になるので、ジョブの `name` を安易に変えない
 
+### PR と `main` で動かすもの
+
+| 検査                            | PR                                                       | `main` への push |
+| ------------------------------- | -------------------------------------------------------- | ---------------- |
+| 書式                            | 動かす                                                   | 動かす           |
+| clang-tidy                      | 変えた `.cpp`                                            | すべて           |
+| 単体テストと結合テスト (ASan)   | 変えたモジュールと、それに依存するモジュール             | すべて           |
+| 単体テスト (TSan)               | `server`、`sim`、`db` のモジュールを変えたときだけ、同上 | すべて           |
+| シナリオテスト (ASan、TSan)     | 動かさない                                               | 動かす           |
+| Release のビルド                | 動かさない                                               | 動かす           |
+| サーバーのイメージと PostgreSQL | 動かす                                                   | 動かす           |
+
+- PR では、変えたファイルを読まない検査を飛ばす。モジュールに割り当てられないファイルを変えた PR では、ASan の単体テストと結合テスト、TSan の単体テストを、すべて動かす
+- `libs/app/` の `main.cpp` は、単体テストと結合テストのどれにも入らない。PR で必ずビルドするのは、サーバーのイメージのジョブだけなので、このジョブを PR から外さない
+- シナリオテストは、どの PR でも動かさない。`tests/scenario/` か `scripts/test-scenario.sh` を変えたときだけ、マージの前に手元で `just test-scenario` を動かす。ほかの変更による失敗は、`main` の実行で見つけて直す
+
 ### ジョブの絞り込み
 
 - PR で飛ばすジョブは、各 workflow の先頭のジョブが `scripts/ci-changes.sh` で選び、ほかのジョブは `needs` と `if` で飛ばす
@@ -40,6 +56,9 @@ paths:
 - ジョブや、ジョブが読むファイル (レシピ、スクリプト、Dockerfile、テストが開くファイル) を足したり変えたりしたら、一覧を見直す
 - 条件は `if: ${{ !cancelled() && needs.changes.outputs.<名前> != 'false' }}` と書く。`needs` だけだと、選ぶジョブが失敗したときに飛ばされ、必須のチェックでは成功の扱いになる
 - `main` への push では、すべてのジョブを動かす
+- テストの範囲は、`scripts/ci-changes.sh` が変えたモジュールを `modules` に書き、`just test-unit "$MODULES"` のように渡して絞る。`modules` が空なら、すべてを動かす
+- 依存するモジュールを手で並べない。`scripts/test-labeled.sh` が、CMake の作ったビルドのグラフから、変えたモジュールのコードをリンクするテストを `ninja -t multi-inputs` で選ぶ
+- `libs/<モジュール>/` の外のファイル (`CMakeLists.txt`、`cmake/`、`Dockerfile`、`db/`、workflow、スクリプトなど) は、読まないと分かっているものを除いて、すべてのテストを動かす
 - PR の clang-tidy は、変えた `.cpp` だけを検査する (`scripts/ci-tidy.sh`)。`main` と、結果が変わらないと分かっていないファイル (ヘッダー、`.clang-tidy`、CMake の設定、Dockerfile など) を変えた PR と、差分が分からないときは、すべてを検査する
 
 ### テスト
@@ -85,5 +104,6 @@ paths:
 - [setup-go](https://github.com/actions/setup-go): Go のジョブを変えるとき
 - [Dependency caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching): キャッシュを足すとき
 - [GitHub Actions での Docker のキャッシュ](https://docs.docker.com/build/ci/github-actions/cache/): イメージのビルドを速くするとき
+- [Ninja の手引き](https://ninja-build.org/manual.html#_extra_tools): テストの選び方を変えるとき
 - [actions/cache](https://github.com/actions/cache): キャッシュのステップを変えるとき
 - [ccache の手引き](https://ccache.dev/manual/latest.html): ccache の設定を変えるとき

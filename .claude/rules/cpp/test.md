@@ -77,7 +77,10 @@ paths:
 | シナリオテスト (ASan と UBSan) | `just test-scenario`      | `build/` と `db/generated/` |
 | シナリオテスト (TSan)          | `just test-scenario-tsan` | `build/` と `db/generated/` |
 
+- `just test-unit "auth friend"` のようにモジュールを渡すと、それをリンクするテストだけをビルドして動かす。`test-unit-tsan` と `test-db` も同じ。省くと、すべてを動かす
+- ビルドしていないテストは、ラベルのない `<ターゲット>_NOT_BUILT` になり、`ctest -L` では失敗せずに外れる。一部だけをビルドするときは、`scripts/test-labeled.sh` を使う
 - テストが 0 件のときに失敗する設定にする。CTest は、既定では 0 件でも成功する
+- 例外は、渡したモジュールをリンクするテストがないとき。何もビルドせずに成功するので、`app` は `just build` で確かめる
 
 ## 公式ドキュメント
 
