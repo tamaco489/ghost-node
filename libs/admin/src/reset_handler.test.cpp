@@ -147,6 +147,20 @@ TEST_F(ResetHandler, RestoresOnlyGivenRecords) {
   }
 }
 
+TEST_F(ResetHandler, RestoresRaidsOnly) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["raids"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  bool touched_raids = false;
+  for (const std::string& sql : connection_.statements) {
+    touched_raids = touched_raids || sql.find("raids") != std::string::npos;
+    EXPECT_EQ(sql.find("limited_item"), std::string::npos) << sql;
+  }
+  EXPECT_TRUE(touched_raids);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
 TEST_F(ResetHandler, RestoresOnlyGuildsInLockOrder) {
   const http::Response response =
       run_to_end(first_step(R"({"targets":["guilds","guilds"]})"), connection_);

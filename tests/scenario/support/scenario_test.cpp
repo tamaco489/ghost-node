@@ -30,6 +30,8 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/guilds/{guild_id}/join",
     "POST /v1/guilds/{guild_id}/donations",
     "POST /v1/friends/requests",
+    "GET /v1/raids/{raid_id}",
+    "POST /v1/raids/{raid_id}/attacks",
 };
 
 // 遅延が件数に比例するもの。ほかのエンドポイントに per_unit_ms を送ると、400 に
