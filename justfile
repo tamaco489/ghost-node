@@ -12,17 +12,17 @@ down: server-down db-down
 build:
     scripts/heavy.sh scripts/toolchain-run.sh scripts/build.sh release
 
-# 単体テストを ASan と UBSan 付きで動かす
-test-unit:
-    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh asan
+# 単体テストを ASan と UBSan 付きで動かす ("auth friend" のように渡すと、それを使うテストだけ)
+test-unit modules="":
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh asan {{ quote(modules) }}
 
-# 単体テストを TSan 付きで動かす
-test-unit-tsan:
-    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh tsan
+# 単体テストを TSan 付きで動かす (モジュールの渡し方は test-unit と同じ)
+test-unit-tsan modules="":
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh tsan {{ quote(modules) }}
 
-# 使い捨ての PostgreSQL を起動し、DB の結合テストを ASan と UBSan 付きで動かす
-test-db:
-    scripts/heavy.sh scripts/test-db.sh asan
+# 使い捨ての PostgreSQL を起動し、DB の結合テストを ASan と UBSan 付きで動かす (モジュールの渡し方は test-unit と同じ)
+test-db modules="":
+    scripts/heavy.sh scripts/test-db.sh asan {{ quote(modules) }}
 
 # 使い捨ての PostgreSQL にデータを入れてサーバーを起動し、シナリオテストを ASan と UBSan 付きで動かす (手元の Go も使う)
 test-scenario:
