@@ -34,6 +34,7 @@ ghost_add_scenario_test(
   presents.test.cpp
   raid.test.cpp
   ranking.test.cpp
+  receipts.test.cpp
   reservation.test.cpp
   rooms.test.cpp
   synthesis.test.cpp

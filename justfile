@@ -1,36 +1,43 @@
+# CI が呼ばない、検証用のレシピ
+import 'verify.just'
+
 # レシピの一覧を表示する
 default:
     @just --list
 
 # PostgreSQL、サーバーの順に起動する (最初に just db-load all でデータを入れておく)
-up: db-up server-up
+up: server-up
 
 # サーバー、PostgreSQL の順に止める (データは残る)
 down: server-down db-down
 
 # サーバーとテストをビルドする (サニタイザーなし)
 build:
-    scripts/toolchain-run.sh scripts/build.sh release
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/build.sh release
 
-# 単体テストを ASan と UBSan 付きで動かす
-test-unit:
-    scripts/toolchain-run.sh scripts/test-unit.sh asan
+# 単体テストを ASan と UBSan 付きで動かす ("auth friend" のように渡すと、それを使うテストだけ)
+test-unit modules="":
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh asan {{ quote(modules) }}
 
-# 単体テストを TSan 付きで動かす
-test-unit-tsan:
-    scripts/toolchain-run.sh scripts/test-unit.sh tsan
+# 単体テストを TSan 付きで動かす (モジュールの渡し方は test-unit と同じ)
+test-unit-tsan modules="":
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh tsan {{ quote(modules) }}
 
-# 使い捨ての PostgreSQL を起動し、DB の結合テストを ASan と UBSan 付きで動かす
-test-db:
-    scripts/test-db.sh asan
+# 使い捨ての PostgreSQL を起動し、DB の結合テストを ASan と UBSan 付きで動かす (モジュールの渡し方は test-unit と同じ)
+test-db modules="":
+    scripts/heavy.sh scripts/test-db.sh asan {{ quote(modules) }}
 
 # 使い捨ての PostgreSQL にデータを入れてサーバーを起動し、シナリオテストを ASan と UBSan 付きで動かす (手元の Go も使う)
 test-scenario:
-    scripts/test-scenario.sh asan
+    scripts/heavy.sh scripts/test-scenario.sh asan
 
 # 使い捨ての PostgreSQL にデータを入れてサーバーを起動し、シナリオテストを TSan 付きで動かす (手元の Go も使う)
 test-scenario-tsan:
-    scripts/test-scenario.sh tsan
+    scripts/heavy.sh scripts/test-scenario.sh tsan
+
+# CI のジョブとテストの選び方を、期待の表と比べる
+ci-changes-test:
+    scripts/ci-changes-test.sh
 
 # C++ のコードを整形する
 fmt:
@@ -42,7 +49,11 @@ fmt-check:
 
 # C++ のコードを clang-tidy で検査する
 tidy:
-    scripts/toolchain-run.sh scripts/tidy.sh
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/tidy.sh
+
+# PR で変えた .cpp と、変えたヘッダーのモジュールの .cpp を静的解析する (判定できないときは、すべて)
+tidy-pr:
+    scripts/heavy.sh scripts/ci-tidy.sh
 
 # Go のコードの書式と lint を検査する
 [working-directory('tools/sqlgen')]
@@ -51,7 +62,7 @@ go-lint:
 
 # Go のテストを動かす (db/schema/ だけの変更ではキャッシュが無効にならないので、毎回動かす)
 go-test:
-    go -C tools/sqlgen test -count=1 ./...
+    scripts/heavy.sh go -C tools/sqlgen test -count=1 ./...
 
 # go.mod と go.sum の依存に過不足がないかを確かめる
 go-mod-check:
@@ -63,15 +74,15 @@ go-fix-check:
 
 # マスター、共有の表、ユーザー 5 万人の、投入用の SQL を生成する (手元の Go で動く)
 db-gen:
-    scripts/db-gen.sh
+    scripts/heavy.sh scripts/db-gen.sh
 
 # マスター、共有の表、ユーザーの SQL を 2 回生成し、出力が同じになるかを確かめる
 db-gen-check:
-    scripts/db-gen-check.sh
+    scripts/heavy.sh scripts/db-gen-check.sh
 
 # テーブルを作り直し、SQL を生成してデータを入れる。最初は all を使う (サーバーは止めておく): master、users、all
 db-load target="":
-    scripts/db-load.sh {{ quote(target) }}
+    scripts/heavy.sh scripts/db-load.sh {{ quote(target) }}
 
 # PostgreSQL だけを起動し、接続できるまで待つ
 db-up:
@@ -90,20 +101,24 @@ db-psql:
     docker compose exec db psql --no-psqlrc -h 127.0.0.1 -U ghost_node -d ghost_node
 
 # サーバーをビルドして起動し、接続できるまで待つ (PostgreSQL も、動いていなければ起動する)
-server-up: db-up
+server-up:
+    scripts/heavy.sh just _server-up
+
+# server-up の中身。PostgreSQL の起動も、同じロックの中で行う
+_server-up: db-up
     docker compose up --build --wait server
 
 # サーバーのログを表示する
 server-logs:
     docker compose logs --no-color server
 
+# サーバーのイメージをビルドする
+server-image:
+    scripts/heavy.sh docker compose build server
+
 # サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (先に just db-load all でデータを入れておく。動いているサーバーは止まる。DB のデータは変えない)
 server-check:
-    scripts/server-check.sh
-
-# サーバーをビルドして起動し、管理 API で設定した遅延が外から測っても設定どおりに出るかを確かめる (先に just db-load all でデータを入れておく。5 分から 8 分かかり、測る間はほかの重い処理を動かさない)
-verify-latency: server-up
-    scripts/verify-latency.sh
+    scripts/heavy.sh scripts/server-check.sh
 
 # サーバーを止めて、コンテナを消す
 server-down:

@@ -50,6 +50,8 @@
 #include "ghost/ranking/top_cache.hpp"
 #include "ghost/room/room.hpp"
 #include "ghost/server/server.hpp"
+#include "ghost/shop/products.hpp"
+#include "ghost/shop/receipt_handler.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
 #include "ghost/sim/injection.hpp"
@@ -110,6 +112,7 @@ struct Master {
   ghost::master::Events events;
   ghost::master::Gachas gachas;
   ghost::notice::Notices notices;
+  ghost::shop::Products products;
 };
 
 // ワーカーの接続とは別の接続で読み、読み終えたら閉じる。
@@ -122,13 +125,15 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   ghost::master::Events events(*connection);
   ghost::master::Gachas gachas(*connection);
   ghost::notice::Notices notices(*connection);
+  ghost::shop::Products products(*connection);
   return {.version = std::move(version),
           .items = std::move(items),
           .quests = std::move(quests),
           .recipes = std::move(recipes),
           .events = std::move(events),
           .gachas = std::move(gachas),
-          .notices = std::move(notices)};
+          .notices = std::move(notices),
+          .products = std::move(products)};
 }
 
 }  // namespace
@@ -224,6 +229,8 @@ int main() {
     load.add("GET", "/v1/rooms/{room_id}", ghost::room::room_handler(clock));
     load.add("POST", "/v1/rooms/{room_id}/join",
              ghost::room::join_handler(clock));
+    load.add("POST", "/v1/shop/receipts/verify",
+             ghost::shop::receipt_handler(master.products, clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
