@@ -214,6 +214,25 @@ TEST_F(LoginBonus, WaitsOnlyForFirstReceiptOfDay) {
   EXPECT_LT(elapsed(false), 1000ms);
 }
 
+// 待つかどうかは、受け取りとは別に、遅延の前に決める。
+TEST_F(LoginBonus, WaitsFromStartOfDayInJapan) {
+  ASSERT_NO_FATAL_FAILURE(change_user({{"last_login_bonus_date", "2030-01-01"},
+                                       {"login_bonus_consecutive_days", 1}}));
+  ASSERT_EQ(put(admin_, "/admin/latency",
+                R"({"endpoint":"POST /v1/login-bonus",)"
+                R"("min_ms":1000,"max_ms":1000})")
+                .status,
+            200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59+09:00"));
+  auto start = SteadyClock::now();
+  EXPECT_EQ(receive().at("received"), false);
+  EXPECT_LT(SteadyClock::now() - start, 1000ms);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T00:00:00+09:00"));
+  start = SteadyClock::now();
+  EXPECT_EQ(receive().at("received"), true);
+  EXPECT_GE(SteadyClock::now() - start, 1000ms);
+}
+
 TEST_F(LoginBonus, UsesDefaultDelayForFirstReceipt) {
   ASSERT_EQ(admin_
                 .send({.method = "POST",

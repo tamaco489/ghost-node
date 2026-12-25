@@ -188,6 +188,25 @@ TEST_F(GachaScenario, UsesFreeGemsFirstAndGrantsItems) {
   EXPECT_EQ(ten_draw_histories(), histories_before + 1);
 }
 
+TEST_F(GachaScenario, RecordsTimeOfDraw) {
+  // ほかのテストの履歴も残るので、増えた数を見る
+  const auto histories_at_draw = [this] {
+    return database_.integer(
+        "SELECT count(*) FROM histories WHERE type = 'gacha' AND "
+        "created_at = '2030-01-02T03:04:05.678Z' AND user_id = " +
+        std::to_string(kUser));
+  };
+  const std::int64_t before = histories_at_draw();
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
+  ASSERT_EQ(load_.send(draw_request(10)).status, 200);
+  EXPECT_EQ(histories_at_draw(), before + 1);
+  const nlohmann::json inventory = get("/v1/users/me/inventory").json();
+  EXPECT_EQ(inventory.at("data").size(), 10U);
+  for (const nlohmann::json& slot : inventory.at("data")) {
+    EXPECT_EQ(slot.at("acquired_at"), "2030-01-02T03:04:05.678Z") << slot;
+  }
+}
+
 TEST_F(GachaScenario, SameSeedGivesSameItems) {
   using Items = std::vector<std::pair<std::int64_t, int>>;
   const auto draw_with_seed = [this](int seed) -> Items {
@@ -244,6 +263,8 @@ TEST_F(GachaScenario, IsAvailableOnlyInPeriod) {
   EXPECT_EQ(load_.send(draw_request(1, std::nullopt, "3")).status, 200);
   ASSERT_NO_FATAL_FAILURE(set_clock("2000-12-31T23:59:59Z"));
   EXPECT_EQ(load_.send(draw_request(1, std::nullopt, "3")).status, 404);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2098-12-31T23:59:59Z"));
+  EXPECT_EQ(load_.send(draw_request(1, std::nullopt, "2")).status, 404);
   ASSERT_NO_FATAL_FAILURE(set_clock("2099-01-01T00:00:00Z"));
   EXPECT_EQ(load_.send(draw_request(1, std::nullopt, "2")).status, 200);
 }

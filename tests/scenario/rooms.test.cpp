@@ -274,6 +274,19 @@ TEST_F(RoomScenario, FillsRoomOfTwo) {
   EXPECT_EQ(member_rows(id), 2);
 }
 
+TEST_F(RoomScenario, RecordsTimeOfJoin) {
+  const std::string id = create(kUser, 2);
+  ASSERT_FALSE(id.empty());
+  ASSERT_EQ(put(admin_, "/admin/clock",
+                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
+                .status,
+            200);
+  const HttpResponse joined = load_.send(join_request(kSecondUser, id));
+  ASSERT_EQ(joined.status, 200) << joined.body;
+  EXPECT_EQ(joined.json().at("members").at(1).at("joined_at"),
+            "2030-01-02T03:04:05.678Z");
+}
+
 TEST_F(RoomScenario, RejectsUserAlreadyInRoom) {
   const std::string first = create(kUser, 4);
   const std::string second = create(kSecondUser, 4);

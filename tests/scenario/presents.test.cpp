@@ -147,6 +147,9 @@ TEST_F(Presents, DisappearsFromListAtExpiration) {
   const nlohmann::json expired = get("/v1/users/me/presents").json();
   EXPECT_EQ(expired.at("data").size(), 0U);
   EXPECT_EQ(expired.at("pagination").at("total_count"), 0);
+  // 管理 API で日時を省いて入れると、入れた時刻になる
+  EXPECT_EQ(before.at("data").at(0).at("created_at"),
+            "2030-01-01T00:00:00.000Z");
 }
 
 // 待つ時間を決める件数、受け取る行、残りの件数は、別の SQL で読む。

@@ -94,14 +94,18 @@ class Quests : public ScenarioTest {
   // 時刻を止め、その時刻では切れない期限を付ける
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})")
-                  .status,
-              200);
+    ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
     change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"},
                  {"inventory", nlohmann::json::array()},
                  {"quest_in_progress", nullptr}});
     set_stamina(100);
+  }
+
+  void set_clock(const std::string& now) {
+    ASSERT_EQ(put(admin_, "/admin/clock",
+                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
+                  .status,
+              200);
   }
 
   void change_user(const nlohmann::json& change) {
@@ -207,6 +211,28 @@ TEST_F(Quests, StartsAndFinishes) {
   // 所持品は空だったので、手に入れた数と同じになる
   EXPECT_EQ(owned(), drops);
   EXPECT_EQ(progress(), nlohmann::json::array());
+}
+
+// 消費は 10。始める時点までの回復を計算し、足りるかを決める。
+TEST_F(Quests, StartsOnceStaminaRecovers) {
+  ASSERT_NO_FATAL_FAILURE(set_stamina(9));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:04:59Z"));
+  EXPECT_TRUE(is_error(load_.send(quest_request("start")), 422,
+                       "insufficient_stamina"));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:05:00Z"));
+  EXPECT_EQ(load_.send(quest_request("start")).status, 200);
+  EXPECT_EQ(stamina(), 0);
+}
+
+TEST_F(Quests, RecordsTimeOfFinish) {
+  send_ok("start");
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
+  send_ok("finish");
+  const nlohmann::json inventory = get("/v1/users/me/inventory");
+  EXPECT_FALSE(inventory.at("data").empty());
+  for (const auto& slot : inventory.at("data")) {
+    EXPECT_EQ(slot.at("acquired_at"), "2030-01-02T03:04:05.678Z") << slot;
+  }
 }
 
 TEST_F(Quests, SameSeedGivesSameDrops) {

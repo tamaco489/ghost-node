@@ -57,6 +57,13 @@ class PaidCurrency : public ScenarioTest {
     ASSERT_EQ(response.status, 200) << response.body;
   }
 
+  void set_clock(const std::string& now) {
+    ASSERT_EQ(put(admin_, "/admin/clock",
+                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
+                  .status,
+              200);
+  }
+
   void change_target(const std::string& target, nlohmann::json fields) {
     fields["target"] = target;
     const HttpResponse response = put(admin_, "/admin/faults", fields.dump());
@@ -99,6 +106,11 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
   EXPECT_EQ(response.header("content-type"), "application/json");
   nlohmann::json body = response.json();
   EXPECT_GT(body.at("purchase_id").get<std::int64_t>(), 0);
+  EXPECT_EQ(
+      database_.integer("SELECT count(*) FROM paid_currency_purchases WHERE "
+                        "purchased_at = '2030-01-02T03:04:05.678Z' AND id = " +
+                        body.at("purchase_id").dump()),
+      1);
   body.erase("purchase_id");
   EXPECT_EQ(
       body,
@@ -123,6 +135,18 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
   EXPECT_EQ(paid_gems(), 1205);
 
   EXPECT_EQ(load_.send(purchase_request("b")).status, 200);
+  EXPECT_EQ(paid_gems(), 2405);
+}
+
+TEST_F(PaidCurrency, GrantsAgainWithSameKeyAfter24Hours) {
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T00:00:00Z"));
+  const HttpResponse first = load_.send(purchase_request("day"));
+  ASSERT_EQ(first.status, 200) << first.body;
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T23:59:59Z"));
+  EXPECT_EQ(load_.send(purchase_request("day")).body, first.body);
+  EXPECT_EQ(paid_gems(), 1205);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-02T00:00:00Z"));
+  EXPECT_EQ(load_.send(purchase_request("day")).status, 200);
   EXPECT_EQ(paid_gems(), 2405);
 }
 
