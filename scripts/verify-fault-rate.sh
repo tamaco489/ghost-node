@@ -392,10 +392,19 @@ write_report() {
   echo "- \`room_allocator\` の失敗"
 }
 
+# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
+# bash に残り、次に書くファイルに混ざるため
+show() {
+  (echo "$1" 2> /dev/null) || true
+}
+
 cleanup_project() {
-  local status=$? verdict pid report_status removed=true
-  # 片付けの途中で止められると、残りが消えない
-  trap '' INT TERM
+  local status=$? verdict pid report_status down_status=0 removed=true
+  # 片付けの途中で止められると、残りが消えない。出力を tee に渡していると、Ctrl-C で tee も終わり、
+  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  trap '' INT TERM PIPE
+  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  echo -n > /dev/null
   # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     status=1
@@ -409,15 +418,20 @@ cleanup_project() {
   done
 
   # 値が合わないだけのときと、途中で止めたときは出さない
+  # 出力はファイルに向ける。docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
+  # DOC: https://pkg.go.dev/os/signal#hdr-SIGPIPE
   if [ "$finished" = false ] && [ "$status" -ne 0 ] && [ "$status" -ne 130 ] && [ "$status" -ne 143 ]; then
-    echo "サーバーと DB のログ:" >&2
-    docker compose logs --no-color >&2 || true
+    show "サーバーと DB のログ:" >&2
+    docker compose logs --no-color > "$dir/compose.log" 2>&1 || true
+    cat "$dir/compose.log" >&2 2> /dev/null || true
   fi
 
   # 途中で止めても、障害の設定はサーバーと一緒に消える
   # --rmi local: compose.yaml に名前のないイメージ (このプロジェクトのサーバー) だけを消す
-  if ! docker compose down --volumes --rmi local --timeout 0; then
-    echo "片付けに失敗した。$project で始まる名前のコンテナ、ボリューム、イメージが残っているかもしれない" >&2
+  docker compose down --volumes --rmi local --timeout 0 > "$dir/down.log" 2>&1 || down_status=$?
+  cat "$dir/down.log" >&2 2> /dev/null || true
+  if [ "$down_status" -ne 0 ]; then
+    show "片付けに失敗した。$project で始まる名前のコンテナ、ボリューム、イメージが残っているかもしれない" >&2
     removed=false
     [ "$status" -ne 0 ] || status=1
   fi
@@ -443,16 +457,16 @@ cleanup_project() {
   report_status=$?
   set -e
   if [ "$report_status" -ne 0 ]; then
-    echo "まとめを最後まで書けない (終了コード $report_status)" >&2
+    show "まとめを最後まで書けない (終了コード $report_status)" >&2
     verdict="$verdict (まとめを最後まで書けていない)"
     [ "$status" -ne 0 ] || status=1
   fi
-  echo
-  echo "判定: $verdict"
+  show ""
+  show "判定: $verdict"
   if [ -s "$dir/failures.txt" ]; then
-    cat "$dir/failures.txt" >&2
+    cat "$dir/failures.txt" >&2 2> /dev/null || true
   fi
-  echo "記録: $dir/summary.md"
+  show "記録: $dir/summary.md"
   exit "$status"
 }
 
