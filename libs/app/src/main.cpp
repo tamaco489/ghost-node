@@ -34,6 +34,7 @@
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/notice/notices.hpp"
+#include "ghost/room/room.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
@@ -164,6 +165,10 @@ int main() {
              ghost::guild::guild_handler(clock));
     load.add("POST", "/v1/guilds/{guild_id}/join",
              ghost::guild::join_handler(clock));
+    load.add("POST", "/v1/rooms", ghost::room::create_handler(clock, random));
+    load.add("GET", "/v1/rooms/{room_id}", ghost::room::room_handler(clock));
+    load.add("POST", "/v1/rooms/{room_id}/join",
+             ghost::room::join_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
