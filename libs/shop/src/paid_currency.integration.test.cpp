@@ -112,6 +112,8 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
         "(SELECT count(*) FROM idempotency_keys)");
   }
 
+  // 本文とトークンは、ほとんどの呼び出しで省く
+  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   static http::Request make_request(const std::string& key,
                                     const std::string& body = kBody,
                                     const std::string& token = "user-1") {
@@ -224,11 +226,21 @@ TEST_F(PaidCurrencyDatabaseTest, WaitsForPaymentAndGrantsWithRecords) {
   EXPECT_EQ(paid_gems(2), 5);
 }
 
+TEST_F(PaidCurrencyDatabaseTest, RollsBackWhenGrantFailsHalfway) {
+  // 購入を記録したあと、残高の行がなくて失敗する
+  const auto remove_wallet = [this] {
+    run("DELETE FROM wallets WHERE user_id = 1");
+  };
+  EXPECT_THROW(static_cast<void>(send(make_request("a"), remove_wallet)),
+               std::exception);
+  EXPECT_EQ(records(), 0);
+}
+
 TEST_F(PaidCurrencyDatabaseTest, DoesNotCallPaymentWhenResultIsKnown) {
   const Outcome first = send(make_request("used"));
   ASSERT_EQ(first.response.status, 200);
-  change_target("payment", {.fail_next = 1});
-  change_target("database", {.fail_next = 1});
+  ASSERT_NO_FATAL_FAILURE(change_target("payment", {.fail_next = 1}));
+  ASSERT_NO_FATAL_FAILURE(change_target("database", {.fail_next = 1}));
 
   const Outcome replayed = send(make_request("used"));
   EXPECT_EQ(replayed.response.status, 200);
@@ -294,7 +306,7 @@ TEST_F(PaidCurrencyDatabaseTest, CanSendAgainWithSameKeyAfterFailure) {
     SCOPED_TRACE(code);
     SetUp();
     injection_.restore_targets();
-    change_target(target, change);
+    ASSERT_NO_FATAL_FAILURE(change_target(target, change));
     const Outcome failed = send(make_request("a"));
     expect_error(failed, status, code);
     EXPECT_EQ(failed.waits, waits);

@@ -190,7 +190,7 @@ TEST_F(PaidCurrency, FinishesAfterClientDisconnects) {
   ASSERT_NO_FATAL_FAILURE(change_target(
       "payment", {{"latency_ms", {{"min", 2000}, {"max", 2000}}}}));
   HttpRequest request = purchase_request("a");
-  request.timeout = 500ms;
+  request.timeout = 1000ms;
   EXPECT_THROW(load_client().send(request), TransportError);
   ASSERT_TRUE(wait_until_completed("a"));
   EXPECT_EQ(paid_gems(), 1205);
@@ -214,7 +214,7 @@ TEST_F(PaidCurrency, GrantsOnceWhenSentTogether) {
   constexpr std::size_t kSenders = 10;
   // どのリクエストも、最初の購入が終わる前に届く
   ASSERT_NO_FATAL_FAILURE(change_target(
-      "payment", {{"latency_ms", {{"min", 1000}, {"max", 1000}}}}));
+      "payment", {{"latency_ms", {{"min", 2500}, {"max", 2500}}}}));
   std::vector<int> statuses(kSenders);
   std::latch ready(kSenders);
   {
