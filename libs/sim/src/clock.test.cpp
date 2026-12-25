@@ -16,9 +16,11 @@ TEST(SystemClockTest, ReturnsCurrentSystemTime) {
   const SystemClock system_clock;
   const Clock& clock = system_clock;
 
+  // NOLINTBEGIN(bugprone-unsafe-functions): 本物の時刻と比べる
   const auto before = std::chrono::system_clock::now();
   const auto actual = clock.now();
   const auto after = std::chrono::system_clock::now();
+  // NOLINTEND(bugprone-unsafe-functions)
 
   EXPECT_GE(actual, before - kTolerance);
   EXPECT_LE(actual, after + kTolerance);
