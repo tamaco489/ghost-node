@@ -313,6 +313,39 @@ TEST_F(GachaScenario, ReplaysSameKey) {
   EXPECT_EQ(slots(), 10);
 }
 
+TEST_F(GachaScenario, ReplaysResponseLostByReset) {
+  const auto put_reset_rate = [this](int rate) {
+    const HttpResponse response =
+        put(admin_, "/admin/latency",
+            nlohmann::json({{"endpoint", "POST /v1/gacha/{gacha_id}/draws"},
+                            {"min_ms", 0},
+                            {"max_ms", 0},
+                            {"reset_rate", rate}})
+                .dump());
+    ASSERT_EQ(response.status, 200) << response.body;
+  };
+  const std::int64_t histories_before = histories();
+  ASSERT_NO_FATAL_FAILURE(put_reset_rate(1));
+  // 使い回した接続では、libcurl が送り直すので、新しい接続で送る
+  EXPECT_THROW(load_client().send(draw_request(1, "reset")), TransportError);
+  // 応答は届かないが、引いた結果は確定している
+  EXPECT_EQ(gems(), 5700);
+  EXPECT_EQ(slots(), 1);
+
+  // 切断は再送にも掛かるので、先に戻す
+  ASSERT_NO_FATAL_FAILURE(put_reset_rate(0));
+  const HttpResponse replayed = load_.send(draw_request(1, "reset"));
+  ASSERT_EQ(replayed.status, 200) << replayed.body;
+  const nlohmann::json body = replayed.json();
+  ASSERT_EQ(body.at("items").size(), 1U);
+  // 切れる前に付与した枠が返る
+  EXPECT_EQ(of_user("SELECT max(item_uid) FROM inventories"),
+            body.at("items").at(0).at("item_uid").get<std::int64_t>());
+  EXPECT_EQ(gems(), 5700);
+  EXPECT_EQ(slots(), 1);
+  EXPECT_EQ(histories(), histories_before + 1);
+}
+
 TEST_F(GachaScenario, DatabaseFaultChangesNothingAndReleasesKey) {
   ASSERT_EQ(
       put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
