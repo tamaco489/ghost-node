@@ -3,6 +3,7 @@
 #include <chrono>
 #include <string>
 
+#include "ghost/room/room.hpp"
 #include "ghost/server/handler.hpp"
 
 namespace ghost::app {
@@ -50,6 +51,28 @@ sim::Injection::EndpointSpecs endpoint_specs() {
                      .max_delay = milliseconds{5}},
         .delay_limit = milliseconds{200}}},
       {"POST /v1/friends/requests", {}},
+      {"GET /v1/raids/{raid_id}", {}},
+      // 予約と同じく、レイドの行をロックしたまま待つ
+      {"POST /v1/raids/{raid_id}/attacks",
+       {.defaults = {.min_delay = milliseconds{5},
+                     .max_delay = milliseconds{5}},
+        .delay_limit = milliseconds{200}}},
+      // イベントの行をロックしたまま待つ。上限の理由は予約と同じ
+      {"POST /v1/rankings/{event_id}/scores",
+       {.defaults = {.min_delay = milliseconds{3},
+                     .max_delay = milliseconds{3}},
+        .delay_limit = milliseconds{200}}},
+      {"GET /v1/rankings/{event_id}/me",
+       {.defaults = {.min_delay = milliseconds{20},
+                     .max_delay = milliseconds{50}}}},
+      // 割り当ての遅延は、呼び出し先の room_allocator で待つ
+      {"POST /v1/rooms", {}},
+      {"GET /v1/rooms/{room_id}", {}},
+      // ルームの行をロックしたまま待つ。予約と同じ上限にする
+      {"POST /v1/rooms/{room_id}/join",
+       {.defaults = {.min_delay = milliseconds{5},
+                     .max_delay = milliseconds{5}},
+        .delay_limit = milliseconds{200}}},
       // ストアの応答の時間は、target_specs の store で決める
       {"POST /v1/shop/receipts/verify", {}},
   };
@@ -68,7 +91,8 @@ sim::Injection::TargetSpecs target_specs() {
        {.defaults = {.min_delay = milliseconds{300},
                      .max_delay = milliseconds{1500},
                      .error_rate = 0.01}}},
-      {"room_allocator",
+      // ルームの割り当て。トランザクションの外で、ループのタイマーで待つ
+      {std::string(room::kAllocatorTarget),
        {.defaults = {.min_delay = milliseconds{100},
                      .max_delay = milliseconds{500}}}},
       {std::string(server::kDatabaseTarget), {}},

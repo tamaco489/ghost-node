@@ -2,7 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -148,6 +150,20 @@ TEST_F(ResetHandler, RestoresOnlyGivenRecords) {
   }
 }
 
+TEST_F(ResetHandler, RestoresRaidsOnly) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["raids"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  bool touched_raids = false;
+  for (const std::string& sql : connection_.statements) {
+    touched_raids = touched_raids || sql.find("raids") != std::string::npos;
+    EXPECT_EQ(sql.find("limited_item"), std::string::npos) << sql;
+  }
+  EXPECT_TRUE(touched_raids);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
 TEST_F(ResetHandler, RestoresOnlyGuildsInLockOrder) {
   const http::Response response =
       run_to_end(first_step(R"({"targets":["guilds","guilds"]})"), connection_);
@@ -159,6 +175,64 @@ TEST_F(ResetHandler, RestoresOnlyGuildsInLockOrder) {
   EXPECT_NE(connection_.statements.at(1).find("DELETE FROM guild_members"),
             std::string::npos);
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, RestoresRankingsInOrderAfterLimitedItemsAndGuilds) {
+  const auto locking_index = [this](const std::string& table) {
+    for (std::size_t i = 0; i < connection_.statements.size(); ++i) {
+      const std::string& sql = connection_.statements.at(i);
+      if (sql.find("FOR UPDATE") != std::string::npos &&
+          sql.find(table) != std::string::npos) {
+        return static_cast<int>(i);
+      }
+    }
+    return -1;
+  };
+  const http::Response response = run_to_end(
+      first_step(R"({"targets":["rankings","guilds","limited_items"]})"),
+      connection_);
+  EXPECT_EQ(response.status, 204);
+  const int stocks = locking_index("limited_item_stocks");
+  const int guilds = locking_index("FROM guilds");
+  const int events = locking_index("ranking_events");
+  EXPECT_GE(stocks, 0);
+  EXPECT_GT(guilds, stocks);
+  EXPECT_GT(events, guilds);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, RestoresRankingsWithoutOtherSettings) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["rankings"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  ASSERT_GE(connection_.statements.size(), 4U);
+  EXPECT_NE(connection_.statements.front().find("ranking_events"),
+            std::string::npos);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, RestoresOnlyRoomsInLockOrder) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["rooms"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  ASSERT_EQ(connection_.statements.size(), 4U);
+  EXPECT_NE(connection_.statements.at(0).find("FROM rooms ORDER BY id"),
+            std::string::npos);
+  EXPECT_NE(connection_.statements.at(1).find("DELETE FROM room_members"),
+            std::string::npos);
+  EXPECT_NE(connection_.statements.at(2).find("DELETE FROM rooms"),
+            std::string::npos);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, RestoresRoomsByDefault) {
+  static_cast<void>(run_to_end(first_step(""), connection_));
+  EXPECT_TRUE(std::ranges::any_of(
+      connection_.statements, [](const std::string& statement) {
+        return statement.find("DELETE FROM rooms") != std::string::npos;
+      }));
 }
 
 TEST_F(ResetHandler, RestoresSettingsAfterCommit) {
@@ -184,7 +258,7 @@ TEST_F(ResetHandler, RejectsInvalidBodyWithoutChange) {
         R"({"targets":[1]})", R"({"target":["clock"]})",
         R"({"targets":["clock","random","latency","faults","none"]})",
         R"({"targets":["limited_items","none"]})", R"({"targets":["Clock"]})",
-        R"({"targets":[""]})",
+        R"({"targets":["rooms","room"]})", R"({"targets":[""]})",
         // 対象にない名前
         R"({"targets":["clock","fault"]})", R"({"targets":["Raids"]})"}) {
     SCOPED_TRACE(body);
