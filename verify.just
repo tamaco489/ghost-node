@@ -9,3 +9,7 @@ verify-latency:
 # verify-latency の中身。起動と測定の間にほかの処理が入ると、別のサーバーを測るので、1 つのロックで包む
 _verify-latency: _server-up
     scripts/verify-latency.sh
+
+# 使い捨ての PostgreSQL とサーバーを起動し、シードと時刻を固定して同じ順に送ると、抽選の結果が同じになるかを確かめる (手元の Go も使う)
+verify-same-seed:
+    scripts/heavy.sh scripts/verify-same-seed.sh
