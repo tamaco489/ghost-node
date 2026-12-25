@@ -29,9 +29,8 @@ struct Receipt {
 [[nodiscard]] std::variant<Receipt, http::Error> parse_receipt(
     const std::string& body, const Products& products);
 
-// 使用済みなら 409 の receipt_already_used、まだなら nullopt
-// を返す。行をロックしないので、 使用済みでなくても、付与するときに 409
-// になることがある。
+// 使用済みなら 409 の receipt_already_used、まだなら nullopt を返す。
+// 行をロックしないので、nullopt でも、付与するときに 409 になることがある。
 [[nodiscard]] std::optional<http::Error> find_used(db::Transaction& transaction,
                                                    const Receipt& receipt);
 

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -51,7 +52,8 @@ class FakeConnection final : public db::Connection {
 };
 
 Products make_products() {
-  FakeConnection connection({{"gems_120", 120}, {"gems_600", 600}});
+  FakeConnection connection(
+      {{"gems_120", std::int64_t{120}}, {"gems_600", std::int64_t{600}}});
   return Products(connection);
 }
 

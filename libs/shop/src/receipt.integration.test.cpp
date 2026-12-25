@@ -132,7 +132,9 @@ TEST_F(ReceiptDatabaseTest, GrantsOnceAndRecords) {
   EXPECT_FALSE(find_used(*connection_->begin(), receipt_));
   EXPECT_EQ(use(1, receipt_), "125");
   const auto used = find_used(*connection_->begin(), receipt_);
-  ASSERT_TRUE(used);
+  if (!used) {
+    FAIL() << "使用済みになっていない";
+  }
   EXPECT_EQ(used->status, 409);
   EXPECT_EQ(used->code, "receipt_already_used");
 
@@ -224,7 +226,9 @@ class ReceiptHandlerDatabaseTest : public ::testing::Test {
   }
 
   // before_grant は、ストアを待つ代わりに呼ぶ。
+  // 本文は JSON なので、トークンと取り違えにくい
   Outcome send(
+      // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
       const std::string& body, const std::string& token = "user-1",
       const std::function<void()>& before_grant = [] {}) {
     auto exchange = std::make_shared<server::Exchange>();
@@ -305,8 +309,8 @@ TEST_F(ReceiptHandlerDatabaseTest, WaitsForStoreAndGrants) {
 
 TEST_F(ReceiptHandlerDatabaseTest, DoesNotCallStoreWhenFailureIsKnown) {
   ASSERT_EQ(send(kBody).response.status, 200);
-  change_target("store", {.fail_next = 1});
-  change_target("database", {.fail_next = 1});
+  ASSERT_NO_FATAL_FAILURE(change_target("store", {.fail_next = 1}));
+  ASSERT_NO_FATAL_FAILURE(change_target("database", {.fail_next = 1}));
   struct Case {
     std::string body;
     std::string token;
@@ -329,14 +333,14 @@ TEST_F(ReceiptHandlerDatabaseTest, DoesNotCallStoreWhenFailureIsKnown) {
 }
 
 TEST_F(ReceiptHandlerDatabaseTest, CanSendAgainAfterFailure) {
-  change_target("store", {.fail_next = 1});
+  ASSERT_NO_FATAL_FAILURE(change_target("store", {.fail_next = 1}));
   const Outcome unavailable = send(kBody);
   expect_error(unavailable, 503, "store_unavailable");
   EXPECT_EQ(unavailable.waits, std::vector{milliseconds{430}});
   EXPECT_EQ(paid_gems(), 5);
 
-  change_target("database",
-                {.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1});
+  ASSERT_NO_FATAL_FAILURE(change_target(
+      "database", {.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1}));
   const Outcome failed = send(kBody);
   expect_error(failed, 500, "internal_error");
   EXPECT_EQ(failed.waits, (std::vector{milliseconds{430}, milliseconds{50}}));
