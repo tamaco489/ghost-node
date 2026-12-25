@@ -252,6 +252,22 @@ TEST(MasterQuests, ReturnsQuestsWithDrops) {
                                {"drops", nlohmann::json::array()}}}}}));
 }
 
+TEST(MasterQuests, FindsQuestById) {
+  FakeConnection connection(std::vector<std::vector<db::Row>>{
+      {{std::int64_t{10}, "草原", 5}, {std::int64_t{12}, "洞窟", 10}}, {}});
+  const Quests quests(connection);
+  for (const std::int64_t id : {10, 12}) {
+    SCOPED_TRACE(id);
+    const Quest* quest = quests.find(id);
+    ASSERT_NE(quest, nullptr);
+    EXPECT_EQ(quest->id, id);
+  }
+  for (const std::int64_t id : {1, 11, 13}) {
+    SCOPED_TRACE(id);
+    EXPECT_EQ(quests.find(id), nullptr);
+  }
+}
+
 TEST(MasterQuests, GuidesToLoadDataWhenNothingIsLoaded) {
   EXPECT_EQ(load_failure<Quests>(
                 FakeConnection(std::vector<std::vector<db::Row>>{{}, {}})),

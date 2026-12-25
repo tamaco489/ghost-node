@@ -39,6 +39,9 @@
 #include "ghost/notice/notices.hpp"
 #include "ghost/present/present_list.hpp"
 #include "ghost/present/receive_all.hpp"
+#include "ghost/quest/finish.hpp"
+#include "ghost/quest/progress_list.hpp"
+#include "ghost/quest/start.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
@@ -163,6 +166,13 @@ int main() {
              ghost::present::present_list_handler(clock));
     load.add("POST", "/v1/presents/receive-all",
              ghost::present::receive_all_handler(master.items, clock));
+    load.add("GET", "/v1/users/me/quests",
+             ghost::quest::progress_list_handler(clock));
+    load.add("POST", "/v1/quests/{quest_id}/start",
+             ghost::quest::start_handler(master.quests, clock));
+    load.add("POST", "/v1/quests/{quest_id}/finish",
+             ghost::quest::finish_handler(master.quests, master.items, clock,
+                                          random));
     load.add("GET", "/v1/users/me/wallet",
              ghost::wallet::balance_handler(clock));
     load.add("GET", "/v1/users/me/stamina",
@@ -193,7 +203,7 @@ int main() {
     admin.add("PUT", "/admin/limited-items/{limited_item_id}",
               ghost::admin::change_limited_item);
     admin.add("PUT", "/admin/users/{user_id}",
-              ghost::admin::user_handler(master.items, clock));
+              ghost::admin::user_handler(master.items, master.quests, clock));
     admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
     admin.add("GET", "/admin/state",
               ghost::admin::settings_handler(clock, random, injection));
