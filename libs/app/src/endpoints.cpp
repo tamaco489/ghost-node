@@ -46,6 +46,10 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"POST /v1/gacha/{gacha_id}/draws",
        {.defaults = {.min_delay = milliseconds{30},
                      .max_delay = milliseconds{100}}}},
+      // その日の初回だけ待つ
+      {"POST /v1/login-bonus",
+       {.defaults = {.min_delay = milliseconds{80},
+                     .max_delay = milliseconds{80}}}},
       {"GET /v1/users/me/wallet", {}},
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},

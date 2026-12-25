@@ -1,8 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -10,6 +13,7 @@
 #include "ghost/master/events.hpp"
 #include "ghost/master/gachas.hpp"
 #include "ghost/master/items.hpp"
+#include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/master/quests.hpp"
 #include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
@@ -46,7 +50,7 @@ class MasterListsDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run(*connection_,
         "TRUNCATE master_meta, items, quests, quest_drops, events, recipes, "
-        "recipe_materials, gachas, gacha_items");
+        "recipe_materials, login_bonus_rewards, gachas, gacha_items");
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -180,6 +184,27 @@ TEST_F(MasterListsDatabaseTest, ReadsGachasInItemIdOrder) {
   EXPECT_EQ(gacha->items.at(2).item_id, 30);
 }
 
+TEST_F(MasterListsDatabaseTest, ReadsLoginBonusRewardsInOrderOfDay) {
+  run(*connection_,
+      "INSERT INTO login_bonus_rewards (day, reward_type, item_id, quantity) "
+      "VALUES (7, 'free_gems', NULL, 70), (2, 'item', 9000000000, 20), "
+      "(3, 'coins', NULL, 30), (4, 'coins', NULL, 40), "
+      "(5, 'coins', NULL, 50), (6, 'coins', NULL, 60), "
+      "(1, 'coins', NULL, 10)");
+  const LoginBonusRewards master(*connection_);
+  const auto& rewards = master.rewards();
+  ASSERT_EQ(rewards.size(), kLoginBonusCycleDays);
+  for (std::size_t i = 0; i < rewards.size(); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_EQ(rewards.at(i).quantity, static_cast<std::int32_t>(i + 1) * 10);
+  }
+  EXPECT_EQ(rewards.at(0).type, "coins");
+  EXPECT_EQ(rewards.at(0).item_id, std::nullopt);
+  EXPECT_EQ(rewards.at(1).type, "item");
+  EXPECT_EQ(rewards.at(1).item_id, 9'000'000'000);
+  EXPECT_EQ(rewards.at(6).type, "free_gems");
+}
+
 TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
   const auto failure = [this](auto load) -> std::string {
     try {
@@ -194,6 +219,7 @@ TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
         failure([](db::Connection& c) { const Quests q(c); }),
         failure([](db::Connection& c) { const Recipes r(c); }),
         failure([](db::Connection& c) { const Events e(c); }),
+        failure([](db::Connection& c) { const LoginBonusRewards r(c); }),
         failure([](db::Connection& c) { const Gachas g(c); })}) {
     SCOPED_TRACE(text);
     EXPECT_NE(text.find("just db-load all"), std::string::npos);

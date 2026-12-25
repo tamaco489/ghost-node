@@ -187,6 +187,7 @@ TEST_F(SlotsDatabaseTest, TakesFromOldestSlotsFirst) {
   const auto transaction = connection_->begin();
   const auto slots = read_oldest_slots(*transaction, kUser, 4001);
   std::vector<std::int64_t> item_uids;
+  item_uids.reserve(slots.size());
   for (const Slot& slot : slots) {
     item_uids.push_back(slot.item_uid);
   }

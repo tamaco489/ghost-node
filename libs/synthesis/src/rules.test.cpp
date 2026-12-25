@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -49,6 +50,7 @@ std::vector<bool> draw(int rate, sim::Random& random, int count) {
   master::Recipe recipe = make_recipe();
   recipe.success_rate_basis_points = rate;
   std::vector<bool> results;
+  results.reserve(static_cast<std::size_t>(count));
   for (int i = 0; i < count; ++i) {
     results.push_back(draw_success(recipe, random));
   }
