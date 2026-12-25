@@ -38,7 +38,7 @@ verify-connections:
 _verify-connections: _server-up
     scripts/verify-connections.sh
 
-# サーバーをビルドして起動し、/metrics の件数、時間、注入した失敗の数が、送ったリクエストと一致するかを確かめる (先に just db-load all でデータを入れておく。起動のあと 2 分ほどかかり、測る間はほかの重い処理を動かさない)
+# サーバーをビルドして起動し、/metrics の件数、時間、注入した失敗の数、接続の累計が、送ったリクエストと一致するかを確かめる (先に just db-load all でデータを入れておく。起動のあと 2 分ほどかかり、測る間はほかの重い処理を動かさない)
 verify-metrics:
     scripts/heavy.sh scripts/verify-metrics.sh
 

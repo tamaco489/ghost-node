@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# GET /metrics の件数、時間、注入した失敗の数が、送ったリクエストと一致するかを確かめる。
+# GET /metrics の件数、時間、注入した失敗の数、接続の累計が、送ったリクエストと一致するかを確かめる。
 # PostgreSQL とサーバー (release のビルド) を起動し、同じネットワークのコンテナの oha から、件数を決めて
-# 送る。送る前と後の /metrics の差が、送った側の件数と 1 件でも違えば不合格にする。接続の累計も、
+# 送る。送る前と後の /metrics の差が、送った側の件数と 1 件でも違えば不合格にする。接続の累計は、
 # 送り方から決まる本数と比べる。
 #   1. 200、304、400、401、404 を混ぜて、1 件ずつ送る
 #   2. 100 並列で 10 万件送る
@@ -433,8 +433,9 @@ verify_faults() {
   expect faults database error "$failed"
   finish_stage
 
-  # 決めた回数だけ失敗させる
-  admin PUT /admin/faults '{"target":"database","error_rate":0,"fail_next":25}' 200
+  # 決めた回数だけ失敗させる。件数が少なく、すぐに応答すると、oha が一部の接続を開く前に送り終える
+  # ことがあるので、成功と失敗の両方に掛かる遅延を付け、10 本すべてを使わせる
+  admin PUT /admin/faults '{"target":"database","latency_ms":{"min":10,"max":10},"error_rate":0,"fail_next":25}' 200
   begin_stage database-next
   run_oha oha /v1/users/me 100 10 -H 'Authorization: Bearer user-1'
   if [ "$(received oha 500)" -ne 25 ] || [ "$(received oha 200)" -ne 75 ]; then
@@ -444,6 +445,7 @@ verify_faults() {
   expect requests GET /v1/users/me 500 25
   expect faults database error 25
   finish_stage
+  admin PUT /admin/faults '{"target":"database","latency_ms":{"min":0,"max":0}}' 200
 
   # 送る件数をすべて失敗させる。1 件でも成功すると、DB に書いてしまう
   admin PUT /admin/faults '{"target":"store","latency_ms":{"min":0,"max":0},"fail_next":20}' 200
