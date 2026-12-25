@@ -26,6 +26,7 @@ paths:
 ### GoogleTest
 
 - 単体テストは、実装の隣に `<名前>.test.cpp` で置き、`ghost_add_unit_test` で登録する。`tests/scenario/` には、サーバーと DB が要るテストだけを置く
+- テストだけが使うヘッダーは、`src/` に `test_` で始まる名前で置く。CI は、この名前のヘッダーだけの変更では、依存するモジュールのテストを動かさない。製品のコードから読むと、configure が失敗する
 - DB だけが要る結合テストは、実装の隣に `<名前>.integration.test.cpp` で置き、`ghost_add_integration_test` で登録する。接続先は、`scripts/test-db.sh` が渡す環境変数から読む
 - `db/schema/` の表を使う結合テストは `GHOST_TEST_SCHEMA_DB_NAME` の DB につなぎ、表を作り直さない。使う表は、テストの始めに `TRUNCATE` で空にする。同じ表を消し合うので、結合テストは並列に動かさない。`GHOST_TEST_DB_NAME` は、自分で表を作るテスト (`libs/db` と `libs/server`) だけが使う
 - シナリオテストは、`tests/scenario/<機能>.test.cpp` に置き、`tests/scenario/CMakeLists.txt` に足す
@@ -85,7 +86,10 @@ paths:
 | シナリオテスト (ASan と UBSan) | `just test-scenario`      | `build/` と `db/generated/` |
 | シナリオテスト (TSan)          | `just test-scenario-tsan` | `build/` と `db/generated/` |
 
-- テストが 0 件のときに失敗する設定にする。CTest は、既定では 0 件でも成功する
+- `just test-unit "auth friend"` のようにモジュールを渡すと、それをリンクするテストだけをビルドして動かす。`auth:test` と書くと、`auth` 自身のテストだけにする。`test-unit-tsan` と `test-db` も同じ。省くと、すべてを動かす
+- ビルドしていないテストは、ラベルのない `<ターゲット>_NOT_BUILT` になり、`ctest -L` では失敗せずに外れる。一部だけをビルドするときは、`scripts/test-labeled.sh` を使う
+- 渡したモジュールをリンクするテストがないときと、`:test` で自身のテストがないときは、何も動かさずに成功する。`app` は `just build` で確かめる
+- 上を除き、テストが 0 件のときに失敗する設定にする。CTest は、既定では 0 件でも成功する
 
 ## 公式ドキュメント
 
