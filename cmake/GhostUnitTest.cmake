@@ -1,4 +1,4 @@
-# GoogleTest の取得と、モジュールの単体テストと結合テストを登録する関数。
+# GoogleTest の取得と、モジュールの単体テスト、結合テスト、シナリオテストを登録する関数。
 
 if(BUILD_TESTING)
   include(FetchContent)
@@ -81,4 +81,34 @@ function(ghost_add_integration_test module)
   ghost_add_labeled_test(
     ${module} ghost_${module}_integration_test integration
     "\\.integration\\.test\\.cpp$" ${ARGN})
+endfunction()
+
+# 動いているサーバーに HTTP で送るテストの実行ファイル ghost_scenario_test を作り、
+# CTest のラベル scenario で登録する。tests/scenario/ から 1 回だけ呼ぶ。
+# SOURCES には、main と共通の部品も書く。scripts/test-scenario.sh が動かす。
+# 使い方:
+#   ghost_add_scenario_test(SOURCES <ソース>... [LIBS <ターゲット>...])
+function(ghost_add_scenario_test)
+  cmake_parse_arguments(PARSE_ARGV 0 arg "" "" "SOURCES;LIBS")
+  if(arg_UNPARSED_ARGUMENTS OR NOT arg_SOURCES)
+    message(FATAL_ERROR "使い方: ghost_add_scenario_test(SOURCES <ソース>... "
+                        "[LIBS <ターゲット>...])")
+  endif()
+
+  foreach(source IN LISTS arg_SOURCES)
+    # ghost_check_modules が、登録し忘れを見つけるのに使う
+    cmake_path(ABSOLUTE_PATH source NORMALIZE)
+    set_property(GLOBAL APPEND PROPERTY GHOST_TEST_SOURCES "${source}")
+  endforeach()
+
+  add_executable(ghost_scenario_test ${arg_SOURCES})
+  target_include_directories(ghost_scenario_test PRIVATE .)
+  target_link_libraries(ghost_scenario_test PRIVATE ghost::build_options
+                                                    GTest::gtest ${arg_LIBS})
+  # RESOURCE_LOCK: 時刻や障害の設定がサーバー全体に効くので、並列に動かしても 1 本ずつにする
+  # DOC: https://cmake.org/cmake/help/v3.31/prop_test/RESOURCE_LOCK.html
+  gtest_discover_tests(
+    ghost_scenario_test
+    DISCOVERY_EXTRA_ARGS --gtest_fail_if_no_test_linked
+    PROPERTIES LABELS scenario TIMEOUT 120 RESOURCE_LOCK ghost_server)
 endfunction()

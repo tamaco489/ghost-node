@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 使い捨ての PostgreSQL を起動し、同じネットワークのコンテナから DB の結合テストを動かす。
+# db/schema/ の定義を流した DB も作るので、定義の SQL が誤っていれば、テストの前に失敗する。
 # 失敗したら PostgreSQL のログを出す。終わったら、成功でも失敗でも、ここで作ったコンテナと
 # ネットワークだけを消す。
 # justfile の test-db から呼ぶ。
@@ -27,6 +28,8 @@ export GHOST_TEST_DB_HOST=db
 export GHOST_TEST_DB_USER="$POSTGRES_USER"
 export GHOST_TEST_DB_PASSWORD="$POSTGRES_PASSWORD"
 export GHOST_TEST_DB_NAME="$POSTGRES_DB"
+# db/schema/ の定義を流す DB。libs/db のテストは同じ名前の表を作るので、DB を分ける
+export GHOST_TEST_SCHEMA_DB_NAME=ghost_node_schema
 
 cleanup() {
   status=$?
@@ -65,6 +68,7 @@ docker network create "$name" > /dev/null
 docker run --detach --name "$name" \
   --network "$name" --network-alias "$GHOST_TEST_DB_HOST" \
   --tmpfs /var/lib/postgresql \
+  --mount "type=bind,source=$PWD/db/schema,target=/schema,readonly" \
   --env POSTGRES_USER --env POSTGRES_DB --env POSTGRES_PASSWORD \
   "$image" > /dev/null
 
@@ -83,9 +87,19 @@ until docker exec "$name" pg_isready --quiet \
   sleep 0.5
 done
 
+# パイプで渡すと、途切れたときに途中までが確定するので、マウントしたファイルを -f で流す
+schemas=(-c 'SET LOCAL client_min_messages = warning')
+for path in db/schema/*.sql; do
+  schemas+=(-f "/schema/${path##*/}")
+done
+docker exec "$name" createdb --host 127.0.0.1 --username "$POSTGRES_USER" "$GHOST_TEST_SCHEMA_DB_NAME"
+docker exec "$name" psql --no-psqlrc --quiet --single-transaction -v ON_ERROR_STOP=1 \
+  -h 127.0.0.1 -U "$POSTGRES_USER" -d "$GHOST_TEST_SCHEMA_DB_NAME" "${schemas[@]}"
+
 scripts/toolchain-run.sh --network "$name" \
   --env GHOST_TEST_DB_HOST \
   --env GHOST_TEST_DB_USER \
   --env GHOST_TEST_DB_PASSWORD \
   --env GHOST_TEST_DB_NAME \
+  --env GHOST_TEST_SCHEMA_DB_NAME \
   scripts/test-integration.sh "$1"
