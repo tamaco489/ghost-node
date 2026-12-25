@@ -11,6 +11,10 @@
 #include <variant>
 #include <vector>
 
+#include "ghost/server/endpoint_injection.hpp"
+#include "ghost/sim/injection.hpp"
+#include "ghost/sim/random.hpp"
+
 namespace ghost::guild {
 namespace {
 
@@ -43,6 +47,10 @@ struct State {
   bool in_guild = false;
   // メンバーの行を足すときに、主キーとぶつかる
   bool has_conflict = false;
+  // 寄付する側が、そのギルドのメンバーである
+  bool is_member = true;
+  std::int64_t shared_coins = 700;
+  std::int64_t user_coins = 100;
 };
 
 // 起きたことを順に記録し、state の値を返す接続。
@@ -66,6 +74,26 @@ class FakeConnection final : public db::Connection {
       if (sql.find("access_token_expires_at") != std::string::npos) {
         events_.emplace_back("authenticate");
         return {.rows = {{state_.token_expires_at}}};
+      }
+      if (sql.find("FROM users") != std::string::npos) {
+        events_.emplace_back("lock-user");
+        return {.rows = {{std::int64_t{2}}}};
+      }
+      if (sql.starts_with("SELECT coins")) {
+        events_.emplace_back("read-coins");
+        return {.rows = {{state_.user_coins}}};
+      }
+      if (sql.find("AND guild_id") != std::string::npos) {
+        events_.emplace_back("member");
+        return state_.is_member ? db::Result{.rows = {{std::int64_t{1}}}}
+                                : db::Result{};
+      }
+      if (sql.starts_with("SELECT shared_coins")) {
+        events_.emplace_back("lock");
+        if (!state_.has_guild) {
+          return {};
+        }
+        return {.rows = {{state_.shared_coins}}};
       }
       if (sql.find("FOR UPDATE") != std::string::npos) {
         events_.emplace_back("lock");
@@ -216,6 +244,133 @@ TEST(JoinHandler, ChecksTokenThenIdThenGuildThenConflict) {
             "guild_full");
   EXPECT_EQ(full.events,
             Events({"clock", "authenticate", "lock", "clock", "find"}));
+}
+
+struct DonateResult {
+  // 寄付できたときは空
+  std::string code;
+  Events events;
+};
+
+DonateResult run_donate(const State& state, std::int64_t coins) {
+  Events events;
+  const RecordingClock clock(events, kStart);
+  FakeConnection connection(events, state);
+  const auto transaction = connection.begin();
+  const auto result = donate(*transaction, 1, 2, coins,
+                             [&events] { events.emplace_back("wait"); });
+  const auto* error = std::get_if<http::Error>(&result);
+  return {.code = error == nullptr ? "" : error->code,
+          .events = std::move(events)};
+}
+
+TEST(Donate, LocksGuildThenWaitsThenLocksUser) {
+  const auto result = run_donate({}, 30);
+  EXPECT_EQ(result.code, "");
+  EXPECT_EQ(result.events,
+            Events({"lock", "wait", "member", "lock-user", "read-coins",
+                    "update", "update"}));
+}
+
+TEST(Donate, ReturnsBalancesAfterDonating) {
+  Events events;
+  FakeConnection connection(events, {});
+  const auto transaction = connection.begin();
+  const auto result = donate(*transaction, 1, 2, 30, [] {});
+  const auto& donation = std::get<Donation>(result);
+  EXPECT_EQ(donation.guild_id, 1);
+  EXPECT_EQ(donation.donated_coins, 30);
+  EXPECT_EQ(donation.shared_coins, 730);
+  EXPECT_EQ(donation.coins, 70);
+}
+
+TEST(Donate, WaitsBeforeEveryConflict) {
+  auto result = run_donate({.is_member = false}, 30);
+  EXPECT_EQ(result.code, "not_a_member");
+  EXPECT_EQ(result.events, Events({"lock", "wait", "member"}));
+
+  result = run_donate({}, 101);
+  EXPECT_EQ(result.code, "insufficient_coins");
+  EXPECT_EQ(result.events,
+            Events({"lock", "wait", "member", "lock-user", "read-coins"}));
+}
+
+TEST(Donate, DoesNotWaitForUnknownGuild) {
+  const auto result = run_donate({.has_guild = false}, 30);
+  EXPECT_EQ(result.code, "guild_not_found");
+  EXPECT_EQ(result.events, Events({"lock"}));
+}
+
+HandlerResult run_donate_handler(const State& state, const std::string& id,
+                                 const std::string& body,
+                                 sim::Injection* injection = nullptr) {
+  Events events;
+  const RecordingClock clock(events, kStart);
+  FakeConnection connection(events, state);
+  auto exchange = std::make_shared<server::Exchange>();
+  exchange->request.headers = {{"Authorization", "Bearer user-2"}};
+  exchange->request.body = body;
+  exchange->parameters = {{"guild_id", id}};
+  if (injection != nullptr) {
+    exchange->injection =
+        std::make_shared<server::EndpointInjection>(*injection, "donations");
+  }
+  const server::Step first = donate_handler(clock)(exchange);
+  const auto& offload = std::get<server::Offload>(first.action);
+  EXPECT_EQ(offload.group, server::WorkerGroup::kContention);
+  const server::Step last = offload.work(connection)();
+  return {.response = std::get<http::Response>(last.action),
+          .events = std::move(events)};
+}
+
+TEST(DonateHandler, RespondsRightAfterCommit) {
+  const auto result = run_donate_handler({}, "1", R"({"coins":30})");
+  EXPECT_EQ(result.response.status, 200);
+  EXPECT_EQ(nlohmann::json::parse(result.response.body),
+            nlohmann::json({{"guild_id", 1},
+                            {"donated_coins", 30},
+                            {"shared_coins", 730},
+                            {"coins", 70}}));
+}
+
+TEST(DonateHandler, RejectsInvalidRequestAfterAuthentication) {
+  for (const std::string body :
+       {R"({"coins":0})", R"({"coins":1000001})", R"({"coins":1.5})",
+        R"({"coins":"1"})", R"({})", R"({"coins":1,"extra":1})", "x"}) {
+    SCOPED_TRACE(body);
+    const auto result = run_donate_handler({}, "1", body);
+    EXPECT_EQ(result.response.status, 400);
+    EXPECT_EQ(nlohmann::json::parse(result.response.body)["error"]["code"],
+              "invalid_parameter");
+    EXPECT_EQ(result.events, Events({"clock", "authenticate"}));
+  }
+  for (const std::string id : {"0", "x"}) {
+    SCOPED_TRACE(id);
+    EXPECT_EQ(run_donate_handler({}, id, R"({"coins":1})").response.status,
+              400);
+  }
+  EXPECT_EQ(run_donate_handler({}, "1", R"({"coins":1000000})", nullptr)
+                .response.status,
+            422);
+}
+
+TEST(DonateHandler, FailsBeforeLockOnlyForValidRequests) {
+  sim::Random random;
+  sim::Injection injection(random, {{"donations", {}}},
+                           {{std::string(server::kDatabaseTarget), {}}});
+  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+            sim::ChangeResult::kChanged);
+  EXPECT_EQ(run_donate_handler({}, "1", R"({"coins":0})", &injection)
+                .response.status,
+            400);
+  EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
+  const auto failed =
+      run_donate_handler({}, "1", R"({"coins":1})", &injection);
+  EXPECT_EQ(failed.response.status, 500);
+  EXPECT_EQ(failed.events, Events({"clock", "authenticate"}));
+  EXPECT_EQ(
+      run_donate_handler({}, "1", R"({"coins":1})", &injection).response.status,
+      200);
 }
 
 TEST(GuildHandler, RejectsInvalidIdAfterAuthentication) {

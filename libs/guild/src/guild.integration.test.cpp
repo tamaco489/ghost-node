@@ -67,7 +67,10 @@ class GuildDatabaseTest : public ::testing::Test {
   // ギルド 1 は定員 30、2 は定員 2。共有のコインの初期値は 500、今の値は 700。
   // ユーザーは 1 から kUsers まで。名前は "user-<番号>"
   void SetUp() override {
-    run("TRUNCATE users, guilds, guild_members", {});
+    run("TRUNCATE users, guilds, guild_members, wallets", {});
+    run("INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+        "SELECT i, 0, 0, 1000 FROM generate_series(1, $1) AS i",
+        {kUsers});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "SELECT i, 'user-' || i, 1, $1, $2, $2 FROM generate_series(1, $3) "
@@ -261,6 +264,78 @@ TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
   EXPECT_EQ(member_rows(1) + member_rows(2), 20);
   EXPECT_EQ(member_count(1), member_rows(1));
   EXPECT_EQ(member_count(2), member_rows(2));
+}
+
+std::string donate_code(const std::variant<Donation, http::Error>& result) {
+  const auto* error = std::get_if<http::Error>(&result);
+  return error == nullptr ? "" : error->code;
+}
+
+TEST_F(GuildDatabaseTest, DonatesAndRejectsWithoutChange) {
+  ASSERT_EQ(code_of(join_guild(1, 1)), "");
+  const auto donate_as = [this](std::int64_t id, std::int64_t user_id,
+                                std::int64_t coins) {
+    const auto transaction = connection_->begin();
+    auto result = donate(*transaction, id, user_id, coins, [] {});
+    transaction->commit();
+    return result;
+  };
+  const auto donated = donate_as(1, 1, 300);
+  const auto& donation = std::get<Donation>(donated);
+  EXPECT_EQ(donation.shared_coins, 1000);
+  EXPECT_EQ(donation.coins, 700);
+
+  EXPECT_EQ(donate_code(donate_as(3, 1, 1)), "guild_not_found");
+  EXPECT_EQ(donate_code(donate_as(1, 2, 1)), "not_a_member");
+  EXPECT_EQ(donate_code(donate_as(2, 1, 1)), "not_a_member");
+  EXPECT_EQ(donate_code(donate_as(1, 1, 701)), "insufficient_coins");
+  EXPECT_EQ(integer("SELECT shared_coins FROM guilds WHERE id = 1", {}), 1000);
+  EXPECT_EQ(integer("SELECT coins FROM wallets WHERE user_id = 1", {}), 700);
+  EXPECT_EQ(integer("SELECT coins FROM wallets WHERE user_id = 2", {}), 1000);
+}
+
+// 同時の寄付が 1 つの行を取り合っても、増えた分と減った分が合うか
+TEST_F(GuildDatabaseTest, KeepsTotalsEqualWhenDonatedConcurrently) {
+  run("UPDATE guilds SET capacity = 100 WHERE id = 1", {});
+  for (std::int64_t user_id = 1; user_id <= kJoiners; ++user_id) {
+    ASSERT_EQ(code_of(join_guild(1, user_id)), "");
+  }
+  // 1 人 1000 コインのうち、600 ずつを 2 回寄付するので、2 回目は足りない
+  std::vector<std::string> codes(static_cast<std::size_t>(kJoiners) * 2);
+  std::latch ready(kJoiners);
+  {
+    std::vector<std::jthread> threads;
+    threads.reserve(static_cast<std::size_t>(kJoiners));
+    for (std::int64_t i = 0; i < kJoiners; ++i) {
+      threads.emplace_back([&, i] {
+        try {
+          const auto connection = connect();
+          ready.arrive_and_wait();
+          for (std::size_t round = 0; round < 2; ++round) {
+            const auto transaction = connection->begin();
+            const auto result = donate(*transaction, 1, i + 1, 600, [] {});
+            transaction->commit();
+            codes.at(static_cast<std::size_t>(i) * 2 + round) =
+                donate_code(result);
+          }
+        } catch (const std::exception& error) {
+          ready.count_down();
+          codes.at(static_cast<std::size_t>(i) * 2) = error.what();
+        }
+      });
+    }
+  }
+  std::map<std::string, int> counts;
+  for (const std::string& code : codes) {
+    ++counts[code];
+  }
+  EXPECT_EQ(counts, (std::map<std::string, int>{
+                        {"", static_cast<int>(kJoiners)},
+                        {"insufficient_coins", static_cast<int>(kJoiners)}}));
+  EXPECT_EQ(integer("SELECT shared_coins FROM guilds WHERE id = 1", {}),
+            700 + kJoiners * 600);
+  EXPECT_EQ(integer("SELECT sum(coins)::bigint FROM wallets", {}),
+            kUsers * 1000 - kJoiners * 600);
 }
 
 TEST_F(GuildDatabaseTest, RestoresGuilds) {

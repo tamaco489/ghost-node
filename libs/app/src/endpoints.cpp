@@ -43,6 +43,12 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
         .delay_limit = milliseconds{200}}},
+      // ギルドの行をロックしたまま待つ。多数のユーザーが共有のコインの 1 行を
+      // 取り合うので、加入より短い既定にする
+      {"POST /v1/guilds/{guild_id}/donations",
+       {.defaults = {.min_delay = milliseconds{5},
+                     .max_delay = milliseconds{5}},
+        .delay_limit = milliseconds{200}}},
   };
 }
 

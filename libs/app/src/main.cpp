@@ -164,6 +164,8 @@ int main() {
              ghost::guild::guild_handler(clock));
     load.add("POST", "/v1/guilds/{guild_id}/join",
              ghost::guild::join_handler(clock));
+    load.add("POST", "/v1/guilds/{guild_id}/donations",
+             ghost::guild::donate_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(

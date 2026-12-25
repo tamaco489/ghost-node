@@ -63,6 +63,32 @@ struct Membership {
     db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
     const sim::Clock& clock, const std::function<void()>& wait_in_lock);
 
+// 1 回の寄付で渡せるコインの上限。
+inline constexpr std::int64_t kMaxDonationCoins = 1'000'000;
+
+// 寄付した結果。
+struct Donation {
+  std::int64_t guild_id;
+  std::int64_t donated_coins;
+  // 寄付したあとの、ギルドの共有のコイン
+  std::int64_t shared_coins;
+  // 寄付したあとの、ユーザーのコイン
+  std::int64_t coins;
+};
+
+// user_id のユーザーのコインを coins だけ減らし、ギルドの共有のコインに足す。
+//
+// ギルドの行、ユーザーの行の順にロックし、トランザクションが終わるまで持つ。
+// ギルドの行をロックした直後に wait_in_lock を 1 回だけ呼ぶ。
+//
+// 次のときは、何も変えずに Error を返す。上から順に確かめる。
+// - ギルドがない: 404 の guild_not_found。wait_in_lock を呼ばない
+// - ギルドのメンバーでない: 409 の not_a_member
+// - コインが足りない: 422 の insufficient_coins
+[[nodiscard]] std::variant<Donation, http::Error> donate(
+    db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
+    std::int64_t coins, const std::function<void()>& wait_in_lock);
+
 // すべてのギルドのメンバーを消し、人数を 0、共有のコインを初期値に戻す。
 // ギルドの行は、番号の昇順にロックする。
 void restore_guilds(db::Transaction& transaction);
@@ -81,5 +107,13 @@ server::Handler guild_handler(const sim::Clock&& clock) = delete;
 // clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler join_handler(const sim::Clock& clock);
 server::Handler join_handler(const sim::Clock&& clock) = delete;
+
+// トークンのユーザーが、パスの guild_id のギルドに、本文の coins を寄付する
+// 処理を作る。注入した遅延は、ギルドの行をロックしたまま、競合用のワーカーで
+// 待つ。200、409、422 で待ち、400、401、404 では待たない。
+//
+// clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
+[[nodiscard]] server::Handler donate_handler(const sim::Clock& clock);
+server::Handler donate_handler(const sim::Clock&& clock) = delete;
 
 }  // namespace ghost::guild
