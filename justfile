@@ -75,7 +75,7 @@ db-load target="":
 
 # 使い捨ての PostgreSQL で、投入を繰り返しても同じ状態になり、失敗したら元のまま残るかを確かめる (手元の DB は変えない。投入の時間も測るので、ほかの重い処理を動かさない)
 verify-db-load:
-    scripts/verify-db-load.sh
+    scripts/heavy.sh scripts/verify-db-load.sh
 
 # PostgreSQL だけを起動し、接続できるまで待つ
 db-up:
