@@ -21,6 +21,8 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/users/me",
     "GET /v1/users/me/histories",
     "GET /v1/users/me/inventory",
+    "GET /v1/users/me/wallet",
+    "GET /v1/users/me/stamina",
     "POST /v1/auth/token/refresh",
     "POST /v1/limited-items/{limited_item_id}/reservations",
 };
@@ -30,6 +32,10 @@ constexpr auto kLoadEndpoints = {
 constexpr auto kProportionalEndpoints = {
     "GET /v1/users/me/histories",
 };
+
+// PUT /admin/faults の、すべての対象
+constexpr auto kFaultTargets = {"payment", "store", "room_allocator",
+                                "database"};
 
 }  // namespace
 
@@ -51,6 +57,18 @@ void ScenarioTest::SetUp() {
     }
     const HttpResponse latency = put(admin, "/admin/latency", body.dump());
     ASSERT_EQ(latency.status, 200) << latency.body;
+  }
+  for (const std::string target : kFaultTargets) {
+    SCOPED_TRACE(target);
+    nlohmann::json body = {{"target", target},
+                           {"latency_ms", {{"min", 0}, {"max", 0}}},
+                           {"error_rate", 0},
+                           {"fail_next", 0}};
+    if (target == "payment") {
+      body["timeout_rate"] = 0;
+    }
+    const HttpResponse faults = put(admin, "/admin/faults", body.dump());
+    ASSERT_EQ(faults.status, 200) << faults.body;
   }
 }
 

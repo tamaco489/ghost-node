@@ -48,6 +48,12 @@ Error invalid_parameter(std::string message) {
           .message = std::move(message)};
 }
 
+Error internal_error() {
+  return {.status = 500,
+          .code = "internal_error",
+          .message = "internal server error"};
+}
+
 Error to_error(const ParseError& error) {
   return {.status = error.status,
           .code = error.code,
