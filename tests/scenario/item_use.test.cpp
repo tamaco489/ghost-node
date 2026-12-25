@@ -154,6 +154,7 @@ class ItemUse : public ScenarioTest {
 
 TEST_F(ItemUse, UsesItemUntilSlotDisappears) {
   const auto item_uid = give(kPotion, 12);
+  EXPECT_EQ(slots().at(0).at("acquired_at"), "2030-01-01T00:00:00.000Z");
   const HttpResponse used = load_.send(use_request(item_uid, 11));
   ASSERT_EQ(used.status, 200) << used.body;
   EXPECT_EQ(used.header("content-type"), "application/json");
