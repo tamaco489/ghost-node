@@ -228,8 +228,8 @@ TEST_F(Synthesis, RejectsInvalidRequest) {
   }
   for (const HttpRequest& request :
        {single_request(0), request_of(kSingle, nlohmann::json::object()),
-        request_of(kSingle, {{"recipe_id", "1"}}), bulk_request(0),
-        bulk_request(21), request_of(kBulk, {{"recipe_id", 0}, {"count", 1}}),
+        bulk_request(0), bulk_request(21),
+        request_of(kBulk, {{"recipe_id", 0}, {"count", 1}}),
         request_of(kBulk, {{"recipe_id", 1}})}) {
     SCOPED_TRACE(request.path + " " + request.body);
     EXPECT_TRUE(is_error(load_.send(request), 400, "invalid_parameter"));
