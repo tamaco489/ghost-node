@@ -1,4 +1,4 @@
-ghost_add_library(master LEVEL 3 SOURCES src/events.cpp src/items.cpp
+ghost_add_library(master LEVEL 3 SOURCES src/events.cpp src/gachas.cpp src/items.cpp
                   src/quests.cpp src/version.cpp)
 target_link_libraries(ghost_master PUBLIC ghost::db ghost::http ghost::server
                                           ghost::sim)

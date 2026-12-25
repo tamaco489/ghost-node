@@ -25,6 +25,7 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/items/{item_uid}/use",
     "GET /v1/users/me/presents",
     "POST /v1/presents/receive-all",
+    "POST /v1/gacha/{gacha_id}/draws",
     "GET /v1/users/me/wallet",
     "GET /v1/users/me/stamina",
     "POST /v1/auth/token/refresh",

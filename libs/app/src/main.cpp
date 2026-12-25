@@ -24,6 +24,7 @@
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/friend/friend_request.hpp"
+#include "ghost/gacha/draw.hpp"
 #include "ghost/guild/guild.hpp"
 #include "ghost/history/history_list.hpp"
 #include "ghost/idempotency/idempotency.hpp"
@@ -33,6 +34,7 @@
 #include "ghost/limited_item/reservation.hpp"
 #include "ghost/limited_item/status.hpp"
 #include "ghost/master/events.hpp"
+#include "ghost/master/gachas.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
 #include "ghost/master/version.hpp"
@@ -97,6 +99,7 @@ struct Master {
   ghost::master::Items items;
   ghost::master::Quests quests;
   ghost::master::Events events;
+  ghost::master::Gachas gachas;
   ghost::notice::Notices notices;
 };
 
@@ -107,11 +110,13 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   ghost::master::Items items(*connection);
   ghost::master::Quests quests(*connection);
   ghost::master::Events events(*connection);
+  ghost::master::Gachas gachas(*connection);
   ghost::notice::Notices notices(*connection);
   return {.version = std::move(version),
           .items = std::move(items),
           .quests = std::move(quests),
           .events = std::move(events),
+          .gachas = std::move(gachas),
           .notices = std::move(notices)};
 }
 
@@ -167,6 +172,9 @@ int main() {
              ghost::present::present_list_handler(clock));
     load.add("POST", "/v1/presents/receive-all",
              ghost::present::receive_all_handler(master.items, clock));
+    load.add(
+        "POST", "/v1/gacha/{gacha_id}/draws",
+        ghost::gacha::draw_handler(master.gachas, master.items, clock, random));
     load.add("GET", "/v1/users/me/wallet",
              ghost::wallet::balance_handler(clock));
     load.add("GET", "/v1/users/me/stamina",
