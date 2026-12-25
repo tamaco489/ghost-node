@@ -339,6 +339,10 @@ restore_all() {
   trap '' INT TERM PIPE
   # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
+  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
+    status=1
+  fi
   if [ -n "$burst_pid" ]; then
     kill "$burst_pid" 2> /dev/null || true
     wait "$burst_pid" 2> /dev/null || true
@@ -393,6 +397,7 @@ main() {
     exit 1
   fi
 
+  finished=false
   trap restore_all EXIT
   # 書かないと、Ctrl-C で止めたときに、終了コードが 0 になることがある
   trap 'exit 130' INT
@@ -448,6 +453,7 @@ main() {
     verdict="${verdict}。途中で重い処理があったので、やり直しが要る ($busy_when)"
   fi
   write_timeout_summary "$verdict" "${names[@]}" > "$dir/summary.md"
+  finished=true
   cat "$dir/summary.md"
   echo
   echo "記録: $dir"
