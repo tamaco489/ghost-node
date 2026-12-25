@@ -33,8 +33,10 @@
 #include "ghost/item_use/use_item.hpp"
 #include "ghost/limited_item/reservation.hpp"
 #include "ghost/limited_item/status.hpp"
+#include "ghost/login_bonus/receive.hpp"
 #include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
+#include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/master/quests.hpp"
 #include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
@@ -108,6 +110,7 @@ struct Master {
   ghost::master::Quests quests;
   ghost::master::Recipes recipes;
   ghost::master::Events events;
+  ghost::master::LoginBonusRewards login_bonus_rewards;
   ghost::notice::Notices notices;
   ghost::shop::Products products;
 };
@@ -120,6 +123,7 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   ghost::master::Quests quests(*connection);
   ghost::master::Recipes recipes(*connection);
   ghost::master::Events events(*connection);
+  ghost::master::LoginBonusRewards login_bonus_rewards(*connection);
   ghost::notice::Notices notices(*connection);
   ghost::shop::Products products(*connection);
   return {.version = std::move(version),
@@ -127,6 +131,7 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
           .quests = std::move(quests),
           .recipes = std::move(recipes),
           .events = std::move(events),
+          .login_bonus_rewards = std::move(login_bonus_rewards),
           .notices = std::move(notices),
           .products = std::move(products)};
 }
@@ -190,6 +195,9 @@ int main() {
     load.add("POST", "/v1/synthesis/bulk",
              ghost::synthesis::bulk_synthesis_handler(
                  master.recipes, master.items, clock, random));
+    load.add(
+        "POST", "/v1/login-bonus",
+        ghost::login_bonus::receive_handler(master.login_bonus_rewards, clock));
     load.add("GET", "/v1/users/me/wallet",
              ghost::wallet::balance_handler(clock));
     load.add("GET", "/v1/users/me/stamina",

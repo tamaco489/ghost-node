@@ -1,5 +1,6 @@
 #include "date_time.hpp"
 
+#include <chrono>
 #include <format>
 #include <utility>
 
@@ -43,6 +44,24 @@ parse_optional_date_time(std::string_view name,
     return std::move(*error);
   }
   return std::optional(std::get<sim::Clock::TimePoint>(result));
+}
+
+std::variant<std::chrono::sys_days, http::Error> parse_date(
+    std::string_view name, const std::string& text) {
+  using std::chrono::days;
+  // 日付だけの文字列でなければ、時刻を足すと、日時として読めなくなる
+  const auto time = sim::parse_rfc3339(text + "T00:00:00Z");
+  if (!time) {
+    return http::invalid_parameter(std::format(
+        "{} must be an existing date in the form YYYY-MM-DD", name));
+  }
+  if (!is_in_range(*time)) {
+    return http::invalid_parameter(
+        std::format("{} must be from {:%Y-%m-%d} to {:%Y-%m-%d}", name,
+                    std::chrono::floor<days>(kClockBegin),
+                    std::chrono::floor<days>(kClockEnd) - days{1}));
+  }
+  return std::chrono::floor<days>(*time);
 }
 
 }  // namespace ghost::admin
