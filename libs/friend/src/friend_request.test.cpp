@@ -1,0 +1,214 @@
+#include "ghost/friend/friend_request.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace ghost::friends {
+namespace {
+
+using namespace std::chrono_literals;
+using Events = std::vector<std::string>;
+
+constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 1};
+constexpr std::int64_t kRequestId = 9'000'000'000;
+
+const std::string kBody = R"({"target_user_id":2})";
+
+class FixedClock final : public sim::Clock {
+ public:
+  [[nodiscard]] TimePoint now() const override { return kNow; }
+};
+
+// 申請の処理が読む値。
+struct State {
+  sim::Clock::TimePoint token_expires_at = kNow + 1ms;
+  bool has_target = true;
+  bool is_friend = false;
+  bool is_requested = false;
+  // 相手のフレンドと、受け取った申請の合計
+  std::int64_t total = kFriendLimit - 1;
+};
+
+// 起きたことを順に記録し、state の値を返す接続。
+class FakeConnection final : public db::Connection {
+ public:
+  explicit FakeConnection(const State& state) : state_(state) {}
+
+  [[nodiscard]] std::unique_ptr<db::Transaction> begin() override {
+    return std::make_unique<FakeTransaction>(*this);
+  }
+
+  Events events;
+
+ private:
+  class FakeTransaction final : public db::Transaction {
+   public:
+    explicit FakeTransaction(FakeConnection& connection)
+        : events_(connection.events), state_(connection.state_) {}
+
+    db::Result execute(const std::string& sql,
+                       const std::vector<db::Value>& /*params*/) override {
+      if (sql.find("access_token_expires_at") != std::string::npos) {
+        events_.emplace_back("authenticate");
+        return {.rows = {{state_.token_expires_at}}};
+      }
+      if (sql.find("FOR UPDATE") != std::string::npos) {
+        events_.emplace_back("lock");
+        return rows_if(state_.has_target);
+      }
+      if (sql.find("count(*)") != std::string::npos) {
+        events_.emplace_back("count");
+        return {.rows = {{state_.total}}};
+      }
+      if (sql.starts_with("INSERT")) {
+        events_.emplace_back("insert");
+        return {.rows = {{kRequestId}}};
+      }
+      if (sql.find("FROM friendships") != std::string::npos) {
+        events_.emplace_back("find friend");
+        return rows_if(state_.is_friend);
+      }
+      events_.emplace_back("find request");
+      return rows_if(state_.is_requested);
+    }
+    void commit() override { events_.emplace_back("commit"); }
+
+   private:
+    static db::Result rows_if(bool found) {
+      return found ? db::Result{.rows = {{1}}} : db::Result{};
+    }
+
+    Events& events_;
+    const State& state_;
+  };
+
+  State state_;
+};
+
+struct HandlerResult {
+  http::Response response;
+  // 応答の前に、注入する遅延の待ちを挟んだか
+  bool waited;
+  Events events;
+};
+
+// user-1 から body を送り、処理を最後まで進める。
+HandlerResult run_handler(const State& state, const std::string& body) {
+  const FixedClock clock;
+  FakeConnection connection(state);
+  auto exchange = std::make_shared<server::Exchange>();
+  exchange->request.headers = {{"Authorization", "Bearer user-1"}};
+  exchange->request.body = body;
+  const server::Step first = friend_request_handler(clock)(exchange);
+  const auto& offload = std::get<server::Offload>(first.action);
+  EXPECT_EQ(offload.group, server::WorkerGroup::kGeneral);
+  server::Step last = offload.work(connection)();
+  const auto* wait = std::get_if<server::Wait>(&last.action);
+  const bool waited = wait != nullptr;
+  if (waited) {
+    server::Step after_wait = wait->next();
+    last = std::move(after_wait);
+  }
+  return {.response = std::get<http::Response>(last.action),
+          .waited = waited,
+          .events = std::move(connection.events)};
+}
+
+TEST(FriendRequestHandler, WaitsAfterCommitAndResponds) {
+  const auto result = run_handler({}, kBody);
+  EXPECT_EQ(result.response.status, 201);
+  EXPECT_EQ(nlohmann::json::parse(result.response.body),
+            nlohmann::json({{"request_id", kRequestId},
+                            {"target_user_id", 2},
+                            {"status", "pending"},
+                            {"created_at", "2026-01-01T00:00:00.000Z"}}));
+  EXPECT_TRUE(result.waited);
+  EXPECT_EQ(result.events,
+            Events({"authenticate", "lock", "find friend", "find request",
+                    "count", "insert", "commit"}));
+}
+
+// 後ろの条件も満たす状態で、先に確かめるほうのエラーを返すか
+TEST(FriendRequestHandler, ChecksInOrderWithoutWaiting) {
+  struct Case {
+    State state;
+    int status;
+    std::string code;
+    std::string message;
+    Events events;
+  };
+  const std::vector<Case> cases = {
+      {{.has_target = false,
+        .is_friend = true,
+        .is_requested = true,
+        .total = kFriendLimit},
+       404,
+       "user_not_found",
+       "user 2 was not found",
+       {"authenticate", "lock"}},
+      {{.is_friend = true, .is_requested = true, .total = kFriendLimit},
+       409,
+       "already_friends",
+       "user 2 is already a friend",
+       {"authenticate", "lock", "find friend"}},
+      {{.is_requested = true, .total = kFriendLimit},
+       409,
+       "already_requested",
+       "user 2 already has a request from the user",
+       {"authenticate", "lock", "find friend", "find request"}},
+      {{.total = kFriendLimit},
+       422,
+       "friend_limit_reached",
+       "user 2 has reached the friend limit",
+       {"authenticate", "lock", "find friend", "find request", "count"}},
+  };
+  for (const Case& expected : cases) {
+    SCOPED_TRACE(expected.code);
+    const auto result = run_handler(expected.state, kBody);
+    EXPECT_EQ(result.response.status, expected.status);
+    EXPECT_EQ(nlohmann::json::parse(result.response.body),
+              nlohmann::json({{"error",
+                               {{"code", expected.code},
+                                {"message", expected.message}}}}));
+    EXPECT_FALSE(result.waited);
+    EXPECT_EQ(result.events, expected.events);
+  }
+}
+
+TEST(FriendRequestHandler, RejectsInvalidTargetBeforeLock) {
+  for (const std::string body :
+       {"", "[]", "{}", R"({"target_user_id":null})", R"({"target_user_id":0})",
+        R"({"target_user_id":-1})", R"({"target_user_id":"2"})",
+        R"({"target_user_id":2.0})",
+        R"({"target_user_id":9223372036854775808})",
+        // 自分
+        R"({"target_user_id":1})"}) {
+    SCOPED_TRACE(body);
+    const auto result = run_handler({}, body);
+    EXPECT_EQ(result.response.status, 400);
+    EXPECT_EQ(nlohmann::json::parse(result.response.body)["error"]["code"],
+              "invalid_parameter");
+    EXPECT_FALSE(result.waited);
+    EXPECT_EQ(result.events, Events({"authenticate"}));
+  }
+}
+
+TEST(FriendRequestHandler, ChecksTokenBeforeBody) {
+  for (const std::string body : {"", R"({"target_user_id":1})"}) {
+    SCOPED_TRACE(body);
+    const auto result = run_handler({.token_expires_at = kNow}, body);
+    EXPECT_EQ(result.response.status, 401);
+    EXPECT_EQ(result.events, Events({"authenticate"}));
+  }
+}
+
+}  // namespace
+}  // namespace ghost::friends

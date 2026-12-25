@@ -48,7 +48,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   // 予約が 2 つある限定アイテム 1 と、ユーザー 1 と 2 を入れる
   void SetUp() override {
     run("TRUNCATE users, limited_items, limited_item_stocks, "
-        "limited_item_reservations",
+        "limited_item_reservations, friend_requests",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
@@ -82,6 +82,14 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   http::Response put_user(const std::string& id, const std::string& body) {
     return run_to_end(change_user(make_exchange(body, {{"user_id", id}})),
                       *connection_);
+  }
+
+  std::int64_t friend_requests() {
+    return connection_->begin()
+        ->execute("SELECT count(*) FROM friend_requests", {})
+        .rows.at(0)
+        .at(0)
+        .get<std::int64_t>();
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -214,6 +222,27 @@ TEST_F(StateHandlersDatabaseTest, ResetRestoresLimitedItems) {
       run_to_end(reset(make_exchange("")), *connection_);
   EXPECT_EQ(response.status, 204);
   EXPECT_EQ(json_of(put_item("1", "{}")), expected);
+}
+
+TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
+  const sim::SystemClock system_clock;
+  sim::AdjustableClock clock(system_clock);
+  sim::Random random;
+  sim::Injection injection(random, {}, {});
+  const auto reset = reset_handler(clock, random, injection);
+  const auto before = json_of(put_item("1", "{}"));
+  for (const std::string body : {R"({"targets":["friend_requests"]})", ""}) {
+    SCOPED_TRACE(body);
+    run("INSERT INTO friend_requests "
+        "(from_user_id, target_user_id, status, created_at) "
+        "VALUES (1, 2, 'pending', $1), (2, 1, 'pending', $1)",
+        {kStart});
+    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
+    EXPECT_EQ(friend_requests(), 0);
+    if (!body.empty()) {
+      EXPECT_EQ(json_of(put_item("1", "{}")), before);
+    }
+  }
 }
 
 }  // namespace

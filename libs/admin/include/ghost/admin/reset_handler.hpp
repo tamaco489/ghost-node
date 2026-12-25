@@ -11,6 +11,7 @@ namespace ghost::admin {
 // すべて) を初期状態に戻す。
 //
 // - limited_items: 限定アイテムの現在の値と、予約と購入の記録
+// - friend_requests: フレンド申請をすべて消す。フレンドの関係は変えない
 // - clock: clock を実時間に戻す
 // - random: random を既定のシードの初めからにする
 // - latency: injection のすべてのエンドポイントを既定値に戻す

@@ -20,6 +20,7 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/users/me",
     "POST /v1/auth/token/refresh",
     "POST /v1/limited-items/{limited_item_id}/reservations",
+    "POST /v1/friends/requests",
 };
 
 }  // namespace
