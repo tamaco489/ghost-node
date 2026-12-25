@@ -179,7 +179,7 @@ select_lint() {
     *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
-    Dockerfile | .dockerignore | compose.yaml | verify.just) ;;
+    Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js) ;;
     .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     *) lint=true ;;
   esac

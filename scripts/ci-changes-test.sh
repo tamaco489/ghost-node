@@ -274,7 +274,7 @@ check "検証用のスクリプトと機能" "cpp unit=friend integration=friend
   scripts/verify-new.sh libs/friend/src/friend.cpp
 check "検証用のレシピ" "ci" "なし" verify.just
 check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
-check "k6 の台本 (競合)" "lint" "なし" scripts/verify-contention.js
+check "k6 の台本 (競合)" "" "なし" scripts/verify-contention.js
 check "justfile" "$every" "すべて" justfile
 
 check "ジョブを選ぶスクリプト" "$every" "すべて" scripts/ci-changes.sh
