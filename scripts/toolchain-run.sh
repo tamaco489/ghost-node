@@ -45,7 +45,10 @@ if [ -n "$image_id_file" ]; then
 fi
 
 # 手元のユーザーで動かし、build/ の持ち主が root になるのを防ぐ
+# nofile: シナリオテストは 500 本の接続を同時に開く。Docker の既定が 1024 のことがある
+# DOC: https://docs.docker.com/engine/release-notes/29/
 docker run "${options[@]}" \
+  --ulimit nofile=8192:8192 \
   --user "$(id -u):$(id -g)" \
   --env HOME=/tmp \
   --mount "type=bind,source=$root,target=/workspace" \
