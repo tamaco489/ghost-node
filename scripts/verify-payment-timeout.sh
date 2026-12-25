@@ -9,7 +9,7 @@
 #   3. 決済の遅延を 5 秒にしても 3 秒で 504 になり、エンドポイントの遅延は別に足されることを確かめる
 #   4. タイムアウトでは残高が増えず、同じキーの再送で 1 回分だけ増えることを確かめる
 #   5. 注入したタイムアウトのメトリクスが、送った件数だけ増えることを、1 と 3 のそれぞれで確かめる
-#   6. 時間を測る間に時計が動いていないことと、サーバーの測った時間も 3 秒より長いことを確かめる
+#   6. 時間を測る間に時計が動いていないことと、サーバーの測った時間も 3 秒 (エンドポイントの遅延を足すと 3.5 秒) より長いことを確かめる
 # 3 分ほどかかる。始める前にほかの重い処理か、負荷用のポートの接続を見つけたら、確かめずに 1 で
 # 終わる。始めたあとに重い処理を見つけたら、最後まで確かめるが、合格にせず、1 で終わる。
 # 時刻、乱数、遅延、障害の設定は、始める前と、終わったときと、途中で止めたときに、初期状態に戻す。
@@ -18,7 +18,7 @@
 #   - 冪等性の記録は、管理 API で消す。ほかのユーザーのものも、すべて消える
 #   - 購入の記録と履歴は、戻す API がないので、1 行ずつ残る。just db-load all で消える
 # 結果とまとめ (summary.md) は tmp/logs/verify-payment-timeout/<日時>/ に残す。
-# Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを確かめる。
+# Mac で動かす。k6 の出力を読むのに jq が要る。直接呼ぶと、サーバーをビルドし直さず、動いているものを確かめる。
 # verify.just の verify-payment-timeout から呼ぶ。
 # 使い方: scripts/verify-payment-timeout.sh
 set -euo pipefail
@@ -31,7 +31,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 readonly k6_image=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
 
 readonly purchase_path=/v1/shop/paid-currency/purchases
-# シナリオテストの範囲 (tests/scenario/support/users.hpp) に入らず、トークンの期限が切れていないユーザー
+# トークンの期限が切れていないユーザー。シナリオテストは別の使い捨ての DB で動くので、
+# tests/scenario/support/users.hpp の範囲と重なってもよい
 readonly user_id=191
 # db/master/ の商品のうち、付与が最も少ないもの
 readonly product_id=gems_120
@@ -243,13 +244,13 @@ judge_clock() {
     "${drift}ms$([ "$result" = ok ] || echo "。時計が動いたので測れない")" "$result"
 }
 
-# $1 の $2 件の 504 を、サーバーが 3 秒以下で返していないかを確かめる
+# $1 の $2 件の 504 を、サーバーが $3 秒以下で返していないかを確かめる。$3 は /metrics の区切りにある値にする
 # サーバーは時刻合わせで動かない時計 (std::chrono::steady_clock) で測るので、時計が動いても見つけられる
 judge_server_time() {
   local early total
-  early="$(increase "$1" after "${purchase_504_bucket}\"3\"}")"
+  early="$(increase "$1" after "${purchase_504_bucket}\"$3\"}")"
   total="$(increase "$1" after "${purchase_504_bucket}\"+Inf\"}")"
-  check_equal "$1 の 504 のうち、サーバーの測った時間が 3 秒以下の件数" "$2 件のうち 0 件" "$total 件のうち $early 件"
+  check_equal "$1 の 504 のうち、サーバーの測った時間が $3 秒以下の件数" "$2 件のうち 0 件" "$total 件のうち $early 件"
 }
 
 # $1 の $2 件が、すべて 504 (payment_gateway_timeout) で、時間が $3〜$3 + $timeout_slack_ms ms かを確かめる
@@ -404,7 +405,7 @@ restore_all() {
   local status=$? pid deadline
   # 片付けの途中で止められると、設定と残高とコンテナが残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
   # 画面に出すだけで SIGPIPE が届くので、これも無視する
-  trap '' INT TERM PIPE
+  trap '' INT TERM HUP PIPE
   # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
   # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
@@ -451,6 +452,11 @@ main() {
     echo "使い方: scripts/verify-payment-timeout.sh" >&2
     exit 1
   fi
+  # ないと、最初の測定を終えてから止まる
+  if ! command -v jq > /dev/null; then
+    echo "jq がないので、確かめない。k6 の出力を読むのに使う" >&2
+    exit 1
+  fi
 
   started_at="$(date '+%Y-%m-%d %H:%M:%S %z')"
   run="$(date +%Y%m%d-%H%M%S)"
@@ -488,6 +494,8 @@ main() {
   # 書かないと、Ctrl-C で止めたときに、終了コードが 0 になることがある
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  trap 'exit 141' PIPE
   reset_injection
   gems_before="$(paid_gems)"
 
@@ -512,11 +520,11 @@ main() {
 
   judge_timeouts single "$single_count" "$timeout_ms"
   judge_fault_count single "$single_count"
-  judge_server_time single "$single_count"
+  judge_server_time single "$single_count" 3
   for ((i = 1; i <= burst_rounds; i++)); do
     judge_timeouts "burst-$i" "$burst_count" "$timeout_ms"
     judge_fault_count "burst-$i" "$burst_count"
-    judge_server_time "burst-$i" "$burst_count"
+    judge_server_time "burst-$i" "$burst_count" 3
   done
   # burst の時計と接続は、run_burst の中で確かめている
   for name in single delay delay-endpoint; do
@@ -527,10 +535,10 @@ main() {
   judge_probe me /v1/users/me
   judge_timeouts delay "$delay_count" "$timeout_ms"
   judge_fault_count delay "$delay_count"
-  judge_server_time delay "$delay_count"
+  judge_server_time delay "$delay_count" 3
   judge_timeouts delay-endpoint "$delay_count" "$((timeout_ms + endpoint_delay_ms))"
   judge_fault_count delay-endpoint "$delay_count"
-  judge_server_time delay-endpoint "$delay_count"
+  judge_server_time delay-endpoint "$delay_count" 3.5
   judge_resend "$run-single-1"
   sample_load 終わり
 

@@ -325,7 +325,7 @@ check "Issue と PR のひな形" "" "なし" .github/ISSUE_TEMPLATE/config.yml 
 check "足したスクリプト" "$every" "すべて" scripts/new.sh
 check "足した workflow" "ci lint" "なし" .github/workflows/claude-new.yaml
 
-# 表に行がないファイルを見つける。検証用のスクリプトは、上の 1 つで代表する
+# 表に行がないファイルを見つける。検証用のシェルは、上の 1 つで代表する。k6 の台本 (verify-*.js) は 1 本ずつ書く
 while IFS= read -r path; do
   case "$path" in
     scripts/verify-*.sh) continue ;;

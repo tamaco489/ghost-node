@@ -46,6 +46,7 @@ function errorCode(response) {
 
 // 応答を 1 件残す。duration は、接続ができて送る直前から、応答を受け取り終わるまで
 // 送れないか、応答を最後まで受け取れないと、ステータスは 0 になる
+// DOC: https://grafana.com/docs/k6/latest/javascript-api/k6-http/response/
 function record(label, response, tags) {
   request.add(response.timings.duration, {
     label,
