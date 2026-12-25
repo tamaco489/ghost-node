@@ -53,9 +53,18 @@ status=0
 lockf -s -t 0 9 || status=$?
 if [ "$status" -eq 75 ]; then
   show_holder
-  lockf 9
-  echo "順番が来たので始める: $*" >&2
-elif [ "$status" -ne 0 ]; then
+  # lockf に待たせると、記述子を渡したときは、待つ間ずっと CPU を 1 コア使い切る。
+  # 自分で間を空けて試す。待っている処理が複数あるとき、始まる順番は決まらない
+  while [ "$status" -eq 75 ]; do
+    sleep 2
+    status=0
+    lockf -s -t 0 9 || status=$?
+  done
+  if [ "$status" -eq 0 ]; then
+    echo "順番が来たので始める: $*" >&2
+  fi
+fi
+if [ "$status" -ne 0 ]; then
   echo "ロックを取れない (lockf の終了コード: $status): $lock_file" >&2
   exit "$status"
 fi
