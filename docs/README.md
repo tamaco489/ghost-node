@@ -52,6 +52,8 @@ just down         # stop both (data is kept)
 
 The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for administration. Run `just server-logs` to see its logs. Run `just` to list the other commands.
 
+On macOS, heavy commands such as builds, tests, and data loading run one at a time. If one is already running, even in another working copy, the next command shows what it is and waits for it to finish before starting.
+
 ## Documentation
 
 | Document                                 | Contents                                                 |
