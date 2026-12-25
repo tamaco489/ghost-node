@@ -11,12 +11,17 @@ var update = flag.Bool("update", false, "ゴールデンファイルを、今の
 
 func generateMasterSQL(t *testing.T, masterDir string) string {
 	t.Helper()
-	master, err := masterOutput(masterDir, "")
+	data, version, err := readMaster(masterDir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return outputText(t, masterOutput(data, version, ""))
+}
+
+func outputText(t *testing.T, o output) string {
+	t.Helper()
 	var b strings.Builder
-	if err := master.write(&b); err != nil {
+	if err := o.write(&b); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()
@@ -47,8 +52,15 @@ func TestCSVを1文字変えるとバージョンが変わる(t *testing.T) {
 		return match[1]
 	}
 	before := find(generateMasterSQL(t, testMasterDir))
-	after := find(generateMasterSQL(t, copyMaster(t, edit{"products.csv", "gems_2,2", "gems_2,3"})))
-	if before == after {
-		t.Errorf("バージョンが変わらない: %s", before)
+	cases := map[string]edit{
+		"マスター":   {"products.csv", "gems_2,2", "gems_2,3"},
+		"共有の初期値": {"guilds.csv", "30,0", "30,1"},
+	}
+	for name, e := range cases {
+		t.Run(name, func(t *testing.T) {
+			if after := find(generateMasterSQL(t, copyMaster(t, e))); before == after {
+				t.Errorf("バージョンが変わらない: %s", before)
+			}
+		})
 	}
 }

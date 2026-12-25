@@ -29,6 +29,9 @@ paths:
 ### シナリオテスト
 
 - `tests/scenario/support/` の共通の部品で送り、確かめる。`load_client()` と `admin_client()` が、`scripts/test-scenario.sh` の渡す接続先につなぐ
+- `TEST` ではなく、`ScenarioTest` を継いだ型と `TEST_F` で書く。テストごとに、始めに共有の状態を初期化し、負荷用のエンドポイントの遅延と切断を 0 にする。終わりに戻す処理は書かない
+- 負荷用のエンドポイントを足したら、`tests/scenario/support/scenario_test.cpp` の一覧にも足す。忘れても、失敗するテストはない
+- ユーザーごとの状態は初期化されない。ファイルごとに使うユーザーの範囲を `tests/scenario/support/users.hpp` で割り当て、その中だけを変える
 - `ghost::` のモジュールをリンクしない。サーバーと同じ解析を使うと、同じ誤り方をして見逃す
 - サーバーは、すべてのテストで 1 つを使い続ける。ほかのテストの順番と、先に送った件数に頼らない。`/metrics` は、`MetricsSnapshot` で送る前と後の差を確かめる
 - サーバーの起動と DB の用意は `tests/scenario/compose.yaml` で変え、手元用の `compose.yaml` は変えない

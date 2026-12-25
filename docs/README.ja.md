@@ -80,6 +80,7 @@ just down         # 両方を止める (データは残る)
 | `PUT /admin/latency`                                    | 管理用 | 負荷用のエンドポイント 1 つの、遅延 (`min_ms`〜`max_ms`) と、応答せずに接続を切る率 (`reset_rate`) を変えます。変えたあとの設定を返します                                                                                                                                                                                                                                                                                                          |
 | `PUT /admin/limited-items/{limited_item_id}`            | 管理用 | 限定アイテム 1 つの、在庫 (`stock_total`)、価格 (`price_paid_gems`)、販売期間 (`sale_starts_at`、`sale_ends_at`) を変えます。`clear_records` が `true` なら、予約と購入の記録も消します。変えたあとの値を返します                                                                                                                                                                                                                                  |
 | `PUT /admin/users/{user_id}`                            | 管理用 | ユーザーのトークンの期限 (`access_token_expires_at`、`refresh_token_expires_at`) を変えます。変えたあとの状態を返します                                                                                                                                                                                                                                                                                                                            |
+| `GET /admin/tokens`                                     | 管理用 | ユーザーのアクセストークンとリフレッシュトークン、その期限を、`user_id` の昇順に `data` で返します。`pagination` も付きます。クエリは `status` (`valid`、`expired`、`all`。既定は `all`)、`page` (1 以上。既定 1)、`page_size` (1〜10000。既定 1000) です                                                                                                                                                                                          |
 | `POST /admin/reset`                                     | 管理用 | `targets` に書いたもの (`limited_items`、`clock`、`random`、`latency`) を初期状態に戻します。`targets` か本文を省くと、すべてを戻します。204 を返します                                                                                                                                                                                                                                                                                            |
 
 ほかのパスには 404 を返します。応答を書き終える前に接続が切れたリクエストは、メトリクスでは `status="499"` で数えます。
@@ -88,12 +89,15 @@ just down         # 両方を止める (データは残る)
 
 `/admin/limited-items` と `/admin/users` は、省いた項目を変えません。`stock_total` は 0〜10^9、`price_paid_gems` は 0〜10^15 の整数、日時は時差を付けた 1970〜8999 年の値で、外れると 400 を返します。対象がなければ 404 を返します。販売の開始が終了と同じか後になる変更には 400、在庫が予約数より少なくなる変更には 409 を返します。`/admin/reset` は、限定アイテムを `just db-load` で入れたマスターの値に戻し、予約と購入の記録を消します。ユーザーの状態は戻しません。
 
+`/admin/tokens` は、アクセストークンの期限でユーザーを分けます。サーバーの現在時刻が期限以後なら期限切れ、そうでなければ有効です。時刻はリクエストごとに 1 回だけ読みます。1 件には `user_id`、`access_token` (`user-{user_id}`)、`access_token_expires_at`、`refresh_token` (`refresh-{user_id}`)、`refresh_token_expires_at` があり、日時は UTC のミリ秒までです。`pagination` には `page`、`page_size`、`total_count` があります。最後のページを超えると、空の `data` で 200 を返します。知らない `status`、範囲外の値、同じ引数の重複には 400 を返します。
+
 ```sh
 curl -X PUT -d '{"mode":"fixed","now":"2026-12-24T12:00:00+09:00"}' http://127.0.0.1:19090/admin/clock
 curl -X PUT -d '{"seed":42}' http://127.0.0.1:19090/admin/random
 curl -X PUT -d '{"endpoint":"GET /v1/health","min_ms":100,"max_ms":200}' http://127.0.0.1:19090/admin/latency
 curl -X PUT -d '{"stock_total":50,"clear_records":true}' http://127.0.0.1:19090/admin/limited-items/1
 curl -X PUT -d '{"access_token_expires_at":"2020-01-01T00:00:00Z"}' http://127.0.0.1:19090/admin/users/123
+curl 'http://127.0.0.1:19090/admin/tokens?status=valid&page=1&page_size=100'
 curl -X POST http://127.0.0.1:19090/admin/reset
 ```
 

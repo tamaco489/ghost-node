@@ -31,8 +31,8 @@ func TestReadSourcesはファイル名の順に返す(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	if len(sources) != len(masterTables) {
-		t.Fatalf("got %d 個, want %d 個", len(sources), len(masterTables))
+	if len(sources) != len(sourceTables) {
+		t.Fatalf("got %d 個, want %d 個", len(sources), len(sourceTables))
 	}
 	for i := 1; i < len(sources); i++ {
 		if sources[i-1].name >= sources[i].name {

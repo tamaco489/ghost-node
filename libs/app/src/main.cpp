@@ -16,6 +16,7 @@
 #include "ghost/admin/metrics_handler.hpp"
 #include "ghost/admin/random_handler.hpp"
 #include "ghost/admin/reset_handler.hpp"
+#include "ghost/admin/token_list_handler.hpp"
 #include "ghost/admin/user_handler.hpp"
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
@@ -139,6 +140,7 @@ int main() {
     admin.add("PUT", "/admin/limited-items/{limited_item_id}",
               ghost::admin::change_limited_item);
     admin.add("PUT", "/admin/users/{user_id}", ghost::admin::change_user);
+    admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
     admin.add("POST", "/admin/reset",
               ghost::admin::reset_handler(clock, random, injection));
 

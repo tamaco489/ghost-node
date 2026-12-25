@@ -3,10 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type schemaColumn struct {
@@ -16,8 +18,9 @@ type schemaColumn struct {
 }
 
 type schemaTable struct {
-	columns []schemaColumn
-	key     []string
+	columns  []schemaColumn
+	key      []string
+	identity string // 番号を自動で振る列。なければ空
 }
 
 var (
@@ -79,6 +82,9 @@ func parseSchemaTable(body string) (schemaTable, error) {
 		isKey := strings.Contains(c[3], "PRIMARY KEY")
 		if isKey {
 			s.key = []string{c[1]}
+		}
+		if strings.Contains(c[3], "IDENTITY") {
+			s.identity = c[1]
 		}
 		nullable := !isKey && !strings.Contains(c[3], "NOT NULL")
 		s.columns = append(s.columns, schemaColumn{name: c[1], typeName: c[2], nullable: nullable})
@@ -167,28 +173,80 @@ func TestマスターのCSVの列が表の定義と同じ(t *testing.T) {
 	}
 }
 
-// ユーザーは CSV から読まず、型を持たないので、generateUsers が入れる値に合う定義をここに書く。
-func Testユーザーの列が表の定義と同じ(t *testing.T) {
-	want := []schemaColumn{
-		{name: colID, typeName: "bigint"},
-		{name: colName, typeName: "text"},
-		{name: colLevel, typeName: "int"},
-		{name: colCreatedAt, typeName: "timestamptz"},
-		{name: colAccessTokenExpiresAt, typeName: "timestamptz"},
-		{name: colRefreshTokenExpiresAt, typeName: "timestamptz"},
+func Test共有の表の列が表の定義と同じ(t *testing.T) {
+	schema := readSchema(t, "shared.sql")
+	data := testData(t)
+	for _, s := range sharedOutputTables {
+		t.Run(s.table.name, func(t *testing.T) {
+			assertMatchesSchema(t, schema[s.table.name], s.table, slices.Values(s.rows(data)))
+		})
 	}
-	schema := readSchema(t, "users.sql")[tableUsers]
-	if !slices.Equal(schema.columns, want) {
-		t.Errorf("定義の列が違う\ngot:  %v\nwant: %v", schema.columns, want)
+	// CSV の列の型は、出力する表の列と同じ
+	for _, table := range sharedTables {
+		for _, c := range table.columns {
+			want := schemaColumn{name: c.name, typeName: parserTypeName(t, c.parse), nullable: c.nullable}
+			if !slices.Contains(schema[table.name].columns, want) {
+				t.Errorf("%s の定義に %v の列がない", table.name, want)
+			}
+		}
 	}
-	names := make([]string, 0, len(want))
-	for _, c := range want {
+}
+
+func Testユーザーの表の列が表の定義と同じ(t *testing.T) {
+	schema := readSchema(t, "users.sql")
+	// friend_requests は、行を作らない
+	delete(schema, "friend_requests")
+	tables := userTables(testCatalog(t))
+	if len(tables) != len(schema) {
+		t.Errorf("定義の表の数が %d ではない: %d", len(tables), len(schema))
+	}
+	for _, u := range tables {
+		t.Run(u.table.name, func(t *testing.T) {
+			s := schema[u.table.name]
+			if u.identity != s.identity {
+				t.Errorf("番号を自動で振る列が違う: got %q, want %q", u.identity, s.identity)
+			}
+			assertMatchesSchema(t, s, u.table, u.rows)
+		})
+	}
+}
+
+// assertMatchesSchema は、CSV から型が決まらない表で、列と主キーと、すべての行の値の型が、定義に合うことを確かめる。
+func assertMatchesSchema(t *testing.T, s schemaTable, got table, rows iter.Seq[row]) {
+	t.Helper()
+	names := make([]string, 0, len(s.columns))
+	for _, c := range s.columns {
 		names = append(names, c.name)
 	}
-	if got := usersTable.columnNames(); !slices.Equal(got, names) {
-		t.Errorf("出力の列が違う: got %v, want %v", got, names)
+	if !slices.Equal(got.columnNames(), names) {
+		t.Fatalf("列が違う: got %v, want %v", got.columnNames(), names)
 	}
-	if !slices.Equal(usersTable.key, schema.key) {
-		t.Errorf("主キーが違う: got %v, want %v", usersTable.key, schema.key)
+	if !slices.Equal(got.key, s.key) {
+		t.Fatalf("主キーが違う: got %v, want %v", got.key, s.key)
+	}
+	for r := range rows {
+		if len(r.values) != len(s.columns) {
+			t.Fatalf("値の数が %d ではない: %v", len(s.columns), r.values)
+		}
+		for _, c := range s.columns {
+			if !r.has(c.name) || !fitsType(c, r.values[c.name]) {
+				t.Fatalf("%s が %+v に合わない: %v", c.name, c, r.values)
+			}
+		}
+	}
+}
+
+func fitsType(c schemaColumn, value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return c.nullable
+	case int64:
+		return c.typeName == "bigint" || (c.typeName == "int" && int64(int32(v)) == v)
+	case string:
+		return c.typeName == "text"
+	case time.Time:
+		return c.typeName == "timestamptz"
+	default:
+		return false
 	}
 }
