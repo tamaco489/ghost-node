@@ -265,9 +265,10 @@ TEST_F(AdminSettings, StateReturnsDefaultsAfterReset) {
 
 // 順番は比べず、過不足を名前で出す
 TEST_F(AdminSettings, FaultTargetsMatchServer) {
+  const nlohmann::json current = state();
   std::set<std::string> server;
-  for (const nlohmann::json& fault : state()["faults"]) {
-    server.insert(fault["target"].get<std::string>());
+  for (const nlohmann::json& fault : current.at("faults")) {
+    server.insert(fault.at("target").get<std::string>());
   }
   std::set<std::string> listed;
   for (const std::string_view target : kFaultTargets) {
@@ -282,7 +283,8 @@ TEST_F(AdminSettings, FaultTargetsMatchServer) {
       << "kFaultTargets にない対象: " << nlohmann::json(missing);
   EXPECT_TRUE(extra.empty())
       << "サーバーにない kFaultTargets の対象: " << nlohmann::json(extra);
-  EXPECT_EQ(kFaultTargets.size(), listed.size()) << "kFaultTargets に重複がある";
+  EXPECT_EQ(kFaultTargets.size(), listed.size())
+      << "kFaultTargets に重複がある";
 }
 
 TEST_F(AdminSettings, StateReturnsValuesSetByAdminEndpoints) {
