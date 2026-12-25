@@ -18,8 +18,9 @@ using std::chrono::steady_clock;
 
 constexpr std::int64_t kUser = 61;
 constexpr std::int64_t kDelayedUser = 62;
+constexpr std::int64_t kExpiringUser = 63;
 static_assert(kTokenRefreshUsers.first <= kUser &&
-              kDelayedUser <= kTokenRefreshUsers.last);
+              kExpiringUser <= kTokenRefreshUsers.last);
 
 // リフレッシュトークンの期限も切らせて生成したユーザー。だれが切れるかは、生成の
 // たびに同じになる。更新は失敗し、何も変えない
@@ -91,6 +92,19 @@ TEST_F(TokenRefresh, ExtendsExpirationTo24HoursFromNow) {
   ASSERT_EQ(advanced.status, 200) << advanced.body;
   EXPECT_TRUE(
       is_error(load_.send(profile_request(kUser)), 401, "token_expired"));
+}
+
+TEST_F(TokenRefresh, RejectsRefreshTokenFromExpiration) {
+  const HttpResponse changed =
+      put(admin_, "/admin/users/" + std::to_string(kExpiringUser),
+          R"({"refresh_token_expires_at":"2030-01-01T00:00:00Z"})");
+  ASSERT_EQ(changed.status, 200) << changed.body;
+
+  ASSERT_NO_FATAL_FAILURE(stop_clock_at("2029-12-31T23:59:59Z"));
+  EXPECT_EQ(load_.send(refresh_request(body_of(kExpiringUser))).status, 200);
+  ASSERT_NO_FATAL_FAILURE(stop_clock_at("2030-01-01T00:00:00Z"));
+  EXPECT_TRUE(is_error(load_.send(refresh_request(body_of(kExpiringUser))), 401,
+                       "refresh_token_expired"));
 }
 
 TEST_F(TokenRefresh, IgnoresUnknownFields) {
