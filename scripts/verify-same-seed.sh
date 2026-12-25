@@ -14,7 +14,7 @@
 # すべて合格したときだけ、そこに result.tsv を書く。環境で変わる値を入れないので、arm64 と x64 の
 # それぞれで動かし、cmp <一方の result.tsv> <もう一方の result.tsv> が 0 で終われば、一致している。
 # Mac と Linux で動く。SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
-# justfile の verify-same-seed から呼ぶ。
+# verify.just の verify-same-seed から呼ぶ。
 # 使い方: scripts/verify-same-seed.sh
 set -euo pipefail
 
@@ -100,7 +100,7 @@ add_extras() {
 }
 
 # 送る前のユーザーの状態。全件が成功し、素材が枠の上限 (999) を超えて切り捨てられない量にする。
-# 素材は、1 つのレシピで最大 875 個使い、クエストで 1 種類あたり最大 21 個増える
+# 素材は、1 つのレシピで最大 875 個使い、クエストで 1 種類あたり最大 28 個増える
 make_user_state() {
   awk -v now="$fixed_now" 'BEGIN {
     printf "{\"access_token_expires_at\":\"2099-01-01T00:00:00Z\","
