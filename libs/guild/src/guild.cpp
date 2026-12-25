@@ -35,6 +35,15 @@ sim::Clock::TimePoint to_time_point(const db::Value& value) {
       value.get<db::Timestamp>());
 }
 
+std::variant<std::int64_t, http::Error> parse_guild_id(
+    const server::Exchange& exchange) {
+  const auto id = http::parse_id(exchange.parameters.at("guild_id"));
+  if (!id) {
+    return http::invalid_id("guild_id");
+  }
+  return *id;
+}
+
 http::Response to_response(const Guild& guild) {
   nlohmann::json members = nlohmann::json::array();
   for (const Member& member : guild.members) {
@@ -149,15 +158,11 @@ server::Handler guild_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange](db::Transaction& transaction,
-                   const auth::Authenticated& /*caller*/)
-            -> std::variant<Guild, http::Error> {
-          const auto id = http::parse_id(exchange->parameters.at("guild_id"));
-          if (!id) {
-            return http::invalid_id("guild_id");
-          }
-          return read_guild(transaction, *id);
+        [exchange](const auth::Authenticated& /*caller*/) {
+          return parse_guild_id(*exchange);
         },
+        [](db::Transaction& transaction, const auth::Authenticated& /*caller*/,
+           std::int64_t id) { return read_guild(transaction, id); },
         [exchange](Guild guild) {
           return server::Wait{.delay = exchange->take_delay(),
                               .next = [guild = std::move(guild)] {
@@ -171,14 +176,12 @@ server::Handler join_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kContention, exchange, clock,
+        [exchange](const auth::Authenticated& /*caller*/) {
+          return parse_guild_id(*exchange);
+        },
         [exchange, &clock](db::Transaction& transaction,
-                           const auth::Authenticated& caller)
-            -> std::variant<Membership, http::Error> {
-          const auto id = http::parse_id(exchange->parameters.at("guild_id"));
-          if (!id) {
-            return http::invalid_id("guild_id");
-          }
-          return join(transaction, *id, caller.user_id, clock, [&exchange] {
+                           const auth::Authenticated& caller, std::int64_t id) {
+          return join(transaction, id, caller.user_id, clock, [&exchange] {
             // 1 つの行の取り合いを再現するため、トランザクションを開いたまま、
             // ワーカーのスレッドで待つ
             std::this_thread::sleep_for(exchange->take_delay());
