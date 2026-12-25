@@ -36,6 +36,10 @@ INSERT INTO gacha_items (gacha_id, item_id, probability) VALUES
 INSERT INTO login_bonus_rewards (day, reward_type, item_id, quantity) VALUES
   (1, 'coins', NULL, 1),
   (2, 'item', 20, 1),
+  (3, 'free_gems', NULL, 100),
+  (4, 'free_gems', NULL, 150),
+  (5, 'free_gems', NULL, 200),
+  (6, 'free_gems', NULL, 250),
   (7, 'free_gems', NULL, 300);
 
 INSERT INTO products (id, paid_gems) VALUES
