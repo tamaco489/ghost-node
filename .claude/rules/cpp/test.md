@@ -29,6 +29,8 @@ paths:
 - `ghost::` のモジュールをリンクしない。サーバーと同じ解析を使うと、同じ誤り方をして見逃す
 - サーバーは、すべてのテストで 1 つを使い続ける。ほかのテストの順番と、先に送った件数に頼らない。`/metrics` は、`MetricsSnapshot` で送る前と後の差を確かめる
 - サーバーの起動と DB の用意は `tests/scenario/compose.yaml` で変え、手元用の `compose.yaml` は変えない
+- DB には、サーバーの起動の前に、負荷のときと同じ 5 万人のデータが入る。テスト用の小さいデータは作らない。SQL の生成に、手元の Go が要る
+- サーバーの再起動や DB の停止が要る確認は、テストのコードではなく `scripts/test-scenario.sh` の、ctest のあとに足す
 
 ### 時刻
 
@@ -59,13 +61,13 @@ paths:
 
 どれもコンテナの中で動く。
 
-| 確認すること                   | コマンド                  | ファイルの変更 |
-| ------------------------------ | ------------------------- | -------------- |
-| 単体テスト (ASan と UBSan)     | `just test-unit`          | `build/` だけ  |
-| 単体テスト (TSan)              | `just test-unit-tsan`     | `build/` だけ  |
-| 結合テスト (ASan と UBSan)     | `just test-db`            | `build/` だけ  |
-| シナリオテスト (ASan と UBSan) | `just test-scenario`      | `build/` だけ  |
-| シナリオテスト (TSan)          | `just test-scenario-tsan` | `build/` だけ  |
+| 確認すること                   | コマンド                  | ファイルの変更              |
+| ------------------------------ | ------------------------- | --------------------------- |
+| 単体テスト (ASan と UBSan)     | `just test-unit`          | `build/` だけ               |
+| 単体テスト (TSan)              | `just test-unit-tsan`     | `build/` だけ               |
+| 結合テスト (ASan と UBSan)     | `just test-db`            | `build/` だけ               |
+| シナリオテスト (ASan と UBSan) | `just test-scenario`      | `build/` と `db/generated/` |
+| シナリオテスト (TSan)          | `just test-scenario-tsan` | `build/` と `db/generated/` |
 
 - テストが 0 件のときに失敗する設定にする。CTest は、既定では 0 件でも成功する
 
