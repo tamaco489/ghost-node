@@ -101,6 +101,10 @@ server-logs:
 server-check:
     scripts/server-check.sh
 
+# サーバーをビルドして起動し、管理 API で設定した遅延が外から測っても設定どおりに出るかを確かめる (先に just db-load all でデータを入れておく。5 分から 8 分かかり、測る間はほかの重い処理を動かさない)
+verify-latency: server-up
+    scripts/verify-latency.sh
+
 # サーバーを止めて、コンテナを消す
 server-down:
     docker compose down server
