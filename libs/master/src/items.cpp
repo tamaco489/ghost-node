@@ -58,10 +58,15 @@ Items::Items(db::Connection& connection) {
   if (result.rows.empty()) {
     throw_no_data("アイテムのマスター (items) が 1 件もない");
   }
+  items_.reserve(result.rows.size());
   responses_.reserve(result.rows.size());
   nlohmann::json list = nlohmann::json::array();
   for (const db::Row& row : result.rows) {
     const nlohmann::json item = make_json(row);
+    items_.emplace(
+        row.at(0).get<std::int64_t>(),
+        Item{.max_stack = row.at(4).get<std::int32_t>(),
+             .stamina_recovery = row.at(5).get_optional<std::int32_t>()});
     responses_.emplace(row.at(0).get<std::int64_t>(),
                        http::json_response(200, item));
     // 知らない種類は、表の制約で入らない
@@ -70,6 +75,11 @@ Items::Items(db::Connection& connection) {
     list.push_back(item);
   }
   list_ = http::json_response(200, {{"data", std::move(list)}});
+}
+
+const Item* Items::find(std::int64_t id) const {
+  const auto found = items_.find(id);
+  return found == items_.end() ? nullptr : &found->second;
 }
 
 const http::Response* Items::find_response(std::int64_t id) const {

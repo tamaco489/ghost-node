@@ -39,4 +39,18 @@ void change_balance(db::Transaction& transaction, std::int64_t user_id,
   }
 }
 
+void add_balance(db::Transaction& transaction, std::int64_t user_id,
+                 const Income& income) {
+  if (income.free_gems == 0 && income.coins == 0) {
+    return;
+  }
+  const db::Result result = transaction.execute(
+      "UPDATE wallets SET free_gems = free_gems + $2, coins = coins + $3 "
+      "WHERE user_id = $1",
+      {user_id, income.free_gems, income.coins});
+  if (result.affected_rows != 1) {
+    throw std::runtime_error("ユーザーの通貨の行が wallets にない");
+  }
+}
+
 }  // namespace ghost::wallet

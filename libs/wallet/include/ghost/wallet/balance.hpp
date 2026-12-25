@@ -39,4 +39,15 @@ struct BalanceChange {
 void change_balance(db::Transaction& transaction, std::int64_t user_id,
                     const BalanceChange& change);
 
+// 残高に足す数。どちらも 0 以上にする。
+struct Income {
+  std::int64_t free_gems = 0;
+  std::int64_t coins = 0;
+};
+
+// どちらも 0 なら、SQL を流さない。先に auth::lock_user でユーザーの行を
+// ロックしてから呼ぶ。
+void add_balance(db::Transaction& transaction, std::int64_t user_id,
+                 const Income& income);
+
 }  // namespace ghost::wallet

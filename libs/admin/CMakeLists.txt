@@ -9,6 +9,7 @@ ghost_add_library(
   src/latency_handler.cpp
   src/limited_item_handler.cpp
   src/metrics_handler.cpp
+  src/present_change.cpp
   src/raid_handler.cpp
   src/random_handler.cpp
   src/reset_handler.cpp
@@ -18,10 +19,11 @@ ghost_add_library(
   src/user_handler.cpp)
 target_link_libraries(
   ghost_admin
-  PUBLIC ghost::metrics ghost::server ghost::sim
+  PUBLIC ghost::master ghost::metrics ghost::ranking ghost::server ghost::sim
   PRIVATE ghost::auth ghost::db ghost::friend ghost::guild ghost::http
-          ghost::idempotency ghost::limited_item ghost::raid ghost::ranking
-          ghost::room ghost::user ghost::wallet)
+          ghost::idempotency ghost::inventory ghost::limited_item
+          ghost::present ghost::raid ghost::room ghost::shop ghost::user
+          ghost::wallet)
 
 ghost_add_unit_test(
   admin

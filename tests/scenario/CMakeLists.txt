@@ -24,13 +24,16 @@ ghost_add_scenario_test(
   health.test.cpp
   histories.test.cpp
   inventory.test.cpp
+  item_use.test.cpp
   limited_item.test.cpp
   master_item.test.cpp
   master_lists.test.cpp
   metrics.test.cpp
   notices.test.cpp
+  presents.test.cpp
   raid.test.cpp
   ranking.test.cpp
+  receipts.test.cpp
   reservation.test.cpp
   rooms.test.cpp
   token_refresh.test.cpp
