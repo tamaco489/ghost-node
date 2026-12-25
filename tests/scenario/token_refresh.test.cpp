@@ -47,8 +47,8 @@ HttpRequest profile_request(std::int64_t user_id) {
       .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
 }
 
-// 時刻と遅延はサーバー全体に効くので、テストが途中で失敗しても、TearDown
-// で既定に 戻す。
+// 時刻と遅延はサーバー全体に効く。テストが途中で失敗しても、TearDown で
+// 既定に戻す。
 class TokenRefresh : public ::testing::Test {
  protected:
   void TearDown() override {
