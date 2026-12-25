@@ -3,6 +3,7 @@ paths:
   - "**/Dockerfile*"
   - "**/*.Dockerfile"
   - "**/*.dockerignore"
+  - "**/.dockerignore"
   - "**/compose*.{yml,yaml}"
 ---
 

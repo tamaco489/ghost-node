@@ -6,10 +6,12 @@
 #include <vector>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/friend/friend_request.hpp"
 #include "ghost/guild/guild.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/limited_item/stock.hpp"
+#include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
 
 namespace ghost::admin {
@@ -18,6 +20,8 @@ namespace {
 struct Targets {
   bool limited_items = false;
   bool guilds = false;
+  bool friend_requests = false;
+  bool raids = false;
   bool rankings = false;
   bool clock = false;
   bool random = false;
@@ -34,6 +38,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
   if (!names) {
     return Targets{.limited_items = true,
                    .guilds = true,
+                   .friend_requests = true,
+                   .raids = true,
                    .rankings = true,
                    .clock = true,
                    .random = true,
@@ -46,6 +52,10 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.limited_items = true;
     } else if (name == "guilds") {
       targets.guilds = true;
+    } else if (name == "friend_requests") {
+      targets.friend_requests = true;
+    } else if (name == "raids") {
+      targets.raids = true;
     } else if (name == "rankings") {
       targets.rankings = true;
     } else if (name == "clock") {
@@ -59,7 +69,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     } else {
       return http::invalid_parameter(
           R"(targets must contain only "limited_items", "guilds", )"
-          R"("rankings", "clock", "random", "latency", and "faults")");
+          R"("friend_requests", "raids", "rankings", "clock", "random", )"
+          R"("latency", and "faults")");
     }
   }
   return targets;
@@ -92,19 +103,26 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       }
       return http::Response{.status = 204};
     };
-    if (!targets.limited_items && !targets.guilds && !targets.rankings) {
+    if (!targets.limited_items && !targets.guilds && !targets.friend_requests &&
+        !targets.raids && !targets.rankings) {
       return restore_settings();
     }
     return server::on_worker(
         server::WorkerGroup::kAdmin,
         [targets](db::Connection& connection) {
           const auto transaction = connection.begin();
-          // ロックの順は、限定アイテム、ギルド、ランキングの順で固定する
+          // 1 つのトランザクションで、表の順に行をロックする
           if (targets.limited_items) {
             limited_item::restore_stocks(*transaction);
           }
           if (targets.guilds) {
             guild::restore_guilds(*transaction);
+          }
+          if (targets.friend_requests) {
+            friends::clear_friend_requests(*transaction);
+          }
+          if (targets.raids) {
+            raid::restore_raids(*transaction);
           }
           if (targets.rankings) {
             ranking::restore_scores(*transaction);

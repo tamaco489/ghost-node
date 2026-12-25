@@ -18,6 +18,8 @@ ghost_add_scenario_test(
   error_response.test.cpp
   events.test.cpp
   faults.test.cpp
+  friend_request.test.cpp
+  guild_donations.test.cpp
   guilds.test.cpp
   health.test.cpp
   histories.test.cpp
@@ -27,6 +29,7 @@ ghost_add_scenario_test(
   master_lists.test.cpp
   metrics.test.cpp
   notices.test.cpp
+  raid.test.cpp
   ranking.test.cpp
   reservation.test.cpp
   token_refresh.test.cpp
