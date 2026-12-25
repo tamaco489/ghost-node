@@ -11,8 +11,8 @@ namespace ghost::scenario {
 //   TEST_F(Health, ReturnsOk) { ... }
 //
 // テストごとに、始める前に POST /admin/reset を呼び、負荷用のすべての
-// エンドポイントの遅延と、接続を切る率を 0 にする。ほかのテストが変えた設定と
-// 共有の状態は残らないので、終わりに戻さなくてよい。
+// エンドポイントの遅延と接続を切る率、外部呼び出しと DB の障害を 0 にする。
+// ほかのテストが変えた設定と共有の状態は残らないので、終わりに戻さなくてよい。
 // ユーザーごとの状態は戻らない (support/users.hpp)。
 class ScenarioTest : public ::testing::Test {
  protected:

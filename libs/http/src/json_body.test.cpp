@@ -193,6 +193,58 @@ TEST(JsonBodyTest, RejectsDuplicateFieldsAnywhere) {
             "");
 }
 
+// 項目 o の中の整数 i だけを読んだときの、誤りの文章
+std::string error_of_nested(std::string_view text,
+                            UnknownFields unknown_fields) {
+  JsonBody body(text);
+  body.optional_object("o", unknown_fields, [](JsonBody& fields) {
+    static_cast<void>(fields.required_integer("i", 0, 9));
+  });
+  return error_message(body, UnknownFields::kReject);
+}
+
+TEST(JsonBodyTest, ReadsNestedObject) {
+  JsonBody body(R"({"o":{"i":3,"p":{"s":"x"}}})");
+  std::int64_t number = 0;
+  std::string text;
+  body.optional_object("o", UnknownFields::kReject, [&](JsonBody& fields) {
+    number = fields.required_integer("i", 0, 9);
+    fields.optional_object(
+        "p", UnknownFields::kReject,
+        [&text](JsonBody& inner) { text = inner.required_string("s"); });
+  });
+  EXPECT_EQ(error_message(body, UnknownFields::kReject), "");
+  EXPECT_EQ(number, 3);
+  EXPECT_EQ(text, "x");
+}
+
+TEST(JsonBodyTest, DoesNotReadMissingOrInvalidObject) {
+  for (const std::string_view text :
+       {"{}", R"({"o":null})", R"({"o":[]})", R"({"o":[{"i":1}]})",
+        R"({"o":1})", R"({"o":"{}"})"}) {
+    SCOPED_TRACE(text);
+    JsonBody body(text);
+    body.optional_object("o", UnknownFields::kReject, [](JsonBody& /*fields*/) {
+      ADD_FAILURE() << "read を呼んだ";
+    });
+    EXPECT_EQ(error_message(body, UnknownFields::kReject),
+              text == "{}" ? "" : "o must be an object");
+  }
+}
+
+TEST(JsonBodyTest, ReportsErrorsInsideNestedObject) {
+  EXPECT_EQ(error_of_nested(R"({"o":{"i":10}})", UnknownFields::kReject),
+            "o: i must be an integer from 0 to 9");
+  EXPECT_EQ(error_of_nested(R"({"o":{}})", UnknownFields::kReject),
+            "o: i is required");
+  EXPECT_EQ(error_of_nested(R"({"o":{"i":1,"x":1}})", UnknownFields::kReject),
+            R"(o: unexpected field "x" in request body)");
+  EXPECT_EQ(error_of_nested(R"({"o":{"i":1,"x":1}})", UnknownFields::kIgnore),
+            "");
+  EXPECT_EQ(error_of_nested(R"({"o":{"i":1,"i":1}})", UnknownFields::kReject),
+            R"(duplicate field "i" in request body)");
+}
+
 TEST(JsonBodyTest, KeepsFirstError) {
   JsonBody body(R"({"a":"x","c":1})");
   static_cast<void>(body.required_integer("a", 0, 1));

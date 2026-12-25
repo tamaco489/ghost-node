@@ -129,6 +129,14 @@ class Injection {
   [[nodiscard]] const EndpointSpec* find_endpoint(
       std::string_view endpoint) const;
 
+  // 呼び出し先の既定値とタイムアウトの時間。一覧になければ nullptr を返す。
+  // 指す先は変わらず、この Injection が壊れるまで使える。
+  [[nodiscard]] const TargetSpec* find_target(std::string_view target) const;
+
+  // 必ず失敗させる回数の残り。
+  // target が一覧になければ std::invalid_argument を投げる。
+  [[nodiscard]] std::int64_t fail_next(std::string_view target) const;
+
   // units は、遅延に比例させる件数。使わないエンドポイントでは 0 にする。
   // endpoint が一覧にないか、units が負なら std::invalid_argument を投げる。
   [[nodiscard]] EndpointDecision decide_endpoint(
