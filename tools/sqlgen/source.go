@@ -31,7 +31,7 @@ func readSources(dir string) ([]source, []error) {
 	var errs []error
 	for _, path := range paths {
 		name := filepath.Base(path)
-		if !slices.ContainsFunc(masterTables, func(t table) bool { return t.fileName() == name }) {
+		if !slices.ContainsFunc(sourceTables, func(t table) bool { return t.fileName() == name }) {
 			errs = append(errs, fmt.Errorf("%s: 対応する表がない", name))
 			continue
 		}
@@ -42,7 +42,7 @@ func readSources(dir string) ([]source, []error) {
 		}
 		sources = append(sources, source{name: name, data: data})
 	}
-	for _, t := range masterTables {
+	for _, t := range sourceTables {
 		if !slices.Contains(paths, filepath.Join(dir, t.fileName())) {
 			errs = append(errs, fmt.Errorf("%s: ファイルがない", t.fileName()))
 		}

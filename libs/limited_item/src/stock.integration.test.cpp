@@ -4,96 +4,27 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
-#include <exception>
 #include <functional>
-#include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <variant>
 #include <vector>
+
+#include "test_database.hpp"
 
 namespace ghost::limited_item {
 namespace {
 
 using namespace std::chrono_literals;
-using SteadyClock = std::chrono::steady_clock;
-using TimePoint = sim::Clock::TimePoint;
 
-// 待ちが終わらないときに、テストを失敗させるまでの時間
-constexpr auto kGuard = 20s;
-
-constexpr TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
-constexpr TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-// 予約の API と同じ順に、在庫の行をロックしてから、予約を 1 つ足す。
-void reserve(db::Transaction& transaction, std::int64_t id,
-             std::int64_t user_id) {
-  transaction.execute(
-      "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = $1 "
-      "FOR UPDATE",
-      {id});
-  transaction.execute(
-      "INSERT INTO limited_item_reservations "
-      "(limited_item_id, user_id, reserved_at) VALUES ($1, $2, $3)",
-      {id, user_id, kStart});
-  transaction.execute(
-      "UPDATE limited_item_stocks SET reserved_count = reserved_count + 1 "
-      "WHERE limited_item_id = $1",
-      {id});
-}
-
-class StockDatabaseTest : public ::testing::Test {
+class StockDatabaseTest : public LimitedItemDatabaseTest {
  protected:
-  // 初期値は、1 が在庫 10、価格 100、2 が在庫 20、価格 200。
-  // 表の中の行の並びは、番号の逆にする
-  void SetUp() override {
-    run("TRUNCATE limited_items, limited_item_stocks, "
-        "limited_item_reservations",
-        {});
-    run("INSERT INTO limited_items (id, item_id, price_paid_gems, "
-        "stock_total, sale_starts_at, sale_ends_at) "
-        "VALUES (2, 1002, 200, 20, $1, $2), (1, 1001, 100, 10, $1, $2)",
-        {kStart, kEnd});
-    run("INSERT INTO limited_item_stocks (limited_item_id, stock_total, "
-        "price_paid_gems, sale_starts_at, sale_ends_at, reserved_count, "
-        "sold_count) SELECT id, stock_total, price_paid_gems, sale_starts_at, "
-        "sale_ends_at, 0, 0 FROM limited_items ORDER BY id DESC",
-        {});
-  }
-
-  // 1 つの SQL だけのトランザクションを確定し、結果を返す。
-  db::Result run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    db::Result result = transaction->execute(sql, params);
-    transaction->commit();
-    return result;
-  }
-
   // 予約を 3 つ足し、そのうち 1 つを購入済みにする。
   void add_records(std::int64_t id) {
     const auto transaction = connection_->begin();
     for (const std::int64_t user_id : {1, 2, 3}) {
-      reserve(*transaction, id, user_id);
+      add_reservation(*transaction, id, user_id);
     }
     transaction->execute(
         "UPDATE limited_item_reservations SET purchased_at = $2 "
@@ -125,15 +56,6 @@ class StockDatabaseTest : public ::testing::Test {
     return to_json(std::get<LimitedItem>(change(id, {})), "none");
   }
 
-  std::int64_t count_reservations(std::int64_t id) {
-    return run("SELECT count(*) FROM limited_item_reservations "
-               "WHERE limited_item_id = $1",
-               {id})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
-  }
-
   // Error を返し、値も記録も変わらないかを確かめる。
   void expect_rejected(std::int64_t id, const StockChange& change, int status,
                        const std::string& code) {
@@ -147,51 +69,6 @@ class StockDatabaseTest : public ::testing::Test {
     EXPECT_NE(error->message, "");
     EXPECT_EQ(state(1), before);
     EXPECT_EQ(count_reservations(1), records);
-  }
-
-  // 別の接続のスレッドで action を動かす。ロックを待ち始めたら release を呼び、
-  // action を確定するまで待つ。待ち始めたかを返す。
-  static bool blocks_until(const std::function<void(db::Transaction&)>& action,
-                           const std::function<void()>& release) {
-    const auto waiting = connect();
-    const auto transaction = waiting->begin();
-    const auto pid = transaction->execute("SELECT pg_backend_pid()", {})
-                         .rows.at(0)
-                         .at(0)
-                         .get<std::int32_t>();
-    std::string failure;
-    std::jthread thread([&] {
-      try {
-        action(*transaction);
-        transaction->commit();
-      } catch (const std::exception& error) {
-        failure = error.what();
-      }
-    });
-    const bool blocked = wait_until_blocked(pid);
-    release();
-    thread.join();
-    EXPECT_EQ(failure, "");
-    return blocked;
-  }
-
-  std::unique_ptr<db::Connection> connection_ = connect();
-
- private:
-  // pid の接続が、ロックを待ち始めるまで待つ。
-  static bool wait_until_blocked(std::int32_t pid) {
-    const auto observer = connect();
-    const auto deadline = SteadyClock::now() + kGuard;
-    while (SteadyClock::now() < deadline) {
-      const auto transaction = observer->begin();
-      const db::Result result = transaction->execute(
-          "SELECT cardinality(pg_blocking_pids($1))", {pid});
-      if (result.rows.at(0).at(0).get<std::int32_t>() > 0) {
-        return true;
-      }
-      std::this_thread::sleep_for(10ms);
-    }
-    return false;
   }
 };
 
@@ -338,7 +215,7 @@ TEST_F(StockDatabaseTest, RemovesReservationCommittedWhileWaiting) {
   for (std::size_t i = 0; i < actions.size(); ++i) {
     SCOPED_TRACE(i);
     const auto holder = connection_->begin();
-    reserve(*holder, 1, 1);
+    add_reservation(*holder, 1, 1);
     EXPECT_TRUE(blocks_until(actions.at(i), [&] { holder->commit(); }));
     EXPECT_EQ(count_reservations(1), 0);
     EXPECT_EQ(state(1)["reserved_count"], 0);
@@ -349,7 +226,7 @@ TEST_F(StockDatabaseTest, RemovesReservationCommittedWhileWaiting) {
 // 在庫の判定に、待っている間に確定した予約数を使うか
 TEST_F(StockDatabaseTest, ComparesStockWithCountCommittedWhileWaiting) {
   const auto holder = connection_->begin();
-  reserve(*holder, 1, 1);
+  add_reservation(*holder, 1, 1);
   std::string code;
   EXPECT_TRUE(blocks_until(
       [&](db::Transaction& transaction) {
@@ -367,7 +244,7 @@ TEST_F(StockDatabaseTest, ComparesStockWithCountCommittedWhileWaiting) {
 // 処理とデッドロックする
 TEST_F(StockDatabaseTest, LocksItemsInOrderOfId) {
   const auto holder = connection_->begin();
-  reserve(*holder, 1, 1);
+  add_reservation(*holder, 1, 1);
   EXPECT_TRUE(blocks_until(restore_stocks, [&] {
     EXPECT_NO_THROW(holder->execute(
         "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 2 "

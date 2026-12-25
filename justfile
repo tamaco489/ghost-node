@@ -61,11 +61,11 @@ go-mod-check:
 go-fix-check:
     go -C tools/sqlgen fix -diff ./...
 
-# マスターとユーザー 5 万人の、投入用の SQL を生成する (手元の Go で動く)
+# マスター、共有の表、ユーザー 5 万人の、投入用の SQL を生成する (手元の Go で動く)
 db-gen:
     scripts/db-gen.sh
 
-# マスターとユーザーの SQL を 2 回生成し、出力が同じになるかを確かめる
+# マスター、共有の表、ユーザーの SQL を 2 回生成し、出力が同じになるかを確かめる
 db-gen-check:
     scripts/db-gen-check.sh
 
