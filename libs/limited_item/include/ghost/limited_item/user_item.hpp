@@ -12,10 +12,9 @@
 
 namespace ghost::limited_item {
 
-// 1 人のユーザーの、限定アイテムの状態の読み書き。状態を作る管理用の API
-// が使う。 どの関数も、渡されたトランザクションの中で SQL
-// を流すだけで、確定しない。 DB の失敗では ghost::db::Error
-// を、そのまま投げる。
+// 1 人のユーザーの、限定アイテムの状態の読み書き。状態を作る管理用の API が
+// 使う。どの関数も、渡されたトランザクションの中で SQL を流すだけで、
+// 確定しない。DB の失敗では ghost::db::Error を、そのまま投げる。
 
 enum class UserItemStatus : std::uint8_t { kNone, kReserved, kPurchased };
 

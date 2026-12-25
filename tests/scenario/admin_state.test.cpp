@@ -386,4 +386,5 @@ TEST_F(AdminState, IsNotAvailableOnLoadPort) {
                        404, "route_not_found"));
 }
 
-}  // names
+}  // namespace
+}  // namespace ghost::scenario
