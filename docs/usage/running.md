@@ -16,7 +16,7 @@ All of them run on macOS. The durations are rough. "Local DB and server" means t
 | `just verify-fault-rate`      | Rates and counts of the injected errors and timeouts | About 2 minutes | Both unchanged (starts disposable ones)                                                                                            | [Admin API](../api/admin.md#settings-and-responses)                 |
 | `just verify-db-load`         | Repeated loading and failed loading                  | About 2 minutes | Both unchanged (starts disposable ones)                                                                                            | [Loading the data](#loading-the-data)                               |
 | `just verify-user-data`       | Number and distribution of users in the data         | About 1 minute  | Both unchanged (starts disposable ones)                                                                                            | [Loading the data](#loading-the-data)                               |
-| `just verify-same-seed`       | Draw results with a fixed seed and clock             | 仮              | Both unchanged (starts disposable ones)                                                                                            | [verify.just](../../verify.just)                                    |
+| `just verify-same-seed`       | Same draw results with a fixed seed and clock        | 仮              | Both unchanged (starts disposable ones)                                                                                            | [verify.just](../../verify.just)                                    |
 
 ## Startup and connections
 
