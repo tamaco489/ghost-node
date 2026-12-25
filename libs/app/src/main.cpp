@@ -25,6 +25,7 @@
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/friend/friend_request.hpp"
+#include "ghost/gacha/draw.hpp"
 #include "ghost/guild/guild.hpp"
 #include "ghost/history/history_list.hpp"
 #include "ghost/idempotency/idempotency.hpp"
@@ -36,6 +37,7 @@
 #include "ghost/limited_item/status.hpp"
 #include "ghost/login_bonus/receive.hpp"
 #include "ghost/master/events.hpp"
+#include "ghost/master/gachas.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/master/quests.hpp"
@@ -115,6 +117,7 @@ struct Master {
   ghost::master::Quests quests;
   ghost::master::Recipes recipes;
   ghost::master::Events events;
+  ghost::master::Gachas gachas;
   ghost::master::LoginBonusRewards login_bonus_rewards;
   ghost::notice::Notices notices;
   ghost::shop::Products products;
@@ -128,6 +131,7 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   ghost::master::Quests quests(*connection);
   ghost::master::Recipes recipes(*connection);
   ghost::master::Events events(*connection);
+  ghost::master::Gachas gachas(*connection);
   ghost::master::LoginBonusRewards login_bonus_rewards(*connection);
   ghost::notice::Notices notices(*connection);
   ghost::shop::Products products(*connection);
@@ -136,6 +140,7 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
           .quests = std::move(quests),
           .recipes = std::move(recipes),
           .events = std::move(events),
+          .gachas = std::move(gachas),
           .login_bonus_rewards = std::move(login_bonus_rewards),
           .notices = std::move(notices),
           .products = std::move(products)};
@@ -200,6 +205,9 @@ int main() {
     load.add("POST", "/v1/synthesis/bulk",
              ghost::synthesis::bulk_synthesis_handler(
                  master.recipes, master.items, clock, random));
+    load.add(
+        "POST", "/v1/gacha/{gacha_id}/draws",
+        ghost::gacha::draw_handler(master.gachas, master.items, clock, random));
     load.add(
         "POST", "/v1/login-bonus",
         ghost::login_bonus::receive_handler(master.login_bonus_rewards, clock));

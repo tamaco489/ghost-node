@@ -123,15 +123,16 @@ check_status_without_db() {
 }
 
 # 動いているサーバーの管理用のポートに、メソッドとパス $1、本文 $2 をコンテナの中から送り、
-# ステータス $3 を返すかを確かめる。応答の本文を admin_body に入れる。本文は ASCII だけにする
+# ステータス $3 を返すかを確かめる。応答の本文を admin_body に入れる。本文は ASCII だけにする。
+# 負荷用のポートに送るときは、$4 にポート、$5 に足すヘッダー (行ごとに \r\n で終える) を渡す
 check_admin() {
   local response line
-  # shellcheck disable=SC2016 # $1 と $2 は、コンテナの中の bash が展開する
+  # shellcheck disable=SC2016 # $1〜$4 は、コンテナの中の bash が展開する
   response="$(compose exec -T server timeout 10 bash -c '
-    exec 3<>/dev/tcp/127.0.0.1/19090 &&
-      printf "%s HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" "$1" "${#2}" "$2" >&3 &&
+    exec 3<>"/dev/tcp/127.0.0.1/$3" &&
+      printf "%s HTTP/1.1\r\nHost: localhost\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" "$1" "$4" "${#2}" "$2" >&3 &&
       cat <&3
-  ' bash "$1" "$2" | tr -d '\r')" || true
+  ' bash "$1" "$2" "${4:-19090}" "${5:-}" | tr -d '\r')" || true
   line="${response%%$'\n'*}"
   # ヘッダーのあとの空行より後ろ。$() が末尾の改行を消すので、本文がなければ空行もない
   admin_body=""
@@ -306,6 +307,9 @@ echo "再起動のあとに残った冪等性キーの記録: ${keys:-なし}"
 if [ "$keys" != completed ]; then
   fail "再起動で、処理中の冪等性キーの記録だけが消えない: ${keys:-なし}"
 fi
+# 処理中だったキーでも、送り直せる
+check_admin "PUT /admin/users/1" '{"wallet":{"free_gems":300}}' 200
+check_admin "POST /v1/gacha/1/draws" '{"count":1}' 200 18080 $'Authorization: Bearer user-1\r\nIdempotency-Key: processing\r\n'
 check_admin "POST /admin/reset" "" 204
 check_admin "$item" '{}' 200
 if [ "$admin_body" != "$initial" ]; then

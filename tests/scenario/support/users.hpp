@@ -41,6 +41,7 @@ inline constexpr UserRange kRoomUsers{.first = 361, .last = 380};
 inline constexpr UserRange kDonationUsers{.first = 381, .last = 400};
 inline constexpr UserRange kRankingUsers{.first = 301, .last = 320};
 inline constexpr UserRange kPurchaseUsers{.first = 401, .last = 420};
+inline constexpr UserRange kGachaUsers{.first = 421, .last = 440};
 inline constexpr UserRange kPresentUsers{.first = 441, .last = 460};
 inline constexpr UserRange kSynthesisUsers{.first = 461, .last = 480};
 inline constexpr UserRange kPaidCurrencyUsers{.first = 181, .last = 190};
@@ -54,7 +55,7 @@ inline constexpr std::array kUserRanges{
     kReceiptUsers,      kItemUseUsers,       kRoomUsers,
     kDonationUsers,     kPurchaseUsers,      kPresentUsers,
     kSynthesisUsers,    kLoginBonusUsers,    kPaidCurrencyUsers,
-    kQuestUsers};
+    kQuestUsers,        kGachaUsers};
 
 // 同時に送るテストで使う 500 人。どのファイルのテストも同じ人を使うので、
 // 始める前に、使う状態を戻す。
