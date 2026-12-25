@@ -15,7 +15,7 @@
 #   - 購入の記録と履歴は、戻す API がないので、1 行ずつ残る。just db-load all で消える
 # 結果とまとめ (summary.md) は tmp/logs/verify-payment-timeout/<日時>/ に残す。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを確かめる。
-# justfile の verify-payment-timeout から呼ぶ。
+# verify.just の verify-payment-timeout から呼ぶ。
 # 使い方: scripts/verify-payment-timeout.sh
 set -euo pipefail
 

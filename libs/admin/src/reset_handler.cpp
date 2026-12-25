@@ -85,7 +85,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       return http::invalid_parameter(
           R"(targets must contain only "limited_items", "guilds", )"
           R"("friend_requests", "raids", "rankings", "rooms", "receipts", )"
-          R"("idempotency", "clock", "random", "latency", and "faults")");
+          R"("idempotency", )"
+          R"("clock", "random", "latency", and "faults")");
     }
   }
   return targets;

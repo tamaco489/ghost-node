@@ -35,9 +35,11 @@ inline constexpr UserRange kLimitedItemUsers{.first = 241, .last = 260};
 inline constexpr UserRange kRaidUsers{.first = 261, .last = 280};
 inline constexpr UserRange kGuildUsers{.first = 281, .last = 300};
 inline constexpr UserRange kReceiptUsers{.first = 321, .last = 340};
+inline constexpr UserRange kItemUseUsers{.first = 341, .last = 360};
+inline constexpr UserRange kRoomUsers{.first = 361, .last = 380};
 inline constexpr UserRange kDonationUsers{.first = 381, .last = 400};
 inline constexpr UserRange kRankingUsers{.first = 301, .last = 320};
-inline constexpr UserRange kRoomUsers{.first = 361, .last = 380};
+inline constexpr UserRange kPresentUsers{.first = 441, .last = 460};
 inline constexpr UserRange kPaidCurrencyUsers{.first = 181, .last = 190};
 
 inline constexpr std::array kUserRanges{
@@ -45,8 +47,8 @@ inline constexpr std::array kUserRanges{
     kUsersMeUsers,      kAdminTokensUsers,   kWalletStaminaUsers,
     kFaultsUsers,       kFriendRequestUsers, kLimitedItemUsers,
     kRaidUsers,         kGuildUsers,         kRankingUsers,
-    kReceiptUsers,      kRoomUsers,          kDonationUsers,
-    kPaidCurrencyUsers};
+    kReceiptUsers,      kItemUseUsers,       kRoomUsers,
+    kDonationUsers,     kPresentUsers,       kPaidCurrencyUsers};
 
 // 同時に送るテストで使う 500 人。どのファイルのテストも同じ人を使うので、
 // 始める前に、使う状態を戻す。

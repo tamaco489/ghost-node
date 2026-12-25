@@ -28,7 +28,7 @@
 | 項目       | 内容                                                        |
 | ---------- | ----------------------------------------------------------- |
 | 言語       | C++20 (データを SQL に変換するツールだけは Go)              |
-| ビルド     | CMake、Ninja、Clang                                         |
+| ビルド     | CMake、Ninja、Clang、ccache                                 |
 | ライブラリ | nlohmann/json、libpq                                        |
 | 通信       | HTTP/1.1 の REST と JSON                                    |
 | DB         | PostgreSQL 18                                               |
