@@ -138,7 +138,9 @@ just db-load all  # recreate the tables and load the data
 just server-up    # start the server (and PostgreSQL, if it is not running)
 ```
 
-`just db-load` drops and recreates the tables of the chosen target. If it fails because of an SQL error, the database returns to its previous state. If you interrupt it, run it again. Use `all` the first time. Shared tables are the ones in which multiple users compete for the same rows.
+`just db-load` drops and recreates the tables of the chosen target. If it fails because of an SQL error, the database returns to its previous state. If you interrupt it, run it again. Use `all` the first time. Shared tables are mainly the ones in which multiple users compete for the same rows.
+
+Every target resets the shared tables to their initial state. `master` leaves the user tables unchanged. If user data refers to an ID that is missing from the master data, or exceeds a quantity limit, loading fails without changing anything and reports what does not match and how many rows are affected. In that case, run `just db-load all`, which also resets the user data.
 
 | Target   | Tables recreated                |
 | -------- | ------------------------------- |
