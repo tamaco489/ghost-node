@@ -49,7 +49,10 @@ Totals sum(const std::vector<Present>& presents) {
     const auto& [type, item_id, quantity] = present.reward;
     switch (type) {
       case RewardType::kItem:
-        totals.items[item_id.value()] += quantity;
+        if (!item_id) {
+          throw std::logic_error("アイテムのプレゼントに item_id がない");
+        }
+        totals.items[*item_id] += quantity;
         break;
       case RewardType::kFreeGems:
         totals.income.free_gems += quantity;
