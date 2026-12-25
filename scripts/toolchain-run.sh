@@ -2,7 +2,7 @@
 # ビルドの道具が入ったコンテナの中で、コマンドを実行する。
 # リポジトリをマウントするので、ビルドの出力は手元の build/ に残る。
 # justfile の build、test-unit、test-unit-tsan、fmt、fmt-check、tidy と、
-# scripts/test-db.sh、scripts/test-scenario.sh から呼ぶ。
+# scripts/test-db.sh、scripts/test-scenario.sh、scripts/ci-tidy.sh (レシピ tidy-pr) から呼ぶ。
 # 使い方: scripts/toolchain-run.sh [--network <ネットワーク>] [--env <環境変数の名前>]... [--image-id-file <ファイル>] <コマンド> [引数 ...]
 set -euo pipefail
 
@@ -38,8 +38,14 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 iidfile="$(mktemp)"
 trap 'rm -f "$iidfile"' EXIT
 
-docker build --target toolchain --tag ghost-node-toolchain:local --iidfile "$iidfile" "$root"
-image="$(cat "$iidfile")"
+# GHOST_TOOLCHAIN_PREBUILT は、CI がキャッシュからイメージを読み込んだときに
+# scripts/ci-toolchain-image.sh が立てる。イメージがなければ、ここで失敗する
+if [ -n "${GHOST_TOOLCHAIN_PREBUILT:-}" ]; then
+  image="$(docker image inspect --format '{{.Id}}' ghost-node-toolchain:local)"
+else
+  docker build --target toolchain --tag ghost-node-toolchain:local --iidfile "$iidfile" "$root"
+  image="$(cat "$iidfile")"
+fi
 if [ -n "$image_id_file" ]; then
   echo "$image" > "$image_id_file"
 fi
@@ -54,9 +60,16 @@ fi
 # 手元のユーザーで動かし、build/ の持ち主が root になるのを防ぐ
 # nofile: シナリオテストは 500 本の接続を同時に開く。Docker の既定が 1024 のことがある
 # DOC: https://docs.docker.com/engine/release-notes/29/
+# ccache: コンパイルの結果を build/.ccache に残す。CI は、このディレクトリをキャッシュする。
+# 大きさの上限は、GitHub Actions のキャッシュの枠に合わせて小さくする
+# DOC: https://cmake.org/cmake/help/v4.2/envvar/CMAKE_LANG_COMPILER_LAUNCHER.html
+# DOC: https://ccache.dev/manual/latest.html
 docker run "${options[@]}" \
   --ulimit nofile=8192:8192 \
   --user "$(id -u):$(id -g)" \
   --env HOME=/tmp \
+  --env CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+  --env CCACHE_DIR=/workspace/build/.ccache \
+  --env CCACHE_MAXSIZE=500M \
   --mount "type=bind,source=$root,target=/workspace" \
   "$image" "$@"

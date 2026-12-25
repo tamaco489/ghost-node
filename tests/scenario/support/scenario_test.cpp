@@ -28,6 +28,7 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/presents/receive-all",
     "POST /v1/synthesis",
     "POST /v1/synthesis/bulk",
+    "POST /v1/login-bonus",
     "GET /v1/users/me/wallet",
     "GET /v1/users/me/stamina",
     "POST /v1/auth/token/refresh",
@@ -45,6 +46,7 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/rooms",
     "GET /v1/rooms/{room_id}",
     "POST /v1/rooms/{room_id}/join",
+    "POST /v1/shop/receipts/verify",
 };
 
 // 遅延が件数に比例するもの。ほかのエンドポイントに per_unit_ms を送ると、400 に
@@ -66,7 +68,8 @@ void ScenarioTest::SetUp() {
                   .path = "/admin/reset",
                   .headers = {{"Content-Type", "application/json"}},
                   .body = R"({"targets":["limited_items","guilds",)"
-                          R"("friend_requests","raids","rooms","idempotency",)"
+                          R"("friend_requests","raids","rooms","receipts",)"
+                          R"("idempotency",)"
                           R"("clock","random","latency","faults"]})"});
   ASSERT_EQ(reset.status, 204) << reset.body;
   // 初期化で戻る既定値は、0 とは限らない

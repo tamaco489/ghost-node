@@ -15,6 +15,7 @@
 #include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
 #include "ghost/room/room.hpp"
+#include "ghost/shop/receipt.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -26,6 +27,7 @@ struct Targets {
   bool raids = false;
   bool rankings = false;
   bool rooms = false;
+  bool receipts = false;
   bool idempotency = false;
   bool clock = false;
   bool random = false;
@@ -46,6 +48,7 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
                    .raids = true,
                    .rankings = true,
                    .rooms = true,
+                   .receipts = true,
                    .idempotency = true,
                    .clock = true,
                    .random = true,
@@ -66,6 +69,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.rankings = true;
     } else if (name == "rooms") {
       targets.rooms = true;
+    } else if (name == "receipts") {
+      targets.receipts = true;
     } else if (name == "idempotency") {
       targets.idempotency = true;
     } else if (name == "clock") {
@@ -79,7 +84,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     } else {
       return http::invalid_parameter(
           R"(targets must contain only "limited_items", "guilds", )"
-          R"("friend_requests", "raids", "rankings", "rooms", "idempotency", )"
+          R"("friend_requests", "raids", "rankings", "rooms", "receipts", )"
+          R"("idempotency", )"
           R"("clock", "random", "latency", and "faults")");
     }
   }
@@ -121,7 +127,7 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
     };
     if (!targets.limited_items && !targets.guilds && !targets.friend_requests &&
         !targets.raids && !targets.rankings && !targets.rooms &&
-        !targets.idempotency) {
+        !targets.receipts && !targets.idempotency) {
       return restore_settings();
     }
     return server::on_worker(
@@ -146,6 +152,9 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
           }
           if (targets.rooms) {
             room::restore_rooms(*transaction);
+          }
+          if (targets.receipts) {
+            shop::clear_receipts(*transaction);
           }
           // ほかの行を先にロックする。本来の処理も、記録を最後に変えるので、同じ
           // 順になり、デッドロックを防げる

@@ -20,6 +20,9 @@ paths:
 - 値は必ずパラメーターで渡す。文字列の連結や `std::format` で SQL を組み立てない
 - 表と列の名前に、外から来た値を使わない
 - SQL とテーブルの定義に、業務の時刻として `now()`、`CURRENT_TIMESTAMP`、`DEFAULT now()` を書かない。時刻はサーバーから渡す
+- date の列は、`sim::japan_date` で決めた日付を、1970-01-01 からの日数の `std::int32_t` で読み書きする。date に足せるのは integer だけで、`std::int64_t` は bigint になり失敗する。`libs/db` は date を扱わず、timestamptz を SQL で date に変えると、接続のタイムゾーンで日付がずれるため
+  - 読むとき: `SELECT <列> - DATE '1970-01-01'`
+  - 書くとき: `SET <列> = DATE '1970-01-01' + $2`
 
 ### トランザクションとロック
 

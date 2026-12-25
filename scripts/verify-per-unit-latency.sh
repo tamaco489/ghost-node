@@ -15,7 +15,7 @@
 # どう終わっても、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
 # 記録 (summary.md と生の値) は tmp/logs/verify-per-unit-latency/<日時>/ に残す。
 # Mac で動かす。SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
-# justfile の verify-per-unit-latency から呼ぶ。
+# verify.just の verify-per-unit-latency から呼ぶ。
 # 使い方: scripts/verify-per-unit-latency.sh
 set -euo pipefail
 

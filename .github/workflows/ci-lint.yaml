@@ -1,0 +1,78 @@
+name: ci-lint
+
+# シェルのファイルと workflow を、静的解析で確かめる
+#   - 道具のバージョンとハッシュは、scripts/install-lint-tools.sh に書く
+#   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
+#   - PR では、シェルも workflow も変えていなければ、検査のジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
+#   - 選ぶジョブが失敗したときは、検査のジョブを動かす
+# DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 古い実行を取り消すのは PR だけ。main で取り消すと、どのコミットで壊れたか分からなくなる
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+# ジョブの name は、必須のチェックの名前になる。ほかの workflow のジョブと同じ名前にしない
+jobs:
+  changes:
+    name: Select lint jobs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      lint: ${{ steps.select.outputs.lint }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          # マージコミットと、その親との差分を調べる
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Select jobs
+        id: select
+        run: scripts/ci-changes.sh
+
+  lint:
+    name: Shell and workflow static analysis
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.lint != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      - name: Install lint tools
+        run: scripts/install-lint-tools.sh
+
+      - name: Run shellcheck
+        run: just shell-lint
+
+      # run の中のシェルも、上で入れた shellcheck で検査する
+      - name: Run actionlint
+        run: just workflow-lint
+
+      - name: Run zizmor
+        run: just workflow-audit
+
+      # タグの中身が変わっていないかを GitHub の API で調べるので、読み取りだけのトークンが要る
+      - name: Verify the action lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: just actions-lock-check

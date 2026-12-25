@@ -14,7 +14,7 @@ struct UserRange {
 // シナリオテストの各ファイルが使うユーザーの範囲。ほかのファイルが変えた状態に
 // 頼らないように、自分の範囲のユーザーだけを使う。
 //
-// ファイルを足したら、20 人ずつの範囲を 1 つ選び、定数を 1 行足して、
+// ファイルを足したら、20 人か 10 人の範囲を 1 つ選び、定数を 1 行足して、
 // kUserRanges にも並べる。
 //
 // - 1〜60: 決まった状態のデータが要るテストのために空けておく
@@ -29,11 +29,13 @@ inline constexpr UserRange kReservationUsers{.first = 101, .last = 120};
 inline constexpr UserRange kUsersMeUsers{.first = 121, .last = 140};
 inline constexpr UserRange kAdminTokensUsers{.first = 141, .last = 160};
 inline constexpr UserRange kWalletStaminaUsers{.first = 161, .last = 180};
+inline constexpr UserRange kLoginBonusUsers{.first = 191, .last = 200};
 inline constexpr UserRange kFaultsUsers{.first = 201, .last = 220};
 inline constexpr UserRange kFriendRequestUsers{.first = 221, .last = 240};
 inline constexpr UserRange kLimitedItemUsers{.first = 241, .last = 260};
 inline constexpr UserRange kRaidUsers{.first = 261, .last = 280};
 inline constexpr UserRange kGuildUsers{.first = 281, .last = 300};
+inline constexpr UserRange kReceiptUsers{.first = 321, .last = 340};
 inline constexpr UserRange kItemUseUsers{.first = 341, .last = 360};
 inline constexpr UserRange kRoomUsers{.first = 361, .last = 380};
 inline constexpr UserRange kDonationUsers{.first = 381, .last = 400};
@@ -46,8 +48,9 @@ inline constexpr std::array kUserRanges{
     kUsersMeUsers,      kAdminTokensUsers,   kWalletStaminaUsers,
     kFaultsUsers,       kFriendRequestUsers, kLimitedItemUsers,
     kRaidUsers,         kGuildUsers,         kRankingUsers,
-    kItemUseUsers,      kRoomUsers,          kDonationUsers,
-    kPresentUsers,      kSynthesisUsers};
+    kReceiptUsers,      kItemUseUsers,       kRoomUsers,
+    kDonationUsers,     kPresentUsers,       kSynthesisUsers,
+    kLoginBonusUsers};
 
 // 同時に送るテストで使う 500 人。どのファイルのテストも同じ人を使うので、
 // 始める前に、使う状態を戻す。

@@ -204,7 +204,12 @@ std::optional<http::Response> HttpServer::advance(const InFlight& in_flight,
 }
 
 void HttpServer::offload(const InFlight& in_flight, Offload offload) {
-  auto job = [this, in_flight = in_flight, work = std::move(offload.work)](
+  const Admission admission =
+      in_flight.admitted ? Admission::kContinuation : Admission::kFirst;
+  InFlight admitted = in_flight;
+  admitted.admitted = true;
+  auto job = [this, in_flight = std::move(admitted),
+              work = std::move(offload.work)](
                  db::Connection& connection) mutable -> WorkerPool::Delivery {
     Next next;
     try {
@@ -223,8 +228,8 @@ void HttpServer::offload(const InFlight& in_flight, Offload offload) {
       });
     };
   };
-  if (!workers_.try_submit(offload.group, std::move(job))) {
-    throw std::runtime_error("ワーカーのキューに空きがない");
+  if (!workers_.try_submit(offload.group, std::move(job), admission)) {
+    throw std::runtime_error("ワーカーのキューに空きがないか、停止している");
   }
 }
 

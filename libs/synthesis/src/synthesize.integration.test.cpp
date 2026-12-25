@@ -46,6 +46,8 @@ constexpr std::int64_t kFailingRecipe = 3;
 constexpr std::int64_t kHalfRecipe = 4;
 // できるアイテムがマスターにない
 constexpr std::int64_t kBrokenRecipe = 5;
+// 必ず成功し、石 1 個から石 1 個を作る
+constexpr std::int64_t kStoneRecipe = 6;
 
 std::string environment(const char* name) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
@@ -235,11 +237,11 @@ class SynthesizeDatabaseTest : public ::testing::Test {
     run("TRUNCATE recipes, recipe_materials", {});
     run("INSERT INTO recipes (id, output_item_id, coins_cost, success_rate) "
         "VALUES (1, 1001, 100, 10000), (2, 4001, 0, 10000), (3, 4001, 10, 0), "
-        "(4, 4001, 1, 5000), (5, 9999, 0, 10000)",
+        "(4, 4001, 1, 5000), (5, 9999, 0, 10000), (6, 3001, 0, 10000)",
         {});
     run("INSERT INTO recipe_materials (recipe_id, item_id, quantity) VALUES "
         "(1, 3002, 2), (1, 3001, 10), (2, 3001, 1), (3, 3001, 1), "
-        "(4, 3001, 1), (5, 3001, 1)",
+        "(4, 3001, 1), (5, 3001, 1), (6, 3001, 1)",
         {});
     return master::Recipes(*connection_);
   }
@@ -276,6 +278,26 @@ TEST_F(SynthesizeDatabaseTest, ConsumesAndGrantsOnce) {
   ASSERT_EQ(history.rows.size(), 1U);
   EXPECT_EQ(history.rows[0].at(0).get<std::string>(), "synthesis");
   EXPECT_EQ(history.rows[0].at(1).get<db::Timestamp>(), kNow);
+}
+
+TEST_F(SynthesizeDatabaseTest, TakesAllMaterialsBeforeGrantingSameItem) {
+  add_slot({.item_uid = 1, .item_id = kStone, .quantity = 3});
+  const State before = state();
+  // できる石は、同じリクエストの素材に使えない
+  expect_error(bulk(kStoneRecipe, 4), 422, "insufficient_materials");
+  EXPECT_EQ(state(), before);
+
+  const nlohmann::json body = body_of(bulk(kStoneRecipe, 3));
+  EXPECT_EQ(
+      body.at("consumed"),
+      nlohmann::json::array({quantity_of({.item_id = kStone, .quantity = 3})}));
+  // 先に 3 個とも使うので、元の枠は消え、新しい枠に 1 個ずつ増える
+  std::vector<std::int32_t> quantities;
+  for (const nlohmann::json& item : body.at("items")) {
+    quantities.push_back(item.at("quantity").get<std::int32_t>());
+  }
+  EXPECT_EQ(quantities, (std::vector<std::int32_t>{1, 2, 3}));
+  EXPECT_EQ(state().slots, (std::vector<SlotRow>{{100, kStone, 3}}));
 }
 
 TEST_F(SynthesizeDatabaseTest, ConsumesEvenWhenFailed) {

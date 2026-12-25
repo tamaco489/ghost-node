@@ -25,17 +25,17 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 
 ## Technologies
 
-| Item        | Details                                                           |
-| ----------- | ----------------------------------------------------------------- |
-| Language    | C++20 (Go only for the tool that converts data to SQL)            |
-| Build       | CMake, Ninja, Clang                                               |
-| Libraries   | nlohmann/json, libpq                                              |
-| Protocol    | REST over HTTP/1.1 with JSON                                      |
-| Database    | PostgreSQL 18                                                     |
-| Environment | Linux containers (run through Docker Compose, including on macOS) |
-| Testing     | GoogleTest, libcurl                                               |
-| Linting     | clang-format, clang-tidy, golangci-lint, actionlint, zizmor       |
-| CI          | GitHub Actions                                                    |
+| Item        | Details                                                                 |
+| ----------- | ----------------------------------------------------------------------- |
+| Language    | C++20 (Go only for the tool that converts data to SQL)                  |
+| Build       | CMake, Ninja, Clang, ccache                                             |
+| Libraries   | nlohmann/json, libpq                                                    |
+| Protocol    | REST over HTTP/1.1 with JSON                                            |
+| Database    | PostgreSQL 18                                                           |
+| Environment | Linux containers (run through Docker Compose, including on macOS)       |
+| Testing     | GoogleTest, libcurl                                                     |
+| Linting     | clang-format, clang-tidy, golangci-lint, shellcheck, actionlint, zizmor |
+| CI          | GitHub Actions                                                          |
 
 ## Usage
 

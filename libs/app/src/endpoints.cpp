@@ -42,6 +42,10 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"POST /v1/synthesis/bulk",
        {.defaults = {.delay_per_unit = milliseconds{30}},
         .unit_delay_limit = sim::kMaxDelay}},
+      // その日の初回だけ待つ
+      {"POST /v1/login-bonus",
+       {.defaults = {.min_delay = milliseconds{80},
+                     .max_delay = milliseconds{80}}}},
       {"GET /v1/users/me/wallet", {}},
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},
@@ -91,6 +95,8 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
         .delay_limit = milliseconds{200}}},
+      // ストアの応答の時間は、target_specs の store で決める
+      {"POST /v1/shop/receipts/verify", {}},
   };
 }
 

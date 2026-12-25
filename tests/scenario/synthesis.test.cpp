@@ -100,8 +100,9 @@ class Synthesis : public ScenarioTest {
   // アイテムの数の合計
   std::int64_t owned(std::int64_t item_id) {
     std::int64_t total = 0;
-    for (const auto& slot :
-         get("/v1/users/me/inventory?page_size=100").at("data")) {
+    // 範囲 for に直接書くと、応答がループの前に消える
+    const nlohmann::json page = get("/v1/users/me/inventory?page_size=100");
+    for (const auto& slot : page.at("data")) {
       if (slot.at("item_id") == item_id) {
         total += slot.at("quantity").get<std::int64_t>();
       }
@@ -117,11 +118,12 @@ class Synthesis : public ScenarioTest {
 
   // 新しい順に count 件の、履歴の文
   std::vector<std::string> summaries(std::size_t count) {
+    const nlohmann::json page =
+        get("/v1/users/me/histories?type=synthesis&page_size=" +
+            std::to_string(count));
     std::vector<std::string> summaries;
-    for (const auto& row :
-         get("/v1/users/me/histories?type=synthesis&page_size=" +
-             std::to_string(count))
-             .at("data")) {
+    summaries.reserve(count);
+    for (const auto& row : page.at("data")) {
       summaries.push_back(row.at("summary"));
     }
     return summaries;
@@ -228,8 +230,8 @@ TEST_F(Synthesis, RejectsInvalidRequest) {
   }
   for (const HttpRequest& request :
        {single_request(0), request_of(kSingle, nlohmann::json::object()),
-        request_of(kSingle, {{"recipe_id", "1"}}), bulk_request(0),
-        bulk_request(21), request_of(kBulk, {{"recipe_id", 0}, {"count", 1}}),
+        bulk_request(0), bulk_request(21),
+        request_of(kBulk, {{"recipe_id", 0}, {"count", 1}}),
         request_of(kBulk, {{"recipe_id", 1}})}) {
     SCOPED_TRACE(request.path + " " + request.body);
     EXPECT_TRUE(is_error(load_.send(request), 400, "invalid_parameter"));

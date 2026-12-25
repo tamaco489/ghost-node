@@ -1,21 +1,21 @@
 ---
 paths:
   - ".github/workflows/ci-*.{yml,yaml}"
-  - "scripts/ci-changes.sh"
+  - "scripts/ci-*.sh"
 ---
 
 # CI の規約
 
 ## 対象
 
-- `.github/workflows/ci-*.yaml` と `scripts/ci-changes.sh`
+- `.github/workflows/ci-*.yaml` と `scripts/ci-*.sh`
 - `.claude/rules/github-actions/common.md` も読む。サニタイザーの決まりは `.claude/rules/cpp/test.md`、コンテナの決まりは `.claude/rules/container/docker.md` にある
 
 ## 守ること
 
 ### ビルドの環境
 
-- C++ は、手元と同じ Dockerfile を CI でもビルドし、そのコンテナの中でビルドとテストをする。コンパイラー、clang-format、clang-tidy のバージョンは Dockerfile だけに書く
+- C++ は、手元と同じ Dockerfile のイメージを CI でも使い (キャッシュがなければビルドする)、そのコンテナの中でビルドとテストをする。コンパイラー、clang-format、clang-tidy のバージョンは Dockerfile だけに書く
 - macOS のランナーと、OS の matrix は使わない
 - コンテナの中か外かは `just` のレシピに閉じ込め、workflow に `docker` のコマンドを並べない
 
@@ -33,13 +33,40 @@ paths:
 - 必須のチェックにする workflow には `paths` を付けない。飛ばされると、待ちのまま残ってマージできない
 - 必須のチェックの名前になるので、ジョブの `name` を安易に変えない
 
+### PR と `main` で動かすもの
+
+| 検査                          | PR                                                        | `main` への push |
+| ----------------------------- | --------------------------------------------------------- | ---------------- |
+| 書式                          | 動かす                                                    | 動かす           |
+| clang-tidy                    | 変えた `.cpp` と、変えたヘッダーのモジュールの `.cpp`     | すべて           |
+| 単体テストと結合テスト (ASan) | 変えたモジュールと、それに依存するモジュール              | すべて           |
+| 単体テスト (TSan)             | `server`、`sim`、`db` のモジュールを変えたときだけ、同上  | すべて           |
+| シナリオテスト (ASan、TSan)   | 動かさない                                                | 動かす           |
+| Release のビルド              | 動かさない                                                | 動かす           |
+| サーバーのイメージのビルド    | 動かす                                                    | 動かす           |
+| データの投入と `server-check` | DB、Go のツール、Compose、Dockerfile などを変えたときだけ | 動かす           |
+| シェルと workflow の静的解析  | シェル、workflow、`justfile` などを変えたときだけ         | 動かす           |
+
+- PR で動かしてよいのは、変えたもので結果が変わりうる検査だけ。それ以外は `main` に回す
+- モジュールに割り当てられないファイルを変えた PR では、ASan の単体テストと結合テスト、TSan の単体テストを、すべて動かす。結合テストだけが読む `db/schema/` と `compose.yaml` では、結合テストだけをすべて動かす
+- `libs/app/` の `main.cpp` は、単体テストと結合テストのどれにも入らない。PR で必ずビルドするのは、サーバーのイメージのジョブだけなので、このジョブを PR から外さない
+- シナリオテストは、どの PR でも動かさない。`tests/scenario/` か `scripts/test-scenario.sh` を変えたときだけ、マージの前に手元で `just test-scenario` を動かす。ほかの変更による失敗は、`main` の実行で見つけて直す
+
 ### ジョブの絞り込み
 
 - PR で飛ばすジョブは、各 workflow の先頭のジョブが `scripts/ci-changes.sh` で選び、ほかのジョブは `needs` と `if` で飛ばす
 - 一覧には、ジョブが読まないと分かっているファイルを書く。読むファイルの一覧にすると、新しいファイルの変更で検査が飛ぶ
-- ジョブや、ジョブが読むファイル (レシピ、スクリプト、Dockerfile、テストが開くファイル) を足したり変えたりしたら、一覧を見直す
+- ジョブ、レシピ、スクリプト、共有のファイルを足したり、ジョブが読むファイルを変えたりしたら、一覧を見直し、`scripts/ci-changes-test.sh` の期待の表にも 1 行足す
+- 機能を足すたびに変える共有のファイル (`libs/CMakeLists.txt` など) で全部が動くなら、そのファイルの扱いを直す。放っておくと、ほとんどの PR で絞り込みが効かない
+- 選び方を変えたら、直近のマージ済みの機能の PR 10 件以上に `scripts/ci-replay.sh` で当てはめ、絞り込めた件数を PR に書く。共通の土台 (`http`、`db`、`server`、`sim`) を変えた PR は、ほとんどのテストが動くので、分けて数える。作った例だけでは、実際の PR で効かないことに気付けない
+- 選んだものと、テストをすべて動かす原因のファイルは、`Select C++ jobs` の概要で見る。ファイル名は外から来る値なので、`scripts/ci-lib.sh` の `set_printable` を通して出す
 - 条件は `if: ${{ !cancelled() && needs.changes.outputs.<名前> != 'false' }}` と書く。`needs` だけだと、選ぶジョブが失敗したときに飛ばされ、必須のチェックでは成功の扱いになる
 - `main` への push では、すべてのジョブを動かす
+- テストの範囲は、`scripts/ci-changes.sh` がテストの種類ごとに `unit_modules` などに書き、`just test-unit "$MODULES"` のように渡して絞る。空なら、すべてを動かす
+- テストと、`src/` の `test_` で始まるヘッダーだけを変えたモジュールは `<モジュール>:test` と書き、依存するモジュールのテストを動かさない。名前の決まりは `.claude/rules/cpp/test.md` にある
+- 依存するモジュールを手で並べない。`scripts/test-labeled.sh` が、CMake の作ったビルドのグラフから、変えたモジュールのコードをリンクするテストを `ninja -t multi-inputs` で選ぶ
+- `libs/<モジュール>/` の外のファイルは、読まないと分かっているものを除いて、すべてのテストを動かす
+- PR の clang-tidy は、変えた `.cpp` と、変えたヘッダーや `CMakeLists.txt` と同じモジュールの `.cpp` を検査する (`scripts/ci-tidy.sh`)。同じモジュールの `.cpp` が読まないヘッダーなら、実際に読む `.cpp` も検査する。`.clang-tidy`、直下の `CMakeLists.txt`、`cmake/`、`Dockerfile` などを変えた PR と、差分が分からないときは、すべてを検査する
 
 ### テスト
 
@@ -55,11 +82,27 @@ paths:
 - `actions/setup-go` には、`go-version-file` と `cache-dependency-path` の両方に `tools/sqlgen/go.mod` を書く。`go.mod` が直下にないので、書かないとキャッシュが効かず、警告だけで進む
 - golangci-lint のバージョンを固定する。対象の Go 以上のバージョンでビルドされたものを使う
 
+### 時間
+
+- PR の各ジョブは、ランナーの待ちを除いて 5 分以内にする。超える変更を入れるときは、超える場合と理由を PR に書く
+- 時間は、ジョブの `startedAt` から `completedAt` で測る。内訳は、ステップの時刻とログで見る
+
+  ```sh
+  gh run view <実行の ID> --json jobs \
+    --jq '.jobs[] | "\(.name) \((.completedAt | fromdate) - (.startedAt | fromdate))s"'
+  ```
+
+- ジョブやステップを足すときは、足す前後の時間を比べる。同じコードを別の設定でコンパイルするジョブを、安易に足さない
+
 ### キャッシュ
 
-- 最初は入れない。待ち時間が問題になってから足し、効いていることをログで確かめる
-- 同じキーは上書きできない。ビルドのキャッシュは、キーの末尾に `github.sha` を付け、`restore-keys` で前のものを拾う
+- ccache と道具のイメージを保存するのは `main` への push だけにし、PR は `actions/cache/restore` で読むだけにする。PR ごとに保存すると、10 GB の枠から `main` のキャッシュが追い出される
+- 同じキーは上書きできない。ccache のキャッシュは、キーの末尾に `github.sha` を付け、`restore-keys` で前のものを拾う
+- ccache のキャッシュは、サニタイザーの種類ごとにキーを分ける。大きさの上限は `scripts/toolchain-run.sh` で決める
 - ccache を Dockerfile の `RUN --mount=type=cache` に置かない。既定では GitHub Actions のキャッシュに残らず、毎回空になる
+- 道具のイメージのキーは、週 (`date -u +%G-%V`) と `Dockerfile` のハッシュにする。週を入れないと、apt のパッケージが古いまま残る。`restore-keys` は付けない。`toolchain` の段がほかのファイルを読むようになったら、そのファイルもキーに入れる
+- 効いていることをログで確かめる。ccache は `scripts/build.sh` が出す統計の `Hits`、道具のイメージは `Load the toolchain image` のステップを見る
+- キャッシュがなくても、遅くなるだけで通るようにする。`fail-on-cache-miss` は使わない
 
 ## 公式ドキュメント
 
@@ -68,3 +111,6 @@ paths:
 - [setup-go](https://github.com/actions/setup-go): Go のジョブを変えるとき
 - [Dependency caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching): キャッシュを足すとき
 - [GitHub Actions での Docker のキャッシュ](https://docs.docker.com/build/ci/github-actions/cache/): イメージのビルドを速くするとき
+- [Ninja の手引き](https://ninja-build.org/manual.html#_extra_tools): テストの選び方を変えるとき
+- [actions/cache](https://github.com/actions/cache): キャッシュのステップを変えるとき
+- [ccache の手引き](https://ccache.dev/manual/latest.html): ccache の設定を変えるとき
