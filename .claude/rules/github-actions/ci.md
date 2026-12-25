@@ -1,13 +1,14 @@
 ---
 paths:
   - ".github/workflows/ci-*.{yml,yaml}"
+  - "scripts/ci-changes.sh"
 ---
 
 # CI の規約
 
 ## 対象
 
-- `.github/workflows/ci-*.yaml`
+- `.github/workflows/ci-*.yaml` と `scripts/ci-changes.sh`
 - `.claude/rules/github-actions/common.md` も読む。サニタイザーの決まりは `.claude/rules/cpp/test.md`、コンテナの決まりは `.claude/rules/container/docker.md` にある
 
 ## 守ること
@@ -31,6 +32,14 @@ paths:
 
 - 必須のチェックにする workflow には `paths` を付けない。飛ばされると、待ちのまま残ってマージできない
 - 必須のチェックの名前になるので、ジョブの `name` を安易に変えない
+
+### ジョブの絞り込み
+
+- PR で飛ばすジョブは、各 workflow の先頭のジョブが `scripts/ci-changes.sh` で選び、ほかのジョブは `needs` と `if` で飛ばす
+- 一覧には、ジョブが読まないと分かっているファイルを書く。読むファイルの一覧にすると、新しいファイルの変更で検査が飛ぶ
+- ジョブや、ジョブが読むファイル (レシピ、スクリプト、Dockerfile、テストが開くファイル) を足したり変えたりしたら、一覧を見直す
+- 条件は `if: ${{ !cancelled() && needs.changes.outputs.<名前> != 'false' }}` と書く。`needs` だけだと、選ぶジョブが失敗したときに飛ばされ、必須のチェックでは成功の扱いになる
+- `main` への push では、すべてのジョブを動かす
 
 ### テスト
 
