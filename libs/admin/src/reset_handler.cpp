@@ -11,6 +11,8 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/limited_item/stock.hpp"
+#include "ghost/raid/raid.hpp"
+#include "ghost/ranking/scores.hpp"
 #include "ghost/room/room.hpp"
 
 namespace ghost::admin {
@@ -20,6 +22,8 @@ struct Targets {
   bool limited_items = false;
   bool guilds = false;
   bool friend_requests = false;
+  bool raids = false;
+  bool rankings = false;
   bool rooms = false;
   bool clock = false;
   bool random = false;
@@ -37,6 +41,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     return Targets{.limited_items = true,
                    .guilds = true,
                    .friend_requests = true,
+                   .raids = true,
+                   .rankings = true,
                    .rooms = true,
                    .clock = true,
                    .random = true,
@@ -51,6 +57,10 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.guilds = true;
     } else if (name == "friend_requests") {
       targets.friend_requests = true;
+    } else if (name == "raids") {
+      targets.raids = true;
+    } else if (name == "rankings") {
+      targets.rankings = true;
     } else if (name == "rooms") {
       targets.rooms = true;
     } else if (name == "clock") {
@@ -64,8 +74,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     } else {
       return http::invalid_parameter(
           R"(targets must contain only "limited_items", "guilds", )"
-          R"("friend_requests", "rooms", "clock", "random", "latency", and )"
-          R"("faults")");
+          R"("friend_requests", "raids", "rankings", "rooms", "clock", "random", )"
+          R"("latency", and "faults")");
     }
   }
   return targets;
@@ -99,13 +109,14 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       return http::Response{.status = 204};
     };
     if (!targets.limited_items && !targets.guilds && !targets.friend_requests &&
-        !targets.rooms) {
+        !targets.raids && !targets.rankings && !targets.rooms) {
       return restore_settings();
     }
     return server::on_worker(
         server::WorkerGroup::kAdmin,
         [targets](db::Connection& connection) {
           const auto transaction = connection.begin();
+          // 1 つのトランザクションで、表の順に行をロックする
           if (targets.limited_items) {
             limited_item::restore_stocks(*transaction);
           }
@@ -114,6 +125,12 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
           }
           if (targets.friend_requests) {
             friends::clear_friend_requests(*transaction);
+          }
+          if (targets.raids) {
+            raid::restore_raids(*transaction);
+          }
+          if (targets.rankings) {
+            ranking::restore_scores(*transaction);
           }
           if (targets.rooms) {
             room::restore_rooms(*transaction);
