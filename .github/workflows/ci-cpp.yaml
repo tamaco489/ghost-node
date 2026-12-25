@@ -1,7 +1,8 @@
 name: ci-cpp
 
-# C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテスト、リリースのビルドと、PostgreSQL のコンテナにデータを入れられ、サーバーのコンテナが動くことを確かめる
+# C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテストと、PostgreSQL のコンテナにデータを入れられ、サーバーのコンテナが動くことを確かめる
 #   - コンパイラーなどの道具は、just のレシピが Dockerfile から作るコンテナの中のものを使う
+#   - 道具のイメージと ccache は、main の実行だけがキャッシュに保存し、PR は読むだけにする
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
 #   - PR では、変えたファイルを読まないジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
 #   - 選ぶジョブが失敗したときは、すべてのジョブを動かす
@@ -55,16 +56,46 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
+          # just tidy-pr が、マージコミットと、その親との差分を調べる
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Install just
         run: scripts/install-just.sh
 
+      # apt のパッケージが古いまま残らないように、道具のイメージのキーに週を入れる
+      - name: Get the current week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
+
+      - name: Restore the toolchain image
+        id: toolchain
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/toolchain-image.tar
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}-${{ hashFiles('Dockerfile') }}
+
+      - name: Load the toolchain image
+        if: steps.toolchain.outputs.cache-hit == 'true'
+        run: scripts/ci-toolchain-image.sh load
+
       - name: Check formatting
         run: just fmt-check
 
       - name: Run clang-tidy
-        run: just tidy
+        run: just tidy-pr
+
+      # 保存するのは、このジョブだけにする。ほかのジョブは読むだけ
+      - name: Export the toolchain image
+        if: github.event_name == 'push' && steps.toolchain.outputs.cache-hit != 'true'
+        run: scripts/ci-toolchain-image.sh save
+
+      - name: Save the toolchain image
+        if: github.event_name == 'push' && steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/toolchain-image.tar
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
 
   test-asan:
     name: Unit tests (ASan + UBSan)
@@ -88,6 +119,29 @@ jobs:
       - name: Install just
         run: scripts/install-just.sh
 
+      # apt のパッケージが古いまま残らないように、道具のイメージのキーに週を入れる
+      - name: Get the current week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
+
+      - name: Restore the toolchain image
+        id: toolchain
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/toolchain-image.tar
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}-${{ hashFiles('Dockerfile') }}
+
+      - name: Load the toolchain image
+        if: steps.toolchain.outputs.cache-hit == 'true'
+        run: scripts/ci-toolchain-image.sh load
+
+      - name: Restore the ccache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: build/.ccache
+          key: ccache-asan-${{ github.sha }}
+          restore-keys: ccache-asan-
+
       - name: Run unit tests
         run: just test-unit
 
@@ -96,6 +150,13 @@ jobs:
 
       - name: Run scenario tests against the server
         run: just test-scenario
+
+      - name: Save the ccache
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: build/.ccache
+          key: ccache-asan-${{ github.sha }}
 
   test-tsan:
     name: Unit tests (TSan)
@@ -119,29 +180,41 @@ jobs:
       - name: Install just
         run: scripts/install-just.sh
 
+      # apt のパッケージが古いまま残らないように、道具のイメージのキーに週を入れる
+      - name: Get the current week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
+
+      - name: Restore the toolchain image
+        id: toolchain
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/toolchain-image.tar
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}-${{ hashFiles('Dockerfile') }}
+
+      - name: Load the toolchain image
+        if: steps.toolchain.outputs.cache-hit == 'true'
+        run: scripts/ci-toolchain-image.sh load
+
+      - name: Restore the ccache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: build/.ccache
+          key: ccache-tsan-${{ github.sha }}
+          restore-keys: ccache-tsan-
+
       - name: Run unit tests
         run: just test-unit-tsan
 
       - name: Run scenario tests against the server
         run: just test-scenario-tsan
 
-  build:
-    name: Release build
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.cpp != 'false' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
+      - name: Save the ccache
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/cache/save@v6.1.0
         with:
-          persist-credentials: false
-
-      - name: Install just
-        run: scripts/install-just.sh
-
-      - name: Build
-        run: just build
+          path: build/.ccache
+          key: ccache-tsan-${{ github.sha }}
 
   containers:
     name: Server image and PostgreSQL

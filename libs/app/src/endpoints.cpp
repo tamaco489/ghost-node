@@ -89,6 +89,8 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
         .delay_limit = milliseconds{200}}},
+      // ストアの応答の時間は、target_specs の store で決める
+      {"POST /v1/shop/receipts/verify", {}},
   };
 }
 

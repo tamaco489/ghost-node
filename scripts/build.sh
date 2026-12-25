@@ -13,4 +13,7 @@ fi
 cd "$(dirname "$0")/.."
 
 cmake --preset "$1"
+# 統計はキャッシュと一緒に残るので、今回のビルドの分だけを数える
+ccache --zero-stats
 cmake --build --preset "$1"
+ccache --show-stats

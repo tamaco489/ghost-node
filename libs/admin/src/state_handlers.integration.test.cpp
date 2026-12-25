@@ -50,7 +50,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run("TRUNCATE users, wallets, staminas, inventories, limited_items, "
         "limited_item_stocks, limited_item_reservations, friend_requests, "
-        "idempotency_keys, presents, quest_progress",
+        "receipts, idempotency_keys, presents, quest_progress",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
@@ -96,6 +96,14 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   std::int64_t friend_requests() {
     return connection_->begin()
         ->execute("SELECT count(*) FROM friend_requests", {})
+        .rows.at(0)
+        .at(0)
+        .get<std::int64_t>();
+  }
+
+  std::int64_t receipts() {
+    return connection_->begin()
+        ->execute("SELECT count(*) FROM receipts", {})
         .rows.at(0)
         .at(0)
         .get<std::int64_t>();
@@ -435,6 +443,26 @@ TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
     if (!body.empty()) {
       EXPECT_EQ(json_of(put_item("1", "{}")), before);
     }
+  }
+}
+
+TEST_F(StateHandlersDatabaseTest, ResetDeletesReceipts) {
+  const sim::SystemClock system_clock;
+  sim::AdjustableClock clock(system_clock);
+  sim::Random random;
+  sim::Injection injection(random, {}, {});
+  ranking::TopCache ranking_cache;
+  const auto reset = reset_handler(clock, random, injection, ranking_cache);
+  const auto before = json_of(put_user("1", "{}"));
+  for (const std::string body : {R"({"targets":["receipts"]})", ""}) {
+    SCOPED_TRACE(body);
+    run("INSERT INTO receipts (store, receipt, user_id, product_id, "
+        "granted_paid_gems, verified_at) "
+        "VALUES ('apple', 'gems_120:a', 1, 'gems_120', 120, $1)",
+        {kStart});
+    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
+    EXPECT_EQ(receipts(), 0);
+    EXPECT_EQ(json_of(put_user("1", "{}")), before);
   }
 }
 
