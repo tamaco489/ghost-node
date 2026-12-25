@@ -26,8 +26,7 @@ readonly fast_max_ms=50
 readonly slow_min_ms=300
 # 山の位置の上限 (ms)。速い山は p50、遅い山は最大で見る。山が 2 つに分かれていても、どちらかが
 # 全体に遅ければ不合格にする。速い応答は 3ms 前後、遅い応答は注入する 300ms に集計の SQL の時間を
-# 足した値になる見込みで、余裕を見て決めた。仮の値で、測った値を見て決める。不合格を合格にする
-# ために広げない
+# 足した値になるので、ほかの処理による揺れの余裕を足して決めた。不合格を合格にするために広げない
 readonly fast_p50_max_ms=10
 readonly slow_max_ms=400
 # キャッシュの期限と、遅い応答の間隔の上限 (秒)
@@ -325,8 +324,7 @@ write_summary() {
       for (i = 1; i <= 8; i++) printf "| %s | %d | %d |\n", name[i], count[1, i], count[2, i]
     }' "$dir/steady.txt" "$dir/burst.txt"
   printf '\n## 山の位置 (steady、ms)\n\n'
-  echo "上限は仮の値。"
-  printf '\n| 確認 | 上限 | 実際 |\n| --- | --- | --- |\n'
+  printf '| 確認 | 上限 | 実際 |\n| --- | --- | --- |\n'
   awk -v fast="$fast_p50_max_ms" -v slow="$slow_max_ms" '{
     printf "| 速い山の p50 | %s | %s |\n| 遅い応答の最大 | %s | %s |\n", fast, $1, slow, $2 }' "$dir/peaks.txt"
   printf '\n## 遅い応答の間隔と割合\n\n'
