@@ -7,6 +7,7 @@ ghost_add_library(
   src/date_time.cpp
   src/fault_handler.cpp
   src/latency_handler.cpp
+  src/limited_item_change.cpp
   src/limited_item_handler.cpp
   src/login_bonus_change.cpp
   src/metrics_handler.cpp
