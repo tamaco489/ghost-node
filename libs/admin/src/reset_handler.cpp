@@ -8,6 +8,7 @@
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
+#include "ghost/idempotency/idempotency.hpp"
 #include "ghost/limited_item/stock.hpp"
 
 namespace ghost::admin {
@@ -15,6 +16,7 @@ namespace {
 
 struct Targets {
   bool limited_items = false;
+  bool idempotency = false;
   bool clock = false;
   bool random = false;
   bool latency = false;
@@ -27,13 +29,18 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     return *std::move(error);
   }
   if (!names) {
-    return Targets{
-        .limited_items = true, .clock = true, .random = true, .latency = true};
+    return Targets{.limited_items = true,
+                   .idempotency = true,
+                   .clock = true,
+                   .random = true,
+                   .latency = true};
   }
   Targets targets;
   for (const std::string& name : *names) {
     if (name == "limited_items") {
       targets.limited_items = true;
+    } else if (name == "idempotency") {
+      targets.idempotency = true;
     } else if (name == "clock") {
       targets.clock = true;
     } else if (name == "random") {
@@ -42,8 +49,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.latency = true;
     } else {
       return http::invalid_parameter(
-          R"(targets must contain only "limited_items", "clock", "random", )"
-          R"(and "latency")");
+          R"(targets must contain only "limited_items", "idempotency", )"
+          R"("clock", "random", and "latency")");
     }
   }
   return targets;
@@ -73,14 +80,21 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       }
       return http::Response{.status = 204};
     };
-    if (!targets.limited_items) {
+    if (!targets.limited_items && !targets.idempotency) {
       return restore_settings();
     }
     return server::on_worker(
         server::WorkerGroup::kAdmin,
-        [](db::Connection& connection) {
+        [targets](db::Connection& connection) {
           const auto transaction = connection.begin();
-          limited_item::restore_stocks(*transaction);
+          if (targets.limited_items) {
+            limited_item::restore_stocks(*transaction);
+          }
+          // 在庫を先にロックする。本来の処理も、記録を最後に変えるので、同じ順に
+          // なり、デッドロックを防げる
+          if (targets.idempotency) {
+            idempotency::clear(*transaction);
+          }
           transaction->commit();
           return std::monostate{};
         },

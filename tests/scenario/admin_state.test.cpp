@@ -135,6 +135,12 @@ TEST_F(AdminState, RejectsInvalidUser) {
                        404, "user_not_found"));
 }
 
+TEST_F(AdminState, AcceptsIdempotencyTarget) {
+  ASSERT_EQ(put(admin_, kItemPath, R"({"stock_total":7})").status, 200);
+  EXPECT_EQ(reset(R"({"targets":["idempotency"]})").status, 204);
+  EXPECT_EQ(item()["stock_total"], 7);
+}
+
 TEST_F(AdminState, ResetsEverythingWithoutBody) {
   ASSERT_EQ(put(admin_, kItemPath, R"({"stock_total":7})").status, 200);
   ASSERT_EQ(put(admin_, "/admin/clock",

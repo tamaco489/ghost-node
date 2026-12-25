@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "ghost/db/error.hpp"
-#include "sha256.hpp"
+#include "ghost/http/sha256.hpp"
 
 namespace ghost::notice {
 namespace {
@@ -181,7 +181,7 @@ TEST(NoticeList, TagsBodyWithItsHash) {
   const server::Handler handler = notice_list_handler(notices, clock);
   const http::Response response = run(handler);
   EXPECT_EQ(etag_of(response),
-            "\"" + sha256_hex(response.body).substr(0, 12) + "\"");
+            "\"" + http::sha256_hex(response.body).substr(0, 12) + "\"");
   // 内容が同じなら、何度読んでも変わらない
   EXPECT_EQ(etag_of(run(handler)), etag_of(response));
 }

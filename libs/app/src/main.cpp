@@ -21,6 +21,7 @@
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
+#include "ghost/idempotency/idempotency.hpp"
 #include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
@@ -112,6 +113,9 @@ int main() {
         });
     // ルートの処理が参照するので、サーバーより先に作り、あとに壊す
     const Master master = load_master(database);
+    // このサーバーは、まだリクエストを受け付けていない。残っている処理中の
+    // 記録は、前のサーバーが途中で終わったもの
+    ghost::idempotency::discard_unfinished(*ghost::db::connect(database));
     const ghost::sim::SystemClock system_clock;
     ghost::sim::AdjustableClock clock(system_clock);
     ghost::metrics::Metrics metrics;

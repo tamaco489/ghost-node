@@ -48,7 +48,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   // 予約が 2 つある限定アイテム 1 と、ユーザー 1 と 2 を入れる
   void SetUp() override {
     run("TRUNCATE users, limited_items, limited_item_stocks, "
-        "limited_item_reservations",
+        "limited_item_reservations, idempotency_keys",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
@@ -197,6 +197,29 @@ TEST_F(StateHandlersDatabaseTest, ReportsUnknownUser) {
        {"{}", R"({"access_token_expires_at":"2031-01-01T00:00:00Z"})"}) {
     expect_error(put_user("3", body), 404, "user_not_found");
   }
+}
+
+TEST_F(StateHandlersDatabaseTest, ResetClearsIdempotencyKeysOnlyWhenChosen) {
+  const sim::SystemClock system_clock;
+  sim::AdjustableClock clock(system_clock);
+  sim::Random random;
+  sim::Injection injection(random, {}, {});
+  const auto reset = reset_handler(clock, random, injection);
+  const auto count_after = [&](const std::string& body) {
+    run("INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, "
+        "status, response_status, response_body, created_at) VALUES "
+        "(1, 'a', 'POST /a', repeat('0', 64), 'processing', NULL, NULL, $1), "
+        "(1, 'b', 'POST /a', repeat('0', 64), 'completed', 200, '{}', $1) "
+        "ON CONFLICT DO NOTHING",
+        {kStart});
+    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
+    const auto transaction = connection_->begin();
+    return transaction->execute("SELECT key FROM idempotency_keys", {})
+        .rows.size();
+  };
+  EXPECT_EQ(count_after(R"({"targets":["limited_items"]})"), 2U);
+  EXPECT_EQ(count_after(R"({"targets":["idempotency"]})"), 0U);
+  EXPECT_EQ(count_after(""), 0U);
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetRestoresLimitedItems) {
