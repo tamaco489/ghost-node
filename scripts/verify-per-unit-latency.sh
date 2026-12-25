@@ -40,6 +40,7 @@ readonly max_received=100
 # 頭打ちにならなければ、比べる 2 点の差は 100ms 以上になる
 readonly plateau_limit_ms=20
 # 注入の分と式の値の差を許す幅。仮の値で、測った値を見て決める。不合格を合格にするために広げない
+# 決めるときは、合成の回数 (既定の設定は 100 回、注入 0 は 20 回) も見直す
 readonly injected_tolerance_ms=5
 readonly newline=$'\n'
 
@@ -58,9 +59,13 @@ check_equal() {
 }
 
 # 項目 $1 の値 $4 が、$2 以上 $3 以下かを確かめる。小数も比べる。$5: 単位
+# awk は空の値を 0 とみなすので、数でなければ不合格にする
 check_range() {
-  record "$1" "$2〜$3$5" "$4$5" \
-    "$(awk -v low="$2" -v high="$3" -v value="$4" 'BEGIN { print (value + 0 >= low + 0 && value + 0 <= high + 0 ? "true" : "false") }')"
+  record "$1" "$2〜$3$5" "${4:+$4$5}" \
+    "$(awk -v low="$2" -v high="$3" -v value="$4" 'BEGIN {
+      number = value ~ /^-?[0-9]+([.][0-9]+)?$/
+      print (number && value + 0 >= low + 0 && value + 0 <= high + 0 ? "true" : "false")
+    }')"
 }
 
 # 種類 $1 のエンドポイントを、/admin/latency に書く形で出す
@@ -88,8 +93,8 @@ use_defaults() {
   check_equal "$1: 遅延の設定" 既定 "$latencies"
 }
 
-# 既定の設定に戻してから、種類 $2 の per_unit_ms だけを $4 に変える。$1: 測定の名前、$3: 比例しない分
-# min_ms と max_ms は省けないので、既定と同じ値を書く
+# 既定の設定に戻してから、種類 $2 の per_unit_ms を $4 に変える。$1: 測定の名前、$3: 比例しない分
+# min_ms と max_ms は省けないので、注入を 0 にするとき以外は、既定と同じ値を書く
 use_unit_delay() {
   local changed_endpoint
   changed_endpoint="$(endpoint_of "$2")"
@@ -253,37 +258,66 @@ fit_line() {
     }' "$1"
 }
 
+# 件数と中央値のファイル $1 から、件数 $2 の中央値を出す。ファイルか値がなければ、何も出さない
+median_of() {
+  if [ -e "$1" ]; then
+    awk -v point="$2" '$1 == point && $2 + 0 > 0 { print $2 }' "$1"
+  fi
+}
+
+# ファイル $1 の件数 $2 の中央値から、ファイル $3 の件数 $4 の中央値を引く。どちらかがなければ、何も出さない
+median_difference() {
+  local value base
+  value="$(median_of "$1" "$2")"
+  base="$(median_of "$3" "$4")"
+  if [ -n "$value" ] && [ -n "$base" ]; then
+    awk -v value="$value" -v base="$base" 'BEGIN { printf "%.3f\n", value - base }'
+  fi
+}
+
 # $1 の傾きが、1 件あたりの遅延 $2 の -3%〜+20% に入るかを確かめる。$3: 近似に使う件数の最大
+# 続き: 測った件数。$3 以下の件数の中央値が 1 つでもなければ、近似せずに不合格にする
 # 上に広いのは、遅延のあとの DB の処理も、件数に比例して長くなるため
 judge_slope() {
-  local slope intercept low high
-  read -r slope intercept <<< "$(fit_line "$dir/$1.medians.txt" "$3")"
-  read -r low high <<< "$(awk -v unit="$2" 'BEGIN { printf "%.2f %.2f\n", unit * 0.97, unit * 1.2 }')"
-  echo "| $1 | $3 まで | $2 | $slope | $intercept |" >> "$dir/slopes.txt"
-  check_range "$1: 件数 $3 までの、1 件あたりの傾き" "$low" "$high" "$slope" ms
+  local name="$1" unit="$2" max="$3" medians="$dir/$1.medians.txt" item point median slope intercept low high
+  shift 3
+  item="$name: 件数 $max までの、1 件あたりの傾き"
+  read -r low high <<< "$(awk -v unit="$unit" 'BEGIN { printf "%.2f %.2f\n", unit * 0.97, unit * 1.2 }')"
+  for point in "$@"; do
+    median="$(median_of "$medians" "$point")"
+    if [ "$point" -le "$max" ] && [ -z "$median" ]; then
+      record "$item" "${low}〜${high}ms" "件数 $point の中央値がない" false
+      return
+    fi
+  done
+  read -r slope intercept <<< "$(fit_line "$medians" "$max")"
+  echo "| $name | $max まで | $unit | $slope | $intercept |" >> "$dir/slopes.txt"
+  check_range "$item" "$low" "$high" "$slope" ms
 }
 
 # $1 の件数 $3 の中央値が、頭打ちになる件数 $2 の中央値と変わらないかを確かめる
 judge_plateau() {
-  local difference
-  difference="$(awk -v base="$2" -v point="$3" '
-    { median[$1] = $2 }
-    END { diff = median[point] - median[base]; printf "%.3f", (diff < 0 ? -diff : diff) }' "$dir/$1.medians.txt")"
-  check_range "$1: 件数 $2 と $3 の中央値の差" 0 "$plateau_limit_ms" "$difference" ms
+  local difference medians="$dir/$1.medians.txt"
+  difference="$(median_difference "$medians" "$3" "$medians" "$2")"
+  check_range "$1: 件数 $2 と $3 の中央値の差" 0 "$plateau_limit_ms" "${difference#-}" ms
 }
 
-# $1 の件数ごとに、注入の分 ($1 の中央値 − 注入 0 で測った $1-zero の中央値) を、式の値と比べる
-# すべての件数に同じだけ余分な遅延が乗ると、傾きは変わらないので、値そのものを見る
+# $1 の注入の分 ($1 の中央値 − 注入 0 で測った $1-zero の中央値) を、続きの引数の件数ごとに、式の値と比べる
+# 注入の設定に連動する余分な遅延が、すべての件数に同じだけ乗ると、傾きでは分からないので、値を見る
+# 設定に関係なく乗る遅延は、両方の中央値に乗って消えるので、ここでも分からない
 # 式の値は、比例しない分 $2 + 1 件あたりの遅延 $3 × 件数。件数が $4 を超えると、$4 の値で止まる
 judge_injected() {
-  local point injected expected
-  while read -r point injected expected; do
-    check_range "$1: 件数 $point の注入の分 (式の値 ${expected}ms)" \
+  local name="$1" fixed="$2" unit="$3" max="$4" point injected expected
+  shift 4
+  if [ "$#" -eq 0 ]; then
+    record "$name: 注入の分を比べる件数" "1 つ以上" "" false
+  fi
+  for point in "$@"; do
+    expected=$((fixed + unit * (point > max ? max : point)))
+    injected="$(median_difference "$dir/$name.medians.txt" "$point" "$dir/$name-zero.medians.txt" "$point")"
+    check_range "$name: 件数 $point の注入の分 (式の値 ${expected}ms)" \
       "$((expected - injected_tolerance_ms))" "$((expected + injected_tolerance_ms))" "$injected" ms
-  done <<< "$(awk -v fixed="$2" -v unit="$3" -v max="$4" '
-    FNR == NR { zero[$1] = $2; next }
-    { printf "%d %.3f %d\n", $1, $2 - zero[$1], fixed + unit * ($1 > max ? max : $1) }
-  ' "$dir/$1-zero.medians.txt" "$dir/$1.medians.txt")"
+  done
 }
 
 # 測っている間に、ほかの重い処理があったかを見る。$1: いつ見たか
@@ -312,51 +346,51 @@ wait_until_quiet() {
 }
 
 verify_history() {
-  local points=(1 50 100 150 200 250 300 400)
+  local points=(1 50 100 150 200 250 300 400) double_points=(1 50 100)
   use_defaults history
   measure_points history history 20 "${points[@]}"
-  judge_slope history 2 250
+  judge_slope history 2 250 "${points[@]}"
   # 1 件あたりの遅延が長すぎると、手前で頭打ちになり、250 までの傾きが範囲に収まることがある
-  judge_slope history 2 150
+  judge_slope history 2 150 "${points[@]}"
   judge_plateau history 250 300
   judge_plateau history 250 400
   use_unit_delay history-zero history 0 0
   measure_points history-zero history 20 "${points[@]}"
-  judge_injected history 5 2 250
+  judge_injected history 5 2 250 "${points[@]}"
   # 比例する分の上限は変わらず、125 ページで頭打ちになるので、その手前までを測る
   use_unit_delay history-double history 5 4
-  measure_points history-double history 20 1 50 100
-  judge_slope history-double 4 100
+  measure_points history-double history 20 "${double_points[@]}"
+  judge_slope history-double 4 100 "${double_points[@]}"
 }
 
 verify_present() {
-  local points=(1 25 50 75 100 150)
+  local points=(1 25 50 75 100 150) double_points=(1 50 100)
   use_defaults present
   measure_points present present 20 "${points[@]}"
-  judge_slope present 5 100
+  judge_slope present 5 100 "${points[@]}"
   judge_plateau present 100 150
   use_unit_delay present-zero present 0 0
   measure_points present-zero present 20 "${points[@]}"
-  judge_injected present 0 5 100
+  judge_injected present 0 5 100 "${points[@]}"
   use_unit_delay present-double present 0 10
-  measure_points present-double present 20 1 50 100
-  judge_slope present-double 10 100
+  measure_points present-double present 20 "${double_points[@]}"
+  judge_slope present-double 10 100 "${double_points[@]}"
 }
 
 # 合成は、成功と失敗で DB の処理の量が違うので、回数を増やす。注入 0 は、許す幅が広いので 20 回にする
 verify_synthesis() {
-  local points=(1 5 10 15 20)
+  local points=(1 5 10 15 20) double_points=(1 10 20) shortage_points=(1 10 20)
   use_defaults synthesis
   measure_points synthesis synthesis 100 "${points[@]}"
-  judge_slope synthesis 30 20
-  measure_points synthesis-shortage shortage 20 1 10 20
-  judge_slope synthesis-shortage 30 20
+  judge_slope synthesis 30 20 "${points[@]}"
+  measure_points synthesis-shortage shortage 20 "${shortage_points[@]}"
+  judge_slope synthesis-shortage 30 20 "${shortage_points[@]}"
   use_unit_delay synthesis-zero synthesis 0 0
   measure_points synthesis-zero synthesis 20 "${points[@]}"
-  judge_injected synthesis 0 30 20
+  judge_injected synthesis 0 30 20 "${points[@]}"
   use_unit_delay synthesis-double synthesis 0 60
-  measure_points synthesis-double synthesis 100 1 10 20
-  judge_slope synthesis-double 60 20
+  measure_points synthesis-double synthesis 100 "${double_points[@]}"
+  judge_slope synthesis-double 60 20 "${double_points[@]}"
 }
 
 # 使い捨ての DB にデータを入れる。裏で動かし、続けて wait で待つ
@@ -444,6 +478,7 @@ write_report() {
   echo "- コインが足りない 422 の遅延"
   echo "- 2 倍にしたときの、頭打ちになる件数"
   echo "- 素材が足りない 422 と、2 倍にしたときの、件数ごとの注入の分 (傾きだけを確かめた)"
+  echo "- 注入を 0 にしても乗る、余分な遅延"
 }
 
 # 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
