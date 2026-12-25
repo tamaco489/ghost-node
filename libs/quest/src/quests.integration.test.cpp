@@ -186,9 +186,7 @@ class QuestsDatabaseTest : public ::testing::Test {
     return {.response = std::get<http::Response>(step.action), .waited = false};
   }
 
-  Reply list() {
-    return send(progress_list_handler(clock_), "", *connection_);
-  }
+  Reply list() { return send(progress_list_handler(clock_), "", *connection_); }
   Reply start(const std::string& quest_id, db::Connection& connection) {
     return send(start_handler(quests_, clock_), quest_id, connection);
   }
@@ -267,10 +265,9 @@ TEST_F(QuestsDatabaseTest, StartsAndFinishesQuest) {
   // 剣は 1 本ずつ別の枠になる。落ちなかった木は入れない
   const nlohmann::json sword = {{"item_id", kSword}, {"quantity", 2}};
   const nlohmann::json stone = {{"item_id", kStone}, {"quantity", 5}};
-  EXPECT_EQ(
-      json_of(finish("10")),
-      nlohmann::json({{"quest_id", 10},
-                      {"drops", nlohmann::json::array({sword, stone})}}));
+  EXPECT_EQ(json_of(finish("10")),
+            nlohmann::json({{"quest_id", 10},
+                            {"drops", nlohmann::json::array({sword, stone})}}));
   EXPECT_EQ(integer("SELECT count(*) FROM inventories WHERE user_id = $1 "
                     "AND acquired_at = $2",
                     {kUser, kNow}),
@@ -414,6 +411,24 @@ TEST_F(QuestsDatabaseTest, ReadsClockAfterWaitingForLock) {
   const auto body = json_of(started.get());
   EXPECT_EQ(body["stamina"]["current"], 41);
   EXPECT_EQ(body["started_at"], "2026-01-02T00:03:20.000Z");
+}
+
+TEST_F(QuestsDatabaseTest, FinishReadsClockAfterWaitingForLock) {
+  set_progress(Progress{.quest_id = kCertain, .started_at = kNow});
+  const auto holder = connect();
+  auto locked = holder->begin();
+  ASSERT_TRUE(auth::lock_user(*locked, kUser));
+  const auto worker = connect();
+  auto finished =
+      std::async(std::launch::async, [&] { return finish("10", *worker); });
+  EXPECT_TRUE(wait_for_blocked(*connection_));
+  clock_.set_fixed(kNow + 200s);
+  locked->commit();
+  EXPECT_EQ(finished.get().response.status, 200);
+  EXPECT_EQ(integer("SELECT count(*) FROM inventories "
+                    "WHERE item_id = $1 AND acquired_at = $2",
+                    {kStone, kNow + 200s}),
+            1);
 }
 
 }  // namespace

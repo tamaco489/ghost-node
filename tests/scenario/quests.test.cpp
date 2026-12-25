@@ -135,10 +135,10 @@ class Quests : public ScenarioTest {
   }
 
   nlohmann::json get(const std::string& path) {
-    const HttpResponse response = load_.send(
-        {.path = path,
-         .headers = {
-             {"Authorization", "Bearer user-" + std::to_string(kUser)}}});
+    const HttpResponse response =
+        load_.send({.path = path,
+                    .headers = {{"Authorization",
+                                 "Bearer user-" + std::to_string(kUser)}}});
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json();
   }
@@ -151,8 +151,8 @@ class Quests : public ScenarioTest {
     nlohmann::json items = nlohmann::json::array();
     const nlohmann::json body = get("/v1/users/me/inventory");
     for (const auto& slot : body.at("data")) {
-      items.push_back({{"item_id", slot.at("item_id")},
-                       {"quantity", slot.at("quantity")}});
+      items.push_back(
+          {{"item_id", slot.at("item_id")}, {"quantity", slot.at("quantity")}});
     }
     return items;
   }
@@ -167,6 +167,9 @@ class Quests : public ScenarioTest {
   // 開始から完了までを 1 回行い、手に入った素材を返す。
   nlohmann::json play() {
     set_stamina(100);
+    if (HasFatalFailure()) {
+      return {};
+    }
     send_ok("start");
     return send_ok("finish").at("drops");
   }
@@ -231,9 +234,9 @@ TEST_F(Quests, RetryAfterFailureGivesSameDrops) {
   }
   ASSERT_NO_FATAL_FAILURE(set_seed(1));
   for (const nlohmann::json& drops : expected) {
-    ASSERT_NO_FATAL_FAILURE(change_user(
-        {{"inventory", nlohmann::json::array()},
-         {"quest_in_progress", in_progress(kQuest)}}));
+    ASSERT_NO_FATAL_FAILURE(
+        change_user({{"inventory", nlohmann::json::array()},
+                     {"quest_in_progress", in_progress(kQuest)}}));
     ASSERT_EQ(
         put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
             .status,
@@ -276,8 +279,7 @@ TEST_F(Quests, RejectsWithoutChange) {
     EXPECT_TRUE(is_error(load_.send(without_token(quest_request(action))), 401,
                          "unauthorized"));
   }
-  EXPECT_TRUE(
-      is_error(load_.get("/v1/users/me/quests"), 401, "unauthorized"));
+  EXPECT_TRUE(is_error(load_.get("/v1/users/me/quests"), 401, "unauthorized"));
 
   EXPECT_EQ(progress(), nlohmann::json::array({in_progress(kOtherQuest)}));
   EXPECT_EQ(stamina(), 9);
