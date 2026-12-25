@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # CMake のプリセットを指定してビルドし、CTest のラベル $2 (unit、integration) のテストを動かす。
 # モジュールを渡すと、そのモジュールのコードをリンクするテストだけをビルドして動かす。
+# 「<モジュール>:test」は、そのモジュール自身のテストだけにし、依存するモジュールのテストを除く。
 # 依存は、CMake が作った Ninja のビルドのグラフから求める。グラフにないモジュールを渡したときと、
 # グラフを読めないときは、すべてを動かす。
 # scripts/test-unit.sh と scripts/test-integration.sh から、ビルドの道具が入ったコンテナの中で呼ぶ。
@@ -38,7 +39,7 @@ if ! sources="$(ninja -C "$build_dir" -t inputs all)"; then
   run_all "ビルドのグラフを読めない"
 fi
 for module in "${modules[@]}"; do
-  if ! grep --quiet --fixed-strings -- "$PWD/libs/$module/" <<< "$sources"; then
+  if ! grep --quiet --fixed-strings -- "$PWD/libs/${module%:test}/" <<< "$sources"; then
     run_all "ビルドのグラフにないモジュール: $module"
   fi
 done
@@ -58,7 +59,12 @@ fi
 selected=()
 for candidate in "${candidates[@]}"; do
   for module in "${modules[@]}"; do
-    if grep --quiet --fixed-strings -- "$candidate"$'\t'"$PWD/libs/$module/" <<< "$inputs"; then
+    # モジュールの名前は英小文字、数字、_ だけなので、正規表現にそのまま入れてよい
+    case "$module" in
+      *:test) pattern="^$candidate"$'\t'"$PWD/libs/${module%:test}/.*\.test\.cpp\$" ;;
+      *) pattern="^$candidate"$'\t'"$PWD/libs/$module/" ;;
+    esac
+    if grep --quiet -- "$pattern" <<< "$inputs"; then
       selected+=("$candidate")
       break
     fi
@@ -68,7 +74,8 @@ done
 echo "変えたモジュール: ${modules[*]}"
 if [ "${#selected[@]}" -eq 0 ]; then
   # モジュールがグラフにあることは確かめたので、選び間違いではない
-  echo "このモジュールをリンクする $label のテストはない。何もビルドしていない"
+  # 「:test」なら、そのモジュール自身のテストがないだけで、依存する側にはありうる
+  echo "選んだ範囲に $label のテストはない。何もビルドしていない"
   exit 0
 fi
 echo "動かすテスト (${#candidates[@]} 個のうち ${#selected[@]} 個):"

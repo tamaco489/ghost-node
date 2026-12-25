@@ -1,3 +1,6 @@
+# CI が呼ばない、検証用のレシピ
+import 'verify.just'
+
 # レシピの一覧を表示する
 default:
     @just --list
@@ -32,6 +35,10 @@ test-scenario:
 test-scenario-tsan:
     scripts/heavy.sh scripts/test-scenario.sh tsan
 
+# CI のジョブとテストの選び方を、期待の表と比べる
+ci-changes-test:
+    scripts/ci-changes-test.sh
+
 # C++ のコードを整形する
 fmt:
     scripts/toolchain-run.sh scripts/format.sh fix
@@ -44,7 +51,7 @@ fmt-check:
 tidy:
     scripts/heavy.sh scripts/toolchain-run.sh scripts/tidy.sh
 
-# PR で変えた .cpp だけを静的解析する (判定できないときは、すべて)
+# PR で変えた .cpp と、変えたヘッダーのモジュールの .cpp を静的解析する (判定できないときは、すべて)
 tidy-pr:
     scripts/heavy.sh scripts/ci-tidy.sh
 
@@ -105,17 +112,13 @@ _server-up: db-up
 server-logs:
     docker compose logs --no-color server
 
+# サーバーのイメージをビルドする
+server-image:
+    scripts/heavy.sh docker compose build server
+
 # サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (先に just db-load all でデータを入れておく。動いているサーバーは止まる。DB のデータは変えない)
 server-check:
     scripts/heavy.sh scripts/server-check.sh
-
-# サーバーをビルドして起動し、管理 API で設定した遅延が外から測っても設定どおりに出るかを確かめる (先に just db-load all でデータを入れておく。5 分から 8 分かかり、測る間はほかの重い処理を動かさない)
-verify-latency:
-    scripts/heavy.sh just _verify-latency
-
-# verify-latency の中身。起動と測定の間にほかの処理が入ると、別のサーバーを測るので、1 つのロックで包む
-_verify-latency: _server-up
-    scripts/verify-latency.sh
 
 # サーバーを止めて、コンテナを消す
 server-down:
