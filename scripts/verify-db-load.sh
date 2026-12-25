@@ -81,6 +81,8 @@ make_copy() {
   git ls-files --cached --others --exclude-standard -- \
     compose.yaml db scripts/db-gen.sh scripts/db-load.sh tools/sqlgen > "$work/files.txt"
   while read -r path; do
+    # 消して、まだコミットしていないファイルも一覧に出る
+    [ -e "$path" ] || continue
     mkdir -p "$copy/$(dirname "$path")"
     cp -p "$path" "$copy/$path"
   done < "$work/files.txt"
@@ -394,7 +396,7 @@ remove_copy() {
 }
 
 cleanup() {
-  local status=$? pid
+  local status=$? pid waited
   # 片付けの途中で止められると、残りが消えない
   trap '' INT TERM
 
@@ -403,6 +405,12 @@ cleanup() {
     pkill -TERM -P "$pid" || true
     kill -TERM "$pid" 2> /dev/null || true
     wait "$pid" || true
+    # 親が先に終わっても、Go は同じグループに残る。書いている間に写しを消さない
+    waited=0
+    while kill -0 -- "-$pid" 2> /dev/null && [ "$waited" -lt 60 ]; do
+      sleep 1
+      waited=$((waited + 1))
+    done
   done
 
   if [ ! -e "$dir/summary.md" ]; then
@@ -470,7 +478,7 @@ changed_counts="$(shared_counts)"
 check_changed "準備: ユーザーと共有の表を変える" all-1 changed "$dirty_tables"
 
 edit db/master/items.csv "\$s/\$/,余分な列/"
-check_failed_load broken-csv "壊れた CSV で失敗し、DB が変わらない" all "SQL を生成できない"
+check_failed_load broken-csv "壊れた CSV で失敗し、DB が変わらない" all "列の数が 6 ではない: 7"
 restore db/master/items.csv
 
 # ranking_scores への写しは、すべての表を作り直して入れたあとの、最後の書き込みになる
@@ -490,7 +498,8 @@ restore db/master/quest_drops.csv
 compose up --detach --no-deps --no-recreate server
 check_failed_load server-running "サーバーの起動中は失敗し、DB が変わらない" all "サーバーのコンテナ"
 compose kill server
-compose rm --force server
+# --volumes がないと、イメージの宣言で作られた名前のないボリュームが残る
+compose rm --force --volumes server
 
 # 3. master は、共有の表だけを初期状態に戻す。マスターは同じ CSV なので変わらない
 load_ok master master
