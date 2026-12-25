@@ -48,7 +48,7 @@
 | `.claude/rules/db/load.md`                      | psql での作り直しとデータの投入                             | `db/`、`scripts/db-*.sh`                                                                                             |
 | `.claude/rules/container/docker.md`             | Dockerfile、`.dockerignore`、Compose、PostgreSQL のコンテナ | `Dockerfile`、`.dockerignore`、`compose.yaml` (`tests/scenario/` のものも)                                           |
 | `.claude/rules/github-actions/common.md`        | 権限、action の固定、外から来る値                           | `.github/workflows/`、`.github/actions/`、`.github/actionlint.yaml`                                                  |
-| `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`                                                                                                          |
+| `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`、`scripts/ci-changes.sh`                                                                                 |
 | `.claude/rules/github-actions/cd.md`            | 配るときの権限と順番                                        | `cd-*.yaml`                                                                                                          |
 | `.claude/rules/github-actions/claude-action.md` | Claude を動かす workflow の起動、許可、トークン             | `claude-*.yaml`、`.github/claude/`                                                                                   |
 | `.claude/rules/deps/update.md`                  | 依存のバージョンの上げ方と、そろえる場所                    | `go.mod`、`go.sum`、`.tool-versions`、`Dockerfile`、`compose.yaml`、`cmake/`、`actions.lock`、`scripts/install-*.sh` |
@@ -61,9 +61,12 @@
 
 `docs/` は規約ではなく現状の説明を持つ。**構成や前提を変えたら一緒に更新する。** 英語 (`.md`) と日本語 (`.ja.md`) の両方をそろえる。
 
-| ドキュメント                           | 内容                                     | 更新する条件                                   |
-| -------------------------------------- | ---------------------------------------- | ---------------------------------------------- |
-| [docs/README.ja.md](docs/README.ja.md) | リポジトリの説明、目的、対象外、使う技術 | 前提の表を変えたとき、文書を追加・移動したとき |
+| ドキュメント                                         | 内容                                     | 更新する条件                                   |
+| ---------------------------------------------------- | ---------------------------------------- | ---------------------------------------------- |
+| [docs/README.ja.md](docs/README.ja.md)               | リポジトリの説明、目的、対象外、使う技術 | 前提の表を変えたとき、文書を追加・移動したとき |
+| [docs/usage/running.ja.md](docs/usage/running.ja.md) | サーバーの起動の詳細と、データの入れ方   | 起動の手順、環境変数、投入を変えたとき         |
+| [docs/api/load.ja.md](docs/api/load.ja.md)           | 負荷用のエンドポイントと呼び出しの例     | 負荷用の API を足すか変えたとき                |
+| [docs/api/admin.ja.md](docs/api/admin.ja.md)         | 管理用のエンドポイントと設定             | 管理用の API と設定を変えたとき                |
 
 README とこのファイルでは、負荷テストの標的にする HTTP サーバーとだけ説明し、題材には触れない。
 

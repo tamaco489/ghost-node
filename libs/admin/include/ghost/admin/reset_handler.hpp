@@ -17,6 +17,7 @@ namespace ghost::admin {
 // - raids: レイドの両方の HP を初期値に戻し、攻撃と討伐の記録
 // - rankings: ランキングのスコアを、初期のスコアから写し直す
 // - rooms: すべてのルームと参加者を消す
+// - idempotency: Idempotency-Key の記録。処理中のものも消す
 // - clock: clock を実時間に戻す
 // - random: random を既定のシードの初めからにする
 // - latency: injection のすべてのエンドポイントを既定値に戻す

@@ -3,6 +3,8 @@ name: ci-cpp
 # C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテスト、リリースのビルドと、PostgreSQL のコンテナにデータを入れられ、サーバーのコンテナが動くことを確かめる
 #   - コンパイラーなどの道具は、just のレシピが Dockerfile から作るコンテナの中のものを使う
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
+#   - PR では、変えたファイルを読まないジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
+#   - 選ぶジョブが失敗したときは、すべてのジョブを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
   pull_request:
@@ -23,8 +25,30 @@ defaults:
 
 # ジョブの name は、必須のチェックの名前になる
 jobs:
+  changes:
+    name: Select C++ jobs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      cpp: ${{ steps.select.outputs.cpp }}
+      test: ${{ steps.select.outputs.test }}
+      containers: ${{ steps.select.outputs.containers }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          # マージコミットと、その親との差分を調べる
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Select jobs
+        id: select
+        run: scripts/ci-changes.sh
+
   lint:
     name: Format and static analysis
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cpp != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -44,6 +68,8 @@ jobs:
 
   test-asan:
     name: Unit tests (ASan + UBSan)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -73,6 +99,8 @@ jobs:
 
   test-tsan:
     name: Unit tests (TSan)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -99,6 +127,8 @@ jobs:
 
   build:
     name: Release build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cpp != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -115,6 +145,8 @@ jobs:
 
   containers:
     name: Server image and PostgreSQL
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.containers != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
