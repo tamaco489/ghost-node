@@ -91,8 +91,8 @@ void expect_error(const http::Response& response, int status,
   EXPECT_EQ(nlohmann::json::parse(response.body)["error"]["code"], code);
 }
 
-nlohmann::json quantity_of(std::int64_t item_id, std::int64_t quantity) {
-  return {{"item_id", item_id}, {"quantity", quantity}};
+nlohmann::json quantity_of(const Consumed& consumed) {
+  return {{"item_id", consumed.item_id}, {"quantity", consumed.quantity}};
 }
 
 class SynthesizeDatabaseTest : public ::testing::Test {
@@ -190,6 +190,8 @@ class SynthesizeDatabaseTest : public ::testing::Test {
         *connection_);
   }
 
+  // レシピは定数で渡すので、回数と取り違えにくい
+  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   http::Response bulk(std::int64_t recipe_id, int count,
                       db::Connection& connection) {
     return finish(
@@ -198,6 +200,8 @@ class SynthesizeDatabaseTest : public ::testing::Test {
                 .dump())),
         connection);
   }
+  // レシピは定数で渡すので、回数と取り違えにくい
+  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   http::Response bulk(std::int64_t recipe_id, int count) {
     return bulk(recipe_id, count, *connection_);
   }
@@ -247,18 +251,20 @@ TEST_F(SynthesizeDatabaseTest, ConsumesAndGrantsOnce) {
   add_slot({.item_uid = 3, .item_id = kStone, .quantity = 50}, kOther);
   const State other = state(kOther);
 
-  EXPECT_EQ(body_of(single(kSwordRecipe)),
-            nlohmann::json(
-                {{"recipe_id", kSwordRecipe},
-                 {"success", true},
-                 {"item",
-                  {{"item_uid", 100},
-                   {"item_id", kSword},
-                   {"quantity", 1},
-                   {"acquired_at", "2026-01-02T00:00:00.000Z"}}},
-                 {"consumed", nlohmann::json::array({quantity_of(kStone, 10),
-                                                     quantity_of(kGem, 2)})},
-                 {"coins", 900}}));
+  EXPECT_EQ(
+      body_of(single(kSwordRecipe)),
+      nlohmann::json(
+          {{"recipe_id", kSwordRecipe},
+           {"success", true},
+           {"item",
+            {{"item_uid", 100},
+             {"item_id", kSword},
+             {"quantity", 1},
+             {"acquired_at", "2026-01-02T00:00:00.000Z"}}},
+           {"consumed", nlohmann::json::array(
+                            {quantity_of({.item_id = kStone, .quantity = 10}),
+                             quantity_of({.item_id = kGem, .quantity = 2})})},
+           {"coins", 900}}));
   // 0 個になった枠は消える
   EXPECT_EQ(state(), (State{.slots = {{100, kSword, 1}, {1, kStone, 5}},
                             .coins = 900,
@@ -274,21 +280,23 @@ TEST_F(SynthesizeDatabaseTest, ConsumesAndGrantsOnce) {
 
 TEST_F(SynthesizeDatabaseTest, ConsumesEvenWhenFailed) {
   add_slot({.item_uid = 1, .item_id = kStone, .quantity = 5});
-  EXPECT_EQ(body_of(single(kFailingRecipe)),
-            nlohmann::json(
-                {{"recipe_id", kFailingRecipe},
-                 {"success", false},
-                 {"item", nullptr},
-                 {"consumed", nlohmann::json::array({quantity_of(kStone, 1)})},
-                 {"coins", 990}}));
-  EXPECT_EQ(body_of(bulk(kFailingRecipe, 2)),
-            nlohmann::json(
-                {{"recipe_id", kFailingRecipe},
-                 {"success_count", 0},
-                 {"failure_count", 2},
-                 {"items", nlohmann::json::array()},
-                 {"consumed", nlohmann::json::array({quantity_of(kStone, 2)})},
-                 {"coins", 970}}));
+  EXPECT_EQ(
+      body_of(single(kFailingRecipe)),
+      nlohmann::json({{"recipe_id", kFailingRecipe},
+                      {"success", false},
+                      {"item", nullptr},
+                      {"consumed", nlohmann::json::array({quantity_of(
+                                       {.item_id = kStone, .quantity = 1})})},
+                      {"coins", 990}}));
+  EXPECT_EQ(
+      body_of(bulk(kFailingRecipe, 2)),
+      nlohmann::json({{"recipe_id", kFailingRecipe},
+                      {"success_count", 0},
+                      {"failure_count", 2},
+                      {"items", nlohmann::json::array()},
+                      {"consumed", nlohmann::json::array({quantity_of(
+                                       {.item_id = kStone, .quantity = 2})})},
+                      {"coins", 970}}));
   EXPECT_EQ(state(), (State{.slots = {{1, kStone, 2}},
                             .coins = 970,
                             .summaries = std::vector<std::string>(
@@ -336,8 +344,10 @@ TEST_F(SynthesizeDatabaseTest, GrantsSeparateSlotsForUnstackableItem) {
   run("UPDATE wallets SET coins = 2000 WHERE user_id = $1", {kUser});
   const nlohmann::json body = body_of(bulk(kSwordRecipe, 20));
   ASSERT_EQ(body["items"].size(), 20U);
-  EXPECT_EQ(body["consumed"], nlohmann::json::array({quantity_of(kStone, 200),
-                                                     quantity_of(kGem, 40)}));
+  EXPECT_EQ(
+      body["consumed"],
+      nlohmann::json::array({quantity_of({.item_id = kStone, .quantity = 200}),
+                             quantity_of({.item_id = kGem, .quantity = 40})}));
   EXPECT_EQ(body["coins"], 0);
   const State after = state();
   ASSERT_EQ(after.slots.size(), 20U);

@@ -46,8 +46,8 @@ HttpRequest single_request(std::int64_t recipe_id = kRecipe) {
   return request_of(kSingle, {{"recipe_id", recipe_id}});
 }
 
-HttpRequest bulk_request(std::int64_t count, std::int64_t recipe_id = kRecipe) {
-  return request_of(kBulk, {{"recipe_id", recipe_id}, {"count", count}});
+HttpRequest bulk_request(std::int64_t count) {
+  return request_of(kBulk, {{"recipe_id", kRecipe}, {"count", count}});
 }
 
 class Synthesis : public ScenarioTest {
@@ -229,13 +229,14 @@ TEST_F(Synthesis, RejectsInvalidRequest) {
   for (const HttpRequest& request :
        {single_request(0), request_of(kSingle, nlohmann::json::object()),
         request_of(kSingle, {{"recipe_id", "1"}}), bulk_request(0),
-        bulk_request(21), bulk_request(1, 0),
+        bulk_request(21), request_of(kBulk, {{"recipe_id", 0}, {"count", 1}}),
         request_of(kBulk, {{"recipe_id", 1}})}) {
     SCOPED_TRACE(request.path + " " + request.body);
     EXPECT_TRUE(is_error(load_.send(request), 400, "invalid_parameter"));
   }
   for (const HttpRequest& request :
-       {single_request(999'999), bulk_request(1, 999'999)}) {
+       {single_request(999'999),
+        request_of(kBulk, {{"recipe_id", 999'999}, {"count", 1}})}) {
     SCOPED_TRACE(request.path);
     EXPECT_TRUE(is_error(load_.send(request), 404, "recipe_not_found"));
   }
