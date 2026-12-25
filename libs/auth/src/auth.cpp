@@ -20,11 +20,11 @@ http::Error auth_error(std::string_view code, std::string_view message) {
           .headers = {{"WWW-Authenticate", "Bearer"}}};
 }
 
+}  // namespace
+
 http::Error unauthorized() {
   return auth_error("unauthorized", "token is missing or invalid");
 }
-
-}  // namespace
 
 std::variant<std::int64_t, http::Error> authenticate(
     db::Transaction& transaction, const std::string* authorization,

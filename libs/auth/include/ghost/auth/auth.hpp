@@ -17,6 +17,9 @@ namespace ghost::auth {
 // now には、sim::Clock の値を渡す。now が期限と同じか後なら、切れている。
 // 返す Error は、どれも WWW-Authenticate を付けた 401 になる。
 
+// ユーザーを特定できないときのエラー。code は unauthorized。
+[[nodiscard]] http::Error unauthorized();
+
 // Authorization ヘッダーの値からユーザーを特定し、user_id を返す。
 // authorization には、Request::find_header の戻り値をそのまま渡す。
 // nullptr は、ヘッダーがないことを表す。
