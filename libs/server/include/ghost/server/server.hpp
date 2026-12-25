@@ -11,6 +11,7 @@
 #include "ghost/net/tcp_server.hpp"
 #include "ghost/router/router.hpp"
 #include "ghost/server/handler.hpp"
+#include "ghost/sim/injection.hpp"
 
 namespace ghost::server {
 
@@ -79,8 +80,15 @@ class Server {
   // 負荷用のポートのリクエストだけを、run を呼んだスレッドで metrics に数える。
   // metrics は、Server より長く生きている必要がある。
   // 止める期限までに応答を書き終えなかったリクエストは、数えない。
+  //
+  // 負荷用のルートに合ったリクエストだけに、injection の遅延と切断を掛ける。
+  // エンドポイントの名前は `GET /items/{id}` のように、メソッドと、登録した
+  // パスの形をつなげたもの。injection の一覧にない負荷用のルートがあれば、
+  // connect を呼ぶ前に std::invalid_argument を投げる。
+  // injection も、Server より長く生きている必要がある。
   Server(const ServerOptions& options, Router load, Router admin,
-         metrics::Metrics& metrics, const Connect& connect);
+         metrics::Metrics& metrics, sim::Injection& injection,
+         const Connect& connect);
   // 動いているワーカーの処理が終わるまで待つ。待たずにプロセスを終えたい
   // ときは、has_running_work を確かめ、壊さずに終わる。
   ~Server();

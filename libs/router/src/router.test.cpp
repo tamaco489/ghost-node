@@ -257,6 +257,19 @@ TEST(RouterTest, KeepsMatchAfterRequestIsGone) {
   EXPECT_EQ(*match.handler, "GET /items/{id}");
 }
 
+TEST(RouterTest, ListsRoutesInOrderOfRegistration) {
+  const auto router = make_router(
+      {{"POST", "/items"}, {"GET", "/items/{id}"}, {"GET", "/items"}});
+  std::vector<std::pair<std::string, std::string>> names;
+  for (const auto& route : router.routes()) {
+    names.emplace_back(route.method, route.pattern);
+  }
+  EXPECT_EQ(
+      names,
+      (std::vector<std::pair<std::string, std::string>>{
+          {"POST", "/items"}, {"GET", "/items/{id}"}, {"GET", "/items"}}));
+}
+
 TEST(RouterTest, AcceptsCallableAndMoveOnlyHandlers) {
   Router<std::function<int(int)>> callable;
   callable.add("GET", "/items", [](int x) { return x + 1; });

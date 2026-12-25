@@ -67,6 +67,11 @@ class Router {
                                std::move(found.parameters)};
   }
 
+  // 登録した順の、すべてのルートのメソッドとパスの形。
+  [[nodiscard]] std::vector<RouteTable::RouteName> routes() const {
+    return table_.routes();
+  }
+
  private:
   RouteTable table_;
   // 添え字は、table_ が返す番号
