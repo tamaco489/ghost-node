@@ -40,11 +40,16 @@ export POSTGRES_PASSWORD
 dir="tmp/logs/verify-user-data/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$dir"
 # 1 行も書かないことがあるので、先に作る
-touch "$dir/conditions.md" "$dir/results.md" "$dir/failures.txt"
+touch "$dir/conditions.md" "$dir/results.md" "$dir/failures.txt" "$dir/db-load.log"
 section=""
 finished=false
 
+# 測った条件を記録する。$1: 項目、$2: 値。値を得るコマンドが失敗しても止まらないので、
+# 空なら不合格にする
 condition() {
+  if [ -z "$2" ]; then
+    echo "条件: $1 を得られない" >> "$dir/failures.txt"
+  fi
   echo "| $1 | $2 |" >> "$dir/conditions.md"
 }
 
@@ -466,10 +471,13 @@ check_sql() {
 }
 
 write_conditions() {
-  local changes
+  local changes engine cpus memory
+  engine="$(docker version --format '{{.Server.Version}}')"
+  cpus="$(docker info --format '{{.NCPU}}')"
+  memory="$(docker info --format '{{.MemTotal}}' | awk '{ printf "%.1f GiB", $1 / 1024 ^ 3 }')"
   changes="$(git status --porcelain | awk '{ printf "%s%s", (NR > 1 ? "、" : ""), $NF }')"
   condition マシン "$(uname -sm)"
-  condition Docker "Engine $(docker version --format '{{.Server.Version}}')、CPU $(docker info --format '{{.NCPU}}')、メモリ $(docker info --format '{{.MemTotal}}' | awk '{ printf "%.1f GiB", $1 / 1024 ^ 3 }')"
+  condition Docker "Engine ${engine}、CPU ${cpus}、メモリ $memory"
   condition curl "$(curl --version | awk 'NR == 1 { print $2 }')"
   condition "作業ツリーの HEAD" "$(git rev-parse HEAD)"
   condition "作業ツリーの変更" "${changes:-なし}"
@@ -490,7 +498,7 @@ write_summary() {
 }
 
 cleanup() {
-  local status=$? verdict pid
+  local status=$? verdict pid removed=true
   # 片付けの途中で止められると、残りが消えない
   trap '' INT TERM
 
@@ -512,6 +520,7 @@ cleanup() {
   # --rmi local: compose.yaml に名前のないイメージ (このプロジェクトのサーバー) だけを消す
   if ! docker compose down --volumes --rmi local --timeout 0; then
     echo "片付けに失敗した。$project で始まる名前のコンテナ、ボリューム、イメージが残っているかもしれない" >&2
+    removed=false
     [ "$status" -ne 0 ] || status=1
   fi
 
@@ -521,6 +530,9 @@ cleanup() {
     verdict=不合格
   else
     verdict=合格
+  fi
+  if [ "$removed" = false ]; then
+    verdict="$verdict (片付けに失敗した)"
   fi
   condition 終わった日時 "$(date '+%Y-%m-%d %H:%M:%S %z')"
   condition かかった時間 "$SECONDS 秒"
