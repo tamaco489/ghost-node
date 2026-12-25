@@ -2,7 +2,7 @@
 
 [English](./running.md) | [日本語](./running.ja.md)
 
-How the server starts up, how to load the data, and how to check the way connections behave.
+How the server starts up, how to load the data, and how to check the delays and the way connections behave.
 
 ## Startup and connections
 
@@ -37,6 +37,18 @@ Every target resets the shared tables to their initial state. `master` leaves th
 | `all`    | All tables                      |
 | `master` | Master tables and shared tables |
 | `users`  | User tables and shared tables   |
+
+## Checking the delays
+
+This checks that the delays set with `/admin/latency`, measured from outside, have the configured range and distribution, that the same seed gives the same sequence, and that the values in `GET /metrics` match. Run it on macOS. Load the data with `just db-load all` first.
+
+```sh
+just verify-latency
+```
+
+It first builds the server from the current source and starts it. When it ends, even if you stop it partway, the clock, random number, and latency settings return to their initial state. The data does not change.
+
+The check takes 5 to 8 minutes. During the check, do not run other heavy work or send requests to the server from elsewhere. The results are kept in `tmp/logs/verify-latency/`.
 
 ## Checking how connections behave
 
