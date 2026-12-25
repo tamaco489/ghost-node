@@ -283,6 +283,10 @@ judge_slope() {
   shift 3
   item="$name: 件数 $max までの、1 件あたりの傾き"
   read -r low high <<< "$(awk -v unit="$unit" 'BEGIN { printf "%.2f %.2f\n", unit * 0.97, unit * 1.2 }')"
+  if [ "$#" -eq 0 ]; then
+    record "$item" "${low}〜${high}ms" "測った件数が渡されていない" false
+    return
+  fi
   for point in "$@"; do
     median="$(median_of "$medians" "$point")"
     if [ "$point" -le "$max" ] && [ -z "$median" ]; then
