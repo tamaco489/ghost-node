@@ -39,11 +39,11 @@ paths:
 
 - `tests/scenario/support/` の共通の部品で送り、確かめる。`load_client()` と `admin_client()` が、`scripts/test-scenario.sh` の渡す接続先につなぐ
 - `TEST` ではなく、`ScenarioTest` を継いだ型と `TEST_F` で書く。テストごとに、始めに共有の状態を初期化し、負荷用のエンドポイントの遅延と切断、呼び出し先の障害を 0 にする。終わりに戻す処理は書かない。ランキングのスコアは行が多いので初期化されない。使うテストが、始めに `{"targets":["rankings"]}` で戻す
-- 同時に送るときは、スレッドを自分で作らず、`support/concurrent_requests.hpp` の `send_together` を使う。送っている間に別の操作をするときだけ `ConcurrentRequests` を使う。結果は `count_outcomes` で数え、期待する件数の全体と比べる
+- 同時に送るときは、スレッドを自分で作らず、`support/concurrent_requests.hpp` の `send_together` を使う。送っている間に別の操作をするときだけ `ConcurrentRequests` を使う。結果は `count_outcomes` で数え、期待する件数の全体と比べる。成功の数が毎回変わるときは、出てよい結果の合計が、送った数と等しいことを確かめる
 - 同時に送って合計、上限、二重の処理を確かめるテストは、`kConcurrentRounds` 回繰り返す。1 回では、競合が起きないことがあるため。回の始めに `reset_state` で共有の状態を戻し、ユーザーごとの状態は設定し直す。待つ場所を確かめるテストは繰り返さない
 - 既定の遅延や障害を確かめるテストは、始めに `{"targets":["latency"]}` のように、要る対象だけを `/admin/reset` で戻す。戻さないと 0 のままで、`targets` を省くと、ほかの状態まで消える
-- 負荷用のエンドポイントを足したら、`tests/scenario/support/scenario_test.cpp` の `kLoadEndpoints` に、障害の対象を足したら `scenario_test.hpp` の `kFaultTargets` にも足す。遅延が件数に比例するエンドポイントは、`kProportionalEndpoints` にも足す。`kLoadEndpoints` と `kProportionalEndpoints` は、忘れても失敗するテストがない
-- ユーザーごとの状態は初期化されない。ファイルごとに使うユーザーの範囲を `tests/scenario/support/users.hpp` で割り当て、その中だけを変える。同時に送るテストは、共有の `kConcurrentUsers` を使い、使う状態を始めに戻す
+- 負荷用のエンドポイントを足したら、`tests/scenario/support/scenario_test.cpp` の `kLoadEndpoints` に、障害の対象を足したら `scenario_test.hpp` の `kFaultTargets` にも足す。`per_unit_ms` を指定できるエンドポイントは、`kProportionalEndpoints` にも足す。`kLoadEndpoints` と `kProportionalEndpoints` は、忘れても失敗するテストがない
+- ユーザーごとの状態は初期化されない。ファイルごとに使うユーザーの範囲を `tests/scenario/support/users.hpp` で割り当て、その中だけを変える。同時に送るテストで、自分の範囲では人数が足りないときなどは、共有の `kConcurrentUsers` を使ってよい。ほかのファイルも変えるので、使う状態を始めに戻す
 - `ghost::` のモジュールをリンクしない。サーバーと同じ解析を使うと、同じ誤り方をして見逃す
 - サーバーは、すべてのテストで 1 つを使い続ける。ほかのテストの順番と、先に送った件数に頼らない。`/metrics` は、`MetricsSnapshot` で送る前と後の差を確かめる
 - サーバーの起動と DB の用意は `tests/scenario/compose.yaml` で変え、手元用の `compose.yaml` は変えない
