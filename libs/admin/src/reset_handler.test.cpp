@@ -112,6 +112,19 @@ TEST_F(ResetHandler, KeepsSettingsWhenOnlyLimitedItemsAreGiven) {
   EXPECT_EQ(restored(), "");
 }
 
+TEST_F(ResetHandler, RestoresOnlyGuildsInLockOrder) {
+  const http::Response response = run_to_end(
+      first_step(R"({"targets":["guilds","guilds"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  ASSERT_EQ(connection_.statements.size(), 4U);
+  EXPECT_NE(connection_.statements.at(0).find("FROM guilds ORDER BY id"),
+            std::string::npos);
+  EXPECT_NE(connection_.statements.at(1).find("DELETE FROM guild_members"),
+            std::string::npos);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
 TEST_F(ResetHandler, RestoresSettingsAfterCommit) {
   const server::Next next = run_work(first_step(""), connection_);
   ASSERT_FALSE(connection_.statements.empty());

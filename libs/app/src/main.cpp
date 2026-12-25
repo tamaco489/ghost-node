@@ -21,6 +21,7 @@
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
+#include "ghost/guild/guild.hpp"
 #include "ghost/limited_item/reservation.hpp"
 #include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
@@ -141,6 +142,10 @@ int main() {
              ghost::auth::token_refresh_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
+    load.add("GET", "/v1/guilds/{guild_id}",
+             ghost::guild::guild_handler(clock));
+    load.add("POST", "/v1/guilds/{guild_id}/join",
+             ghost::guild::join_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
