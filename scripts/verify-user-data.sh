@@ -520,7 +520,7 @@ show() {
 }
 
 cleanup() {
-  local status=$? verdict pid down_status=0 removed=true
+  local status=$? verdict pid left down_status=0 removed=true
   # 片付けの途中で止められると、残りが消えない。出力を tee に渡していると、Ctrl-C で tee も終わり、
   # 画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM PIPE
@@ -550,14 +550,18 @@ cleanup() {
   fi
 
   # --rmi local: compose.yaml に名前のないイメージ (このプロジェクトのサーバー) だけを消す
+  # --remove-orphans: 付けないと、docker compose run で起動したサーバーが残る
   # docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
   # プロセスのグループを分け、届かせない
   set -m
-  docker compose down --volumes --rmi local --timeout 0 > "$dir/down.log" 2>&1 < /dev/null &
+  docker compose down --volumes --remove-orphans --rmi local --timeout 0 > "$dir/down.log" 2>&1 < /dev/null &
   set +m
   wait "$!" || down_status=$?
+  # コンテナが残っていても、docker compose down は 0 で終わることがある
+  left="$(docker ps --all --quiet --filter "label=com.docker.compose.project=$project" 2>> "$dir/down.log")" ||
+    down_status=$?
   cat "$dir/down.log" >&2 2> /dev/null || true
-  if [ "$down_status" -ne 0 ]; then
+  if [ "$down_status" -ne 0 ] || [ -n "$left" ]; then
     show "片付けに失敗した。$project で始まる名前のコンテナ、ボリューム、イメージが残っているかもしれない" >&2
     removed=false
     [ "$status" -ne 0 ] || status=1
