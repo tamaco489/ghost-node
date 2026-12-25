@@ -11,6 +11,7 @@
 
 #include "endpoints.hpp"
 #include "ghost/admin/clock_handler.hpp"
+#include "ghost/admin/fault_handler.hpp"
 #include "ghost/admin/latency_handler.hpp"
 #include "ghost/admin/limited_item_handler.hpp"
 #include "ghost/admin/metrics_handler.hpp"
@@ -120,7 +121,8 @@ int main() {
     ghost::sim::AdjustableClock clock(system_clock);
     ghost::metrics::Metrics metrics;
     ghost::sim::Random random;
-    ghost::sim::Injection injection(random, ghost::app::endpoint_specs(), {});
+    ghost::sim::Injection injection(random, ghost::app::endpoint_specs(),
+                                    ghost::app::target_specs());
     // 管理用の処理が接続の数を読むので、ルートより先に置き場所を作る。
     // 処理が動くのは run の中だけなので、そのときには必ず入っている
     std::optional<ghost::server::Server> server;
@@ -158,6 +160,7 @@ int main() {
     admin.add("PUT", "/admin/random", ghost::admin::random_handler(random));
     admin.add("PUT", "/admin/latency",
               ghost::admin::latency_handler(injection));
+    admin.add("PUT", "/admin/faults", ghost::admin::fault_handler(injection));
     admin.add("PUT", "/admin/limited-items/{limited_item_id}",
               ghost::admin::change_limited_item);
     admin.add("PUT", "/admin/users/{user_id}", ghost::admin::change_user);

@@ -5,6 +5,7 @@ ghost_add_library(
   SOURCES
   src/clock_handler.cpp
   src/date_time.cpp
+  src/fault_handler.cpp
   src/latency_handler.cpp
   src/limited_item_handler.cpp
   src/metrics_handler.cpp
@@ -22,6 +23,7 @@ ghost_add_unit_test(
   admin
   SOURCES
   src/clock_handler.test.cpp
+  src/fault_handler.test.cpp
   src/latency_handler.test.cpp
   src/limited_item_handler.test.cpp
   src/metrics_handler.test.cpp

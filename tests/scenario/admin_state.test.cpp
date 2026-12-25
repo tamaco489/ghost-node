@@ -158,7 +158,7 @@ TEST_F(AdminState, UnknownTargetResetsNothing) {
                 R"({"mode":"fixed","now":"2090-01-01T00:00:00Z"})")
                 .status,
             200);
-  for (const std::string target : {"none", "faults", "raids"}) {
+  for (const std::string target : {"none", "Clock", "limited_item"}) {
     SCOPED_TRACE(target);
     EXPECT_TRUE(is_error(
         reset(R"({"targets":["limited_items","clock",")" + target + R"("]})"),

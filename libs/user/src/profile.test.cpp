@@ -169,7 +169,7 @@ class DelayedServer {
       : injection_(random_,
                    {{"GET /me",
                      {.defaults = {.min_delay = delay, .max_delay = delay}}}},
-                   {}),
+                   {{std::string(server::kDatabaseTarget), {}}}),
         server_(
             options(), router(clock_), {}, metrics_, injection_,
             [this] { return std::make_unique<FakeConnection>(committed_); }),

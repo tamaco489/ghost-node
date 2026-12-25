@@ -1,6 +1,9 @@
 #include "endpoints.hpp"
 
 #include <chrono>
+#include <string>
+
+#include "ghost/server/handler.hpp"
 
 namespace ghost::app {
 
@@ -27,6 +30,26 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
         .delay_limit = milliseconds{200}}},
+  };
+}
+
+sim::Injection::TargetSpecs target_specs() {
+  return {
+      // 決済代行。応答を 3 秒待って、タイムアウトにする
+      {"payment",
+       {.defaults = {.min_delay = milliseconds{200},
+                     .max_delay = milliseconds{800},
+                     .error_rate = 0.02,
+                     .timeout_rate = 0.005},
+        .timeout = milliseconds{3000}}},
+      {"store",
+       {.defaults = {.min_delay = milliseconds{300},
+                     .max_delay = milliseconds{1500},
+                     .error_rate = 0.01}}},
+      {"room_allocator",
+       {.defaults = {.min_delay = milliseconds{100},
+                     .max_delay = milliseconds{500}}}},
+      {std::string(server::kDatabaseTarget), {}},
   };
 }
 

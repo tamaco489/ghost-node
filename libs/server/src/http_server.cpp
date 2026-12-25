@@ -9,9 +9,9 @@
 #include <utility>
 #include <variant>
 
-#include "endpoint_injection.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
+#include "ghost/server/endpoint_injection.hpp"
 
 namespace ghost::server {
 namespace {
@@ -24,12 +24,6 @@ constexpr int kClosedBeforeSent = 499;
 constexpr std::string_view kUnmatched = "unmatched";
 // 注入した切断を数えるときの target
 constexpr std::string_view kConnectionTarget = "connection";
-
-http::Response internal_error() {
-  return http::error_response({.status = 500,
-                               .code = "internal_error",
-                               .message = "internal server error"});
-}
 
 // 相手が自由に決められるパスは出さず、ルートの形だけを出す。
 void log_failure(const Exchange& exchange, std::string_view reason) {
@@ -176,7 +170,8 @@ void HttpServer::run(const InFlight& in_flight, Next next) {
   } catch (...) {
     log_failure(*in_flight.exchange, "std::exception ではない例外");
   }
-  complete(in_flight, response ? std::move(*response) : internal_error());
+  complete(in_flight, response ? std::move(*response)
+                               : http::error_response(http::internal_error()));
 }
 
 std::optional<http::Response> HttpServer::advance(const InFlight& in_flight,
@@ -230,12 +225,31 @@ void HttpServer::offload(const InFlight& in_flight, Offload offload) {
 
 void HttpServer::complete(const InFlight& in_flight, http::Response response) {
   --in_flight_;
+  // 応答を受け取った相手が /metrics を読むと、この失敗も入っているように、
+  // 応答を書く前に数える。切断にも当たったら、両方を数える
+  const auto& injection = in_flight.exchange->injection;
+  if (injection && injection->has_database_error()) {
+    count_fault(in_flight, kDatabaseTarget, metrics::FaultKind::kError);
+  }
   if (is_reset(in_flight)) {
     reset(in_flight);
   } else {
     send_response(in_flight, std::move(response));
   }
   notify_if_drained();
+}
+
+void HttpServer::count_fault(const InFlight& in_flight, std::string_view target,
+                             metrics::FaultKind kind) {
+  if (metrics_ == nullptr) {
+    return;
+  }
+  try {
+    metrics_->count_fault(target, kind);
+  } catch (const std::exception& error) {
+    // メモリーの不足。数えられなくても、接続の処理は続ける
+    log_failure(*in_flight.exchange, error.what());
+  }
 }
 
 bool HttpServer::is_reset(const InFlight& in_flight) {
@@ -252,14 +266,7 @@ bool HttpServer::is_reset(const InFlight& in_flight) {
 void HttpServer::reset(const InFlight& in_flight) {
   // 相手が先に切っていても数える。件数を「送った件数 × 率」で計算できる
   // ようにするため
-  if (metrics_ != nullptr) {
-    try {
-      metrics_->count_fault(kConnectionTarget, metrics::FaultKind::kReset);
-    } catch (const std::exception& error) {
-      // メモリーの不足。数えられなくても、接続の処理は続ける
-      log_failure(*in_flight.exchange, error.what());
-    }
-  }
+  count_fault(in_flight, kConnectionTarget, metrics::FaultKind::kReset);
   count(in_flight, kClosedBeforeSent, Clock::now());
   // 続けて届いていたリクエストも、一緒に捨てる
   close(in_flight.connection);
@@ -273,7 +280,7 @@ void HttpServer::send_response(const InFlight& in_flight,
       return;
     }
     // 差し替えても、接続を閉じる指示は引き継ぐ
-    http::Response error = internal_error();
+    http::Response error = http::error_response(http::internal_error());
     error.keep_alive = keep_alive;
     if (try_send(in_flight, std::move(error))) {
       return;

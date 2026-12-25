@@ -1,4 +1,4 @@
-#include "endpoint_injection.hpp"
+#include "ghost/server/endpoint_injection.hpp"
 
 #include <gtest/gtest.h>
 
@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "ghost/server/handler.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
 
@@ -26,10 +27,16 @@ struct Source {
                                   .delay_per_unit = milliseconds{1000},
                                   .reset_rate = 0.5},
                      .unit_delay_limit = sim::kMaxDelay}}},
-                  {}) {}
+                  {{std::string(kDatabaseTarget),
+                    {.defaults = {.max_delay = milliseconds{1000},
+                                  .error_rate = 0.5}}}}) {}
 
   sim::EndpointDecision next(std::int64_t units = 0) {
     return injection.decide_endpoint(*injection.settings(), kEndpoint, units);
+  }
+
+  sim::CallDecision next_database() {
+    return injection.decide_call(*injection.settings(), kDatabaseTarget);
   }
 
   sim::Random random{1};
@@ -69,6 +76,33 @@ TEST(EndpointInjection, DoesNotDrawAgainWhenDelayIsMisused) {
   }
 }
 
+TEST(EndpointInjection, DrawsDatabaseFaultOnlyWhenTaken) {
+  Source source;
+  Source expected;
+  int errors = 0;
+  for (int i = 0; i < kRequests; ++i) {
+    SCOPED_TRACE(i);
+    EndpointInjection request(source.injection, kEndpoint);
+    EXPECT_FALSE(request.has_database_error());
+    if (i % 2 == 0) {
+      const auto decision = expected.next_database();
+      const auto taken = request.take_database_fault();
+      EXPECT_EQ(taken.delay, decision.delay);
+      EXPECT_EQ(taken.result, decision.result);
+      // 2 回目は引かず、覚えた結果も変えない
+      EXPECT_THROW(static_cast<void>(request.take_database_fault()),
+                   std::logic_error);
+      const bool failed = decision.result == sim::CallResult::kError;
+      EXPECT_EQ(request.has_database_error(), failed);
+      errors += failed ? 1 : 0;
+    }
+    // エンドポイントの切断とは、別に引く
+    EXPECT_EQ(request.is_reset(), expected.next().reset);
+  }
+  EXPECT_GT(errors, 0);
+  EXPECT_LT(errors, kRequests / 2);
+}
+
 TEST(EndpointInjection, KeepsSettingsReceivedAtStart) {
   Source source;
   EndpointInjection before(source.injection, kEndpoint);
@@ -77,7 +111,13 @@ TEST(EndpointInjection, KeepsSettingsReceivedAtStart) {
                                               .max_delay = milliseconds{5000},
                                               .reset_rate = 1.0}),
             sim::ChangeResult::kChanged);
+  ASSERT_EQ(source.injection.change_target(kDatabaseTarget,
+                                           {.min_delay = milliseconds{5000},
+                                            .max_delay = milliseconds{5000}}),
+            sim::ChangeResult::kChanged);
   EndpointInjection after(source.injection, kEndpoint);
+  EXPECT_LE(before.take_database_fault().delay, milliseconds{1000});
+  EXPECT_EQ(after.take_database_fault().delay, milliseconds{5000});
   EXPECT_LE(before.take_delay(0), milliseconds{1000});
   EXPECT_EQ(after.take_delay(0), milliseconds{5000});
   EXPECT_TRUE(after.is_reset());

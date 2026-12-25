@@ -14,6 +14,8 @@ namespace ghost::admin {
 // - clock: clock を実時間に戻す
 // - random: random を既定のシードの初めからにする
 // - latency: injection のすべてのエンドポイントを既定値に戻す
+// - faults: injection のすべての呼び出し先を既定値に戻し、必ず失敗させる残りの
+//   回数を 0 にする
 //
 // DB の変更を確定してから、ほかを戻す。DB で失敗したら、何も戻さない。
 // 3 つの引数は、処理より長く生きている必要がある。
