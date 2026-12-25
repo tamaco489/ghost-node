@@ -16,8 +16,8 @@
 namespace ghost::admin {
 namespace {
 
-constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{
-    std::chrono::year{2026} / std::chrono::January / 1};
+constexpr sim::Clock::TimePoint kNow =
+    std::chrono::sys_days{std::chrono::year{2026} / std::chrono::January / 1};
 
 class TokenListHandlerTest : public ::testing::Test {
  protected:
@@ -54,10 +54,10 @@ TEST_F(TokenListHandlerTest, RejectsInvalidQuery) {
 }
 
 TEST_F(TokenListHandlerTest, ReturnsPageOfTokens) {
-  const db::Timestamp access = std::chrono::sys_days{
-      std::chrono::year{2026} / std::chrono::January / 2};
-  const db::Timestamp refresh = std::chrono::sys_days{
-      std::chrono::year{2027} / std::chrono::January / 1};
+  const db::Timestamp access =
+      std::chrono::sys_days{std::chrono::year{2026} / std::chrono::January / 2};
+  const db::Timestamp refresh =
+      std::chrono::sys_days{std::chrono::year{2027} / std::chrono::January / 1};
   FakeConnection connection([&](const std::string& sql) {
     if (sql.starts_with("SELECT count")) {
       return db::Result{.rows = {{std::int64_t{5}}}};
@@ -67,8 +67,7 @@ TEST_F(TokenListHandlerTest, ReturnsPageOfTokens) {
   const http::Response response =
       run_to_end(first_step("status=valid&page=2&page_size=2"), connection);
   ASSERT_EQ(response.status, 200);
-  EXPECT_EQ(nlohmann::json::parse(response.body),
-            nlohmann::json::parse(R"({
+  EXPECT_EQ(nlohmann::json::parse(response.body), nlohmann::json::parse(R"({
     "data": [{
       "user_id": 3,
       "access_token": "user-3",
@@ -79,8 +78,7 @@ TEST_F(TokenListHandlerTest, ReturnsPageOfTokens) {
     "pagination": {"page": 2, "page_size": 2, "total_count": 5}
   })"));
   ASSERT_EQ(connection.statements.size(), 3U);
-  EXPECT_NE(connection.statements.at(1).find("ORDER BY id"),
-            std::string::npos);
+  EXPECT_NE(connection.statements.at(1).find("ORDER BY id"), std::string::npos);
   EXPECT_EQ(connection.statements.at(2), "COMMIT");
 }
 

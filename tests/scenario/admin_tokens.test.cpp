@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -12,7 +13,7 @@
 namespace ghost::scenario {
 namespace {
 
-constexpr std::int64_t kUser = 101;
+constexpr std::int64_t kUser = 141;
 static_assert(kAdminTokensUsers.first <= kUser &&
               kUser <= kAdminTokensUsers.last);
 
@@ -56,10 +57,10 @@ class AdminTokens : public ScenarioTest {
   }
 
   void set_access_expiry(const std::string& time) {
-    ASSERT_EQ(
-        put(admin_, kUserPath, R"({"access_token_expires_at":")" + time + R"("})")
-            .status,
-        200);
+    ASSERT_EQ(put(admin_, kUserPath,
+                  R"({"access_token_expires_at":")" + time + R"("})")
+                  .status,
+              200);
   }
 
   void set_clock(const std::string& time) {
@@ -88,8 +89,10 @@ TEST_F(AdminTokens, ReturnsTokensInOrder) {
     EXPECT_EQ(token.at("user_id"), i + 1);
     EXPECT_EQ(token.at("access_token"), "user-" + id);
     EXPECT_EQ(token.at("refresh_token"), "refresh-" + id);
-    EXPECT_TRUE(token.at("access_token_expires_at").get<std::string>().ends_with("Z"));
-    EXPECT_TRUE(token.at("refresh_token_expires_at").get<std::string>().ends_with("Z"));
+    EXPECT_TRUE(
+        token.at("access_token_expires_at").get<std::string>().ends_with("Z"));
+    EXPECT_TRUE(
+        token.at("refresh_token_expires_at").get<std::string>().ends_with("Z"));
   }
   EXPECT_EQ(body.at("pagination").at("page"), 1);
   EXPECT_EQ(body.at("pagination").at("page_size"), 3);
@@ -105,8 +108,8 @@ TEST_F(AdminTokens, ReadsEveryUserOnceAcrossPages) {
 
 TEST_F(AdminTokens, ReturnsEmptyDataBeyondLastPage) {
   const auto total = list("page_size=1").at("pagination").at("total_count");
-  const auto body = list("page=" + std::to_string(total.get<std::int64_t>() + 1) +
-                         "&page_size=1");
+  const auto body = list(
+      "page=" + std::to_string(total.get<std::int64_t>() + 1) + "&page_size=1");
   EXPECT_TRUE(body.at("data").empty());
   EXPECT_EQ(body.at("pagination").at("total_count"), total);
 }

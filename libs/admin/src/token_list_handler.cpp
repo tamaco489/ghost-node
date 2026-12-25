@@ -98,11 +98,23 @@ std::string to_text(db::Timestamp time) {
 
 nlohmann::json to_json(const Token& token) {
   const std::string id = std::to_string(token.user_id);
-  return {{"user_id", token.user_id},
-          {"access_token", "user-" + id},
-          {"access_token_expires_at", to_text(token.access_token_expires_at)},
-          {"refresh_token", "refresh-" + id},
-          {"refresh_token_expires_at", to_text(token.refresh_token_expires_at)}};
+  return {
+      {"user_id", token.user_id},
+      {"access_token", "user-" + id},
+      {"access_token_expires_at", to_text(token.access_token_expires_at)},
+      {"refresh_token", "refresh-" + id},
+      {"refresh_token_expires_at", to_text(token.refresh_token_expires_at)}};
+}
+
+// 最大 1 万件を組み立てるので、イベントループを止めないようにワーカーで呼ぶ。
+http::Response to_response(const TokenPage& page) {
+  nlohmann::json data = nlohmann::json::array();
+  for (const Token& token : page.tokens) {
+    data.push_back(to_json(token));
+  }
+  return http::json_response(
+      200,
+      http::make_page_body(std::move(data), page.request, page.total_count));
 }
 
 }  // namespace
@@ -119,17 +131,9 @@ server::Handler token_list_handler(const sim::Clock& clock) {
         server::WorkerGroup::kAdmin,
         [query = std::get<TokenQuery>(std::move(query)),
          now](db::Connection& connection) {
-          return read_tokens(connection, query, now);
+          return to_response(read_tokens(connection, query, now));
         },
-        [](const TokenPage& page) {
-          nlohmann::json data = nlohmann::json::array();
-          for (const Token& token : page.tokens) {
-            data.push_back(to_json(token));
-          }
-          return http::json_response(
-              200, http::make_page_body(std::move(data), page.request,
-                                        page.total_count));
-        });
+        [](http::Response response) { return response; });
   };
 }
 
