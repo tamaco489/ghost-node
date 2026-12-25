@@ -6,10 +6,13 @@
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
 namespace ghost::scenario {
 namespace {
+
+using UsersMe = ScenarioTest;
 
 constexpr std::int64_t kUser = 123;
 static_assert(kUsersMeUsers.first <= kUser && kUser <= kUsersMeUsers.last);
@@ -28,7 +31,7 @@ HttpRequest request_of(std::int64_t user_id) {
   return request_with("Bearer user-" + std::to_string(user_id));
 }
 
-TEST(UsersMe, ReturnsProfileOfTokenUser) {
+TEST_F(UsersMe, ReturnsProfileOfTokenUser) {
   const HttpResponse response = load_client().send(request_of(kUser));
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");
@@ -39,7 +42,7 @@ TEST(UsersMe, ReturnsProfileOfTokenUser) {
                             {"created_at", "2026-09-03T05:26:45.000Z"}}));
 }
 
-TEST(UsersMe, RejectsMissingOrInvalidToken) {
+TEST_F(UsersMe, RejectsMissingOrInvalidToken) {
   HttpClient client = load_client();
   const auto expect_unauthorized = [](const HttpResponse& response) {
     EXPECT_TRUE(is_error(response, 401, "unauthorized"));
@@ -57,7 +60,7 @@ TEST(UsersMe, RejectsMissingOrInvalidToken) {
   EXPECT_EQ(client.send(request_of(kUser)).new_connections, 0);
 }
 
-TEST(UsersMe, RejectsExpiredToken) {
+TEST_F(UsersMe, RejectsExpiredToken) {
   HttpClient client = load_client();
   for (const std::int64_t user_id : {kAccessTokenExpired, kBothTokensExpired}) {
     SCOPED_TRACE(user_id);

@@ -169,6 +169,14 @@ HttpResponse HttpClient::get(std::string path) {
   return send({.path = std::move(path)});
 }
 
+HttpResponse put(HttpClient& client, const std::string& path,
+                 const std::string& body) {
+  return client.send({.method = "PUT",
+                      .path = path,
+                      .headers = {{"Content-Type", "application/json"}},
+                      .body = body});
+}
+
 HttpClient load_client() {
   return {environment("GHOST_SCENARIO_HOST"),
           environment("GHOST_SCENARIO_LOAD_PORT")};

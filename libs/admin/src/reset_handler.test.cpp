@@ -1,0 +1,149 @@
+#include "ghost/admin/reset_handler.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <variant>
+
+#include "ghost/db/error.hpp"
+#include "test_request.hpp"
+#include "test_worker.hpp"
+
+namespace ghost::admin {
+namespace {
+
+using namespace std::chrono_literals;
+
+constexpr sim::Clock::TimePoint kReal = std::chrono::sys_days{2026y / 12 / 24};
+constexpr sim::Clock::TimePoint kFixed = std::chrono::sys_days{2030y / 1 / 1};
+
+class RealClock final : public sim::Clock {
+ public:
+  [[nodiscard]] TimePoint now() const override { return kReal; }
+};
+
+class ResetHandler : public ::testing::Test {
+ protected:
+  // どの設定も、既定と違う値にする
+  void SetUp() override {
+    clock_.set_fixed(kFixed);
+    random_.reseed(7);
+    EXPECT_EQ(injection_.change_endpoint("GET /a",
+                                         {.max_delay = 9ms, .reset_rate = 1.0}),
+              sim::ChangeResult::kChanged);
+  }
+
+  server::Step first_step(const std::string& body) const {
+    return handler_(make_exchange(body));
+  }
+
+  // 戻っている設定の名前を、空白でつないで返す。乱数の列は 1 つ進む。
+  std::string restored() {
+    std::string names;
+    if (clock_.now() == kReal) {
+      names += "clock ";
+    }
+    sim::Random expected;
+    constexpr std::int64_t kMax = 1'000'000'000'000;
+    if (random_.uniform("a", 0, kMax) == expected.uniform("a", 0, kMax)) {
+      names += "random ";
+    }
+    const auto settings = injection_.settings();
+    const auto& endpoint = settings->endpoints.at("GET /a");
+    if (endpoint.min_delay == 2ms && endpoint.max_delay == 3ms &&
+        endpoint.reset_rate == 0.0) {
+      names += "latency ";
+    }
+    return names;
+  }
+
+  // 限定アイテムが 1 つもない DB
+  FakeConnection connection_{
+      [](const std::string& /*sql*/) { return db::Result{}; }};
+  const RealClock real_;
+  sim::AdjustableClock clock_{real_};
+  sim::Random random_;
+  sim::Injection injection_{
+      random_,
+      {{"GET /a", {.defaults = {.min_delay = 2ms, .max_delay = 3ms}}}},
+      {}};
+  const server::Handler handler_ = reset_handler(clock_, random_, injection_);
+};
+
+TEST_F(ResetHandler, RestoresOnlyGivenSettingsWithoutDatabase) {
+  struct Case {
+    std::string targets;
+    std::string restored;
+  };
+  for (const auto& [targets, expected] :
+       {Case{"[]", ""}, Case{R"(["clock"])", "clock "},
+        Case{R"(["random"])", "random "}, Case{R"(["latency"])", "latency "},
+        Case{R"(["latency","clock","latency"])", "clock latency "}}) {
+    SCOPED_TRACE(targets);
+    SetUp();
+    // send_body は、ワーカーを使うと失敗にする
+    const http::Response response =
+        send_body(handler_, R"({"targets":)" + targets + "}");
+    EXPECT_EQ(response.status, 204);
+    EXPECT_EQ(response.body, "");
+    EXPECT_EQ(restored(), expected);
+  }
+}
+
+TEST_F(ResetHandler, RestoresEverythingByDefault) {
+  for (const std::string body : {"", "{}"}) {
+    SCOPED_TRACE(body);
+    SetUp();
+    const http::Response response = run_to_end(first_step(body), connection_);
+    EXPECT_EQ(response.status, 204);
+    EXPECT_EQ(restored(), "clock random latency ");
+    ASSERT_FALSE(connection_.statements.empty());
+    EXPECT_EQ(connection_.statements.back(), "COMMIT");
+  }
+}
+
+TEST_F(ResetHandler, KeepsSettingsWhenOnlyLimitedItemsAreGiven) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["limited_items","limited_items"]})"),
+                 connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+}
+
+TEST_F(ResetHandler, RestoresSettingsAfterCommit) {
+  const server::Next next = run_work(first_step(""), connection_);
+  ASSERT_FALSE(connection_.statements.empty());
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+  EXPECT_EQ(restored(), "");
+  static_cast<void>(next());
+  EXPECT_EQ(restored(), "clock random latency ");
+}
+
+TEST_F(ResetHandler, RestoresNothingWhenDatabaseFails) {
+  FakeConnection failing([](const std::string& /*sql*/) -> db::Result {
+    throw db::Error("failed", "55P03", false);
+  });
+  EXPECT_THROW(static_cast<void>(run_work(first_step(""), failing)), db::Error);
+  EXPECT_EQ(restored(), "");
+}
+
+TEST_F(ResetHandler, RejectsInvalidBodyWithoutChange) {
+  for (const std::string body :
+       {" ", "[]", R"({"targets":null})", R"({"targets":"clock"})",
+        R"({"targets":[1]})", R"({"target":["clock"]})",
+        R"({"targets":["clock","random","latency","limited_items","none"]})",
+        R"({"targets":["Clock"]})", R"({"targets":[""]})",
+        // まだ作っていない対象
+        R"({"targets":["clock","faults"]})", R"({"targets":["raids"]})"}) {
+    SCOPED_TRACE(body);
+    const http::Response response = send_body(handler_, body);
+    EXPECT_EQ(response.status, 400);
+    EXPECT_EQ(error_code(response), "invalid_parameter");
+    EXPECT_EQ(restored(), "");
+  }
+}
+
+}  // namespace
+}  // namespace ghost::admin

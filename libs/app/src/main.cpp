@@ -12,8 +12,11 @@
 #include "endpoints.hpp"
 #include "ghost/admin/clock_handler.hpp"
 #include "ghost/admin/latency_handler.hpp"
+#include "ghost/admin/limited_item_handler.hpp"
 #include "ghost/admin/metrics_handler.hpp"
 #include "ghost/admin/random_handler.hpp"
+#include "ghost/admin/reset_handler.hpp"
+#include "ghost/admin/user_handler.hpp"
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
@@ -130,6 +133,11 @@ int main() {
     admin.add("PUT", "/admin/random", ghost::admin::random_handler(random));
     admin.add("PUT", "/admin/latency",
               ghost::admin::latency_handler(injection));
+    admin.add("PUT", "/admin/limited-items/{limited_item_id}",
+              ghost::admin::change_limited_item);
+    admin.add("PUT", "/admin/users/{user_id}", ghost::admin::change_user);
+    admin.add("POST", "/admin/reset",
+              ghost::admin::reset_handler(clock, random, injection));
 
     // DB の接続をすべて開き終えるまで戻らない。マスターの読み込みからここまでに
     // 届いた止めるシグナルは、開き終えてから効く

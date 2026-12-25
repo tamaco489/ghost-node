@@ -1,0 +1,24 @@
+#pragma once
+
+#include "ghost/server/handler.hpp"
+#include "ghost/sim/adjustable_clock.hpp"
+#include "ghost/sim/injection.hpp"
+#include "ghost/sim/random.hpp"
+
+namespace ghost::admin {
+
+// POST /admin/reset の処理を作る。targets で選んだもの (省略か、本文がなければ
+// すべて) を初期状態に戻す。
+//
+// - limited_items: 限定アイテムの現在の値と、予約と購入の記録
+// - clock: clock を実時間に戻す
+// - random: random を既定のシードの初めからにする
+// - latency: injection のすべてのエンドポイントを既定値に戻す
+//
+// DB の変更を確定してから、ほかを戻す。DB で失敗したら、何も戻さない。
+// 3 つの引数は、処理より長く生きている必要がある。
+[[nodiscard]] server::Handler reset_handler(sim::AdjustableClock& clock,
+                                            sim::Random& random,
+                                            sim::Injection& injection);
+
+}  // namespace ghost::admin
