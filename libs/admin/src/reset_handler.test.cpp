@@ -142,7 +142,8 @@ TEST_F(ResetHandler, RestoresOnlyGivenRecords) {
   };
   for (const auto& [target, table, other_table] :
        {Case{"limited_items", "limited_item_stocks", "friend_requests"},
-        Case{"friend_requests", "friend_requests", "limited_item"}}) {
+        Case{"friend_requests", "friend_requests", "limited_item"},
+        Case{"receipts", "DELETE FROM receipts", "friend_requests"}}) {
     SCOPED_TRACE(target);
     connection_.statements.clear();
     std::string body = R"({"targets":[")";
