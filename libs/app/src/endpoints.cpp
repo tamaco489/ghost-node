@@ -44,6 +44,7 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
         .delay_limit = milliseconds{200}}},
+      {"POST /v1/friends/requests", {}},
       // 割り当ての遅延は、呼び出し先の room_allocator で待つ
       {"POST /v1/rooms", {}},
       {"GET /v1/rooms/{room_id}", {}},

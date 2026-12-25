@@ -116,12 +116,36 @@ TEST_F(ResetHandler, RestoresEverythingByDefault) {
   }
 }
 
-TEST_F(ResetHandler, KeepsSettingsWhenOnlyLimitedItemsAreGiven) {
-  const http::Response response =
-      run_to_end(first_step(R"({"targets":["limited_items","limited_items"]})"),
-                 connection_);
-  EXPECT_EQ(response.status, 204);
-  EXPECT_EQ(restored(), "");
+// 選んだものの表だけを変え、設定は変えないか
+TEST_F(ResetHandler, RestoresOnlyGivenRecords) {
+  struct Case {
+    std::string target;
+    std::string table;
+    std::string other_table;
+  };
+  for (const auto& [target, table, other_table] :
+       {Case{"limited_items", "limited_item_stocks", "friend_requests"},
+        Case{"friend_requests", "friend_requests", "limited_item"}}) {
+    SCOPED_TRACE(target);
+    connection_.statements.clear();
+    std::string body = R"({"targets":[")";
+    body += target;
+    body += R"(",")";
+    body += target;
+    body += R"("]})";
+    const http::Response response = run_to_end(first_step(body), connection_);
+    EXPECT_EQ(response.status, 204);
+    EXPECT_EQ(restored(), "");
+    std::string sql;
+    for (const std::string& statement : connection_.statements) {
+      sql += statement;
+      sql += '\n';
+    }
+    EXPECT_NE(sql.find(table), std::string::npos) << sql;
+    EXPECT_EQ(sql.find(other_table), std::string::npos) << sql;
+    EXPECT_EQ(sql.find("guild"), std::string::npos) << sql;
+    EXPECT_TRUE(sql.ends_with("COMMIT\n")) << sql;
+  }
 }
 
 TEST_F(ResetHandler, RestoresOnlyGuildsInLockOrder) {
