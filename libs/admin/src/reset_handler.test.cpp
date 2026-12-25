@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <variant>
 #include <vector>
@@ -45,6 +46,18 @@ class ResetHandler : public ::testing::Test {
     return handler_(make_exchange(body));
   }
 
+  // イベント 1 の結果をキャッシュに入れる。
+  void fill_ranking_cache() {
+    const auto found = ranking_cache_.find(1, kFixed);
+    ASSERT_NE(found.aggregation, nullptr);
+    found.aggregation->complete(std::make_shared<const ranking::Top>(
+        ranking::Top{.event_id = 1, .aggregated_at = kFixed, .entries = {}}));
+  }
+
+  bool has_ranking_cache() {
+    return ranking_cache_.find(1, kFixed).top != nullptr;
+  }
+
   // 戻っている設定の名前を、空白でつないで返す。乱数の列は 1 つ進む。
   std::string restored() {
     std::string names;
@@ -82,7 +95,9 @@ class ResetHandler : public ::testing::Test {
       {{"b",
         {.defaults = {
              .min_delay = 4ms, .max_delay = 5ms, .error_rate = 0.5}}}}};
-  const server::Handler handler_ = reset_handler(clock_, random_, injection_);
+  ranking::TopCache ranking_cache_;
+  const server::Handler handler_ =
+      reset_handler(clock_, random_, injection_, ranking_cache_);
 };
 
 TEST_F(ResetHandler, RestoresOnlyGivenSettingsWithoutDatabase) {
@@ -211,6 +226,25 @@ TEST_F(ResetHandler, RestoresRankingsWithoutOtherSettings) {
   EXPECT_NE(connection_.statements.front().find("ranking_events"),
             std::string::npos);
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, ClearsRankingCacheAfterCommit) {
+  for (const std::string body : {R"({"targets":["rankings"]})", ""}) {
+    SCOPED_TRACE(body);
+    ASSERT_NO_FATAL_FAILURE(fill_ranking_cache());
+    const server::Next next = run_work(first_step(body), connection_);
+    EXPECT_EQ(connection_.statements.back(), "COMMIT");
+    EXPECT_TRUE(has_ranking_cache());
+    static_cast<void>(next());
+    EXPECT_FALSE(has_ranking_cache());
+  }
+}
+
+TEST_F(ResetHandler, KeepsRankingCacheForOtherTargets) {
+  ASSERT_NO_FATAL_FAILURE(fill_ranking_cache());
+  static_cast<void>(
+      run_to_end(first_step(R"({"targets":["rooms","clock"]})"), connection_));
+  EXPECT_TRUE(has_ranking_cache());
 }
 
 TEST_F(ResetHandler, RestoresOnlyRoomsInLockOrder) {
