@@ -284,6 +284,7 @@ TEST_F(RankingScenario, WaitsInLockEvenWhenConflict) {
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   const auto start = SteadyClock::now();
   std::vector<HttpRequest> requests;
+  requests.reserve(3);
   for (std::int64_t i = 0; i < 3; ++i) {
     requests.push_back(score_request(kUser + i, 1, kUpcoming));
   }
@@ -308,6 +309,7 @@ TEST_F(RankingScenario, KeepsHighestScoreOfSameUserSentConcurrently) {
     SCOPED_TRACE(round);
     clear_scores(user_id, user_id);
     std::vector<HttpRequest> requests;
+    requests.reserve(20);
     for (std::int64_t i = 0; i < 20; ++i) {
       // 送る順と、点の順を変える
       requests.push_back(score_request(user_id, kTopScore - (i * 7) % 20));

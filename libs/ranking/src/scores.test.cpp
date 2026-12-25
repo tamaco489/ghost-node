@@ -158,27 +158,32 @@ SubmitResult run_submit(const State& state, std::int64_t score,
   return submitted;
 }
 
+// 送ったあとの自己ベストと、更新したか。
+using Outcome = std::optional<std::pair<std::int64_t, bool>>;
+
+// 送れなかったときは nullopt を返す。
+Outcome outcome_of(const SubmitResult& result) {
+  if (!result.submission.has_value()) {
+    return std::nullopt;
+  }
+  return std::pair{result.submission->best_score, result.submission->updated};
+}
+
 TEST(SubmitScore, InsertsFirstScoreEvenIfZero) {
   const auto result = run_submit({}, 0, kStart);
-  ASSERT_TRUE(result.submission.has_value());
-  EXPECT_EQ(result.submission->best_score, 0);
-  EXPECT_TRUE(result.submission->updated);
+  EXPECT_EQ(outcome_of(result), Outcome(std::pair{std::int64_t{0}, true}));
   EXPECT_EQ(result.calls, Calls({"lock", "wait", "clock", "find", "insert"}));
 }
 
 TEST(SubmitScore, UpdatesOnlyWhenHigher) {
   auto result = run_submit({.best_score = 100}, 101, kStart);
-  ASSERT_TRUE(result.submission.has_value());
-  EXPECT_EQ(result.submission->best_score, 101);
-  EXPECT_TRUE(result.submission->updated);
+  EXPECT_EQ(outcome_of(result), Outcome(std::pair{std::int64_t{101}, true}));
   EXPECT_EQ(result.calls, Calls({"lock", "wait", "clock", "find", "update"}));
 
   for (const std::int64_t score : {100, 99, 0}) {
     SCOPED_TRACE(score);
     result = run_submit({.best_score = 100}, score, kStart);
-    ASSERT_TRUE(result.submission.has_value());
-    EXPECT_EQ(result.submission->best_score, 100);
-    EXPECT_FALSE(result.submission->updated);
+    EXPECT_EQ(outcome_of(result), Outcome(std::pair{std::int64_t{100}, false}));
     EXPECT_EQ(result.calls, Calls({"lock", "wait", "clock", "find"}));
   }
 }
@@ -224,6 +229,8 @@ struct HandlerResult {
   Calls calls;
 };
 
+// 引数はどちらも文字列だが、テストの中でしか呼ばない
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 server::ExchangePtr make_exchange(const std::string& id,
                                   const std::string& body) {
   auto exchange = std::make_shared<server::Exchange>();
@@ -334,7 +341,8 @@ TEST(ScoreHandler, ReturnsNotFoundWithoutWaiting) {
 TEST(ScoreHandler, ReturnsConflictOutsidePeriod) {
   Calls calls;
   const RecordingClock clock(calls, kEnd);
-  FakeConnection connection(calls, {});
+  // 期限は終了の時刻より後にし、認証を通す
+  FakeConnection connection(calls, {.token_expires_at = kEnd + 1h});
   const master::Events events = make_events();
   const server::Step first =
       score_handler(events, clock)(make_exchange("1", R"({"score":1})"));

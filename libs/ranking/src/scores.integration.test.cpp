@@ -160,8 +160,7 @@ TEST_F(ScoresDatabaseTest, KeepsHighestScoreOfSameUserSentConcurrently) {
         updated = std::get<ScoreSubmission>(result).updated;
       },
       [&] { holder->commit(); }));
-  ASSERT_TRUE(updated.has_value());
-  EXPECT_FALSE(*updated);
+  EXPECT_EQ(updated, std::optional<bool>(false));
   EXPECT_EQ(best_score(1), 100);
   EXPECT_TRUE(achieved_at(1) == kStart);
 }
