@@ -2,6 +2,8 @@
 paths:
   - "tests/**/*"
   - "libs/**/*.test.cpp"
+  - "scripts/test-*.sh"
+  - "cmake/GhostUnitTest.cmake"
 ---
 
 # C++ のテストの規約
@@ -17,7 +19,7 @@ paths:
 
 - 単体テストは、実装の隣に `<名前>.test.cpp` で置き、`ghost_add_unit_test` で登録する。`tests/scenario/` には、サーバーと DB が要るテストだけを置く
 - DB だけが要る結合テストは、実装の隣に `<名前>.integration.test.cpp` で置き、`ghost_add_integration_test` で登録する。接続先は、`scripts/test-db.sh` が渡す環境変数から読む
-- `db/schema/` の表を使う結合テストは `GHOST_TEST_SCHEMA_DB_NAME` の DB につなぎ、表を作り直さない。使う表は、テストの始めに `TRUNCATE` で空にする。同じ表を消し合うので、結合テストは並列に動かさない。`GHOST_TEST_DB_NAME` は、自分で表を作る `libs/db` のテストだけが使う
+- `db/schema/` の表を使う結合テストは `GHOST_TEST_SCHEMA_DB_NAME` の DB につなぎ、表を作り直さない。使う表は、テストの始めに `TRUNCATE` で空にする。同じ表を消し合うので、結合テストは並列に動かさない。`GHOST_TEST_DB_NAME` は、自分で表を作るテスト (`libs/db` と `libs/server`) だけが使う
 - シナリオテストは、`tests/scenario/<機能>.test.cpp` に置き、`tests/scenario/CMakeLists.txt` に足す
 - スイートとテストの名前に `_` を使わない
 - `TYPED_TEST_CASE` などの古い名前ではなく、`TYPED_TEST_SUITE` のように `SUITE` の名前を使う
@@ -60,7 +62,7 @@ paths:
 
 ## 検証
 
-どれもコンテナの中で動く。
+どれもコンテナの中で動く。シナリオテストの SQL の生成だけは、手元の Go で動く。
 
 | 確認すること                   | コマンド                  | ファイルの変更              |
 | ------------------------------ | ------------------------- | --------------------------- |

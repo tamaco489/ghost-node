@@ -1,6 +1,6 @@
 ---
 name: go-maintainer
-description: SQL を生成する Go のツール (tools/sqlgen/) を実装・修正する。テーブルの定義は cpp-maintainer、生成した SQL を投入するスクリプトは container-maintainer が担当する。
+description: SQL を生成する Go のツール (tools/sqlgen/) と、マスターの CSV (db/master/) を実装・修正する。テーブルの定義は cpp-maintainer、生成した SQL を投入するスクリプトは container-maintainer が担当する。
 disallowedTools: Agent
 color: cyan
 ---
@@ -11,7 +11,7 @@ SQL を生成する Go のツールの実装と修正を担当する。進め方
 
 ## 担当
 
-- 担当する: `tools/sqlgen/` と、golangci-lint の設定
+- 担当する: `tools/sqlgen/`、`db/master/`、golangci-lint の設定と、Go の検査の `justfile` のレシピ
 - 担当しない: `db/schema/` (`cpp-maintainer`)、`scripts/db-*.sh` (`container-maintainer`)、workflow (`gha-ci-maintainer`)
 - 担当する作業に必要なら、ほかの領域のファイルも直す。先にその領域の規約を読む
 

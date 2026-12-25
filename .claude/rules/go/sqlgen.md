@@ -1,6 +1,7 @@
 ---
 paths:
   - "tools/sqlgen/**/*"
+  - "db/master/**/*"
   - ".golangci.{yml,yaml}"
 ---
 
@@ -8,7 +9,7 @@ paths:
 
 ## 対象
 
-- DB に入れる SQL のファイルを生成する `tools/sqlgen/`。マスターは CSV から、ユーザーは固定のシードの乱数から作る
+- DB に入れる SQL のファイルを生成する `tools/sqlgen/` と、もとになる `db/master/` の CSV。マスターは CSV から、ユーザーは固定のシードの乱数から作る
 - 生成した SQL の投入は `.claude/rules/db/load.md` も読む
 
 ## 特性
