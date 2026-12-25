@@ -47,11 +47,6 @@ TEST(AuthTest, RejectsMalformedTokenWithoutReadingDatabase) {
   ASSERT_NO_FATAL_FAILURE(
       expect_unauthorized(std::get<http::Error>(malformed)));
 
-  const auto refreshed = refresh(transaction, "refresh-01", kNow);
-  ASSERT_TRUE(std::holds_alternative<http::Error>(refreshed));
-  ASSERT_NO_FATAL_FAILURE(
-      expect_unauthorized(std::get<http::Error>(refreshed)));
-
   EXPECT_EQ(transaction.executed, 0);
 }
 
@@ -60,7 +55,7 @@ TEST(AuthTest, PassesDatabaseErrorThrough) {
   const std::string authorization = "Bearer user-1";
   EXPECT_THROW((void)authenticate(transaction, &authorization, kNow),
                db::Error);
-  EXPECT_THROW((void)refresh(transaction, "refresh-1", kNow), db::Error);
+  EXPECT_THROW((void)refresh(transaction, 1, kNow), db::Error);
   EXPECT_THROW((void)lock_user(transaction, 1), db::Error);
   EXPECT_EQ(transaction.executed, 3);
 }

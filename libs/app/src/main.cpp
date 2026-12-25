@@ -17,6 +17,7 @@
 #include "ghost/admin/random_handler.hpp"
 #include "ghost/admin/reset_handler.hpp"
 #include "ghost/admin/user_handler.hpp"
+#include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/master/items.hpp"
@@ -102,6 +103,8 @@ int main() {
     load.add("GET", "/v1/master/items/{item_id}",
              ghost::master::item_handler(items));
     load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
+    load.add("POST", "/v1/auth/token/refresh",
+             ghost::auth::token_refresh_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(

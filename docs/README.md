@@ -69,6 +69,7 @@ If PostgreSQL stops after startup, the server keeps running. A request that uses
 | `GET /v1/health`                             | Load           | Returns `{"status":"ok"}`                                                                                                                                                                                                                                                                                         |
 | `GET /v1/master/items/{item_id}`             | Load           | Returns one item of the master data as JSON. The response comes from the data read at startup, without using PostgreSQL. Returns 400 if `item_id` is not an integer of 1 or greater, and 404 if there is no such item                                                                                             |
 | `GET /v1/users/me`                           | Load           | Returns the profile of the user the token belongs to (`id`, `name`, `level`, and `created_at`) as JSON. Send the token as `Authorization: Bearer user-{user_id}`. Returns 401 (`unauthorized`) if the header is missing or malformed or there is no such user, and 401 (`token_expired`) if the token has expired |
+| `POST /v1/auth/token/refresh`                | Load           | Sets the access token to expire 24 hours after the server's current time, and returns `access_token` and `expires_at`. Returns 400 for an invalid body, 401 (`unauthorized`) for a malformed token or unknown user, and 401 (`refresh_token_expired`) for an expired token                                        |
 | `GET /metrics`                               | Administration | Returns the request counts, request durations, and connection counts of the load port, in the Prometheus text format                                                                                                                                                                                              |
 | `PUT /admin/clock`                           | Administration | Sets the server's current time. `mode` is `fixed` (stops at `now`), `offset` (moves forward by `advance_seconds` and keeps running), or `real` (returns to real time). Returns the new time                                                                                                                       |
 | `PUT /admin/random`                          | Administration | Restarts the random numbers from `seed` (an integer from 0 to 2^53 − 1). Returns 204                                                                                                                                                                                                                              |
@@ -79,7 +80,7 @@ If PostgreSQL stops after startup, the server keeps running. A request that uses
 
 Other paths return 404. In the metrics, a request whose connection closed before the response was fully written is counted with `status="499"`.
 
-The administration endpoints that change settings take a JSON object. The clock, random number, and latency settings apply to the whole server until it restarts. Changes to limited items and users are written to PostgreSQL, so they remain after a restart. An invalid value, an unknown field, or a field that does not match `mode` returns 400 and changes nothing. In `/admin/latency`, write `endpoint` as it appears in the table above, such as `GET /v1/health`; an endpoint that does not exist on the load port returns 404. The delay applies only to successful responses, and `reset_rate` applies to every request to that endpoint.
+The administration endpoints that change settings take a JSON object. The clock, random number, and latency settings apply to the whole server until it restarts. Changes to limited items and users are written to PostgreSQL, so they remain after a restart. An invalid value, an unknown field, or a field that does not match `mode` returns 400 and changes nothing. In `/admin/latency`, write `endpoint` as it appears in the table above, such as `GET /v1/health`; an endpoint that does not exist on the load port returns 404. The delay applies only to successful responses, except that for `POST /v1/auth/token/refresh` it also applies to `refresh_token_expired` and to the 401 returned when there is no such user. `reset_rate` applies to every request to that endpoint. For `/admin/clock`, `now` is a date and time with a UTC offset, in the years 1970 to 8999. `advance_seconds` is from 0 to 315360000, and repeated `offset` requests add up.
 
 `/admin/limited-items` and `/admin/users` leave omitted fields unchanged and return 404 if the target does not exist. A change that would make the sale start at or after its end returns 400, and one that would make the stock smaller than the number of reservations returns 409. `/admin/reset` restores limited items to the master data loaded with `just db-load` and deletes the reservation and purchase records. It does not restore the state of users.
 
@@ -90,6 +91,12 @@ curl -X PUT -d '{"endpoint":"GET /v1/health","min_ms":100,"max_ms":200}' http://
 curl -X PUT -d '{"stock_total":50,"clear_records":true}' http://127.0.0.1:19090/admin/limited-items/1
 curl -X PUT -d '{"access_token_expires_at":"2020-01-01T00:00:00Z"}' http://127.0.0.1:19090/admin/users/123
 curl -X POST http://127.0.0.1:19090/admin/reset
+```
+
+`POST /v1/auth/token/refresh` takes the refresh token in the body, without `Authorization`. It shortens access token expirations, which are in 2099 for valid tokens in the loaded data, to 24 hours from now. Load the data again after a load test that includes refreshes.
+
+```sh
+curl -X POST -d '{"refresh_token":"refresh-123"}' http://127.0.0.1:18080/v1/auth/token/refresh
 ```
 
 ### Loading the data

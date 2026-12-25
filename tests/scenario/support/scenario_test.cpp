@@ -13,6 +13,7 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/health",
     "GET /v1/master/items/{item_id}",
     "GET /v1/users/me",
+    "POST /v1/auth/token/refresh",
 };
 
 }  // namespace
