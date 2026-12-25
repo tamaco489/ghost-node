@@ -5,28 +5,33 @@ ghost_add_library(
   SOURCES
   src/clock_handler.cpp
   src/date_time.cpp
+  src/fault_handler.cpp
   src/latency_handler.cpp
   src/limited_item_handler.cpp
   src/metrics_handler.cpp
   src/random_handler.cpp
   src/reset_handler.cpp
+  src/settings_handler.cpp
+  src/settings_json.cpp
   src/token_list_handler.cpp
   src/user_handler.cpp)
 target_link_libraries(
   ghost_admin
   PUBLIC ghost::metrics ghost::server ghost::sim
-  PRIVATE ghost::auth ghost::db ghost::http ghost::idempotency
-          ghost::limited_item)
+  PRIVATE ghost::auth ghost::db ghost::friend ghost::guild ghost::http
+          ghost::idempotency ghost::limited_item ghost::user ghost::wallet)
 
 ghost_add_unit_test(
   admin
   SOURCES
   src/clock_handler.test.cpp
+  src/fault_handler.test.cpp
   src/latency_handler.test.cpp
   src/limited_item_handler.test.cpp
   src/metrics_handler.test.cpp
   src/random_handler.test.cpp
   src/reset_handler.test.cpp
+  src/settings_handler.test.cpp
   src/token_list_handler.test.cpp
   src/user_handler.test.cpp
   LIBS

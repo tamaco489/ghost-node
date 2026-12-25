@@ -1,17 +1,14 @@
 #include "ghost/limited_item/stock.hpp"
 
-#include <chrono>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 
+#include "not_found.hpp"
+#include "time_point.hpp"
+
 namespace ghost::limited_item {
 namespace {
-
-sim::Clock::TimePoint to_time_point(const db::Value& value) {
-  return std::chrono::floor<std::chrono::milliseconds>(
-      value.get<db::Timestamp>());
-}
 
 // 在庫の行をロックして読む。限定アイテムがなければ nullopt を返す。
 std::optional<LimitedItem> lock_stock(db::Transaction& transaction,
@@ -62,10 +59,7 @@ std::variant<LimitedItem, http::Error> change_stock(
     db::Transaction& transaction, std::int64_t id, const StockChange& change) {
   const auto current = lock_stock(transaction, id);
   if (!current) {
-    return http::Error{
-        .status = 404,
-        .code = "limited_item_not_found",
-        .message = "limited item " + std::to_string(id) + " was not found"};
+    return not_found(id);
   }
 
   LimitedItem item = *current;

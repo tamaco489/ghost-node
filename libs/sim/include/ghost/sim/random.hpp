@@ -24,6 +24,9 @@ class Random {
   // すべての列を、新しいシードの初めからにする。
   void reseed(std::uint64_t seed);
 
+  // 最後に入れたシード。どの列も進めない。
+  [[nodiscard]] std::uint64_t seed() const;
+
   // 列 name から、min 以上 max 以下の整数を偏りなく引く。
   // min <= max と、max - min + 1 が 2^63 以下であることは、呼ぶ側が守る。
   [[nodiscard]] std::int64_t uniform(std::string_view name, std::int64_t min,
@@ -66,7 +69,7 @@ class Random {
 
   // seed_ と、streams_ への追加と検索を守る。
   // これを持ったまま Stream の mutex を取らない。その逆もしない
-  std::mutex mutex_;
+  mutable std::mutex mutex_;
   Seed seed_;
   // std::map の要素は、ほかの要素を足しても動かない
   std::map<std::string, Stream, std::less<>> streams_;

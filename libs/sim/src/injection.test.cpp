@@ -80,6 +80,14 @@ TEST(InjectionTest, FindsLimitsOfKnownEndpoint) {
   EXPECT_EQ(fixture.injection.find_endpoint("/none"), nullptr);
 }
 
+TEST(InjectionTest, FindsSpecOfKnownTarget) {
+  const Fixture fixture;
+  const TargetSpec* const external = fixture.injection.find_target(kExternal);
+  ASSERT_NE(external, nullptr);
+  EXPECT_EQ(external->timeout, 3s);
+  EXPECT_EQ(fixture.injection.find_target(kItem), nullptr);
+}
+
 TEST(InjectionTest, EndpointDelayCoversBothEnds) {
   Fixture fixture;
   expect_changed(fixture.injection.change_endpoint(
@@ -251,6 +259,20 @@ TEST(InjectionTest, FailNextFailsExactlyNextCalls) {
   expect_changed(fixture.injection.change_target(kExternal, {.fail_next = 3}));
   expect_changed(fixture.injection.change_target(kExternal, {.fail_next = 0}));
   EXPECT_EQ(fixture.call(kExternal).result, success);
+}
+
+TEST(InjectionTest, ReportsRemainingFailNext) {
+  Fixture fixture;
+  auto& injection = fixture.injection;
+  expect_changed(injection.change_target(kExternal, {.fail_next = 2}));
+  EXPECT_EQ(injection.fail_next(kExternal), 2);
+  EXPECT_EQ(injection.fail_next(kStore), 0);
+  static_cast<void>(fixture.call(kExternal));
+  EXPECT_EQ(injection.fail_next(kExternal), 1);
+  static_cast<void>(take_results(fixture, kExternal, 2));
+  EXPECT_EQ(injection.fail_next(kExternal), 0);
+  EXPECT_THROW(static_cast<void>(injection.fail_next(kItem)),
+               std::invalid_argument);
 }
 
 TEST(InjectionTest, FailNextTakesPriorityOverRates) {

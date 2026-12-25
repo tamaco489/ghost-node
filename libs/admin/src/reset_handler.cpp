@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/friend/friend_request.hpp"
+#include "ghost/guild/guild.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/idempotency/idempotency.hpp"
@@ -16,10 +18,13 @@ namespace {
 
 struct Targets {
   bool limited_items = false;
+  bool guilds = false;
+  bool friend_requests = false;
   bool idempotency = false;
   bool clock = false;
   bool random = false;
   bool latency = false;
+  bool faults = false;
 };
 
 std::variant<Targets, http::Error> parse_targets(const std::string& text) {
@@ -30,15 +35,22 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
   }
   if (!names) {
     return Targets{.limited_items = true,
+                   .guilds = true,
+                   .friend_requests = true,
                    .idempotency = true,
                    .clock = true,
                    .random = true,
-                   .latency = true};
+                   .latency = true,
+                   .faults = true};
   }
   Targets targets;
   for (const std::string& name : *names) {
     if (name == "limited_items") {
       targets.limited_items = true;
+    } else if (name == "guilds") {
+      targets.guilds = true;
+    } else if (name == "friend_requests") {
+      targets.friend_requests = true;
     } else if (name == "idempotency") {
       targets.idempotency = true;
     } else if (name == "clock") {
@@ -47,10 +59,13 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.random = true;
     } else if (name == "latency") {
       targets.latency = true;
+    } else if (name == "faults") {
+      targets.faults = true;
     } else {
       return http::invalid_parameter(
-          R"(targets must contain only "limited_items", "idempotency", )"
-          R"("clock", "random", and "latency")");
+          R"(targets must contain only "limited_items", "guilds", )"
+          R"("friend_requests", "idempotency", "clock", "random", "latency", )"
+          R"(and "faults")");
     }
   }
   return targets;
@@ -78,9 +93,13 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       if (targets.latency) {
         injection.restore_endpoints();
       }
+      if (targets.faults) {
+        injection.restore_targets();
+      }
       return http::Response{.status = 204};
     };
-    if (!targets.limited_items && !targets.idempotency) {
+    if (!targets.limited_items && !targets.guilds && !targets.friend_requests &&
+        !targets.idempotency) {
       return restore_settings();
     }
     return server::on_worker(
@@ -90,8 +109,14 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
           if (targets.limited_items) {
             limited_item::restore_stocks(*transaction);
           }
-          // 在庫を先にロックする。本来の処理も、記録を最後に変えるので、同じ順に
-          // なり、デッドロックを防げる
+          if (targets.guilds) {
+            guild::restore_guilds(*transaction);
+          }
+          if (targets.friend_requests) {
+            friends::clear_friend_requests(*transaction);
+          }
+          // ほかの行を先にロックする。本来の処理も、記録を最後に変えるので、同じ
+          // 順になり、デッドロックを防げる
           if (targets.idempotency) {
             idempotency::clear(*transaction);
           }

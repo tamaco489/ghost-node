@@ -497,7 +497,8 @@ TEST_F(IdempotencyDatabaseTest, OnlyOneOfConcurrentRegistrationsProceeds) {
 }
 
 // 認証と登録を 1 つのトランザクションにし、応答を返すまで進める
-TEST_F(IdempotencyDatabaseTest, WorksWithAuthenticatedWorker) {
+// ヘッダーに書いた使い方のとおりに組み合わせる
+TEST_F(IdempotencyDatabaseTest, WorksWithAuthenticatedPrecheck) {
   class FixedClock final : public sim::Clock {
    public:
     [[nodiscard]] TimePoint now() const override { return kNow; }
@@ -505,38 +506,58 @@ TEST_F(IdempotencyDatabaseTest, WorksWithAuthenticatedWorker) {
   const FixedClock clock;
   auto exchange = std::make_shared<server::Exchange>(make_exchange());
   exchange->request.headers = {{"Authorization", "Bearer user-1"}};
-  const auto send = [&] {
-    const server::Offload first = auth::on_authenticated_worker(
+  const auto send = [&](sim::CallResult fault) {
+    const server::Offload first = auth::on_authenticated_precheck(
         server::WorkerGroup::kGeneral, exchange, clock,
+        [](const auth::Authenticated& /*unused*/) {
+          return std::variant<std::string, http::Error>("k");
+        },
         [exchange](db::Transaction& transaction,
-                   const auth::Authenticated& caller) {
-          return register_key(transaction, caller.user_id, "k", *exchange,
+                   const auth::Authenticated& caller, const std::string& key) {
+          return register_key(transaction, caller.user_id, key, *exchange,
                               caller.now);
         },
-        [](Registration registration) -> server::Step {
+        [fault](Registration registration) -> server::Step {
           if (auto* previous = std::get_if<http::Response>(&registration)) {
             return std::move(*previous);
           }
           return server::on_worker(
               server::WorkerGroup::kGeneral,
-              [attempt = std::get<Attempt>(registration)](
+              [fault, attempt = std::get<Attempt>(registration)](
                   db::Connection& connection) {
-                return run_registered(connection, attempt, level_up());
+                return run_registered(
+                    connection, attempt,
+                    [fault](db::Transaction& transaction) -> Finished {
+                      if (fault != sim::CallResult::kSuccess) {
+                        return http::internal_error();
+                      }
+                      return level_up()(transaction);
+                    });
               },
               [](const Finished& finished) -> server::Step {
+                if (const auto* error = std::get_if<http::Error>(&finished)) {
+                  return http::error_response(*error);
+                }
                 return std::get<http::Response>(finished);
               });
         });
     return first.work(*connection_)();
   };
+  const auto finish = [&](const server::Step& registered) {
+    return std::get<http::Response>(std::get<server::Offload>(registered.action)
+                                        .work(*connection_)()
+                                        .action);
+  };
 
-  const server::Step registered = send();
-  const server::Step in_use = send();
+  // 障害に当たると、キーが消え、同じキーでやり直せる
+  EXPECT_EQ(finish(send(sim::CallResult::kError)).status, 500);
+  EXPECT_EQ(level(), 1);
+
+  const server::Step registered = send(sim::CallResult::kSuccess);
+  const server::Step in_use = send(sim::CallResult::kSuccess);
   EXPECT_EQ(std::get<http::Response>(in_use.action).status, 409);
-  const server::Step finished =
-      std::get<server::Offload>(registered.action).work(*connection_)();
-  EXPECT_EQ(std::get<http::Response>(finished.action).body, kBody);
-  const server::Step replayed = send();
+  EXPECT_EQ(finish(registered).body, kBody);
+  const server::Step replayed = send(sim::CallResult::kSuccess);
   EXPECT_EQ(std::get<http::Response>(replayed.action).body, kBody);
   EXPECT_EQ(level(), 2);
 }
