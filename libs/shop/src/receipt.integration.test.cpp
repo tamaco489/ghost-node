@@ -248,7 +248,8 @@ class ReceiptHandlerDatabaseTest : public ::testing::Test {
       if (outcome.waits.empty()) {
         before_grant();
       }
-      outcome.waits.push_back(wait.delay);
+      outcome.waits.push_back(
+          std::chrono::duration_cast<milliseconds>(wait.delay));
       const server::Next next = std::move(wait.next);
       step = next();
     }
