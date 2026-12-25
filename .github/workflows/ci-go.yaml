@@ -3,6 +3,8 @@ name: ci-go
 # SQL を生成する Go のツールの書式、静的解析、テストと、コミットされた CSV から SQL を生成できることを確かめる
 #   - Go のバージョンは go.mod、golangci-lint のバージョンは .tool-versions から読む
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
+#   - PR では、変えたファイルを読まないジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
+#   - 選ぶジョブが失敗したときは、すべてのジョブを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
   pull_request:
@@ -23,8 +25,28 @@ defaults:
 
 # ジョブの name は、必須のチェックの名前になる。ほかの workflow のジョブと同じ名前にしない
 jobs:
+  changes:
+    name: Select Go jobs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.select.outputs.go }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          # マージコミットと、その親との差分を調べる
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Select jobs
+        id: select
+        run: scripts/ci-changes.sh
+
   lint:
     name: Go format and static analysis
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.go != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -56,6 +78,8 @@ jobs:
 
   test:
     name: Go tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.go != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -78,6 +102,8 @@ jobs:
 
   generate:
     name: Master SQL generation
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.go != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:

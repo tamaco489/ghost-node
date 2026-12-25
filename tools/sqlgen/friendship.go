@@ -6,9 +6,11 @@ import (
 )
 
 const (
+	// 1 人に決めるフレンドの人数の上限 (0 からこの値まで)。
+	// サーバーの上限 (kFriendLimit の 50) に届かないようにして、申請を受け取れる余地を残す
 	maxFriendCount = 20
 
-	// フレンドが、ちょうど上限の数いる人
+	// フレンドが、ちょうど上限の数いる人。人数は kFriendLimit (50) と同じ
 	fullFriendUserID = 1
 	fullFriendCount  = 50
 )
