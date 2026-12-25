@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# サーバーとテストをビルドし、使い捨ての PostgreSQL とサーバーを起動して、同じネットワークの
-# コンテナからシナリオテストを動かす。そのあとサーバーを SIGTERM で止め、終了コードと、
-# ログにサニタイザーの報告がないことも確かめる。
+# サーバーとテストをビルドし、使い捨ての PostgreSQL に負荷のときと同じデータを入れてから、
+# サーバーを起動して、同じネットワークのコンテナからシナリオテストを動かす。
+# そのあと、サーバーと DB の起動と停止の順番に関わる動きを、次の順に確かめる。
+#   1. DB を止めても、サーバーは GET /v1/health に 200 を返す
+#   2. サーバーは SIGTERM で終了コード 0 で終わり、ログにサニタイザーの報告がない
+#   3. DB が止まったまま起動したサーバーは、理由を出して 0 以外で終わる
+# SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
 # 失敗したら、サーバーと PostgreSQL のログを出す。終わったら、成功でも失敗でも、ここで作った
 # コンテナとネットワークだけを消す。
 # justfile の test-scenario と test-scenario-tsan から呼ぶ。
@@ -52,13 +56,49 @@ start_toolchain() {
   toolchain=$!
 }
 
+# 使い捨ての DB にデータを入れる。裏で動かし、続けて wait で待つ
+start_load() {
+  # プロセスのグループを分け、Ctrl-C を直接届かせない。SQL を生成する Go が途中で止まると、
+  # db/generated/ に一時ファイルが残る。止めるのは cleanup が行う
+  set -m
+  (
+    # db-load.sh は、Compose のプロジェクトとファイルを環境変数から受け取る
+    export COMPOSE_PROJECT_NAME="$project"
+    export COMPOSE_FILE=tests/scenario/compose.yaml
+    export COMPOSE_ENV_FILES=/dev/null
+    # 渡し漏れると、手元の DB の表を作り直してしまう。db-load.sh と同じ指定で見える DB が、
+    # ここで起動したものでなければ、投入しない
+    if ! target="$(docker compose ps --quiet db)" || [ -z "$db" ] || [ "$target" != "$db" ]; then
+      echo "投入先が、このテストの DB ではない" >&2
+      exit 1
+    fi
+    exec scripts/db-load.sh all
+  ) &
+  load=$!
+  set +m
+}
+
+# 見つけた誤りを出して、続ける。先に失敗していたら、その終了コードを残す
+fail() {
+  echo "$1" >&2
+  [ "$status" -ne 0 ] || status=1
+}
+
+# サーバーが処理を打ち切って終わると、報告があっても終了コードが 0 になることがある
+check_sanitizer() {
+  if grep --quiet --extended-regexp 'Sanitizer|: runtime error: ' <<< "$1"; then
+    fail "サーバーのログに、サニタイザーの報告がある"
+  fi
+}
+
 cleanup() {
   status=$?
   # 片付けの途中で止められると、残りが消えない
   trap '' INT TERM
 
   # 途中で止めたときは、道具のコンテナがまだ動いている。toolchain-run.sh を先に止めると、
-  # その中の docker が残るので、docker から止める
+  # その中の docker が残るので、docker から止める。SQL を生成する Go には送らず、
+  # 書き終えさせる
   for pid in $(jobs -pr); do
     pkill -TERM -P "$pid" || true
     kill -TERM "$pid" 2> /dev/null || true
@@ -92,14 +132,26 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# 先に起動し、ビルドの間に初期化を済ませる。道具のコンテナがつなぐネットワークもここで作る
+# git の対象外なので、取得した直後にはない。ないと、DB のコンテナを作れない
+mkdir -p db/generated
+# 先に起動し、ビルドの間に初期化と投入を済ませる。道具のコンテナがつなぐネットワークもここで作る
 compose up --detach db
 
 start_toolchain scripts/build.sh "$1"
+compose up --detach --wait --wait-timeout 60 db
+db="$(compose ps --quiet db)"
+start_load
+
+# 投入のほうが早く終わるので、先に待つ
+wait "$load" || {
+  status=$?
+  echo "使い捨ての DB への投入に失敗したので、サーバーを起動しない" >&2
+  echo "上に just db-load や just db-up の案内があっても、手元の DB 向けなので従わない。原因を直して、このテストをもう一度実行する" >&2
+  exit "$status"
+}
 wait "$toolchain"
 GHOST_SCENARIO_IMAGE="$(cat "$image_id_file")"
 
-compose up --detach --wait --wait-timeout 60 db
 if ! compose up --detach --wait --wait-timeout 30 server; then
   echo "サーバーが起動の途中で止まったか、30 秒以内に GET /v1/health に 200 を返さない" >&2
   exit 1
@@ -113,24 +165,60 @@ wait "$toolchain" || status=$?
 # ここからは、失敗しても最後まで確かめ、見つけた誤りをすべて出す
 running="$(docker inspect --format '{{.State.Running}}' "$server")"
 if [ "$running" != true ]; then
-  echo "サーバーがテストの途中で止まった" >&2
-  [ "$status" -ne 0 ] || status=1
+  fail "サーバーがテストの途中で止まった"
 fi
 
+# 1. DB が止まっても、サーバーは動き続ける。ポートを開いていないので、コンテナの中から送る
+compose stop db
+health="$(compose exec -T server timeout 5 bash -c '
+  exec 3<>/dev/tcp/127.0.0.1/18080 &&
+    printf "GET /v1/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 &&
+    head -n 1 <&3
+' | tr -d '\r')" || true
+echo "DB を止めたあとの GET /v1/health: ${health:-応答なし}"
+if [[ "$health" != "HTTP/1.1 200 "* ]]; then
+  fail "DB を止めると、GET /v1/health が 200 を返さない: ${health:-応答なし}"
+fi
+
+# 2. SIGTERM で止める。DB は止まっている。動いているときの停止は server-check.sh が確かめる
 compose stop server
 exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$server")"
 echo "サーバーの終了コード: $exit_code"
 if [ "$exit_code" != 0 ]; then
-  echo "サーバーの終了コードが 0 ではない: $exit_code" >&2
-  [ "$status" -ne 0 ] || status=1
+  fail "サーバーの終了コードが 0 ではない: $exit_code"
 fi
-
-# サーバーが処理を打ち切って終わると、報告があっても終了コードが 0 になることがある
+# 引数の中で動かすと、失敗しても止まらない
 log="$(compose logs --no-color --no-log-prefix server)"
-if grep --quiet --extended-regexp 'Sanitizer|: runtime error: ' <<< "$log"; then
-  echo "サーバーのログに、サニタイザーの報告がある" >&2
-  [ "$status" -ne 0 ] || status=1
+check_sanitizer "$log"
+
+# 3. DB が止まったまま起動する。--no-deps: 付けないと、Compose が DB を起動する
+# ctest の前にもビルドしている。イメージの保存方式によっては、同じ中身でも ID が変わり、
+# 前の ID のイメージは消えるので、読み直す
+GHOST_SCENARIO_IMAGE="$(cat "$image_id_file")"
+without_db="$project-without-db"
+compose run --detach --no-deps --name "$without_db" server > /dev/null
+deadline=$((SECONDS + 30))
+while running="$(docker inspect --format '{{.State.Running}}' "$without_db")" &&
+  [ "$running" = true ] && [ "$SECONDS" -lt "$deadline" ]; do
+  sleep 0.2
+done
+log="$(docker logs "$without_db" 2>&1)"
+echo "DB が止まったまま起動したサーバーのログ:"
+echo "$log"
+if [ "$running" != false ]; then
+  fail "DB が止まったまま起動したサーバーが、30 秒以内に終わらない"
+else
+  exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$without_db")"
+  echo "DB が止まったまま起動したサーバーの終了コード: $exit_code"
+  if [ "$exit_code" = 0 ]; then
+    fail "DB が止まったまま起動したサーバーの終了コードが 0 になった"
+  fi
+  if ! grep --quiet '^サーバーを始められない: .' <<< "$log"; then
+    fail "DB が止まったまま起動したサーバーが、始められない理由を出さない"
+  fi
 fi
+check_sanitizer "$log"
+
 if [ "$status" -ne 0 ]; then
   exit "$status"
 fi

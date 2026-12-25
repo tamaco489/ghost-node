@@ -6,8 +6,20 @@ services:
     extends:
       file: ../../compose.yaml
       service: db
-    # 手元用の設定を引き継がない
-    volumes: !reset []
+    # 手元用の設定を引き継がない。ボリュームは作らず、scripts/db-load.sh が流す SQL だけを見せる
+    volumes: !override
+      - type: bind
+        source: ../../db/schema
+        target: /sql/schema
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../db/generated
+        target: /sql/generated
+        read_only: true
+        bind:
+          create_host_path: false
     ports: !reset []
     restart: !reset null
     container_name: !reset null
