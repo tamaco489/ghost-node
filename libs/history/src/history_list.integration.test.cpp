@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/history/history_entry.hpp"
 
 namespace ghost::history {
 namespace {
@@ -144,6 +145,22 @@ TEST_F(HistoryListDatabaseTest, FiltersByType) {
   EXPECT_EQ(page("type=paid_currency_purchase"), (Page{{2}, 1}));
   EXPECT_EQ(page("type=limited_item_purchase"), (Page{{3}, 1}));
   EXPECT_EQ(page("type=synthesis"), (Page{{}, 0}));
+}
+
+TEST_F(HistoryListDatabaseTest, ListsAddedEntry) {
+  const auto transaction = connection_->begin();
+  add_entry(*transaction, {.user_id = kUser,
+                           .type = "synthesis",
+                           .summary = "説明",
+                           .created_at = kNow + 1ms});
+  transaction->commit();
+  const nlohmann::json body = get("");
+  ASSERT_EQ(body.at("data").size(), 1U);
+  const nlohmann::json& entry = body.at("data")[0];
+  EXPECT_EQ(entry.at("type"), "synthesis");
+  EXPECT_EQ(entry.at("summary"), "説明");
+  EXPECT_EQ(entry.at("created_at"), "2026-01-02T00:00:00.001Z");
+  EXPECT_EQ(page("", kOther), (Page{{}, 0}));
 }
 
 TEST_F(HistoryListDatabaseTest, SplitsRowsIntoPages) {

@@ -87,10 +87,12 @@ TEST_F(ItemsDatabaseTest, ReadsAllItemsOnce) {
 
   const Item* weapon_values = items.find(1);
   ASSERT_NE(weapon_values, nullptr);
+  EXPECT_EQ(weapon_values->rarity, 5);
   EXPECT_EQ(weapon_values->max_stack, 1);
   EXPECT_EQ(weapon_values->stamina_recovery, std::nullopt);
   const Item* potion_values = items.find(9'000'000'000);
   ASSERT_NE(potion_values, nullptr);
+  EXPECT_EQ(potion_values->rarity, 2);
   EXPECT_EQ(potion_values->max_stack, 99);
   EXPECT_EQ(potion_values->stamina_recovery, 40);
   EXPECT_EQ(items.find(2), nullptr);

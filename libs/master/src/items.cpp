@@ -65,7 +65,8 @@ Items::Items(db::Connection& connection) {
     const nlohmann::json item = make_json(row);
     items_.emplace(
         row.at(0).get<std::int64_t>(),
-        Item{.max_stack = row.at(4).get<std::int32_t>(),
+        Item{.rarity = row.at(3).get<std::int32_t>(),
+             .max_stack = row.at(4).get<std::int32_t>(),
              .stamina_recovery = row.at(5).get_optional<std::int32_t>()});
     responses_.emplace(row.at(0).get<std::int64_t>(),
                        http::json_response(200, item));
