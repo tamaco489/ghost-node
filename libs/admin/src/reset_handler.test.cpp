@@ -193,7 +193,7 @@ TEST_F(ResetHandler, RestoresOnlyGuildsInLockOrder) {
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
 }
 
-TEST_F(ResetHandler, RestoresRankingsInOrderAfterLimitedItemsAndGuilds) {
+TEST_F(ResetHandler, LocksSharedTablesInOrder) {
   const auto locking_index = [this](const std::string& table) {
     for (std::size_t i = 0; i < connection_.statements.size(); ++i) {
       const std::string& sql = connection_.statements.at(i);
@@ -204,16 +204,20 @@ TEST_F(ResetHandler, RestoresRankingsInOrderAfterLimitedItemsAndGuilds) {
     }
     return -1;
   };
-  const http::Response response = run_to_end(
-      first_step(R"({"targets":["rankings","guilds","limited_items"]})"),
-      connection_);
+  const std::string body =
+      R"({"targets":["rankings","rooms","guilds","raids","limited_items"]})";
+  const http::Response response = run_to_end(first_step(body), connection_);
   EXPECT_EQ(response.status, 204);
   const int stocks = locking_index("limited_item_stocks");
+  const int raids = locking_index("FROM raids");
   const int guilds = locking_index("FROM guilds");
+  const int rooms = locking_index("FROM rooms");
   const int events = locking_index("ranking_events");
   EXPECT_GE(stocks, 0);
-  EXPECT_GT(guilds, stocks);
-  EXPECT_GT(events, guilds);
+  EXPECT_GT(raids, stocks);
+  EXPECT_GT(guilds, raids);
+  EXPECT_GT(rooms, guilds);
+  EXPECT_GT(events, rooms);
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
 }
 
