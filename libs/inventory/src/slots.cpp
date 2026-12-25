@@ -32,7 +32,10 @@ Granted grant_separately(db::Transaction& transaction, std::int64_t user_id,
 }
 
 // 1 つの枠にまとめる。
+// 呼ぶのは grant_item だけで、item_id と max_stack を取り違えると、付与の
+// テストが失敗する
 Granted grant_stacked(db::Transaction& transaction, std::int64_t user_id,
+                      // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
                       std::int64_t item_id, std::int32_t max_stack,
                       std::int64_t quantity, sim::Clock::TimePoint now) {
   const db::Result found = transaction.execute(

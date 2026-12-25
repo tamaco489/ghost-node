@@ -246,8 +246,12 @@ TEST_F(Presents, WaitsInProportionToCount) {
 }
 
 TEST_F(Presents, UsesDefaultDelayPerPresent) {
-  // 初期化すると、遅延が既定に戻る
-  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
+  ASSERT_EQ(admin_
+                .send({.method = "POST",
+                       .path = "/admin/reset",
+                       .headers = {{"Content-Type", "application/json"}},
+                       .body = R"({"targets":["latency"]})"})
+                .status,
             204);
   ASSERT_NO_FATAL_FAILURE(set_presents(repeat(coins(1), 100)));
   const auto start = SteadyClock::now();
