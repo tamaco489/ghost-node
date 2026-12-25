@@ -13,6 +13,7 @@
 #include "ghost/admin/reset_handler.hpp"
 #include "ghost/admin/token_list_handler.hpp"
 #include "ghost/admin/user_handler.hpp"
+#include "test_items.hpp"
 #include "test_request.hpp"
 #include "test_worker.hpp"
 
@@ -47,9 +48,9 @@ class StateHandlersDatabaseTest : public ::testing::Test {
  protected:
   // 予約が 2 つある限定アイテム 1 と、ユーザー 1 と 2 を入れる
   void SetUp() override {
-    run("TRUNCATE users, wallets, staminas, limited_items, "
+    run("TRUNCATE users, wallets, staminas, inventories, limited_items, "
         "limited_item_stocks, limited_item_reservations, friend_requests, "
-        "idempotency_keys",
+        "presents, idempotency_keys",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
@@ -87,8 +88,9 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   }
 
   http::Response put_user(const std::string& id, const std::string& body) {
-    return run_to_end(change_user(make_exchange(body, {{"user_id", id}})),
-                      *connection_);
+    return run_to_end(
+        user_handler(items_, clock_)(make_exchange(body, {{"user_id", id}})),
+        *connection_);
   }
 
   std::int64_t friend_requests() {
@@ -99,6 +101,8 @@ class StateHandlersDatabaseTest : public ::testing::Test {
         .get<std::int64_t>();
   }
 
+  const master::Items items_ = make_items();
+  const sim::SystemClock clock_;
   std::unique_ptr<db::Connection> connection_ = connect();
 };
 
@@ -156,8 +160,9 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
       {"access_token_expires_at", "2026-01-01T00:00:00.000Z"},
       {"refresh_token_expires_at", "2027-01-01T00:00:00.000Z"},
       {"wallet", {{"paid_gems", 1}, {"free_gems", 2}, {"coins", 3}}},
-      {"stamina",
-       {{"current", 7}, {"updated_at", "2026-01-01T00:00:00.000Z"}}}};
+      {"stamina", {{"current", 7}, {"updated_at", "2026-01-01T00:00:00.000Z"}}},
+      {"inventory", nlohmann::json::array()},
+      {"presents", nlohmann::json::array()}};
   const auto other = json_of(put_user("2", "{}"));
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
 
@@ -200,6 +205,91 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenWalletAndStaminaOfUser) {
                      R"("updated_at":"2030-01-01T00:00:00.1239+09:00"}})")),
             expected);
   EXPECT_EQ(json_of(put_user("1", R"({"wallet":{}})")), expected);
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, ReplacesInventoryOfOnlyThatUser) {
+  json_of(put_user("2", R"({"inventory":[{"item_id":4001,"quantity":5}]})"));
+  const auto other = json_of(put_user("2", "{}"));
+  json_of(put_user("1", R"({"inventory":[{"item_id":4001,"quantity":7}]})"));
+
+  // 重ねられないアイテムは、2 つ書ける
+  const auto changed = json_of(put_user(
+      "1", R"({"inventory":[{"item_id":4001,"quantity":99},)"
+           R"({"item_id":1001,"quantity":1},{"item_id":1001,"quantity":1}]})"));
+  const auto& slots = changed["inventory"];
+  ASSERT_EQ(slots.size(), 3U) << changed;
+  // 返す順は、所持品の一覧と同じ
+  EXPECT_EQ(slots[0]["item_id"], 1001);
+  EXPECT_EQ(slots[1]["item_id"], 1001);
+  EXPECT_LT(slots[0]["item_uid"], slots[1]["item_uid"]);
+  EXPECT_EQ(slots[2]["item_id"], 4001);
+  EXPECT_EQ(slots[2]["quantity"], 99);
+
+  // 省くと変えず、空の配列では空にする
+  EXPECT_EQ(json_of(put_user("1", R"({"wallet":{"coins":3}})")), changed);
+  EXPECT_EQ(json_of(put_user("1", R"({"inventory":[]})"))["inventory"],
+            nlohmann::json::array());
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, RejectsUnknownItemWithoutChange) {
+  json_of(put_user("1", R"({"inventory":[{"item_id":4001,"quantity":7}]})"));
+  const auto before = json_of(put_user("1", "{}"));
+  const std::string body =
+      R"({"wallet":{"coins":9},"inventory":[{"item_id":1001,"quantity":1},)"
+      R"({"item_id":9999,"quantity":1}]})";
+  expect_error(put_user("1", body), 422, "unknown_reference");
+  // ユーザーがいないことを、先に返す
+  expect_error(put_user("3", body), 404, "user_not_found");
+  EXPECT_EQ(json_of(put_user("1", "{}")), before);
+}
+
+TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
+  const std::string coins =
+      R"({"reward":{"type":"coins","item_id":null,"quantity":1000000000}})";
+  json_of(put_user("2", R"({"presents":[)" + coins + "]}"));
+  const auto other = json_of(put_user("2", "{}"));
+  json_of(put_user("1", R"({"presents":[)" + coins + "," + coins + "]}"));
+  // 受け取ったものも消す
+  run("UPDATE presents SET received_at = $1 WHERE user_id = 1", {kStart});
+
+  const auto changed = json_of(put_user(
+      "1",
+      R"({"presents":[{"reward":{"type":"item","item_id":1001,)"
+      R"("quantity":100},"message":"","created_at":"2030-01-01T00:00:00Z",)"
+      R"("expires_at":"2029-01-01T00:00:00Z"},)"
+      R"({"reward":{"type":"free_gems","item_id":null,"quantity":1},)"
+      R"("created_at":"2030-01-01T00:00:01Z","expires_at":null}]})"));
+  // 新しい順。期限が切れたものも返す
+  EXPECT_EQ(
+      changed["presents"],
+      nlohmann::json::array(
+          {{{"reward",
+             {{"type", "free_gems"}, {"item_id", nullptr}, {"quantity", 1}}},
+            {"message", "テスト用のプレゼント"},
+            {"created_at", "2030-01-01T00:00:01.000Z"},
+            {"expires_at", nullptr}},
+           {{"reward",
+             {{"type", "item"}, {"item_id", 1001}, {"quantity", 100}}},
+            {"message", ""},
+            {"created_at", "2030-01-01T00:00:00.000Z"},
+            {"expires_at", "2029-01-01T00:00:00.000Z"}}}));
+
+  EXPECT_EQ(json_of(put_user("1", "{}")), changed);
+  expect_error(
+      put_user("1", R"({"wallet":{"coins":9},"presents":[{"reward":)"
+                    R"({"type":"item","item_id":9999,"quantity":1}}]})"),
+      422, "unknown_reference");
+  EXPECT_EQ(json_of(put_user("1", "{}")), changed);
+  EXPECT_EQ(json_of(put_user("1", R"({"presents":[]})"))["presents"],
+            nlohmann::json::array());
+  EXPECT_EQ(connection_->begin()
+                ->execute("SELECT count(*) FROM presents WHERE user_id = 1", {})
+                .rows.at(0)
+                .at(0)
+                .get<std::int64_t>(),
+            0);
   EXPECT_EQ(json_of(put_user("2", "{}")), other);
 }
 

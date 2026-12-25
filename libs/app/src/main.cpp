@@ -28,7 +28,9 @@
 #include "ghost/guild/guild.hpp"
 #include "ghost/history/history_list.hpp"
 #include "ghost/idempotency/idempotency.hpp"
+#include "ghost/inventory/discard.hpp"
 #include "ghost/inventory/inventory_list.hpp"
+#include "ghost/item_use/use_item.hpp"
 #include "ghost/limited_item/reservation.hpp"
 #include "ghost/limited_item/status.hpp"
 #include "ghost/master/events.hpp"
@@ -37,6 +39,8 @@
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/notice/notices.hpp"
+#include "ghost/present/present_list.hpp"
+#include "ghost/present/receive_all.hpp"
 #include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
 #include "ghost/server/server.hpp"
@@ -158,6 +162,14 @@ int main() {
              ghost::history::history_list_handler(clock));
     load.add("GET", "/v1/users/me/inventory",
              ghost::inventory::inventory_list_handler(clock, master.items));
+    load.add("DELETE", "/v1/users/me/inventory/{item_uid}",
+             ghost::inventory::discard_handler(clock));
+    load.add("POST", "/v1/items/{item_uid}/use",
+             ghost::item_use::use_item_handler(master.items, clock));
+    load.add("GET", "/v1/users/me/presents",
+             ghost::present::present_list_handler(clock));
+    load.add("POST", "/v1/presents/receive-all",
+             ghost::present::receive_all_handler(master.items, clock));
     load.add("GET", "/v1/users/me/wallet",
              ghost::wallet::balance_handler(clock));
     load.add("GET", "/v1/users/me/stamina",
@@ -196,7 +208,8 @@ int main() {
               ghost::admin::change_limited_item);
     admin.add("PUT", "/admin/raids/{raid_id}",
               ghost::admin::change_raid(clock));
-    admin.add("PUT", "/admin/users/{user_id}", ghost::admin::change_user);
+    admin.add("PUT", "/admin/users/{user_id}",
+              ghost::admin::user_handler(master.items, clock));
     admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
     admin.add("GET", "/admin/state",
               ghost::admin::settings_handler(clock, random, injection));
