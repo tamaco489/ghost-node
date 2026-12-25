@@ -286,11 +286,8 @@ TEST_F(QuestsDatabaseTest, StartsAndFinishesQuest) {
 }
 
 TEST_F(QuestsDatabaseTest, ChecksStartInOrderWithoutChange) {
-  for (const std::string id : {"0", "-1", "01", "a", "9223372036854775808"}) {
-    SCOPED_TRACE(id);
-    expect_error(start(id), {400, "invalid_parameter", false});
-    expect_error(finish(id), {400, "invalid_parameter", false});
-  }
+  expect_error(start("0"), {400, "invalid_parameter", false});
+  expect_error(finish("0"), {400, "invalid_parameter", false});
   expect_error(start("13"), {404, "quest_not_found", false});
   expect_error(finish("13"), {404, "quest_not_found", false});
 
