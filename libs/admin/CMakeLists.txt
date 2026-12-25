@@ -8,6 +8,7 @@ ghost_add_library(
   src/latency_handler.cpp
   src/limited_item_handler.cpp
   src/metrics_handler.cpp
+  src/raid_handler.cpp
   src/random_handler.cpp
   src/reset_handler.cpp
   src/token_list_handler.cpp
@@ -15,7 +16,7 @@ ghost_add_library(
 target_link_libraries(
   ghost_admin
   PUBLIC ghost::metrics ghost::server ghost::sim
-  PRIVATE ghost::auth ghost::db ghost::http ghost::limited_item)
+  PRIVATE ghost::auth ghost::db ghost::http ghost::limited_item ghost::raid)
 
 ghost_add_unit_test(
   admin
@@ -24,6 +25,7 @@ ghost_add_unit_test(
   src/latency_handler.test.cpp
   src/limited_item_handler.test.cpp
   src/metrics_handler.test.cpp
+  src/raid_handler.test.cpp
   src/random_handler.test.cpp
   src/reset_handler.test.cpp
   src/token_list_handler.test.cpp

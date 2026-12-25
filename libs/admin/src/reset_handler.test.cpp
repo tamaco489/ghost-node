@@ -112,6 +112,20 @@ TEST_F(ResetHandler, KeepsSettingsWhenOnlyLimitedItemsAreGiven) {
   EXPECT_EQ(restored(), "");
 }
 
+TEST_F(ResetHandler, RestoresRaidsOnly) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["raids"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  bool touched_raids = false;
+  for (const std::string& sql : connection_.statements) {
+    touched_raids = touched_raids || sql.find("raids") != std::string::npos;
+    EXPECT_EQ(sql.find("limited_item"), std::string::npos) << sql;
+  }
+  EXPECT_TRUE(touched_raids);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
 TEST_F(ResetHandler, RestoresSettingsAfterCommit) {
   const server::Next next = run_work(first_step(""), connection_);
   ASSERT_FALSE(connection_.statements.empty());
@@ -136,7 +150,7 @@ TEST_F(ResetHandler, RejectsInvalidBodyWithoutChange) {
         R"({"targets":["clock","random","latency","limited_items","none"]})",
         R"({"targets":["Clock"]})", R"({"targets":[""]})",
         // まだ作っていない対象
-        R"({"targets":["clock","faults"]})", R"({"targets":["raids"]})"}) {
+        R"({"targets":["clock","faults"]})", R"({"targets":["Raids"]})"}) {
     SCOPED_TRACE(body);
     const http::Response response = send_body(handler_, body);
     EXPECT_EQ(response.status, 400);

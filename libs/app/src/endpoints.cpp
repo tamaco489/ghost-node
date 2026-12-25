@@ -24,6 +24,12 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
         .delay_limit = milliseconds{200}}},
+      {"GET /v1/raids/{raid_id}", {}},
+      // 予約と同じく、レイドの行をロックしたまま待つ
+      {"POST /v1/raids/{raid_id}/attacks",
+       {.defaults = {.min_delay = milliseconds{5},
+                     .max_delay = milliseconds{5}},
+        .delay_limit = milliseconds{200}}},
   };
 }
 

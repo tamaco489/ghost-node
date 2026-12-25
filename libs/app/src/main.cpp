@@ -14,6 +14,7 @@
 #include "ghost/admin/latency_handler.hpp"
 #include "ghost/admin/limited_item_handler.hpp"
 #include "ghost/admin/metrics_handler.hpp"
+#include "ghost/admin/raid_handler.hpp"
 #include "ghost/admin/random_handler.hpp"
 #include "ghost/admin/reset_handler.hpp"
 #include "ghost/admin/token_list_handler.hpp"
@@ -28,6 +29,7 @@
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/notice/notices.hpp"
+#include "ghost/raid/raid.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
@@ -141,6 +143,10 @@ int main() {
              ghost::auth::token_refresh_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
+    load.add("GET", "/v1/raids/{raid_id}",
+             ghost::raid::status_handler(clock));
+    load.add("POST", "/v1/raids/{raid_id}/attacks",
+             ghost::raid::attack_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
@@ -151,6 +157,7 @@ int main() {
               ghost::admin::latency_handler(injection));
     admin.add("PUT", "/admin/limited-items/{limited_item_id}",
               ghost::admin::change_limited_item);
+    admin.add("PUT", "/admin/raids/{raid_id}", ghost::admin::change_raid(clock));
     admin.add("PUT", "/admin/users/{user_id}", ghost::admin::change_user);
     admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
     admin.add("POST", "/admin/reset",
