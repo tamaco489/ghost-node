@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # サーバーとテストをビルドし、使い捨ての PostgreSQL に負荷のときと同じデータを入れてから、
 # サーバーを起動して、同じネットワークのコンテナからシナリオテストを動かす。
+# 続けて、同じサーバーに、順番を並べ替えたテストをもう一度送り、順番に頼るテストを見つける。
 # そのあと、サーバーと DB の起動と停止の順番に関わる動きを、次の順に確かめる。
-#   1. DB を止めても、サーバーは GET /v1/health と、アイテムのマスターの 1 件に 200 を返す
+#   1. DB を止めると、サーバーは、DB を使う GET /v1/users/me に 500 を返し、DB を使わない
+#      GET /v1/health と、アイテムのマスターの 1 件に 200 を返し続ける
 #   2. サーバーは SIGTERM で終了コード 0 で終わり、ログにサニタイザーの報告がない
 #   3. DB が止まったまま起動したサーバーは、理由を出して 0 以外で終わる
 #   4. データを入れていない DB で起動したサーバーは、just db-load all を案内して 0 以外で終わる
@@ -92,19 +94,20 @@ check_sanitizer() {
   fi
 }
 
-# 動いているサーバーに、パス $1 の GET をコンテナの中から送り、200 を返すかを確かめる。
+# 動いているサーバーに、パス $1 の GET をコンテナの中から送り、ステータス $2 を返すかを
+# 確かめる。認証の要らないパスにも、同じトークンを送る。
 # ポートを開いていないので、ホストからは送れない
-check_ok_without_db() {
+check_status_without_db() {
   local line
   # shellcheck disable=SC2016 # $1 は、コンテナの中の bash が展開する
   line="$(compose exec -T server timeout 5 bash -c '
     exec 3<>/dev/tcp/127.0.0.1/18080 &&
-      printf "GET %s HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" "$1" >&3 &&
+      printf "GET %s HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer user-123\r\nConnection: close\r\n\r\n" "$1" >&3 &&
       head -n 1 <&3
   ' bash "$1" | tr -d '\r')" || true
   echo "DB を止めたあとの GET $1: ${line:-応答なし}"
-  if [[ "$line" != "HTTP/1.1 200 "* ]]; then
-    fail "DB を止めると、GET $1 が 200 を返さない: ${line:-応答なし}"
+  if [[ "$line" != "HTTP/1.1 $2 "* ]]; then
+    fail "DB を止めたあとの GET $1 が $2 を返さない: ${line:-応答なし}"
   fi
 }
 
@@ -209,15 +212,23 @@ status=0
 wait "$toolchain" || status=$?
 
 # ここからは、失敗しても最後まで確かめ、見つけた誤りをすべて出す
+
+# ctest は 1 件ごとに別のプロセスで動かすので、--gtest_shuffle が効かない。実行ファイルを
+# 直接動かし、すべてを 1 つのプロセスで、毎回違う順に動かす。失敗した順は、出力の seed を
+# --gtest_random_seed に渡すと再現できる。ctest と違って時間の上限がないので、timeout で付ける
+start_toolchain timeout 300 "build/$1/tests/scenario/ghost_scenario_test" --gtest_shuffle
+wait "$toolchain" || fail "シナリオテストの順番を並べ替えると失敗する"
+
 running="$(docker inspect --format '{{.State.Running}}' "$server")"
 if [ "$running" != true ]; then
   fail "サーバーがテストの途中で止まった"
 fi
 
-# 1. DB が止まっても、サーバーは動き続ける。どちらも DB を使わない
+# 1. DB が止まっても、サーバーは動き続ける
 compose stop db
-check_ok_without_db /v1/health
-check_ok_without_db /v1/master/items/1001
+check_status_without_db /v1/users/me 500
+check_status_without_db /v1/health 200
+check_status_without_db /v1/master/items/1001 200
 
 # 2. SIGTERM で止める。DB は止まっている。動いているときの停止は server-check.sh が確かめる
 compose stop server

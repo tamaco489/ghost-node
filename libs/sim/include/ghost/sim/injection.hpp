@@ -124,6 +124,11 @@ class Injection {
   // 今の設定の塊を返す。塊の中身は、あとから変わらない。
   [[nodiscard]] std::shared_ptr<const InjectionSettings> settings() const;
 
+  // エンドポイントの既定値と上限。一覧になければ nullptr を返す。
+  // 指す先は変わらず、この Injection が壊れるまで使える。
+  [[nodiscard]] const EndpointSpec* find_endpoint(
+      std::string_view endpoint) const;
+
   // units は、遅延に比例させる件数。使わないエンドポイントでは 0 にする。
   // endpoint が一覧にないか、units が負なら std::invalid_argument を投げる。
   [[nodiscard]] EndpointDecision decide_endpoint(

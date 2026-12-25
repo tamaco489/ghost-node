@@ -71,6 +71,15 @@ std::vector<CallResult> take_results(Fixture& fixture, std::string_view name,
   return results;
 }
 
+TEST(InjectionTest, FindsLimitsOfKnownEndpoint) {
+  const Fixture fixture;
+  const EndpointSpec* const item = fixture.injection.find_endpoint(kItem);
+  ASSERT_NE(item, nullptr);
+  EXPECT_EQ(item->delay_limit, 200ms);
+  EXPECT_FALSE(item->unit_delay_limit);
+  EXPECT_EQ(fixture.injection.find_endpoint("/none"), nullptr);
+}
+
 TEST(InjectionTest, EndpointDelayCoversBothEnds) {
   Fixture fixture;
   expect_changed(fixture.injection.change_endpoint(

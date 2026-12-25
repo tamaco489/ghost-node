@@ -10,14 +10,20 @@
 #include <utility>
 
 #include "endpoints.hpp"
+#include "ghost/admin/clock_handler.hpp"
+#include "ghost/admin/latency_handler.hpp"
 #include "ghost/admin/metrics_handler.hpp"
+#include "ghost/admin/random_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/server/server.hpp"
+#include "ghost/sim/adjustable_clock.hpp"
+#include "ghost/sim/clock.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
+#include "ghost/user/profile.hpp"
 #include "health.hpp"
 
 namespace {
@@ -79,6 +85,8 @@ int main() {
         });
     // ルートの処理が参照するので、サーバーより先に作り、あとに壊す
     const ghost::master::Items items = load_items(database);
+    const ghost::sim::SystemClock system_clock;
+    ghost::sim::AdjustableClock clock(system_clock);
     ghost::metrics::Metrics metrics;
     ghost::sim::Random random;
     ghost::sim::Injection injection(random, ghost::app::endpoint_specs(), {});
@@ -90,10 +98,15 @@ int main() {
     load.add("GET", "/v1/health", ghost::app::health);
     load.add("GET", "/v1/master/items/{item_id}",
              ghost::master::item_handler(items));
+    load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
                   metrics, [&server] { return server->load_connections(); }));
+    admin.add("PUT", "/admin/clock", ghost::admin::clock_handler(clock));
+    admin.add("PUT", "/admin/random", ghost::admin::random_handler(random));
+    admin.add("PUT", "/admin/latency",
+              ghost::admin::latency_handler(injection));
 
     // DB の接続をすべて開き終えるまで戻らない。マスターの読み込みからここまでに
     // 届いた止めるシグナルは、開き終えてから効く

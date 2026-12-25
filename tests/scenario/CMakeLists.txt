@@ -8,10 +8,12 @@ ghost_add_scenario_test(
   support/error_response.cpp
   support/http_client.cpp
   support/metrics.cpp
+  admin_settings.test.cpp
   error_response.test.cpp
   health.test.cpp
   master_item.test.cpp
   metrics.test.cpp
+  users_me.test.cpp
   LIBS
   CURL::libcurl
   nlohmann_json::nlohmann_json)

@@ -6,15 +6,6 @@
 #include "ghost/http/percent_encoding.hpp"
 
 namespace ghost::http {
-namespace {
-
-Error invalid_parameter(std::string_view message) {
-  return {.status = 400,
-          .code = "invalid_parameter",
-          .message = std::string(message)};
-}
-
-}  // namespace
 
 std::variant<QueryParameters, Error> parse_query(std::string_view query) {
   QueryParameters parameters;
