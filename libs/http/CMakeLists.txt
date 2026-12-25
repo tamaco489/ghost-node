@@ -5,6 +5,7 @@ ghost_add_library(
   SOURCES
   src/error.cpp
   src/json_response.cpp
+  src/pagination.cpp
   src/percent_encoding.cpp
   src/query.cpp
   src/request_parser.cpp
@@ -17,6 +18,7 @@ ghost_add_unit_test(
   SOURCES
   src/error.test.cpp
   src/json_response.test.cpp
+  src/pagination.test.cpp
   src/percent_encoding.test.cpp
   src/query.test.cpp
   src/request_parser.test.cpp
