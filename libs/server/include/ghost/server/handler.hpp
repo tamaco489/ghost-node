@@ -50,6 +50,16 @@ struct Exchange {
   // 管理用のポートと、サーバーを使わないテストでは、いつも遅延のない成功を返す。
   [[nodiscard]] sim::CallDecision take_database_fault() const;
 
+  // 外部の呼び出し先 target (room_allocator など) を 1 回呼んだ結果を引く。
+  // 待つのは呼んだ側で、ワーカーと接続を持たずに Wait に渡す。引いた失敗と
+  // タイムアウトは、応答を返すときにサーバーが target ごとに数える。
+  //
+  // 呼べるのは、1 件につき target ごとに 1 回だけ。2 回目は std::logic_error、
+  // 注入の一覧にない target なら std::invalid_argument を投げる。DB は
+  // take_database_fault で引く。
+  // 管理用のポートと、サーバーを使わないテストでは、いつも遅延のない成功を返す。
+  [[nodiscard]] sim::CallDecision take_call(std::string_view target) const;
+
   http::Request request;
   router::PathParameters parameters;
   // 合ったルートのパスの形
@@ -80,18 +90,37 @@ struct Offload {
   std::function<Next(db::Connection&)> work;
 };
 
+// 待っている処理を起こす。どのスレッドからも呼べ、2 回目からは何もしない。
+// Server を壊したあとに呼んでも、何もしない。壊している間は、ワーカーの処理の
+// 中か、壊しているスレッドからだけ呼べる。
+using Wake = std::function<void()>;
+
+// ほかの処理が終わるのを、ワーカーも接続も持たずに待つ。
+//
+// start を、ループのスレッドで 1 回だけ呼び、Wake を渡す。start は、Wake を、
+// 起こす側が見つけられる所に残して、すぐに戻る。中で Wake を呼んでもよい。
+// Wake が呼ばれると、ループのスレッドで next を呼ぶ。
+//
+// 期限はないので、起こす側は、失敗したときも必ず Wake を呼ぶ。呼ばないと、
+// 応答が返らず、サーバーは止める期限まで終わらない。
+struct Suspend {
+  std::function<void(Wake)> start;
+  Next next;
+};
+
 // 処理が次にすること。応答を返せば、そのリクエストの処理は終わる。
 //
 // 応答を戻り値で返すので、二重には返せない。応答も、続きの処理も返さない道は、
 // コンパイラーの警告で見つかる。
 class Step {
  public:
-  using Action = std::variant<http::Response, Wait, Offload>;
+  using Action = std::variant<http::Response, Wait, Offload, Suspend>;
 
-  // return に 3 つの型をそのまま書けるように、explicit にしない
+  // return に 4 つの型をそのまま書けるように、explicit にしない
   Step(http::Response response) : action(std::move(response)) {}
   Step(Wait wait) : action(std::move(wait)) {}
   Step(Offload offload) : action(std::move(offload)) {}
+  Step(Suspend suspend) : action(std::move(suspend)) {}
 
   Action action;
 };

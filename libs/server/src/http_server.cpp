@@ -1,5 +1,6 @@
 #include "http_server.hpp"
 
+#include <atomic>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -186,6 +187,10 @@ std::optional<http::Response> HttpServer::advance(const InFlight& in_flight,
       offload(in_flight, std::move(*work));
       return std::nullopt;
     }
+    if (auto* waiting = std::get_if<Suspend>(&step.action)) {
+      suspend(in_flight, std::move(*waiting));
+      return std::nullopt;
+    }
     auto& wait = std::get<Wait>(step.action);
     if (wait.delay > wait.delay.zero()) {
       loop_.add_timer(wait.delay,
@@ -228,13 +233,46 @@ void HttpServer::offload(const InFlight& in_flight, Offload offload) {
   }
 }
 
+void HttpServer::suspend(const InFlight& in_flight, Suspend suspend) {
+  struct Waiting {
+    InFlight in_flight;
+    Next next;
+    std::atomic<bool> woken = false;
+  };
+  const auto waiting = std::make_shared<Waiting>();
+  waiting->in_flight = in_flight;
+  waiting->next = std::move(suspend.next);
+  try {
+    suspend.start([this, alive = std::weak_ptr(alive_), waiting] {
+      // ワーカーがすべて終わってから壊すので、調べたあとに壊れることはない
+      if (alive.expired() || waiting->woken.exchange(true)) {
+        return;
+      }
+      loop_.post([this, waiting] {
+        run(waiting->in_flight, std::move(waiting->next));
+      });
+    });
+  } catch (...) {
+    // まだ起こしていなければ、続きを呼ばないようにして 500 にする。
+    // 起こしたあとなら、応答は続きに任せる
+    if (!waiting->woken.exchange(true)) {
+      throw;
+    }
+    log_failure(*in_flight.exchange, "起こしたあとの Suspend の start の例外");
+  }
+}
+
 void HttpServer::complete(const InFlight& in_flight, http::Response response) {
   --in_flight_;
   // 応答を受け取った相手が /metrics を読むと、この失敗も入っているように、
   // 応答を書く前に数える。切断にも当たったら、両方を数える
-  const auto& injection = in_flight.exchange->injection;
-  if (injection && injection->has_database_error()) {
-    count_fault(in_flight, kDatabaseTarget, metrics::FaultKind::kError);
+  if (const auto& injection = in_flight.exchange->injection) {
+    for (const FailedCall& failed : injection->failed_calls()) {
+      count_fault(in_flight, failed.target,
+                  failed.result == sim::CallResult::kTimeout
+                      ? metrics::FaultKind::kTimeout
+                      : metrics::FaultKind::kError);
+    }
   }
   if (is_reset(in_flight)) {
     reset(in_flight);

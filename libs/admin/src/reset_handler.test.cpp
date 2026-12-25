@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <variant>
 #include <vector>
@@ -45,6 +46,18 @@ class ResetHandler : public ::testing::Test {
     return handler_(make_exchange(body));
   }
 
+  // イベント 1 の結果をキャッシュに入れる。
+  void fill_ranking_cache() {
+    const auto found = ranking_cache_.find(1, kFixed);
+    ASSERT_NE(found.aggregation, nullptr);
+    found.aggregation->complete(std::make_shared<const ranking::Top>(
+        ranking::Top{.event_id = 1, .aggregated_at = kFixed, .entries = {}}));
+  }
+
+  bool has_ranking_cache() {
+    return ranking_cache_.find(1, kFixed).top != nullptr;
+  }
+
   // 戻っている設定の名前を、空白でつないで返す。乱数の列は 1 つ進む。
   std::string restored() {
     std::string names;
@@ -82,7 +95,9 @@ class ResetHandler : public ::testing::Test {
       {{"b",
         {.defaults = {
              .min_delay = 4ms, .max_delay = 5ms, .error_rate = 0.5}}}}};
-  const server::Handler handler_ = reset_handler(clock_, random_, injection_);
+  ranking::TopCache ranking_cache_;
+  const server::Handler handler_ =
+      reset_handler(clock_, random_, injection_, ranking_cache_);
 };
 
 TEST_F(ResetHandler, RestoresOnlyGivenSettingsWithoutDatabase) {
@@ -212,6 +227,48 @@ TEST_F(ResetHandler, RestoresRankingsWithoutOtherSettings) {
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
 }
 
+TEST_F(ResetHandler, ClearsRankingCacheAfterCommit) {
+  for (const std::string body : {R"({"targets":["rankings"]})", ""}) {
+    SCOPED_TRACE(body);
+    ASSERT_NO_FATAL_FAILURE(fill_ranking_cache());
+    const server::Next next = run_work(first_step(body), connection_);
+    EXPECT_EQ(connection_.statements.back(), "COMMIT");
+    EXPECT_TRUE(has_ranking_cache());
+    static_cast<void>(next());
+    EXPECT_FALSE(has_ranking_cache());
+  }
+}
+
+TEST_F(ResetHandler, KeepsRankingCacheForOtherTargets) {
+  ASSERT_NO_FATAL_FAILURE(fill_ranking_cache());
+  static_cast<void>(
+      run_to_end(first_step(R"({"targets":["rooms","clock"]})"), connection_));
+  EXPECT_TRUE(has_ranking_cache());
+}
+
+TEST_F(ResetHandler, RestoresOnlyRoomsInLockOrder) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["rooms"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  ASSERT_EQ(connection_.statements.size(), 4U);
+  EXPECT_NE(connection_.statements.at(0).find("FROM rooms ORDER BY id"),
+            std::string::npos);
+  EXPECT_NE(connection_.statements.at(1).find("DELETE FROM room_members"),
+            std::string::npos);
+  EXPECT_NE(connection_.statements.at(2).find("DELETE FROM rooms"),
+            std::string::npos);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, RestoresRoomsByDefault) {
+  static_cast<void>(run_to_end(first_step(""), connection_));
+  EXPECT_TRUE(std::ranges::any_of(
+      connection_.statements, [](const std::string& statement) {
+        return statement.find("DELETE FROM rooms") != std::string::npos;
+      }));
+}
+
 // 在庫の行を先にロックする処理とデッドロックにならないように、記録は最後に消す
 TEST_F(ResetHandler, ClearsIdempotencyKeysLastInSameTransaction) {
   const std::string clear = "DELETE FROM idempotency_keys";
@@ -257,7 +314,7 @@ TEST_F(ResetHandler, RejectsInvalidBodyWithoutChange) {
         R"({"targets":[1]})", R"({"target":["clock"]})",
         R"({"targets":["clock","random","latency","faults","none"]})",
         R"({"targets":["limited_items","none"]})", R"({"targets":["Clock"]})",
-        R"({"targets":[""]})",
+        R"({"targets":["rooms","room"]})", R"({"targets":[""]})",
         // 対象にない名前
         R"({"targets":["clock","fault"]})", R"({"targets":["Raids"]})"}) {
     SCOPED_TRACE(body);

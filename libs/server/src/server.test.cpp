@@ -13,6 +13,7 @@
 #include <latch>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <semaphore>
 #include <sstream>
 #include <stdexcept>
@@ -426,6 +427,193 @@ TEST(Server, FinishesWorkAfterClientDisconnects) {
   EXPECT_TRUE(connect_again());
   timer_done.wait();
   EXPECT_TRUE(connect_again());
+}
+
+// 待つ処理が渡した Wake を、テストから呼べるように残す。
+class WakeBox {
+ public:
+  void put(Wake wake) {
+    {
+      const std::scoped_lock lock(mutex_);
+      wakes_.push_back(std::move(wake));
+    }
+    stored_.release();
+  }
+
+  // まだ待っていない 1 件が入るのを待つ。入らなければ false を返す。
+  [[nodiscard]] bool wait_stored() { return stored_.try_acquire_for(kGuard); }
+
+  void wake_all() {
+    std::vector<Wake> wakes;
+    {
+      const std::scoped_lock lock(mutex_);
+      wakes = wakes_;
+    }
+    for (const Wake& wake : wakes) {
+      wake();
+    }
+  }
+
+ private:
+  std::mutex mutex_;
+  std::vector<Wake> wakes_;
+  std::counting_semaphore<> stored_{0};
+};
+
+Handler suspend_in(WakeBox& box, std::atomic<int>& resumed) {
+  return [&](const ExchangePtr&) {
+    return Suspend{.start = [&](Wake wake) { box.put(std::move(wake)); },
+                   .next =
+                       [&] {
+                         ++resumed;
+                         return text("resumed");
+                       }};
+  };
+}
+
+// ワーカーは 1 本なので、待つ処理がワーカーを持っていれば、起こす処理が
+// 始まらない
+TEST(ServerSuspend, ResumesOnLoopWhenWorkerWakes) {
+  WakeBox box;
+  std::thread::id start_thread;
+  std::thread::id next_thread;
+  Server::Router load;
+  load.add("GET", "/suspend", [&](const ExchangePtr&) {
+    return Suspend{.start =
+                       [&](Wake wake) {
+                         start_thread = std::this_thread::get_id();
+                         box.put(std::move(wake));
+                       },
+                   .next =
+                       [&] {
+                         next_thread = std::this_thread::get_id();
+                         return on_worker(
+                             WorkerGroup::kGeneral,
+                             [](db::Connection&) { return std::string("ok"); },
+                             text);
+                       }};
+  });
+  load.add("GET", "/wake", [&](const ExchangePtr&) {
+    return on_worker(
+        WorkerGroup::kGeneral,
+        [&](db::Connection&) {
+          box.wake_all();
+          return std::string("woke");
+        },
+        text);
+  });
+  RunningServer server(std::move(load));
+  Client waiting(server->load_port());
+  waiting.send(request("GET", "/suspend"));
+  ASSERT_TRUE(box.wait_stored());
+  Client waker(server->load_port());
+  waker.send(request("GET", "/wake"));
+  EXPECT_EQ(waker.receive().body, "woke");
+  EXPECT_EQ(waiting.receive().body, "ok");
+  server.stop();
+  EXPECT_EQ(start_thread, next_thread);
+}
+
+TEST(ServerSuspend, ResumesOnceEvenIfWokenInStartAndTwice) {
+  std::atomic<int> resumed = 0;
+  Server::Router load;
+  load.add("GET", "/", [&](const ExchangePtr&) {
+    return Suspend{.start =
+                       [](const Wake& wake) {
+                         wake();
+                         wake();
+                       },
+                   .next =
+                       [&] {
+                         ++resumed;
+                         return text("ok");
+                       }};
+  });
+  RunningServer server(std::move(load));
+  Client client(server->load_port());
+  client.send(request("GET", "/") + request("GET", "/"));
+  EXPECT_EQ(client.receive().body, "ok");
+  EXPECT_EQ(client.receive().body, "ok");
+  server.stop();
+  EXPECT_EQ(resumed, 2);
+}
+
+TEST(ServerSuspend, Returns500OnceWhenStartFails) {
+  WakeBox box;
+  std::atomic<int> resumed = 0;
+  Server::Router load;
+  load.add("GET", "/", [&](const ExchangePtr&) {
+    return Suspend{.start =
+                       [&](Wake wake) {
+                         box.put(std::move(wake));
+                         throw std::runtime_error("failed");
+                       },
+                   .next =
+                       [&] {
+                         ++resumed;
+                         return text("unreachable");
+                       }};
+  });
+  load.add("GET", "/ok", respond_with("ok"));
+  RunningServer server(std::move(load));
+  Client client(server->load_port());
+  client.send(request("GET", "/"));
+  EXPECT_EQ(client.receive().status, 500);
+  // 失敗したあとに起こしても、応答は増えない
+  box.wake_all();
+  client.send(request("GET", "/ok"));
+  EXPECT_EQ(client.receive().body, "ok");
+  server.stop();
+  EXPECT_EQ(resumed, 0);
+}
+
+TEST(ServerSuspend, StopWaitsForSuspendedRequestOfDisconnectedClient) {
+  WakeBox box;
+  std::atomic<int> resumed = 0;
+  Server::Router load;
+  load.add("GET", "/", suspend_in(box, resumed));
+  RunningServer server(std::move(load));
+  {
+    Client client(server->load_port());
+    client.send(request("GET", "/"));
+    ASSERT_TRUE(box.wait_stored());
+  }
+  ASSERT_TRUE(server.wait_no_connections());
+  server->request_stop();
+  box.wake_all();
+  server.join();
+  EXPECT_EQ(resumed, 1);
+}
+
+TEST(ServerSuspend, IgnoresWakeAfterStopTimeoutAndDestruction) {
+  WakeBox box;
+  std::atomic<int> resumed = 0;
+  auto options = make_options();
+  options.stop_timeout = milliseconds{50};
+  {
+    Server::Router load;
+    load.add("GET", "/", suspend_in(box, resumed));
+    // タイマーと一緒に壊れるときに起こす。ループを壊している途中になる
+    load.add("GET", "/timer", [&](const ExchangePtr&) {
+      const std::shared_ptr<void> waker(nullptr,
+                                        [&](void*) { box.wake_all(); });
+      return Wait{.delay = kGuard, .next = [waker] { return text("late"); }};
+    });
+    load.add("GET", "/ok", respond_with("ok"));
+    RunningServer server(std::move(load), {}, options);
+    Client client(server->load_port());
+    client.send(request("GET", "/"));
+    ASSERT_TRUE(box.wait_stored());
+    Client timer(server->load_port());
+    timer.send(request("GET", "/timer"));
+    // timer が届いてから止める
+    Client other(server->load_port());
+    other.send(request("GET", "/ok"));
+    EXPECT_EQ(other.receive().body, "ok");
+    server.stop();
+  }
+  box.wake_all();
+  EXPECT_EQ(resumed, 0);
 }
 
 TEST(Server, KeepsOtherGroupsRunningWhileOneIsBusy) {
@@ -1701,6 +1889,35 @@ TEST(ServerInjection, CountsDatabaseErrorsOfRequestsThatTakeThem) {
   const auto metrics = server.stop_and_read_metrics();
   EXPECT_EQ(fault_count(metrics, "database", "error"), 3);
   EXPECT_EQ(reset_count(metrics), 1);
+}
+
+TEST(ServerInjection, CountsFailedCallsByTargetAndKind) {
+  Server::Router load;
+  load.add("GET", "/", [](const ExchangePtr& exchange) -> Step {
+    const auto call = exchange->take_call(kExternalTarget);
+    const auto database = exchange->take_database_fault();
+    return http::Response{.status = call.result == sim::CallResult::kSuccess &&
+                                            database.result ==
+                                                sim::CallResult::kSuccess
+                                        ? 200
+                                        : 503};
+  });
+  RunningServer server(std::move(load));
+  server.change_target(kExternalTarget, {.fail_next = 2});
+  server.change_database({.fail_next = 1});
+  Client client(server->load_port());
+  for (const int status : {503, 503, 200}) {
+    client.send(request("GET", "/"));
+    EXPECT_EQ(client.receive().status, status);
+  }
+  server.change_target(kExternalTarget, {.timeout_rate = 1.0});
+  client.send(request("GET", "/"));
+  EXPECT_EQ(client.receive().status, 503);
+
+  const auto metrics = server.stop_and_read_metrics();
+  EXPECT_EQ(fault_count(metrics, std::string(kExternalTarget), "error"), 2);
+  EXPECT_EQ(fault_count(metrics, std::string(kExternalTarget), "timeout"), 1);
+  EXPECT_EQ(fault_count(metrics, "database", "error"), 1);
 }
 
 TEST(ServerInjection, RejectsListWithoutDatabase) {
