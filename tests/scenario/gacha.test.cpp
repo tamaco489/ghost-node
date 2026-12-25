@@ -360,7 +360,6 @@ TEST_F(GachaScenario, DrawsAgainWithSameKeyAfter24Hours) {
   EXPECT_NE(second.body, first.body);
   EXPECT_EQ(gems(), 5400);
   EXPECT_EQ(slots(), 2);
-  EXPECT_EQ(put(admin_, "/admin/clock", R"({"mode":"real"})").status, 200);
 }
 
 TEST_F(GachaScenario, DatabaseFaultChangesNothingAndReleasesKey) {

@@ -4,7 +4,8 @@
 # 続けて、同じサーバーに、順番を並べ替えたテストをもう一度送り、順番に頼るテストを見つける。
 # そのあと、サーバーと DB の起動と停止の順番に関わる動きを、次の順に確かめる。
 #   1. 限定アイテムを変えてからサーバーを起動し直しても、変えた値が残り、POST /admin/reset で
-#      初期値に戻る。冪等性キーの記録は、起動し直すと、処理中のものだけが消える
+#      初期値に戻る。冪等性キーの記録は、起動し直すと、処理中のものだけが消え、
+#      そのキーでガチャを引ける
 #   2. DB を止めると、サーバーは、DB を使う GET /v1/users/me に 500 を返し、DB を使わない
 #      GET /v1/health と、アイテムのマスターの 1 件に 200 を返し続ける
 #   3. サーバーは SIGTERM で終了コード 0 で終わり、ログにサニタイザーの報告がない
@@ -287,10 +288,12 @@ if [ "$changed" = "$initial" ]; then
   fail "限定アイテムの値が変わらない"
 fi
 # 途中で落ちたサーバーが残した記録の代わりに、処理中の記録を直接入れる。初期化したので、
-# ほかの記録はない
+# ほかの記録はない。処理中の記録は、あとで送るリクエストのものにする
+draw='{"count":1}'
+draw_hash="$(printf 'POST\n/v1/gacha/1/draws\n%s' "$draw" | openssl dgst -sha256 -r | cut -c 1-64)"
 if ! query_db "INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, status, response_status, response_body, created_at)
   VALUES (1, 'completed', 'POST /', repeat('0', 64), 'completed', 200, '{}', '2026-01-01T00:00:00Z'),
-    (1, 'processing', 'POST /', repeat('0', 64), 'processing', NULL, NULL, '2026-01-01T00:00:00Z')"; then
+    (1, 'processing', 'POST /v1/gacha/{gacha_id}/draws', '$draw_hash', 'processing', NULL, NULL, '2026-01-01T00:00:00Z')"; then
   fail "冪等性キーの記録を入れられない"
 fi
 stop_server
@@ -309,7 +312,7 @@ if [ "$keys" != completed ]; then
 fi
 # 処理中だったキーでも、送り直せる
 check_admin "PUT /admin/users/1" '{"wallet":{"free_gems":300}}' 200
-check_admin "POST /v1/gacha/1/draws" '{"count":1}' 200 18080 $'Authorization: Bearer user-1\r\nIdempotency-Key: processing\r\n'
+check_admin "POST /v1/gacha/1/draws" "$draw" 200 18080 $'Authorization: Bearer user-1\r\nIdempotency-Key: processing\r\n'
 check_admin "POST /admin/reset" "" 204
 check_admin "$item" '{}' 200
 if [ "$admin_body" != "$initial" ]; then
