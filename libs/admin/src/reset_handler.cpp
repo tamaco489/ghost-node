@@ -13,6 +13,7 @@
 #include "ghost/limited_item/stock.hpp"
 #include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
+#include "ghost/room/room.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -23,6 +24,7 @@ struct Targets {
   bool friend_requests = false;
   bool raids = false;
   bool rankings = false;
+  bool rooms = false;
   bool clock = false;
   bool random = false;
   bool latency = false;
@@ -41,6 +43,7 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
                    .friend_requests = true,
                    .raids = true,
                    .rankings = true,
+                   .rooms = true,
                    .clock = true,
                    .random = true,
                    .latency = true,
@@ -58,6 +61,8 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.raids = true;
     } else if (name == "rankings") {
       targets.rankings = true;
+    } else if (name == "rooms") {
+      targets.rooms = true;
     } else if (name == "clock") {
       targets.clock = true;
     } else if (name == "random") {
@@ -69,7 +74,7 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     } else {
       return http::invalid_parameter(
           R"(targets must contain only "limited_items", "guilds", )"
-          R"("friend_requests", "raids", "rankings", "clock", "random", )"
+          R"("friend_requests", "raids", "rankings", "rooms", "clock", "random", )"
           R"("latency", and "faults")");
     }
   }
@@ -104,7 +109,7 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       return http::Response{.status = 204};
     };
     if (!targets.limited_items && !targets.guilds && !targets.friend_requests &&
-        !targets.raids && !targets.rankings) {
+        !targets.raids && !targets.rankings && !targets.rooms) {
       return restore_settings();
     }
     return server::on_worker(
@@ -126,6 +131,9 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
           }
           if (targets.rankings) {
             ranking::restore_scores(*transaction);
+          }
+          if (targets.rooms) {
+            room::restore_rooms(*transaction);
           }
           transaction->commit();
           return std::monostate{};
