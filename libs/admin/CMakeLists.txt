@@ -1,7 +1,33 @@
-ghost_add_library(admin LEVEL 7 SOURCES src/metrics_handler.cpp)
+ghost_add_library(
+  admin
+  LEVEL
+  7
+  SOURCES
+  src/clock_handler.cpp
+  src/date_time.cpp
+  src/latency_handler.cpp
+  src/limited_item_handler.cpp
+  src/metrics_handler.cpp
+  src/random_handler.cpp
+  src/reset_handler.cpp
+  src/user_handler.cpp)
 target_link_libraries(
   ghost_admin
-  PUBLIC ghost::metrics ghost::server
-  PRIVATE ghost::http)
+  PUBLIC ghost::metrics ghost::server ghost::sim
+  PRIVATE ghost::auth ghost::db ghost::http ghost::limited_item)
 
-ghost_add_unit_test(admin SOURCES src/metrics_handler.test.cpp)
+ghost_add_unit_test(
+  admin
+  SOURCES
+  src/clock_handler.test.cpp
+  src/latency_handler.test.cpp
+  src/limited_item_handler.test.cpp
+  src/metrics_handler.test.cpp
+  src/random_handler.test.cpp
+  src/reset_handler.test.cpp
+  src/user_handler.test.cpp
+  LIBS
+  ghost::db)
+
+ghost_add_integration_test(admin SOURCES src/state_handlers.integration.test.cpp
+                           LIBS ghost::db)

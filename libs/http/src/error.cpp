@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 #include <string_view>
+#include <utility>
 
 #include "ghost/http/json_response.hpp"
 
@@ -40,6 +41,12 @@ bool closes_connection(const Error& error) {
 }
 
 }  // namespace
+
+Error invalid_parameter(std::string message) {
+  return {.status = 400,
+          .code = "invalid_parameter",
+          .message = std::move(message)};
+}
 
 Error to_error(const ParseError& error) {
   return {.status = error.status,

@@ -10,14 +10,26 @@
 #include <utility>
 
 #include "endpoints.hpp"
+#include "ghost/admin/clock_handler.hpp"
+#include "ghost/admin/latency_handler.hpp"
+#include "ghost/admin/limited_item_handler.hpp"
 #include "ghost/admin/metrics_handler.hpp"
+#include "ghost/admin/random_handler.hpp"
+#include "ghost/admin/reset_handler.hpp"
+#include "ghost/admin/user_handler.hpp"
+#include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/master/items.hpp"
+#include "ghost/master/quests.hpp"
+#include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/server/server.hpp"
+#include "ghost/sim/adjustable_clock.hpp"
+#include "ghost/sim/clock.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
+#include "ghost/user/profile.hpp"
 #include "health.hpp"
 
 namespace {
@@ -61,10 +73,22 @@ int run_until_signal(ghost::server::Server& server, const sigset_t& signals) {
   return code;
 }
 
+// 起動のときに読むマスター。
+struct Master {
+  ghost::master::Version version;
+  ghost::master::Items items;
+  ghost::master::Quests quests;
+};
+
 // ワーカーの接続とは別の接続で読み、読み終えたら閉じる。
-ghost::master::Items load_items(const ghost::db::ConnectionOptions& database) {
+Master load_master(const ghost::db::ConnectionOptions& database) {
   const auto connection = ghost::db::connect(database);
-  return ghost::master::Items(*connection);
+  ghost::master::Version version(*connection);
+  ghost::master::Items items(*connection);
+  ghost::master::Quests quests(*connection);
+  return {.version = std::move(version),
+          .items = std::move(items),
+          .quests = std::move(quests)};
 }
 
 }  // namespace
@@ -78,7 +102,9 @@ int main() {
           return std::getenv(name);
         });
     // ルートの処理が参照するので、サーバーより先に作り、あとに壊す
-    const ghost::master::Items items = load_items(database);
+    const Master master = load_master(database);
+    const ghost::sim::SystemClock system_clock;
+    ghost::sim::AdjustableClock clock(system_clock);
     ghost::metrics::Metrics metrics;
     ghost::sim::Random random;
     ghost::sim::Injection injection(random, ghost::app::endpoint_specs(), {});
@@ -88,12 +114,30 @@ int main() {
 
     ghost::server::Server::Router load;
     load.add("GET", "/v1/health", ghost::app::health);
+    load.add("GET", "/v1/master/version",
+             ghost::master::version_handler(master.version));
+    load.add("GET", "/v1/master/items",
+             ghost::master::item_list_handler(master.items, master.version));
     load.add("GET", "/v1/master/items/{item_id}",
-             ghost::master::item_handler(items));
+             ghost::master::item_handler(master.items));
+    load.add("GET", "/v1/master/quests",
+             ghost::master::quest_list_handler(master.quests));
+    load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
+    load.add("POST", "/v1/auth/token/refresh",
+             ghost::auth::token_refresh_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
                   metrics, [&server] { return server->load_connections(); }));
+    admin.add("PUT", "/admin/clock", ghost::admin::clock_handler(clock));
+    admin.add("PUT", "/admin/random", ghost::admin::random_handler(random));
+    admin.add("PUT", "/admin/latency",
+              ghost::admin::latency_handler(injection));
+    admin.add("PUT", "/admin/limited-items/{limited_item_id}",
+              ghost::admin::change_limited_item);
+    admin.add("PUT", "/admin/users/{user_id}", ghost::admin::change_user);
+    admin.add("POST", "/admin/reset",
+              ghost::admin::reset_handler(clock, random, injection));
 
     // DB の接続をすべて開き終えるまで戻らない。マスターの読み込みからここまでに
     // 届いた止めるシグナルは、開き終えてから効く

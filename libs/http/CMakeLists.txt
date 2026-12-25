@@ -4,7 +4,11 @@ ghost_add_library(
   0
   SOURCES
   src/error.cpp
+  src/id.cpp
+  src/if_none_match.cpp
+  src/json_body.cpp
   src/json_response.cpp
+  src/pagination.cpp
   src/percent_encoding.cpp
   src/query.cpp
   src/request_parser.cpp
@@ -16,7 +20,11 @@ ghost_add_unit_test(
   http
   SOURCES
   src/error.test.cpp
+  src/id.test.cpp
+  src/if_none_match.test.cpp
+  src/json_body.test.cpp
   src/json_response.test.cpp
+  src/pagination.test.cpp
   src/percent_encoding.test.cpp
   src/query.test.cpp
   src/request_parser.test.cpp

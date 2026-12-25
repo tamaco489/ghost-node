@@ -20,6 +20,9 @@ struct Error {
   std::vector<Header> headers = {};
 };
 
+// パス、引数、ヘッダー、本文の値が正しくないときの、400 の invalid_parameter。
+[[nodiscard]] Error invalid_parameter(std::string message);
+
 // 解析のエラーに、message を付ける。
 [[nodiscard]] Error to_error(const ParseError& error);
 

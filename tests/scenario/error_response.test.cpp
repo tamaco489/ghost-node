@@ -3,20 +3,23 @@
 #include <gtest/gtest.h>
 
 #include "support/http_client.hpp"
+#include "support/scenario_test.hpp"
 
 namespace ghost::scenario {
 namespace {
 
-TEST(ErrorResponse, UnknownPathIsNotFoundOnLoadPort) {
+using ErrorResponse = ScenarioTest;
+
+TEST_F(ErrorResponse, UnknownPathIsNotFoundOnLoadPort) {
   EXPECT_TRUE(is_error(load_client().get("/none"), 404, "route_not_found"));
 }
 
-TEST(ErrorResponse, UnknownPathIsNotFoundOnAdminPort) {
+TEST_F(ErrorResponse, UnknownPathIsNotFoundOnAdminPort) {
   EXPECT_TRUE(is_error(admin_client().get("/none"), 404, "route_not_found"));
 }
 
 // 本文を読み飛ばさないと、同じ接続の次のリクエストがずれる
-TEST(ErrorResponse, WrongMethodKeepsConnectionUsable) {
+TEST_F(ErrorResponse, WrongMethodKeepsConnectionUsable) {
   HttpClient client = load_client();
   const HttpResponse response =
       client.send({.method = "POST",

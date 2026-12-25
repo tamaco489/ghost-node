@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <optional>
+#include <string_view>
 
 #include "token.hpp"
 
@@ -20,11 +21,11 @@ http::Error auth_error(std::string_view code, std::string_view message) {
           .headers = {{"WWW-Authenticate", "Bearer"}}};
 }
 
+}  // namespace
+
 http::Error unauthorized() {
   return auth_error("unauthorized", "token is missing or invalid");
 }
-
-}  // namespace
 
 std::variant<std::int64_t, http::Error> authenticate(
     db::Transaction& transaction, const std::string* authorization,
@@ -47,19 +48,15 @@ std::variant<std::int64_t, http::Error> authenticate(
   return *user_id;
 }
 
-std::variant<RefreshedToken, http::Error> refresh(
-    db::Transaction& transaction, std::string_view refresh_token,
-    sim::Clock::TimePoint now) {
-  const auto user_id = parse_refresh_token(refresh_token);
-  if (!user_id) {
-    return unauthorized();
-  }
+std::variant<RefreshedToken, http::Error> refresh(db::Transaction& transaction,
+                                                  std::int64_t user_id,
+                                                  sim::Clock::TimePoint now) {
   // 確かめてから書くまでの間に期限が変わらないように、ロックしてから読む。
   // READ COMMITTED では、待ったあとに確定した値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result result = transaction.execute(
       "SELECT refresh_token_expires_at FROM users WHERE id = $1 FOR UPDATE",
-      {*user_id});
+      {user_id});
   if (result.rows.empty()) {
     return unauthorized();
   }
@@ -69,8 +66,8 @@ std::variant<RefreshedToken, http::Error> refresh(
   const auto expires_at = now + kAccessTokenLifetime;
   transaction.execute(
       "UPDATE users SET access_token_expires_at = $2 WHERE id = $1",
-      {*user_id, expires_at});
-  return RefreshedToken{.access_token = make_access_token(*user_id),
+      {user_id, expires_at});
+  return RefreshedToken{.access_token = make_access_token(user_id),
                         .expires_at = expires_at};
 }
 

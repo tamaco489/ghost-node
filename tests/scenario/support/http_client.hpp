@@ -77,6 +77,10 @@ class HttpClient {
   std::unique_ptr<CURL, Cleanup> handle_;
 };
 
+// JSON の本文を PUT で送る。
+HttpResponse put(HttpClient& client, const std::string& path,
+                 const std::string& body);
+
 // 環境変数の接続先につなぐクライアントを作る。scripts/test-scenario.sh が渡す。
 [[nodiscard]] HttpClient load_client();
 [[nodiscard]] HttpClient admin_client();

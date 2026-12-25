@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # サーバーとテストをビルドし、使い捨ての PostgreSQL に負荷のときと同じデータを入れてから、
 # サーバーを起動して、同じネットワークのコンテナからシナリオテストを動かす。
+# 続けて、同じサーバーに、順番を並べ替えたテストをもう一度送り、順番に頼るテストを見つける。
 # そのあと、サーバーと DB の起動と停止の順番に関わる動きを、次の順に確かめる。
-#   1. DB を止めても、サーバーは GET /v1/health と、アイテムのマスターの 1 件に 200 を返す
-#   2. サーバーは SIGTERM で終了コード 0 で終わり、ログにサニタイザーの報告がない
-#   3. DB が止まったまま起動したサーバーは、理由を出して 0 以外で終わる
-#   4. データを入れていない DB で起動したサーバーは、just db-load all を案内して 0 以外で終わる
+#   1. 限定アイテムを変えてからサーバーを起動し直しても、変えた値が残り、POST /admin/reset で
+#      初期値に戻る
+#   2. DB を止めると、サーバーは、DB を使う GET /v1/users/me に 500 を返し、DB を使わない
+#      GET /v1/health と、アイテムのマスターの 1 件に 200 を返し続ける
+#   3. サーバーは SIGTERM で終了コード 0 で終わり、ログにサニタイザーの報告がない
+#   4. DB が止まったまま起動したサーバーは、理由を出して 0 以外で終わる
+#   5. データを入れていない DB で起動したサーバーは、just db-load all を案内して 0 以外で終わる
 # SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
 # 失敗したら、サーバーと PostgreSQL のログを出す。終わったら、成功でも失敗でも、ここで作った
 # コンテナとネットワークだけを消す。
@@ -92,19 +96,53 @@ check_sanitizer() {
   fi
 }
 
-# 動いているサーバーに、パス $1 の GET をコンテナの中から送り、200 を返すかを確かめる。
+# 動いているサーバーに、パス $1 の GET をコンテナの中から送り、ステータス $2 を返すかを
+# 確かめる。認証の要らないパスにも、同じトークンを送る。
 # ポートを開いていないので、ホストからは送れない
-check_ok_without_db() {
+check_status_without_db() {
   local line
   # shellcheck disable=SC2016 # $1 は、コンテナの中の bash が展開する
   line="$(compose exec -T server timeout 5 bash -c '
     exec 3<>/dev/tcp/127.0.0.1/18080 &&
-      printf "GET %s HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" "$1" >&3 &&
+      printf "GET %s HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer user-123\r\nConnection: close\r\n\r\n" "$1" >&3 &&
       head -n 1 <&3
   ' bash "$1" | tr -d '\r')" || true
   echo "DB を止めたあとの GET $1: ${line:-応答なし}"
-  if [[ "$line" != "HTTP/1.1 200 "* ]]; then
-    fail "DB を止めると、GET $1 が 200 を返さない: ${line:-応答なし}"
+  if [[ "$line" != "HTTP/1.1 $2 "* ]]; then
+    fail "DB を止めたあとの GET $1 が $2 を返さない: ${line:-応答なし}"
+  fi
+}
+
+# 動いているサーバーの管理用のポートに、メソッドとパス $1、本文 $2 をコンテナの中から送り、
+# ステータス $3 を返すかを確かめる。応答の本文を admin_body に入れる。本文は ASCII だけにする
+check_admin() {
+  local response line
+  # shellcheck disable=SC2016 # $1 と $2 は、コンテナの中の bash が展開する
+  response="$(compose exec -T server timeout 10 bash -c '
+    exec 3<>/dev/tcp/127.0.0.1/19090 &&
+      printf "%s HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" "$1" "${#2}" "$2" >&3 &&
+      cat <&3
+  ' bash "$1" "$2" | tr -d '\r')" || true
+  line="${response%%$'\n'*}"
+  # ヘッダーのあとの空行より後ろ。$() が末尾の改行を消すので、本文がなければ空行もない
+  admin_body=""
+  if [[ "$response" == *$'\n\n'* ]]; then
+    admin_body="${response#*$'\n\n'}"
+  fi
+  echo "$1 $2: ${line:-応答なし} $admin_body"
+  if [[ "$line" != "HTTP/1.1 $3 "* ]]; then
+    fail "$1 が $3 を返さない: ${line:-応答なし}"
+  fi
+}
+
+# サーバーを SIGTERM で止め、終了コードが 0 かを確かめる
+stop_server() {
+  local exit_code
+  compose stop server
+  exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$server")"
+  echo "サーバーの終了コード: $exit_code"
+  if [ "$exit_code" != 0 ]; then
+    fail "サーバーの終了コードが 0 ではない: $exit_code"
   fi
 }
 
@@ -209,34 +247,66 @@ status=0
 wait "$toolchain" || status=$?
 
 # ここからは、失敗しても最後まで確かめ、見つけた誤りをすべて出す
+
+# ctest は 1 件ごとに別のプロセスで動かすので、--gtest_shuffle が効かない。実行ファイルを
+# 直接動かし、すべてを 1 つのプロセスで、毎回違う順に動かす。失敗した順は、出力の seed を
+# --gtest_random_seed に渡すと再現できる。ctest と違って時間の上限がないので、timeout で付ける
+start_toolchain timeout 300 "build/$1/tests/scenario/ghost_scenario_test" --gtest_shuffle
+wait "$toolchain" || fail "シナリオテストの順番を並べ替えると失敗する"
+
 running="$(docker inspect --format '{{.State.Running}}' "$server")"
 if [ "$running" != true ]; then
   fail "サーバーがテストの途中で止まった"
 fi
 
-# 1. DB が止まっても、サーバーは動き続ける。どちらも DB を使わない
-compose stop db
-check_ok_without_db /v1/health
-check_ok_without_db /v1/master/items/1001
-
-# 2. SIGTERM で止める。DB は止まっている。動いているときの停止は server-check.sh が確かめる
-compose stop server
-exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$server")"
-echo "サーバーの終了コード: $exit_code"
-if [ "$exit_code" != 0 ]; then
-  fail "サーバーの終了コードが 0 ではない: $exit_code"
+# 1. 変えた在庫は再起動しても残り、初期化で戻る。メモリーに覚えた初期値で戻すと、再起動の
+# あとに、変えた値を初期値とみなす。時刻や遅延も、再起動で既定に戻る
+item="PUT /admin/limited-items/1"
+check_admin "POST /admin/reset" "" 204
+check_admin "$item" '{}' 200
+initial="$admin_body"
+check_admin "$item" '{"stock_total":7,"price_paid_gems":1,"sale_starts_at":"2001-01-01T00:00:00Z","sale_ends_at":"2002-01-01T00:00:00Z"}' 200
+changed="$admin_body"
+if [ "$changed" = "$initial" ]; then
+  fail "限定アイテムの値が変わらない"
 fi
+stop_server
+# up は、イメージの ID が変わっているとコンテナを作り直すので、同じコンテナを start で起動する
+if ! compose start --wait --wait-timeout 30 server; then
+  fail "サーバーを起動し直せない"
+fi
+check_admin "$item" '{}' 200
+if [ "$admin_body" != "$changed" ]; then
+  fail "再起動すると、変えた限定アイテムの値が残らない"
+fi
+check_admin "POST /admin/reset" "" 204
+check_admin "$item" '{}' 200
+if [ "$admin_body" != "$initial" ]; then
+  fail "再起動のあとの初期化で、限定アイテムが初期値に戻らない"
+fi
+
+# 2. DB が止まっても、サーバーは動き続ける
+compose stop db
+check_status_without_db /v1/users/me 500
+check_status_without_db /v1/health 200
+check_status_without_db /v1/master/items/1001 200
+check_status_without_db /v1/master/version 200
+check_status_without_db /v1/master/items 200
+check_status_without_db /v1/master/quests 200
+
+# 3. SIGTERM で止める。DB は止まっている。動いているときの停止は server-check.sh が確かめる
+stop_server
 # 引数の中で動かすと、失敗しても止まらない
 log="$(compose logs --no-color --no-log-prefix server)"
 check_sanitizer "$log"
 
-# 3. DB が止まったまま起動する
+# 4. DB が止まったまま起動する
 # ctest の前にもビルドしている。イメージの保存方式によっては、同じ中身でも ID が変わり、
 # 前の ID のイメージは消えるので、読み直す
 GHOST_SCENARIO_IMAGE="$(cat "$image_id_file")"
 check_start_failure "$project-without-db" "DB が止まったまま起動した" "に接続できない"
 
-# 4. データを入れていない DB で起動する。DB のデータはメモリーに置いているので、止めたときに
+# 5. データを入れていない DB で起動する。DB のデータはメモリーに置いているので、止めたときに
 # 消えていて、起動し直すと表のない DB になる
 compose up --detach --wait --wait-timeout 60 db
 check_start_failure "$project-without-data" "データを入れていない DB で起動した" "just db-load all"

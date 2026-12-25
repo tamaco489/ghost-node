@@ -1,0 +1,89 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "ghost/http/error.hpp"
+
+namespace ghost::http {
+
+// 本文の JSON の、入れ子の深さと値の数の上限。1 MiB の本文を `[` や `0,` で
+// 埋めると、読んだあとの大きさが本文の何十倍にもなり、ループのスレッドも
+// 長く止まるので、値を作る前に数えて断る。配列とオブジェクトも 1 つと数える
+inline constexpr std::size_t kMaxJsonDepth = 16;
+inline constexpr std::size_t kMaxJsonValues = 10'000;
+
+// 読まなかった項目が本文にあるときの扱い。
+enum class UnknownFields : std::uint8_t { kReject, kIgnore };
+
+// リクエストの本文の JSON のオブジェクトから、項目を 1 つずつ読む。
+//
+// 誤りは、見つけた最初の 1 つを覚え、finish() が 400 の invalid_parameter に
+// して返す。誤りのあった項目の値は、代わりの値になる。必ず、読んだ値を使う前に
+// finish() を呼ぶ。
+//
+//   http::JsonBody body(exchange->request.body);
+//   const auto count = body.required_integer("count", 1, 99);
+//   if (const auto error = body.finish(http::UnknownFields::kIgnore)) {
+//     return http::error_response(*error);
+//   }
+//   use(count);
+class JsonBody {
+ public:
+  // 次のものは誤りにする。
+  // - JSON のオブジェクトでない
+  // - 同じ名前の項目が 2 つある。入れ子の中と、読まない項目も調べる
+  // - kMaxJsonDepth か kMaxJsonValues を超える
+  explicit JsonBody(std::string_view text);
+
+  // 整数の項目。JSON の整数だけを受け、`1.0`、`1e3`、`"1"` は誤りにする。
+  // なければ誤りにする。誤りのときは min を返す。
+  [[nodiscard]] std::int64_t required_integer(std::string_view name,
+                                              std::int64_t min,
+                                              std::int64_t max);
+  // なければ nullopt を返す。null は、ないものとせず、誤りにする。
+  [[nodiscard]] std::optional<std::int64_t> optional_integer(
+      std::string_view name, std::int64_t min, std::int64_t max);
+
+  // 小数も整数も受ける項目。なければ nullopt を返す。null は誤りにする。
+  [[nodiscard]] std::optional<double> optional_number(std::string_view name,
+                                                      double min, double max);
+
+  // 文字列の項目。なければ誤りにする。誤りのときは空の文字列を返す。
+  [[nodiscard]] std::string required_string(std::string_view name);
+
+  // なければ nullopt を返す。null は誤りにする。
+  [[nodiscard]] std::optional<std::string> optional_string(
+      std::string_view name);
+
+  // 文字列だけの配列の項目。空の配列も受ける。なければ nullopt を返す。
+  // null と、文字列でない要素は誤りにする。
+  [[nodiscard]] std::optional<std::vector<std::string>> optional_strings(
+      std::string_view name);
+
+  // true か false の項目。なければ nullopt を返す。null は誤りにする。
+  [[nodiscard]] std::optional<bool> optional_boolean(std::string_view name);
+
+  // すべて正しければ nullopt を返す。required_* と optional_* で 1 度も
+  // 読んでいない項目を、知らない項目とみなす。
+  [[nodiscard]] std::optional<Error> finish(UnknownFields unknown_fields) const;
+
+ private:
+  // なければ nullptr
+  const nlohmann::json* find(std::string_view name);
+  void fail(std::string message);
+
+  // 本文に誤りがあれば、空のオブジェクト
+  nlohmann::json object_ = nlohmann::json::object();
+  std::set<std::string, std::less<>> known_names_;
+  std::optional<Error> error_;
+};
+
+}  // namespace ghost::http

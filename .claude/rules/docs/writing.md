@@ -56,7 +56,7 @@ npx --yes prettier@3 --check docs
 
 # リポジトリの中へのリンク切れ。何も出なければよい
 find docs -name '*.md' | while read -r f; do
-  { grep -oE '\]\([^)#: ]+' "$f" || true; } | sed 's/](//' | while read -r p; do
+  { grep -oE '\]\([^)#: ]+[)#]' "$f" || true; } | sed -E 's/^\]\(//; s/[)#]$//' | while read -r p; do
     [ -e "$(dirname "$f")/$p" ] || echo "NG $f: $p"
   done
 done
