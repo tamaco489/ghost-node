@@ -423,8 +423,9 @@ cleanup() {
   done
 
   if [ ! -e "$dir/summary.md" ]; then
-    (write_summary "不合格 (途中で終わった。終了コード $status)" > "$dir/summary.md") || true
+    # 端末を閉じたときなど、途中で終わっても、終了コードが 0 のことがある
     [ "$status" -ne 0 ] || status=1
+    (write_summary "不合格 (途中で終わった。終了コード $status)" > "$dir/summary.md") || true
   fi
   # 出力はファイルに向ける。docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
   # DOC: https://pkg.go.dev/os/signal#hdr-SIGPIPE
@@ -432,7 +433,12 @@ cleanup() {
     if [ "$status" -ne 0 ]; then
       compose logs --no-color --no-log-prefix db > "$dir/db.log" 2>&1 || true
     fi
-    compose down --volumes --timeout 0 > "$dir/down.log" 2>&1 || down_status=$?
+    # docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+    # プロセスのグループを分け、届かせない
+    set -m
+    compose down --volumes --timeout 0 > "$dir/down.log" 2>&1 < /dev/null &
+    set +m
+    wait "$!" || down_status=$?
     cat "$dir/down.log" >&2 2> /dev/null || true
     if [ "$down_status" -ne 0 ]; then
       show "片付けに失敗した。$project で始まる名前のコンテナ、ボリューム、ネットワークが残っているかもしれない" >&2

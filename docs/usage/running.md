@@ -30,8 +30,6 @@ just server-up    # start the server (and PostgreSQL, if it is not running)
 
 `just db-load` drops and recreates the tables of the chosen target. If it fails because of an SQL error, the database returns to its previous state. If you interrupt it, run it again. Use `all` the first time. Shared tables are mainly the ones in which multiple users compete for the same rows.
 
-`just verify-db-load` checks that repeated loads always give the same state and that a failed load leaves the database unchanged. It uses a disposable PostgreSQL and a copy of the repository, so your own database is not touched. It loads the data many times and measures how long that takes, so do not run other heavy work at the same time. The results are saved in `tmp/logs/verify-db-load/`, and the command exits with 1 if anything does not match. It runs on a Mac.
-
 Every target resets the shared tables to their initial state. `master` leaves the user tables unchanged. If user data refers to an ID that is missing from the master data, or exceeds a quantity limit, loading fails without changing anything and reports what does not match and how many rows are affected. In that case, run `just db-load all`, which also resets the user data.
 
 | Target   | Tables recreated                |
@@ -39,3 +37,5 @@ Every target resets the shared tables to their initial state. `master` leaves th
 | `all`    | All tables                      |
 | `master` | Master tables and shared tables |
 | `users`  | User tables and shared tables   |
+
+`just verify-db-load` checks that repeated loads always give the same state and that a failed load leaves the database unchanged. It uses a disposable PostgreSQL and a copy of the repository, so your own database is not touched. It loads the data many times and measures how long that takes, so do not run other heavy work at the same time. The results are saved in `tmp/logs/verify-db-load/`, and the command exits with 1 if anything does not match. It runs on a Mac.
