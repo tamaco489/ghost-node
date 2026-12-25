@@ -1,3 +1,5 @@
+#include "ghost/ranking/scores.hpp"
+
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -8,7 +10,6 @@
 #include <variant>
 
 #include "ghost/db/error.hpp"
-#include "ghost/ranking/scores.hpp"
 #include "test_database.hpp"
 
 namespace ghost::ranking {
@@ -33,11 +34,12 @@ const master::Event kEvent{.id = 1,
 class ScoresDatabaseTest : public RankingDatabaseTest {
  protected:
   // 送って確定する。
-  SubmitResult submit(std::int64_t user_id, std::int64_t score,
-                      const std::function<void()>& wait_in_lock = [] {}) {
+  SubmitResult submit(
+      std::int64_t user_id, std::int64_t score,
+      const std::function<void()>& wait_in_lock = [] {}) {
     const auto transaction = connection_->begin();
-    auto result =
-        submit_score(*transaction, kEvent, user_id, score, clock_, wait_in_lock);
+    auto result = submit_score(*transaction, kEvent, user_id, score, clock_,
+                               wait_in_lock);
     transaction->commit();
     return result;
   }
@@ -153,8 +155,8 @@ TEST_F(ScoresDatabaseTest, KeepsHighestScoreOfSameUserSentConcurrently) {
   std::optional<bool> updated;
   EXPECT_TRUE(blocks_until(
       [&](db::Transaction& transaction) {
-        const auto result = submit_score(transaction, kEvent, 1, 50, clock_,
-                                         [] {});
+        const auto result =
+            submit_score(transaction, kEvent, 1, 50, clock_, [] {});
         updated = std::get<ScoreSubmission>(result).updated;
       },
       [&] { holder->commit(); }));

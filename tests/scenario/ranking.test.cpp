@@ -31,7 +31,7 @@ constexpr std::int64_t kTopScore = 999'999'999;
 
 constexpr std::int64_t kUser = kRankingUsers.first;
 
-// 開催中のイベント、開催前のイベント、終了済みのイベント、種類が raid のイベント
+// 開催中、開催前、終了済み、種類が raid のイベント
 constexpr const char* kActive = "1";
 constexpr const char* kUpcoming = "2";
 constexpr const char* kEnded = "3";
@@ -149,11 +149,11 @@ TEST_F(RankingScenario, SubmitsScoreAndShowsRankAtOnce) {
   const HttpResponse before = client.send(me_request(kUser));
   ASSERT_EQ(before.status, 200) << before.body;
   EXPECT_EQ(before.header("content-type"), "application/json");
-  EXPECT_EQ(before.json(), nlohmann::json({{"event_id", 1},
-                                           {"rank", nullptr},
-                                           {"score", nullptr},
-                                           {"total_participants",
-                                            participants()}}));
+  EXPECT_EQ(before.json(),
+            nlohmann::json({{"event_id", 1},
+                            {"rank", nullptr},
+                            {"score", nullptr},
+                            {"total_participants", participants()}}));
 
   const HttpResponse sent = client.send(score_request(kUser, kTopScore));
   ASSERT_EQ(sent.status, 200) << sent.body;
@@ -170,9 +170,9 @@ TEST_F(RankingScenario, SubmitsScoreAndShowsRankAtOnce) {
 TEST_F(RankingScenario, RegistersZeroAsFirstScore) {
   clear_scores(kUser, kUser);
   HttpClient client = load_client();
-  EXPECT_EQ(client.send(score_request(kUser, 0)).json(),
-            nlohmann::json(
-                {{"event_id", 1}, {"best_score", 0}, {"updated", true}}));
+  EXPECT_EQ(
+      client.send(score_request(kUser, 0)).json(),
+      nlohmann::json({{"event_id", 1}, {"best_score", 0}, {"updated", true}}));
   EXPECT_EQ(best_score(kUser), 0);
   EXPECT_EQ(client.send(me_request(kUser)).json()["score"], 0);
 }
@@ -188,9 +188,9 @@ TEST_F(RankingScenario, KeepsScoreAndTimeUnlessHigher) {
     SCOPED_TRACE(score);
     const HttpResponse response = client.send(score_request(kUser, score));
     ASSERT_EQ(response.status, 200) << response.body;
-    EXPECT_EQ(response.json(), nlohmann::json({{"event_id", 1},
-                                               {"best_score", 500},
-                                               {"updated", false}}));
+    EXPECT_EQ(response.json(),
+              nlohmann::json(
+                  {{"event_id", 1}, {"best_score", 500}, {"updated", false}}));
     EXPECT_EQ(best_score(kUser), 500);
     EXPECT_EQ(achieved_at(kUser), achieved);
   }
@@ -214,8 +214,8 @@ TEST_F(RankingScenario, RanksEarlierAchievementFirstThenSmallerUserId) {
 
   // 先に達成した first + 2、次に同じ時刻の first、first + 1、first + 3
   for (const auto& [user_id, rank] :
-       {std::pair{first + 2, 1}, std::pair{first, 2},
-        std::pair{first + 1, 3}, std::pair{first + 3, 4}}) {
+       {std::pair{first + 2, 1}, std::pair{first, 2}, std::pair{first + 1, 3},
+        std::pair{first + 3, 4}}) {
     SCOPED_TRACE(user_id);
     EXPECT_EQ(client.send(me_request(user_id)).json()["rank"], rank);
   }

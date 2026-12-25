@@ -276,25 +276,21 @@ std::string error_code(const http::Response& response) {
 TEST(ScoreHandler, RespondsWithBestScore) {
   const auto result = run_score_handler({}, "1", R"({"score":42})");
   EXPECT_EQ(result.response.status, 200);
-  EXPECT_EQ(nlohmann::json::parse(result.response.body),
-            nlohmann::json({{"event_id", 1},
-                            {"best_score", 42},
-                            {"updated", true}}));
-  EXPECT_EQ(result.calls,
-            Calls({"clock", "authenticate", "lock", "clock", "find", "insert",
-                   "commit"}));
+  EXPECT_EQ(
+      nlohmann::json::parse(result.response.body),
+      nlohmann::json({{"event_id", 1}, {"best_score", 42}, {"updated", true}}));
+  EXPECT_EQ(result.calls, Calls({"clock", "authenticate", "lock", "clock",
+                                 "find", "insert", "commit"}));
 
   const auto lower =
       run_score_handler({.best_score = 50}, "1", R"({"score":42})");
   EXPECT_EQ(nlohmann::json::parse(lower.response.body),
-            nlohmann::json({{"event_id", 1},
-                            {"best_score", 50},
-                            {"updated", false}}));
+            nlohmann::json(
+                {{"event_id", 1}, {"best_score", 50}, {"updated", false}}));
 }
 
 TEST(ScoreHandler, ChecksTokenThenIdThenBodyThenEvent) {
-  const auto expired =
-      run_score_handler({.token_expires_at = kStart}, "0", "");
+  const auto expired = run_score_handler({.token_expires_at = kStart}, "0", "");
   EXPECT_EQ(expired.response.status, 401);
   EXPECT_EQ(expired.calls, Calls({"clock", "authenticate"}));
 
