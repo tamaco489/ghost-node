@@ -18,6 +18,10 @@ All of them run on macOS. The durations are rough. "Local DB and server" means t
 | `just verify-user-data`       | Number and distribution of users in the data         | About 1 minute  | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Loading the data](#loading-the-data)                               |
 | `just verify-payment-timeout` | Time until the payment timeout (504) is returned     | About 3 minutes | Purchase records and history of user 191 remain, and all `Idempotency-Key` records are deleted. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are reset | [Load API](../api/load.md#endpoints)                                |
 
+### Sending from the Mac
+
+Requests sent at the same time from the Mac to a container can be delayed by about 200 ms. In 140 runs that each sent 100 requests at the same time over open connections, 19 runs had such a delay, up to about 200 ms. The delay did not appear in the server's processing time, nor in 140 runs with the client in a container on the server's network. To measure response times under simultaneous requests, run the client in a container on the same network.
+
 ## Startup and connections
 
 At startup, the server reads the master data from PostgreSQL and opens 33 connections (one per worker thread) before it accepts requests. If the data has not been loaded or any connection cannot be opened, it logs the reason and exits. For this reason, load the data with `just db-load all` before the first start. The master data is read only at startup, so restart the server after reloading the data. The server reads where to connect from the following environment variables, and if any are missing, it prints their names and exits. When you run it with `just`, [compose.yaml](../../compose.yaml) sets them.
