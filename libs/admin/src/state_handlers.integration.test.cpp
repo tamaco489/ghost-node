@@ -13,6 +13,7 @@
 #include "ghost/admin/reset_handler.hpp"
 #include "ghost/admin/token_list_handler.hpp"
 #include "ghost/admin/user_handler.hpp"
+#include "test_items.hpp"
 #include "test_request.hpp"
 #include "test_worker.hpp"
 
@@ -47,7 +48,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
  protected:
   // 予約が 2 つある限定アイテム 1 と、ユーザー 1 と 2 を入れる
   void SetUp() override {
-    run("TRUNCATE users, wallets, staminas, limited_items, "
+    run("TRUNCATE users, wallets, staminas, inventories, limited_items, "
         "limited_item_stocks, limited_item_reservations",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
@@ -86,10 +87,13 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   }
 
   http::Response put_user(const std::string& id, const std::string& body) {
-    return run_to_end(change_user(make_exchange(body, {{"user_id", id}})),
-                      *connection_);
+    return run_to_end(
+        user_handler(items_, clock_)(make_exchange(body, {{"user_id", id}})),
+        *connection_);
   }
 
+  const master::Items items_ = make_items();
+  const sim::SystemClock clock_;
   std::unique_ptr<db::Connection> connection_ = connect();
 };
 
@@ -147,8 +151,8 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
       {"access_token_expires_at", "2026-01-01T00:00:00.000Z"},
       {"refresh_token_expires_at", "2027-01-01T00:00:00.000Z"},
       {"wallet", {{"paid_gems", 1}, {"free_gems", 2}, {"coins", 3}}},
-      {"stamina",
-       {{"current", 7}, {"updated_at", "2026-01-01T00:00:00.000Z"}}}};
+      {"stamina", {{"current", 7}, {"updated_at", "2026-01-01T00:00:00.000Z"}}},
+      {"inventory", nlohmann::json::array()}};
   const auto other = json_of(put_user("2", "{}"));
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
 

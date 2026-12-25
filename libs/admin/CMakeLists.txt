@@ -15,9 +15,9 @@ ghost_add_library(
   src/user_handler.cpp)
 target_link_libraries(
   ghost_admin
-  PUBLIC ghost::metrics ghost::server ghost::sim
-  PRIVATE ghost::auth ghost::db ghost::http ghost::limited_item ghost::user
-          ghost::wallet)
+  PUBLIC ghost::master ghost::metrics ghost::server ghost::sim
+  PRIVATE ghost::auth ghost::db ghost::http ghost::inventory
+          ghost::limited_item ghost::user ghost::wallet)
 
 ghost_add_unit_test(
   admin
