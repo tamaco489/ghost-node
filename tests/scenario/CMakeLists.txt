@@ -17,6 +17,8 @@ ghost_add_scenario_test(
   events.test.cpp
   faults.test.cpp
   health.test.cpp
+  histories.test.cpp
+  inventory.test.cpp
   master_item.test.cpp
   master_lists.test.cpp
   metrics.test.cpp

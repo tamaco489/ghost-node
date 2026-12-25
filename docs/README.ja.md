@@ -76,6 +76,8 @@ just down         # 両方を止める (データは残る)
 | `GET /v1/users/me`                                      | 負荷用 | トークンのユーザーのプロフィール (`id`、`name`、`level`、`created_at`) を JSON で返します。トークンは `Authorization: Bearer user-{user_id}` の形で送ります。ヘッダーがない、形式が違う、ユーザーがいないときは 401 (`unauthorized`)、期限が切れているときは 401 (`token_expired`) を返します                                                                                                                                                      |
 | `GET /v1/users/me/wallet`                               | 負荷用 | トークンのユーザーの通貨 (`paid_gems`、`free_gems`、`coins`) を返します。トークンの送り方と 401 は `GET /v1/users/me` と同じです                                                                                                                                                                                                                                                                                                                   |
 | `GET /v1/users/me/stamina`                              | 負荷用 | トークンのユーザーのスタミナを返します。`current` は、サーバーの現在時刻までの回復を計算した値です。`recover_interval_seconds` (300 秒) ごとに 1 回復し、時間では `max` (100) を超えません。`next_recover_at` は次に 1 回復する時刻で、`current` が 100 以上なら `null` です。トークンの送り方と 401 は `GET /v1/users/me` と同じです                                                                                                              |
+| `GET /v1/users/me/histories`                            | 負荷用 | トークンのユーザーの履歴 (`id`、`type`、`summary`、`created_at`) を、新しい順に `data` で返します。`pagination` も付きます。クエリは `type` (`gacha`、`paid_currency_purchase`、`limited_item_purchase`、`synthesis`。省くとすべて)、`page` (1 以上。既定 1)、`page_size` (1〜100。既定 20) です。後ろのページほど遅くなります                                                                                                                     |
+| `GET /v1/users/me/inventory`                            | 負荷用 | トークンのユーザーの所持品 (`item_uid`、`item_id`、`quantity`、`acquired_at`) を、`item_id`、`item_uid` の昇順に `data` で返します。`pagination` も付きます。クエリは `category` (`weapon`、`armor`、`material`、`consumable`。省くとすべて)、`page` (1 以上。既定 1)、`page_size` (1〜100。既定 20) です                                                                                                                                          |
 | `POST /v1/auth/token/refresh`                           | 負荷用 | アクセストークンの期限を、サーバーの現在時刻の 24 時間後にし、`access_token` と `expires_at` を返します。本文の誤りは 400、形式が違うかユーザーがいないときは 401 (`unauthorized`)、期限切れは 401 (`refresh_token_expired`) です                                                                                                                                                                                                                  |
 | `POST /v1/limited-items/{limited_item_id}/reservations` | 負荷用 | 限定アイテムを、トークンのユーザーに 1 つ予約し、201 で `reservation_id`、`limited_item_id`、`reserved_at` を返します。予約は 1 人 1 つまでで、取り消せません。認証は `GET /v1/users/me` と同じです。`limited_item_id` が 1 以上の整数でなければ 400、限定アイテムがなければ 404 (`limited_item_not_found`) を返します。販売期間の外 (`not_on_sale`)、予約済み (`already_reserved`)、在庫切れ (`out_of_stock`) は、この順に確かめて 409 を返します |
 | `GET /metrics`                                          | 管理用 | 負荷用のポートのリクエストの件数と時間、接続の数を、Prometheus のテキスト形式で返します                                                                                                                                                                                                                                                                                                                                                            |
@@ -91,6 +93,10 @@ just down         # 両方を止める (データは残る)
 ほかのパスには 404 を返します。応答を書き終える前に接続が切れたリクエストは、メトリクスでは `status="499"` で数えます。
 
 設定を変える管理用のエンドポイントは、JSON のオブジェクトを受け取ります。時刻、乱数、遅延、障害の設定は、サーバーを起動し直すまで、全体に効きます。限定アイテムとユーザーの変更は PostgreSQL に書くので、起動し直しても残ります。値の誤り、知らない項目、`mode` に合わない項目があれば、何も変えずに 400 を返します。`/admin/latency` の `endpoint` は、`GET /v1/health` のように、上の表のとおりに書きます。負荷用のポートにないエンドポイントには 404 を返します。遅延は、成功の応答と 304 だけに掛かります。ただし、`POST /v1/auth/token/refresh` では、`refresh_token_expired` と、ユーザーがいないときの 401 にも掛かります。予約の API では、409 にも掛かります。`reset_rate` はそのエンドポイントへのすべてのリクエストに掛かります。`/admin/clock` の `now` は、時差を付けた 1970〜8999 年の日時です。`advance_seconds` は 0〜315360000 で、`offset` を繰り返すと足し合わせます。
+
+遅延の既定値は、ほとんどのエンドポイントで 0 です。`GET /v1/users/me/histories` の既定は「5 ミリ秒 + ページ番号 × 2 ミリ秒」で、`/admin/latency` では、`min_ms` と `max_ms` が 5 ミリ秒、`per_unit_ms` が 2 ミリ秒に当たります。ページ番号に比例する分は、最大 500 ミリ秒です。`per_unit_ms` (0〜1000 の整数) は、このエンドポイントだけに指定できます。ほかに指定すると 400 を返します。
+
+`GET /v1/users/me/histories` と `GET /v1/users/me/inventory` の認証と 401 は、`GET /v1/users/me` と同じです。`pagination` には `page`、`page_size`、`total_count` (絞り込んだあとの件数) があります。最後のページを超えると、空の `data` で 200 を返します。知らない `type` と `category`、範囲外の値、同じ引数の重複には 400 を返します。
 
 `/admin/faults` の `target` と既定値は次のとおりです。省いた項目は変えません。`latency_ms` は `min` と `max` の両方を書き、どちらも 0〜60000 の整数です。`error_rate` と `timeout_rate` は 0〜1 で、合計が 1 を超えると 400 を返します。`timeout_rate` を書けるのは `payment` だけで、ほかの対象では 0 でも 400 を返します。`fail_next` は 0〜10^9 で、残っている間は率より優先します。
 
@@ -127,7 +133,7 @@ curl -X POST http://127.0.0.1:19090/admin/reset
 curl -X POST -d '{"refresh_token":"refresh-123"}' http://127.0.0.1:18080/v1/auth/token/refresh
 ```
 
-`POST /v1/limited-items/{limited_item_id}/reservations` は、全員が 1 つの在庫の行を取り合う競合を作ります。在庫の行をロックしたまま、注入した遅延を待つので、同じ限定アイテムの予約は 1 件ずつ進み、応答は待っている件数に比例して遅くなります。この遅延だけは既定が 10 ミリ秒で、上限は 200 ミリ秒です。待っている間も、ほかの負荷用のエンドポイントは、このロックを待ちません。
+`POST /v1/limited-items/{limited_item_id}/reservations` は、全員が 1 つの在庫の行を取り合う競合を作ります。在庫の行をロックしたまま、注入した遅延を待つので、同じ限定アイテムの予約は 1 件ずつ進み、応答は待っている件数に比例して遅くなります。この遅延の既定は 10 ミリ秒で、上限は 200 ミリ秒です。待っている間も、ほかの負荷用のエンドポイントは、このロックを待ちません。
 
 ```sh
 curl -X POST -H 'Authorization: Bearer user-123' http://127.0.0.1:18080/v1/limited-items/1/reservations

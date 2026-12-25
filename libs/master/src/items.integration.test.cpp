@@ -83,6 +83,11 @@ TEST_F(ItemsDatabaseTest, ReadsAllItemsOnce) {
                             {"max_stack", 99},
                             {"stamina_recovery", 40}}));
   EXPECT_EQ(items.find_response(2), nullptr);
+  const Items::IdsByCategory ids{{"weapon", {1}},
+                                 {"armor", {}},
+                                 {"material", {}},
+                                 {"consumable", {9'000'000'000}}};
+  EXPECT_EQ(items.ids_by_category(), ids);
 }
 
 TEST_F(ItemsDatabaseTest, GuidesToLoadDataWhenEmpty) {

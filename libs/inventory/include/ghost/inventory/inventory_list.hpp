@@ -1,0 +1,23 @@
+#pragma once
+
+#include "ghost/master/items.hpp"
+#include "ghost/server/handler.hpp"
+#include "ghost/sim/clock.hpp"
+
+namespace ghost::inventory {
+
+// トークンのユーザーの所持品を、アイテムの ID の昇順にページに分けて返す処理を
+// 作る。
+//
+// クエリの category で種類を絞り込める。page と page_size も読む。
+// 注入した遅延を待つのは、200 を返すときだけ。待つ間は、ワーカーと DB の接続を
+// 使わない。
+//
+// clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
+// items は作るときに読むだけなので、作ったあとに壊してよい。
+[[nodiscard]] server::Handler inventory_list_handler(
+    const sim::Clock& clock, const master::Items& items);
+server::Handler inventory_list_handler(const sim::Clock&& clock,
+                                       const master::Items& items) = delete;
+
+}  // namespace ghost::inventory
