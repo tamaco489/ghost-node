@@ -9,3 +9,11 @@ verify-latency:
 # verify-latency の中身。起動と測定の間にほかの処理が入ると、別のサーバーを測るので、1 つのロックで包む
 _verify-latency: _server-up
     scripts/verify-latency.sh
+
+# サーバーをビルドして起動し、1 つの行を取り合う API に同時に送ると、遅延が順番待ちで積み上がるかを確かめる (先に just db-load all でデータを入れておく。13 分ほどかかり、測る間はほかの重い処理を動かさない。予約、スコア、レイドの記録は初期状態に戻る)
+verify-contention:
+    scripts/heavy.sh just _verify-contention
+
+# verify-contention の中身。verify-latency と同じ理由で、1 つのロックで包む
+_verify-contention: _server-up
+    scripts/verify-contention.sh
