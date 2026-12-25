@@ -5,6 +5,7 @@
 #   1. 同時 10 件で続けて送り、ロックを持つ間の、遅延のほかの時間 d を測る
 #   2. 同時に 10、50、100 件を 1 人 1 件で送ることを 20 回ずつ繰り返し、段の幅がそろうかを見る
 #      段の幅と、50 件と 100 件の平均と最大が、理屈の値に近いかも見る
+#      件数/秒が、遅延だけで決まる上限を超えないかは、同時に送るすべての段階で見る
 #   3. 遅延を 10ms 増やし、1 段が 10ms 増えるかを見る
 #   4. 予約で、2 つの限定アイテムに分けたとき、GET /v1/users/me を一緒に送ったとき、在庫が 50 のときを見る
 #   5. 途中で重い処理が割り込んだ段階を、1 回だけ測り直す
@@ -30,8 +31,8 @@ readonly k6_image=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bf
 
 # 段の幅がそろっているとみなす、ずれの割合 (%)
 readonly tolerance_percent=10
-# 段の幅、平均、最大が、理屈の値に近いとみなす、ずれの割合 (%)。検証のページで決めた値。
-# 不合格を合格にするために広げない
+# 段の幅、平均、最大が、理屈の値に近いとみなす、ずれの割合 (%)。合格の基準として
+# 決めた値。不合格を合格にするために広げない
 readonly theory_percent=10
 # 遅延を 10ms 増やしたときの、1 段の増え方のずれの上限 (ミリ秒)。10ms の 10%
 readonly added_tolerance_ms=1
@@ -278,11 +279,15 @@ summarize() {
   jq --slurp --compact-output --argjson stage "$2" '
     def median: sort | (.[(length - 1) / 2 | floor] + .[length / 2 | floor]) / 2;
     def percentile($p): sort | .[([length * $p / 100 | ceil, 1] | max) - 1];
-    def spans: {
-      start: (map(.end - .ms) | min), end: (map(.end) | max),
+    # 終わった時刻の並びから、間隔の中央値を出す
+    def width: sort | [.[1:], .[:-1]] | transpose | map(.[0] - .[1]) | median;
+    def spans: (map(.end - .ms) | min) as $start | {
+      start: $start, end: (map(.end) | max),
       max: (map(.ms) | max), mean: (map(.ms) | add / length),
+      # 送る時刻がばらついても、待ち行列が空かなければ変わらない
+      mean_from_first: (map(.end - $start) | add / length),
       spread: (map(.end - .ms) | max - min),
-      width: (map(.end) | sort | [.[1:], .[:-1]] | transpose | map(.[0] - .[1]) | median)
+      width: (map(.end) | width)
     };
     # 条件の外れを、文章で並べる。1 つでもあれば、合格にしない
     def problems($posts; $clears; $probes):
@@ -318,19 +323,28 @@ summarize() {
       elif $stage.mode == "sustained" then
         # 終わった間隔の平均。最初の 1 件の、ロックを取る前の時間を含めない
         ($posts | map(.end) | (max - min) / (length - 1)) as $step
-        | {step: $step, d: ($step - $stage.latency)}
+        # 待つ処理がまれに遅れて起きると、平均だけが上がり、中央値はほとんど変わらない。平均と最大の理屈の
+        # 値は間隔の和なので平均の d から、段の幅の理屈の値は中央値の d から出す
+        | ($posts | map(.end) | width) as $width
+        | {step: $step, d: ($step - $stage.latency), width: $width, width_d: ($width - $stage.latency)}
       else
         ($posts | map(select(.round > 0)) | group_by(.round) | map(spans)) as $rounds
         | ($rounds | {
-            max: (map(.max) | median), mean: (map(.mean) | median), width: (map(.width) | median),
+            max: (map(.max) | median), mean: (map(.mean) | median),
+            mean_from_first: (map(.mean_from_first) | median), width: (map(.width) | median),
             spread: (map(.spread) | median), makespan: (map(.end - .start) | median),
-            step_min: (map(.max) | min / $stage.vus), step_max: (map(.max) | max / $stage.vus)
+            step_min: (map(.end - .start) | min / $stage.vus), step_max: (map(.end - .start) | max / $stage.vus)
           })
-        | .step = .max / $stage.vus
+        # 着いた順に進むと、最後に終わるのは遅く送った人になり、max は、送る時刻がばらついた分だけ短くなる。
+        # 判定には、最初の送信から最後の応答までの makespan を使い、max は記録だけにする
+        | .step = .makespan / $stage.vus
         | .rps = $stage.vus * 1000 / .makespan
+        # いちばん速い回の件数/秒。時刻は 1µs より細かい所が計算で丸められるので、時間を 1µs にそろえてから割る
+        | .rps_max = $stage.vus * 1000 / ($rounds | map(.end - .start) | min | . * 1000 | round / 1000)
         | .per_item = [range(1; $stage.items + 1) as $item
             | $posts | map(select(.round > 0 and .item == $item)) | group_by(.round)
-            | {count: (.[0] | length), max: (map(map(.ms) | max) | median)} | .step = .max / .count]
+            | {count: (.[0] | length), makespan: (map((map(.end) | max) - (map(.end - .ms) | min)) | median)}
+            | .step = .makespan / .count]
         | if $stage.mode == "probe" then
             ($probes | map(.start = .end - .ms | select(.start >= $rounds[0].start))
               | map(. as $probe | .overlap = any($rounds[]; .start < $probe.end and $probe.start < .end)
@@ -466,25 +480,40 @@ query() {
       | if any(. == null) then missing else
           map(.step) as $steps | ($steps | add / length) as $center
           | {ok: all($steps[]; near(.; $center)),
-             detail: "最大 ÷ N は、10、50、100 件で \($steps | map("\(ms)ms") | join("、"))。平均 \($center | ms)ms からのずれは \($steps | map(ratio(.; $center)) | join("、"))"}
+             detail: "最初の送信から最後の応答まで ÷ N は、10、50、100 件で \($steps | map("\(ms)ms") | join("、"))。平均 \($center | ms)ms からのずれは \($steps | map(ratio(.; $center)) | join("、"))"}
         end;
-    # 同時 10 件で続けて送って測った d から、理屈の値の 1 段 (遅延 + d) を出す。値がそろわなければ null
-    def hold_step($api): values("\($api)-d").step;
     # {n, value, theory} の並びが、すべて理屈の値に近いか
     def judge_theory($compared; $unit):
       {ok: all($compared[]; (.value / .theory - 1 | fabs) * 100 <= $theory_tolerance),
        detail: ($compared | map("\(.n) 件の\($unit)は \(.value | ms)ms (理屈の値 \(.theory | ms)ms、\(ratio(.value; .theory)))") | join("、"))};
-    # 段の幅は、送る人数によらず 1 段になる
+    # 段の幅は、送る人数によらず 1 段になる。中央値なので、続けて送ったときの間隔も中央値で比べる
     def judge_width($api):
-      . as $rows | hold_step($api) as $step
+      . as $rows | values("\($api)-d").width as $step
       | [10, 50, 100 | . as $n | $rows | values("\($api)-\($n)") | {n: $n, value: .width?, theory: $step}]
       | if any(.value == null or .theory == null) then missing else judge_theory(.; "段の幅") end;
     # 10 件では、最初の 1 件がロックを取る前の時間の割合が大きいので、記録だけにする
     def judge_total($api; $key; $unit):
-      . as $rows | hold_step($api) as $step
+      . as $rows | values("\($api)-d").step as $step
       | [50, 100 | . as $n | $rows | values("\($api)-\($n)") | {n: $n, value: .[$key]?, theory: null}]
       | if $step == null or any(.value == null) then missing else
-          map(.theory = (if $key == "mean" then (.n + 1) / 2 else .n end) * $step) | judge_theory(.; $unit)
+          map(.theory = (if $key == "mean_from_first" then (.n + 1) / 2 else .n end) * $step) | judge_theory(.; $unit)
+        end;
+    # 同時に送るすべての段階で、いちばん速い回の件数/秒が、遅延だけで決まる上限を超えないか。
+    # 件数を割る時間は、最初の送信から最後の応答まで。送信と応答の時刻は、どちらも k6 のコンテナの同じ時計で
+    # 読む。N 件に N 回の待ちが入る区間なので、最初の応答から測るなど、端の扱いを変えると待ちが 1 回分減り、
+    # N が小さいほど値が大きく変わる (N = 10 では 1 割)。
+    # 正しいサーバーは超えない。ロックの中の待ちは、設定した遅延より短くならず、同じ行では重ならない。
+    # 409 の在庫切れもロックの中で待ち、待たない応答 (400、401、404) があれば、値を使わない。
+    # 送信の時刻は、応答を読んだあとの処理の分だけ遅く見えるが、N 件分の d のほうがはるかに長い。
+    # そのため、許す幅は付けない。測る間に k6 のコンテナの時計が巻き戻ったときだけは、超えて見えうる
+    def judge_rate($api):
+      . as $rows
+      | [$names | split("\n")[] | select(startswith("\($api)-") and (endswith("-d") | not)) | . as $name
+          | ($rows | map(select(.name == $name)) | last) as $row
+          | {name: $name, value: ($rows | values($name).rps_max?), limit: (1000 / $row.latency * $row.items)}]
+      | if any(.value == null) then missing else
+          {ok: all(.[]; .value <= .limit),
+           detail: (map("\(.name) は \(.value | ms) (上限 \(.limit | ms))") | join("、"))}
         end;
     def judge_added($api):
       [values("\($api)-100", "\($api)-added")]
@@ -497,7 +526,7 @@ query() {
       | if any(. == null) then missing else
           .[0].step as $single | .[1].per_item as $items
           | {ok: (($items | map(.count)) == [50, 50] and all($items[]; near(.step; $single))),
-             detail: "最大 ÷ 50 は、アイテムごとに \($items | map("\(.step | ms)ms") | join("、"))。1 つのアイテムに 50 件のときは \($single | ms)ms"}
+             detail: "最初の送信から最後の応答まで ÷ 50 は、アイテムごとに \($items | map("\(.step | ms)ms") | join("、"))。1 つのアイテムに 50 件のときは \($single | ms)ms"}
         end;
     def judge_probe:
       values("reservation-probe").probe
@@ -508,17 +537,18 @@ query() {
     def judge_stock:
       [values("reservation-100", "reservation-stock")]
       | if any(. == null) then missing else
-          {ok: near(.[1].max; .[0].max),
-           detail: "すべての回で 201 と 409 が 50 件ずつ。最大は \(.[1].max | ms)ms で、在庫が足りるときは \(.[0].max | ms)ms (\(ratio(.[1].max; .[0].max)))"}
+          {ok: near(.[1].makespan; .[0].makespan),
+           detail: "すべての回で 201 と 409 が 50 件ずつ。最初の送信から最後の応答までは \(.[1].makespan | ms)ms で、在庫が足りるときは \(.[0].makespan | ms)ms (\(ratio(.[1].makespan; .[0].makespan)))"}
         end;
     def judgements:
       . as $rows
       | (("reservation", "score", "raid") as $api
           | ({name: "\($api): N を変えても 1 段がそろう"} + ($rows | judge_even($api))),
             ({name: "\($api): 段の幅が、遅延 + d に近い"} + ($rows | judge_width($api))),
-            ({name: "\($api): 平均が、理屈の値に近い"} + ($rows | judge_total($api; "mean"; "平均"))),
-            ({name: "\($api): 最大が、理屈の値に近い"} + ($rows | judge_total($api; "max"; "最大"))),
-            ({name: "\($api): 遅延を 10ms 増やすと 1 段が 10ms 増える"} + ($rows | judge_added($api)))),
+            ({name: "\($api): 平均が、理屈の値に近い"} + ($rows | judge_total($api; "mean_from_first"; "最初に送った時刻からの平均"))),
+            ({name: "\($api): 最大が、理屈の値に近い"} + ($rows | judge_total($api; "makespan"; "最初の送信から最後の応答まで"))),
+            ({name: "\($api): 遅延を 10ms 増やすと 1 段が 10ms 増える"} + ($rows | judge_added($api))),
+            ({name: "\($api): いちばん速い回の件数/秒が、1000 ÷ 遅延 × アイテムの数を超えない"} + ($rows | judge_rate($api)))),
         ({name: "2 つの限定アイテムが独立している"} + judge_items),
         ({name: "GET /v1/users/me の時間が変わらない"} + judge_probe),
         ({name: "在庫が 50 でも最大が変わらない"} + judge_stock);
@@ -568,18 +598,24 @@ write_summary() {
   printf '\n## 測った条件\n\n'
   write_conditions
   printf '\n## ロックを持つ間の時間\n\n'
-  echo "同時 10 件で続けて送ったときの、終わった間隔の平均から、遅延を引いた値が d。SQL、確定、次の人を起こす時間と、待つ処理が遅れて起きる分を含む。"
-  printf '\n| API | 遅延 (ms) | 1 件あたり (ms) | d (ms) |\n| --- | --- | --- | --- |\n'
+  echo "同時 10 件で続けて送ったときの、終わった間隔の平均から、遅延を引いた値が d。中央値から引いた値が、中央値の d。どちらも、SQL、確定、次の人を起こす時間と、待つ処理が遅れて起きる分を含む。まれな遅れは、平均の d だけを大きくする。"
+  printf '\n| API | 遅延 (ms) | 間隔の平均 (ms) | d (ms) | 間隔の中央値 (ms) | 中央値の d (ms) |\n| --- | --- | --- | --- | --- | --- |\n'
   query '
     . as $rows | ("reservation", "score", "raid") as $api
     | ($rows | values("\($api)-d")) as $v
     | ($rows | map(select(.name == "\($api)-d")) | last.latency) as $latency
-    | if $v == null then "| \($api) | \($latency) | 使えない | - |"
-      else "| \($api) | \($latency) | \($v.step | ms) | \($v.d | ms) |" end' "$dir/rows.jsonl"
+    | if $v == null then "| \($api) | \($latency) | 使えない | - | - | - |"
+      else "| \($api) | \($latency) | \($v.step | ms) | \($v.d | ms) | \($v.width | ms) | \($v.width_d | ms) |" end' "$dir/rows.jsonl"
   printf '\n## 理屈の値との比較\n\n'
-  echo "値は、回ごとの値の中央値。かっこの中は、理屈の値 (遅延 + d から計算) と、そこからのずれ。名前が -10、-50、-100 で終わる段階の段の幅と、-50、-100 で終わる段階の平均と最大は、±${theory_percent}% に入るかを判定に使う。ほかは記録だけ。"
-  printf '\n| 段階 | N | 遅延 (ms) | 段の幅 (ms) | 最大 ÷ N (ms) | 平均 (ms) | 最大 (ms) | 件数/秒 |\n'
-  echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
+  echo "値は、回ごとの値の中央値。かっこの中は、理屈の値と、そこからのずれ。理屈の値は、段の幅だけを遅延 + 中央値の d から、ほかを遅延 + d から計算する。"
+  echo
+  echo "±${theory_percent}% に入るかを判定に使うのは、名前が -10、-50、-100 で終わる段階の段の幅と、-50、-100 で終わる段階の、最初に送った時刻からの平均と、最初の送信から最後の応答まで。件数/秒は、いちばん速い回だけを、上限の判定に使う。ほかは記録だけ。"
+  echo
+  echo "平均は、それぞれが送った時刻からの応答の時間の平均。送る時刻がばらつくと、遅れて送った人の分だけ小さくなるので、判定には、その回で最初に送った時刻から、それぞれの応答までの平均を使う。"
+  echo
+  echo "最大は、それぞれが送った時刻からの応答の時間の最大。着いた順に進むと、遅れて送った人が最後に終わり、ばらついた分だけ小さくなる。最大に関わる判定 (1 段がそろうか、遅延を増やしたとき、2 つの限定アイテム、在庫が 50 のときも) には、最初の送信から最後の応答までを使う。1 段は、それを N で割った値。"
+  printf '\n| 段階 | N | 遅延 (ms) | 段の幅 (ms) | 1 段 (ms) | 平均 (ms) | 最初に送った時刻からの平均 (ms) | 最大 (ms) | 最初の送信から最後の応答まで (ms) | 件数/秒 |\n'
+  echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
   query '
     def compared($value; $theory): "\($value | ms) (\($theory | ms)、\(ratio($value; $theory)))";
     . as $rows
@@ -588,16 +624,16 @@ write_summary() {
     | select($row.mode != "sustained")
     | ($rows | values($name)) as $v
     | ($rows | values("\($row.api)-d")) as $hold
-    | if $v == null or $hold == null then "| \($name) | \($row.vus) | \($row.latency) | 使えない | - | - | - | - |"
+    | if $v == null or $hold == null then "| \($name) | \($row.vus) | \($row.latency) | 使えない | - | - | - | - | - | - |"
       else
         ($row.latency + $hold.d) as $step
         # 分けた限定アイテムは、同時に進む
         | ($row.vus / $row.items) as $n
-        | "| \($name) | \($row.vus) | \($row.latency) | \(if $row.items > 1 then "-" else compared($v.width; $step) end) | \(compared($v.step; $step / $row.items)) | \(compared($v.mean; ($n + 1) / 2 * $step)) | \(compared($v.max; $n * $step)) | \(compared($v.rps; 1000 / $step * $row.items)) |"
+        | "| \($name) | \($row.vus) | \($row.latency) | \(if $row.items > 1 then "-" else compared($v.width; $row.latency + $hold.width_d) end) | \(compared($v.step; $step / $row.items)) | \(compared($v.mean; ($n + 1) / 2 * $step)) | \(compared($v.mean_from_first; ($n + 1) / 2 * $step)) | \(compared($v.max; $n * $step)) | \(compared($v.makespan; $n * $step)) | \(compared($v.rps; 1000 / $step * $row.items)) |"
       end' "$dir/rows.jsonl"
   printf '\n## 測ったすべての段階\n\n'
-  echo "\`retry\` は、割り込まれた段階の測り直し。最大 ÷ N の範囲は、いちばん小さい回と大きい回。送る時刻のばらつきは、最初に送った人と最後に送った人の差。"
-  printf '\n| 段階 | 回 | 最大 ÷ N の範囲 (ms) | 送る時刻のばらつき (ms) | /metrics の件数 | load average | CPU: サーバー | PostgreSQL | 道具 | Docker のほか | Mac のほか | 問題 | 割り込み |\n'
+  echo "\`retry\` は、割り込まれた段階の測り直し。1 段の範囲は、最初の送信から最後の応答まで ÷ N の、いちばん小さい回と大きい回。送る時刻のばらつきは、最初に送った人と最後に送った人の差。"
+  printf '\n| 段階 | 回 | 1 段の範囲 (ms) | 送る時刻のばらつき (ms) | /metrics の件数 | load average | CPU: サーバー | PostgreSQL | 道具 | Docker のほか | Mac のほか | 問題 | 割り込み |\n'
   echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
   query '.[]
     | (if .values.step_min == null then "-" else "\(.values.step_min | ms)〜\(.values.step_max | ms)" end) as $range
@@ -610,9 +646,10 @@ write_summary() {
 
 - 競合用のワーカーより多く送ると、行のロックを待つのはワーカーの数までで、残りはサーバーのキューで待つ。どちらも 1 件ずつ進むので、理屈の値は変わらない
 - 競合用のワーカーは、競合を作る API が共有する。1 つの行にワーカーの数 (16) 以上が集中すると、ワーカーが埋まり、別の行や、ほかの競合の API もキューで待つ。2 つの限定アイテムに半分ずつ送る段階では、これは見えない
-- 在庫が 50 の段階では、409 が書き込みと確定をしないので、その分 d が短い。最大は、在庫が足りるときより必ず少し小さくなる
-- 最初の 1 件がロックを取るまでの時間 (認証など) は、理屈の値に入れていない。N が小さいほど、最大 ÷ N が大きく出る
+- 在庫が 50 の段階では、409 が書き込みと確定をしないので、その分 d が短い。最初の送信から最後の応答までは、在庫が足りるときより必ず少し短くなる
+- 最初の 1 件がロックを取るまでの時間 (認証など) は、理屈の値に入れていない。N が小さいほど、1 段が大きく出る
 - この Mac では、サーバーと関係なく、タイマーで待つ処理が最大 10ms ほど遅れて起きる。ロックの中で起きると、待っている全員に足される
+- 途中の 1 件だけが 1 段ぶん余分に待つようなずれは、±10% に入るので見つからない。間隔の最大を見れば分かるが、上のタイマーの遅れと見分けられないので、判定していない
 END
 }
 
