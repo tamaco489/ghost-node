@@ -11,7 +11,7 @@ namespace ghost::synthesis {
 namespace {
 
 constexpr std::int64_t kMaxCount = 20;
-constexpr double kBasisPointsPerUnit = 10000.0;
+constexpr std::int64_t kBasisPoints = 10'000;
 
 }  // namespace
 
@@ -56,9 +56,8 @@ std::optional<http::Error> find_shortage(const master::Recipe& recipe,
 }
 
 bool draw_success(const master::Recipe& recipe, sim::Random& random) {
-  return random.chance(sim::kDrawStream,
-                       static_cast<double>(recipe.success_rate_basis_points) /
-                           kBasisPointsPerUnit);
+  return random.uniform(sim::kDrawStream, 0, kBasisPoints - 1) <
+         recipe.success_rate_basis_points;
 }
 
 }  // namespace ghost::synthesis
