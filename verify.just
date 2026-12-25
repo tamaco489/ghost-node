@@ -1,0 +1,15 @@
+# 手元だけで使う、検証用のレシピ。justfile が読み込む。
+# ここだけを変えた PR では、CI の重いジョブが動かない。CI が呼ぶレシピは justfile に書く
+# DOC: https://just.systems/man/en/imports.html
+
+# サーバーをビルドして起動し、管理 API で設定した遅延が外から測っても設定どおりに出るかを確かめる (先に just db-load all でデータを入れておく。5 分から 8 分かかり、測る間はほかの重い処理を動かさない)
+verify-latency:
+    scripts/heavy.sh just _verify-latency
+
+# verify-latency の中身。起動と測定の間にほかの処理が入ると、別のサーバーを測るので、1 つのロックで包む
+_verify-latency: _server-up
+    scripts/verify-latency.sh
+
+# 使い捨ての PostgreSQL で、投入を繰り返しても同じ状態になり、失敗したら元のまま残るかを確かめる (手元の DB は変えない。投入の時間も測るので、ほかの重い処理を動かさない)
+verify-db-load:
+    scripts/heavy.sh scripts/verify-db-load.sh

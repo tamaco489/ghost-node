@@ -50,15 +50,17 @@ TEST(WorkerPool, RunsJobsOnAllThreadsWithTheirOwnConnections) {
     std::latch& all_running = latches.emplace_back(kThreads);
     std::latch& done = latches.emplace_back(kThreads);
     for (int i = 0; i < kThreads; ++i) {
-      ASSERT_TRUE(pool.try_submit([&](db::Connection& connection) -> Delivery {
-        // 同時に動かなければ、ここで止まる
-        all_running.arrive_and_wait();
-        {
-          const std::scoped_lock lock(mutex);
-          used.emplace(std::this_thread::get_id(), &connection);
-        }
-        return [&done] { done.count_down(); };
-      }));
+      ASSERT_TRUE(pool.try_submit(
+          [&](db::Connection& connection) -> Delivery {
+            // 同時に動かなければ、ここで止まる
+            all_running.arrive_and_wait();
+            {
+              const std::scoped_lock lock(mutex);
+              used.emplace(std::this_thread::get_id(), &connection);
+            }
+            return [&done] { done.count_down(); };
+          },
+          Admission::kFirst));
     }
     done.wait();
   }
@@ -79,14 +81,15 @@ TEST(WorkerPool, DeliversAfterJobIsOver) {
   auto held = std::make_shared<int>(0);
   const std::weak_ptr<int> watched = held;
   WorkerPool pool(make_connections(1), 1);
-  ASSERT_TRUE(
-      pool.try_submit([&, held = std::move(held)](db::Connection&) -> Delivery {
+  ASSERT_TRUE(pool.try_submit(
+      [&, held = std::move(held)](db::Connection&) -> Delivery {
         return [&] {
           running = pool.has_running_job();
           uses = watched.use_count();
           delivered.count_down();
         };
-      }));
+      },
+      Admission::kFirst));
   delivered.wait();
   EXPECT_FALSE(running) << "結果を渡すときに、まだ動いているように見える";
   EXPECT_EQ(uses, 0) << "結果を渡すときに、処理が持っているものが残っている";
@@ -97,7 +100,7 @@ TEST(WorkerPool, RejectsJobWhenQueueIsFull) {
   std::latch queued_ran(2);
   WorkerPool pool(make_connections(1), 2);
   const GateOpener opener(gate);
-  ASSERT_TRUE(pool.try_submit(wait_at(gate)));
+  ASSERT_TRUE(pool.try_submit(wait_at(gate), Admission::kFirst));
   ASSERT_TRUE(gate.wait_entered());
 
   const auto count_down = [&](db::Connection&) -> Delivery {
@@ -105,9 +108,29 @@ TEST(WorkerPool, RejectsJobWhenQueueIsFull) {
     return {};
   };
   // 動いている処理は、キューの数に入らない
-  EXPECT_TRUE(pool.try_submit(count_down));
-  EXPECT_TRUE(pool.try_submit(count_down));
-  EXPECT_FALSE(pool.try_submit(count_down));
+  EXPECT_TRUE(pool.try_submit(count_down, Admission::kFirst));
+  EXPECT_TRUE(pool.try_submit(count_down, Admission::kFirst));
+  EXPECT_FALSE(pool.try_submit(count_down, Admission::kFirst));
+
+  gate.open();
+  queued_ran.wait();
+}
+
+TEST(WorkerPool, AcceptsContinuationWhenQueueIsFull) {
+  Gate gate;
+  std::latch queued_ran(2);
+  WorkerPool pool(make_connections(1), 1);
+  const GateOpener opener(gate);
+  ASSERT_TRUE(pool.try_submit(wait_at(gate), Admission::kFirst));
+  ASSERT_TRUE(gate.wait_entered());
+
+  const auto count_down = [&](db::Connection&) -> Delivery {
+    queued_ran.count_down();
+    return {};
+  };
+  EXPECT_TRUE(pool.try_submit(count_down, Admission::kFirst));
+  EXPECT_TRUE(pool.try_submit(count_down, Admission::kContinuation));
+  EXPECT_FALSE(pool.try_submit(count_down, Admission::kFirst));
 
   gate.open();
   queued_ran.wait();
@@ -121,18 +144,20 @@ TEST(WorkerPool, StopDiscardsQueuedJobsAndKeepsRunningOne) {
     WorkerPool pool(make_connections(1), 1);
     const GateOpener opener(gate);
     EXPECT_FALSE(pool.has_running_job());
-    ASSERT_TRUE(pool.try_submit(wait_at(gate)));
+    ASSERT_TRUE(pool.try_submit(wait_at(gate), Admission::kFirst));
     ASSERT_TRUE(gate.wait_entered());
-    ASSERT_TRUE(
-        pool.try_submit([&queued_ran, held](db::Connection&) -> Delivery {
+    ASSERT_TRUE(pool.try_submit(
+        [&queued_ran, held](db::Connection&) -> Delivery {
           queued_ran = true;
           return {};
-        }));
+        },
+        Admission::kFirst));
 
     pool.request_stop();
     EXPECT_TRUE(pool.has_running_job());
     EXPECT_EQ(held.use_count(), 1) << "捨てた処理が残っている";
-    EXPECT_FALSE(pool.try_submit(wait_at(gate)));
+    EXPECT_FALSE(pool.try_submit(wait_at(gate), Admission::kFirst));
+    EXPECT_FALSE(pool.try_submit(wait_at(gate), Admission::kContinuation));
     gate.open();
   }
   EXPECT_FALSE(queued_ran);

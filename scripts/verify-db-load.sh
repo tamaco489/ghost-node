@@ -13,7 +13,7 @@
 # 投入の時間も測るので、ほかの重い処理を動かさずに流す。時間と SQL の大きさが目安を超えても、不合格にはしない。
 # まとめ (summary.md)、投入の出力、比べた値は tmp/logs/verify-db-load/<日時>/ に残す。
 # 1 つでも合わなければ 1 で終わる。終わったら、ここで作ったコンテナ、ボリューム、写しだけを消す。
-# Mac で動かす。justfile の verify-db-load から呼ぶ。
+# Mac で動かす。verify.just の verify-db-load から呼ぶ。
 # 使い方: scripts/verify-db-load.sh
 set -euo pipefail
 

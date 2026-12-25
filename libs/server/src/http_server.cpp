@@ -1,5 +1,6 @@
 #include "http_server.hpp"
 
+#include <atomic>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -186,6 +187,10 @@ std::optional<http::Response> HttpServer::advance(const InFlight& in_flight,
       offload(in_flight, std::move(*work));
       return std::nullopt;
     }
+    if (auto* waiting = std::get_if<Suspend>(&step.action)) {
+      suspend(in_flight, std::move(*waiting));
+      return std::nullopt;
+    }
     auto& wait = std::get<Wait>(step.action);
     if (wait.delay > wait.delay.zero()) {
       loop_.add_timer(wait.delay,
@@ -199,7 +204,12 @@ std::optional<http::Response> HttpServer::advance(const InFlight& in_flight,
 }
 
 void HttpServer::offload(const InFlight& in_flight, Offload offload) {
-  auto job = [this, in_flight = in_flight, work = std::move(offload.work)](
+  const Admission admission =
+      in_flight.admitted ? Admission::kContinuation : Admission::kFirst;
+  InFlight admitted = in_flight;
+  admitted.admitted = true;
+  auto job = [this, in_flight = std::move(admitted),
+              work = std::move(offload.work)](
                  db::Connection& connection) mutable -> WorkerPool::Delivery {
     Next next;
     try {
@@ -218,8 +228,37 @@ void HttpServer::offload(const InFlight& in_flight, Offload offload) {
       });
     };
   };
-  if (!workers_.try_submit(offload.group, std::move(job))) {
-    throw std::runtime_error("ワーカーのキューに空きがない");
+  if (!workers_.try_submit(offload.group, std::move(job), admission)) {
+    throw std::runtime_error("ワーカーのキューに空きがないか、停止している");
+  }
+}
+
+void HttpServer::suspend(const InFlight& in_flight, Suspend suspend) {
+  struct Waiting {
+    InFlight in_flight;
+    Next next;
+    std::atomic<bool> woken = false;
+  };
+  const auto waiting = std::make_shared<Waiting>();
+  waiting->in_flight = in_flight;
+  waiting->next = std::move(suspend.next);
+  try {
+    suspend.start([this, alive = std::weak_ptr(alive_), waiting] {
+      // ワーカーがすべて終わってから壊すので、調べたあとに壊れることはない
+      if (alive.expired() || waiting->woken.exchange(true)) {
+        return;
+      }
+      loop_.post([this, waiting] {
+        run(waiting->in_flight, std::move(waiting->next));
+      });
+    });
+  } catch (...) {
+    // まだ起こしていなければ、続きを呼ばないようにして 500 にする。
+    // 起こしたあとなら、応答は続きに任せる
+    if (!waiting->woken.exchange(true)) {
+      throw;
+    }
+    log_failure(*in_flight.exchange, "起こしたあとの Suspend の start の例外");
   }
 }
 
