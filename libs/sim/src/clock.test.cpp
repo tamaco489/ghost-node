@@ -40,5 +40,15 @@ TEST(JapanDateTest, ChangesAtFifteenOClockUtcBefore1970) {
   EXPECT_TRUE(japan_date(kMidnight) == 1969y / 12 / 31);
 }
 
+TEST(ToUtcTextTest, WritesUtcWithMilliseconds) {
+  using namespace std::chrono_literals;
+  constexpr Clock::TimePoint kMidnight = std::chrono::sys_days{2026y / 1 / 2};
+
+  EXPECT_EQ(to_utc_text(kMidnight), "2026-01-02T00:00:00.000Z");
+  EXPECT_EQ(to_utc_text(kMidnight + 13h + 4min + 5s + 6ms),
+            "2026-01-02T13:04:05.006Z");
+  EXPECT_EQ(to_utc_text(kMidnight - 1ms), "2026-01-01T23:59:59.999Z");
+}
+
 }  // namespace
 }  // namespace ghost::sim
