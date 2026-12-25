@@ -52,6 +52,8 @@ just down         # stop both (data is kept)
 
 The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for administration. Run `just server-logs` to see its logs. Run `just` to list the other commands.
 
+On macOS, `just verify-connections` checks that connection reuse, disconnects, the connection limit (4096 on the load port), and the idle timeout (120 seconds with nothing sent) work as designed, and that the connection counts in `GET /metrics` match. It takes about two and a half minutes. The client runs in a container, so you do not need to install any tools. The latency settings return to their initial state at the end. The results are kept in `tmp/logs/verify-connections/`. During the check, do not run other heavy work or connect to the load port from elsewhere.
+
 At startup, the server reads the master data from PostgreSQL and opens 33 connections (one per worker thread) before it accepts requests. If the data has not been loaded or any connection cannot be opened, it logs the reason and exits. For this reason, load the data with `just db-load all` before the first start. The master data is read only at startup, so restart the server after reloading the data. The server reads where to connect from the following environment variables, and if any are missing, it prints their names and exits. When you run it with `just`, [compose.yaml](../compose.yaml) sets them.
 
 | Environment variable | Details       |
