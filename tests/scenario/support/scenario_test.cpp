@@ -18,6 +18,8 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/notices",
     "GET /v1/events",
     "GET /v1/users/me",
+    "GET /v1/users/me/wallet",
+    "GET /v1/users/me/stamina",
     "POST /v1/auth/token/refresh",
     "POST /v1/limited-items/{limited_item_id}/reservations",
 };
