@@ -15,7 +15,7 @@
 | `PUT /admin/faults`                          | 管理用 | 呼び出し先 (`target`) 1 つの、遅延 (`latency_ms`)、失敗の率 (`error_rate`)、タイムアウトの率 (`timeout_rate`)、必ず失敗させる次の回数 (`fail_next`) を変えます。変えたあとの設定を返し、`fail_next` は残りの回数です                                                                                                        |
 | `PUT /admin/limited-items/{limited_item_id}` | 管理用 | 限定アイテム 1 つの、在庫 (`stock_total`)、価格 (`price_paid_gems`)、販売期間 (`sale_starts_at`、`sale_ends_at`) を変えます。`clear_records` が `true` なら、予約と購入の記録も消します。変えたあとの値を返します                                                                                                           |
 | `PUT /admin/raids/{raid_id}`                 | 管理用 | レイド 1 つの最大 HP (`max_hp`、1〜10^15) と残り HP (`current_hp`、0〜`max_hp`) を設定します。どちらも必須で、攻撃の記録も消します。変えたあとの状態を、`GET /v1/raids/{raid_id}` と同じ形で返します。残り HP が 1 以上なら、討伐の記録のない `active` にし、0 なら、サーバーの現在時刻で、討伐者なしの `defeated` にします |
-| `PUT /admin/users/{user_id}`                 | 管理用 | ユーザーのトークンの期限 (`access_token_expires_at`、`refresh_token_expires_at`)、通貨 (`wallet`)、スタミナ (`stamina`)、所持品 (`inventory`)、プレゼント (`presents`) を変えます。変えたあとの状態を返します                                                                                                               |
+| `PUT /admin/users/{user_id}`                 | 管理用 | ユーザーのトークンの期限 (`access_token_expires_at`、`refresh_token_expires_at`)、通貨 (`wallet`)、スタミナ (`stamina`)、所持品 (`inventory`)、プレゼント (`presents`)、ログインボーナスの状態 (`last_login_bonus_date`、`login_bonus_consecutive_days`) を変えます。変えたあとの状態を返します                             |
 | `GET /admin/tokens`                          | 管理用 | ユーザーのアクセストークンとリフレッシュトークン、その期限を、`user_id` の昇順に `data` で返します。`pagination` も付きます。クエリは `status` (`valid`、`expired`、`all`。既定は `all`)、`page` (1 以上。既定 1)、`page_size` (1〜10000。既定 1000) です                                                                   |
 | `POST /admin/reset`                          | 管理用 | `targets` に書いたもの (`limited_items`、`guilds`、`friend_requests`、`raids`、`rankings`、`rooms`、`receipts`、`idempotency`、`clock`、`random`、`latency`、`faults`) を初期状態に戻します。`targets` か本文を省くと、すべてを戻します。204 を返します                                                                     |
 | `GET /admin/state`                           | 管理用 | 今の設定を変えずに返します。`clock`、`seed` (最後に設定したシード。既定は 42)、`faults` (すべての呼び出し先)、`latencies` (既定から変えたエンドポイントだけ。なければ空) を返します。それぞれの形は `PUT /admin/clock`、`PUT /admin/faults`、`PUT /admin/latency` の応答と同じです。いつも 200 を返します                   |
@@ -24,7 +24,7 @@
 
 設定を変える管理用のエンドポイントは、JSON のオブジェクトを受け取ります。時刻、乱数、遅延、障害の設定は、サーバーを起動し直すまで、全体に効きます。限定アイテムとユーザーの変更は PostgreSQL に書くので、起動し直しても残ります。値の誤り、知らない項目、`mode` に合わない項目があれば、何も変えずに 400 を返します。`/admin/latency` の `endpoint` は、`GET /v1/health` のように、[負荷用の API](./load.ja.md) の表のとおりに書きます。`min_ms` と `max_ms` は 0〜60000 の整数です。負荷用のポートにないエンドポイントには 404 を返します。遅延は、成功の応答と 304 だけに掛かります。ただし、`POST /v1/auth/token/refresh` では、`refresh_token_expired` と、ユーザーがいないときの 401 にも掛かります。予約、ギルドの加入、攻撃、スコアの送信、ルームの参加の API では、409 にも掛かります。限定アイテムの購入の API では、`Idempotency-Key` によるものを除く 409 と 422 にも掛かります。所持品を使う API と消す API では、404 と 422 にも掛かります。レシートの API では、ストアを待ったあとの 409 と 503 にも掛かります。`reset_rate` はそのエンドポイントへのすべてのリクエストに掛かります。`/admin/clock` の `now` は、時差を付けた 1970〜8999 年の日時です。`advance_seconds` は 0〜315360000 で、`offset` を繰り返すと足し合わせます。
 
-遅延の既定値は、ほとんどのエンドポイントで 0 です。`GET /v1/users/me/histories` の既定は「5 ミリ秒 + ページ番号 × 2 ミリ秒」で、`/admin/latency` では、`min_ms` と `max_ms` が 5 ミリ秒、`per_unit_ms` が 2 ミリ秒に当たります。ページ番号に比例する分は、最大 500 ミリ秒です。`POST /v1/presents/receive-all` の既定は「受け取る件数 × 5 ミリ秒」で、遅延は全体で最大 60 秒です。`per_unit_ms` (0〜1000 の整数) は、この 2 つのエンドポイントだけに指定できます。ほかに指定すると 400 を返します。
+遅延の既定値は、ほとんどのエンドポイントで 0 です。`GET /v1/users/me/histories` の既定は「5 ミリ秒 + ページ番号 × 2 ミリ秒」で、`/admin/latency` では、`min_ms` と `max_ms` が 5 ミリ秒、`per_unit_ms` が 2 ミリ秒に当たります。ページ番号に比例する分は、最大 500 ミリ秒です。`POST /v1/presents/receive-all` の既定は「受け取る件数 × 5 ミリ秒」で、遅延は全体で最大 60 秒です。`per_unit_ms` (0〜1000 の整数) は、この 2 つのエンドポイントだけに指定できます。ほかに指定すると 400 を返します。`POST /v1/login-bonus` の既定は 80 ミリ秒で、その日の初回だけに掛かります。
 
 `/admin/faults` の `target` と既定値は次のとおりです。省いた項目は変えません。`latency_ms` は `min` と `max` の両方を書き、どちらも 0〜60000 の整数です。`error_rate` と `timeout_rate` は 0〜1 で、合計が 1 を超えると 400 を返します。`timeout_rate` を書けるのは `payment` だけで、ほかの対象では 0 でも 400 を返します。`fail_next` は 0〜10^9 で、残っている間は率より優先します。
 
@@ -47,6 +47,8 @@
 
 `presents` も同じように、そのユーザーのプレゼントを、受け取ったものも含めてすべて置き換えます。要素の `reward` は必須で、`type` (`item`、`free_gems`、`coins`)、`item_id` (`item` のほかは `null`)、`quantity` (1〜10^9。`max_stack` が 1 のアイテムは 100 まで) を書きます。省けるのは `message`、`created_at` (省くと今の時刻)、`expires_at` (省くと期限なし) です。応答には、期限が切れたものも含めて、まだ受け取っていないものだけが入ります。
 
+`last_login_bonus_date` は日本時間の日付 (`YYYY-MM-DD` の形で、1970〜8999 年) か `null`、`login_bonus_consecutive_days` は 0〜10^9 の整数です。日付だけを書くと、日数は 1 (`null` なら 0) になります。日付があるのに日数が 0 になる変更には、400 を返します。
+
 `stamina` には、`current` と、回復の計算の起点の `updated_at` の両方が要ります。応答の `stamina` は、保存した値です。今までの回復を計算した値は、`GET /v1/users/me/stamina` で見られます。
 
 `/admin/state` は、`faults` を `target` の昇順に、`latencies` を `endpoint` の昇順に並べます。`faults` の `fail_next` は残りの回数です。読んでも残りの回数は減らず、乱数の列も進まないので、同じシードの結果は変わりません。
@@ -61,6 +63,7 @@ curl -X PUT -d '{"target":"database","error_rate":0.1}' http://127.0.0.1:19090/a
 curl -X PUT -d '{"stock_total":50,"clear_records":true}' http://127.0.0.1:19090/admin/limited-items/1
 curl -X PUT -d '{"access_token_expires_at":"2020-01-01T00:00:00Z"}' http://127.0.0.1:19090/admin/users/123
 curl -X PUT -d '{"wallet":{"paid_gems":3000},"stamina":{"current":10,"updated_at":"2026-12-24T12:00:00+09:00"}}' http://127.0.0.1:19090/admin/users/123
+curl -X PUT -d '{"last_login_bonus_date":"2026-12-23","login_bonus_consecutive_days":2}' http://127.0.0.1:19090/admin/users/123
 curl 'http://127.0.0.1:19090/admin/tokens?status=valid&page=1&page_size=100'
 curl http://127.0.0.1:19090/admin/state
 curl -X POST http://127.0.0.1:19090/admin/reset
