@@ -11,6 +11,7 @@
 
 #include "ghost/db/connection.hpp"
 #include "ghost/master/events.hpp"
+#include "ghost/master/gachas.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/master/quests.hpp"
@@ -49,7 +50,7 @@ class MasterListsDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run(*connection_,
         "TRUNCATE master_meta, items, quests, quest_drops, events, recipes, "
-        "recipe_materials, login_bonus_rewards");
+        "recipe_materials, login_bonus_rewards, gachas, gacha_items");
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -159,6 +160,30 @@ TEST_F(MasterListsDatabaseTest, ReadsEventsOnce) {
   EXPECT_EQ(sim::to_utc_text(raid.ends_at), "2026-02-01T00:00:00.123Z");
 }
 
+TEST_F(MasterListsDatabaseTest, ReadsGachasInItemIdOrder) {
+  run(*connection_,
+      "INSERT INTO gachas (id, starts_at, ends_at, price_single, price_ten) "
+      "VALUES (9000000000, '2026-01-02T09:00:00+09:00', "
+      "'2026-02-01T00:00:00.123456Z', 300, 3000)");
+  run(*connection_,
+      "INSERT INTO gacha_items (gacha_id, item_id, probability) VALUES "
+      "(9000000000, 30, 1000), (9000000000, 10, 7000), "
+      "(9000000000, 20, 2000)");
+  const Gachas gachas(*connection_);
+
+  const Gacha* gacha = gachas.find(9'000'000'000);
+  ASSERT_NE(gacha, nullptr);
+  EXPECT_EQ(sim::to_utc_text(gacha->starts_at), "2026-01-02T00:00:00.000Z");
+  EXPECT_EQ(sim::to_utc_text(gacha->ends_at), "2026-02-01T00:00:00.123Z");
+  EXPECT_EQ(gacha->price_single, 300);
+  EXPECT_EQ(gacha->price_ten, 3000);
+  ASSERT_EQ(gacha->items.size(), 3U);
+  EXPECT_EQ(gacha->items.at(0).item_id, 10);
+  EXPECT_EQ(gacha->items.at(0).probability_basis_points, 7000);
+  EXPECT_EQ(gacha->items.at(1).item_id, 20);
+  EXPECT_EQ(gacha->items.at(2).item_id, 30);
+}
+
 TEST_F(MasterListsDatabaseTest, ReadsLoginBonusRewardsInOrderOfDay) {
   run(*connection_,
       "INSERT INTO login_bonus_rewards (day, reward_type, item_id, quantity) "
@@ -194,7 +219,8 @@ TEST_F(MasterListsDatabaseTest, GuidesToLoadDataWhenEmpty) {
         failure([](db::Connection& c) { const Quests q(c); }),
         failure([](db::Connection& c) { const Recipes r(c); }),
         failure([](db::Connection& c) { const Events e(c); }),
-        failure([](db::Connection& c) { const LoginBonusRewards r(c); })}) {
+        failure([](db::Connection& c) { const LoginBonusRewards r(c); }),
+        failure([](db::Connection& c) { const Gachas g(c); })}) {
     SCOPED_TRACE(text);
     EXPECT_NE(text.find("just db-load all"), std::string::npos);
   }

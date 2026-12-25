@@ -246,6 +246,19 @@ void JsonBody::required_object(std::string_view name,
   optional_object(name, unknown_fields, read);
 }
 
+bool JsonBody::optional_nullable_object(
+    std::string_view name, UnknownFields unknown_fields,
+    const std::function<void(JsonBody&)>& read) {
+  const auto* value = find(name);
+  if (value == nullptr) {
+    return false;
+  }
+  if (!value->is_null()) {
+    read_object(std::string(name), *value, unknown_fields, read);
+  }
+  return true;
+}
+
 bool JsonBody::optional_objects(std::string_view name,
                                 UnknownFields unknown_fields,
                                 const std::function<void(JsonBody&)>& read) {
