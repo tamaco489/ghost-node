@@ -59,4 +59,9 @@ consteval bool are_valid_user_ranges() {
 }
 static_assert(are_valid_user_ranges());
 
+// 決まった件数のデータを持つユーザー。どのファイルからも、状態を変えずに読む
+// だけにする。
+inline constexpr std::int64_t kManyHistoriesUser = 21;
+inline constexpr std::int64_t kManyInventoriesUser = 41;
+
 }  // namespace ghost::scenario

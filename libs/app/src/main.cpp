@@ -22,6 +22,8 @@
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
+#include "ghost/history/history_list.hpp"
+#include "ghost/inventory/inventory_list.hpp"
 #include "ghost/limited_item/reservation.hpp"
 #include "ghost/limited_item/status.hpp"
 #include "ghost/master/events.hpp"
@@ -142,6 +144,10 @@ int main() {
     load.add("GET", "/v1/events",
              ghost::master::event_list_handler(master.events, clock));
     load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
+    load.add("GET", "/v1/users/me/histories",
+             ghost::history::history_list_handler(clock));
+    load.add("GET", "/v1/users/me/inventory",
+             ghost::inventory::inventory_list_handler(clock, master.items));
     load.add("GET", "/v1/users/me/wallet",
              ghost::wallet::balance_handler(clock));
     load.add("GET", "/v1/users/me/stamina",

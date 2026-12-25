@@ -20,6 +20,13 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"GET /v1/notices", {}},
       {"GET /v1/events", {}},
       {"GET /v1/users/me", {}},
+      // 後ろのページほど遅くする。件数にはページ番号を渡す
+      {"GET /v1/users/me/histories",
+       {.defaults = {.min_delay = milliseconds{5},
+                     .max_delay = milliseconds{5},
+                     .delay_per_unit = milliseconds{2}},
+        .unit_delay_limit = milliseconds{500}}},
+      {"GET /v1/users/me/inventory", {}},
       {"GET /v1/users/me/wallet", {}},
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},
