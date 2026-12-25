@@ -28,7 +28,7 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 | Item        | Details                                                           |
 | ----------- | ----------------------------------------------------------------- |
 | Language    | C++20 (Go only for the tool that converts data to SQL)            |
-| Build       | CMake, Ninja, Clang                                               |
+| Build       | CMake, Ninja, Clang, ccache                                       |
 | Libraries   | nlohmann/json, libpq                                              |
 | Protocol    | REST over HTTP/1.1 with JSON                                      |
 | Database    | PostgreSQL 18                                                     |

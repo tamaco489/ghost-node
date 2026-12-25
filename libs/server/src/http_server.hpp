@@ -66,6 +66,8 @@ class HttpServer final : private net::ConnectionHandler {
     ExchangePtr exchange;
     // 最初のバイトを受け取った時刻
     TimePoint received_at;
+    // 最初の処理をワーカーに渡したか
+    bool admitted = false;
   };
 
   // 引き渡したが、書き終えたかがまだ分からない応答。
