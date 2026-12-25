@@ -48,21 +48,15 @@ paths:
 
 ### 資源
 
-- fd、DB の接続と結果、libcurl のハンドルは、専用の型で包み、デストラクターで解放する。コピーは `= delete`、ムーブは `noexcept` にする
+- fd、DB の接続と結果、libcurl のハンドルは、専用の型で包み、デストラクターで解放する。コピーは `= delete` にする
+- 所有するポインターは `std::make_unique` か `std::make_shared` で作る。`std::unique_ptr<int> p(new int(1))` のように、変数の宣言で直接渡す `new` は、clang-tidy で見つからない
 - `close` が `EINTR` で失敗しても、もう一度閉じない。Linux では fd はすでに解放されていて、ほかのスレッドの fd を閉じるおそれがある
-- `new` と `delete` を直接書かない
+- 集成体の項目には、省いてよいものだけに初期値を付ける。付けると、指示付き初期化で渡し忘れても警告が出ない。
 
 ### 並行処理
 
-- ロックには必ず名前を付ける。名前がないと、その行で変数を宣言しただけになり、何もロックしない
-
-  ```cpp
-  std::scoped_lock(mutex_);       // NG
-  std::scoped_lock lock(mutex_);  // OK
-  ```
-
 - ロックを持ったまま、SQL、ソケット、遅延の注入、コールバックを実行しない
-- スレッドを `detach` しない。`std::jthread` を使い、止まっている待ちを起こす手段も用意する。停止の要求だけでは、`epoll_wait` のようなシステムコールは戻らない
+- スレッドは `std::jthread` で作り、止まっている待ちを起こす手段も用意する。停止の要求だけでは、`epoll_wait` のようなシステムコールは戻らない
 - `std::jthread` のメンバーは最後に宣言する。先に壊れるほかのメンバーを、動いているスレッドが触らないようにするため
 - 条件変数は述語つきで待つ。`std::stop_token` を渡すときは `std::condition_variable_any` を使う
 - 「読んでから減らす」を 2 回の操作に分けない。1 つの atomic の操作か、ロックの中で行う
@@ -70,13 +64,13 @@ paths:
 
 ### 時刻と乱数
 
-- 機能のコードで `system_clock::now()` と `std::random_device` を直接呼ばない。時刻と乱数は引数で受け取る
+- 時刻と乱数は引数で受け取る
 - タイムアウト、注入する遅延、レイテンシは `std::chrono::steady_clock` で測る。差し替えられる時刻を使うと、時刻を固定したときにタイムアウトが働かなくなる
-- `std::uniform_int_distribution` などの分布を使わない。`std::mt19937_64` の値の列は規格で決まっているが、分布の結果は標準ライブラリで変わりうる。範囲への変換は 1 つの関数にまとめ、偏らないように範囲外を引き直す
+- 乱数の範囲への変換は 1 つの関数にまとめ、偏らないように範囲外を引き直す。標準ライブラリの分布は、結果が実装で変わりうるので使わない
 
 ### 数値と文字列
 
-- 数への変換は `std::from_chars` を使い、エラーと、末尾まで読んだことの両方を確かめる。`15 foo` は 15 として成功する。`atoi` は使わない
+- 数への変換は `std::from_chars` を使い、エラーと、末尾まで読んだことの両方を確かめる。`15 foo` は 15 として成功する
 - 外から来た数は、計算の前に範囲を確かめる。符号付き整数のあふれは未定義動作になる
 
 ### エラー
@@ -88,7 +82,6 @@ paths:
 ### 使わないもの
 
 - C++23 の機能 (`std::expected`、`std::print`、`std::move_only_function` など) と、modules
-- `std::shared_ptr` への `std::atomic_load` など。C++20 で非推奨だが、警告が出ないことがある
 
 ### 機密情報
 
@@ -106,7 +99,7 @@ paths:
 
 - 書式は clang-format、静的解析は clang-tidy に任せる。どちらも設定ファイルを直下に置き、バージョンは Dockerfile で決める
 - 警告は `-Wall -Wextra` に、少なくとも `-Wshadow`、`-Wconversion`、`-Wsign-conversion`、`-Wnon-virtual-dtor` を足す
-- clang-tidy は `bugprone-*`、`concurrency-*`、`performance-*` から始める
+- clang-tidy の検査と、使わない関数の一覧は `.clang-tidy` に書く。足すときは、全体の時間を前後で比べる。`clang-analyzer-*` は、時間が 3 倍以上になるので足さない
 - 指摘を抑えるときは `NOLINTNEXTLINE(<チェック名>)` のように名前を書き、理由を付ける
 - `libs/`、`tests/`、CMake の設定を変えたら、`.claude/rules/cpp/test.md` の「検証」も実行する。サニタイザーの決まりもそこにある
 
