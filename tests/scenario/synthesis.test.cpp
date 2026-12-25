@@ -303,7 +303,8 @@ TEST_F(Synthesis, WaitsOnlyFor200And422) {
                 .status,
             200);
   ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/synthesis/bulk","per_unit_ms":100})")
+                R"({"endpoint":"POST /v1/synthesis/bulk",)"
+                R"("min_ms":0,"max_ms":0,"per_unit_ms":100})")
                 .status,
             200);
   const auto elapsed = [this](const HttpRequest& request, int status) {
