@@ -191,9 +191,8 @@ server::Handler score_handler(const master::Events& events,
               return submit_score(
                   transaction, *event, caller.user_id, request.score, clock,
                   [&exchange] {
-                    // 1
-                    // つの行の取り合いを再現するため、トランザクションを開いた
-                    // まま、ワーカーのスレッドで待つ
+                    // 1 つの行の取り合いを再現するため、トランザクションを
+                    // 開いたまま、ワーカーのスレッドで待つ
                     std::this_thread::sleep_for(exchange->take_delay());
                   });
             },
