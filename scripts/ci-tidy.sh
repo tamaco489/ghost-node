@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# PR で変えた .cpp だけを clang-tidy で検査する。ヘッダーやビルドの設定など、ほかのファイルの
-# 検査の結果が変わりうるものを変えたときと、PR の差分が分からないときは、すべてを検査する。
+# PR で変えた .cpp と、変えたヘッダーや CMakeLists.txt と同じモジュールの .cpp だけを clang-tidy で
+# 検査する。モジュールに割り当てられないファイルを変えたときと、PR の差分が分からないときは、
+# すべてを検査する。ヘッダーを読む、ほかのモジュールの .cpp は、main で検査する。ただし、同じモジュールの
+# .cpp が読まないヘッダーは、検査から漏れるので、実際に読む .cpp を検査する。
 # justfile の tidy-pr から呼ぶ。.github/workflows/ci-cpp.yaml が使う。
+# 選び方を変えたら、scripts/ci-changes-test.sh の期待の表も直す。
 # 使い方: scripts/ci-tidy.sh
 set -euo pipefail
 
@@ -11,11 +14,21 @@ if [ "$#" -ne 0 ]; then
 fi
 
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/ci-lib.sh
+source scripts/ci-lib.sh
 
 changed_file=""
 
+summarize() {
+  echo "$1"
+  # 手元で動かしたときは、概要を書く場所がない
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf 'clang-tidy: %s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
+  fi
+}
+
 check_all() {
-  echo "すべてを検査する: $1"
+  summarize "すべてを検査する ($1)"
   # exec は trap を動かさないので、ここで消す。一時ファイルを作る前は、消すものがない
   if [ -n "$changed_file" ]; then
     rm -f "$changed_file"
@@ -27,49 +40,145 @@ if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
   check_all "イベントが pull_request ではない"
 fi
 # PR の HEAD は、base に PR を取り込んだマージコミット
-if ! git rev-parse --quiet --verify 'HEAD^2' >/dev/null; then
+if ! git rev-parse --quiet --verify 'HEAD^2' > /dev/null; then
   check_all "HEAD がマージコミットではない"
 fi
 
 # パイプや <() で読むと、git diff が失敗しても 0 件に見えるので、ファイルに書いてから読む
 changed_file="$(mktemp)"
 trap 'rm -f "$changed_file"' EXIT
-if ! git diff --name-only --no-renames -z 'HEAD^1' HEAD >"$changed_file"; then
-  check_all "差分を取れない"
-fi
+write_changed_files "$changed_file"
 
-files=()
+# ファイル $1 を読む .cpp とヘッダーを、1 行に 1 つずつ readers に入れる。#include の書き方は、
+# include/、src/、tests/scenario/ のどれかを起点にしたパスだけを探す
+set_readers() {
+  local name scope status=0
+  readers=""
+  case "$1" in
+    libs/*/include/*)
+      name="${1#libs/*/include/}"
+      scope=libs
+      ;;
+    libs/*/src/*)
+      name="${1#libs/*/src/}"
+      scope="${1%%/src/*}"
+      ;;
+    tests/scenario/*)
+      name="${1#tests/scenario/}"
+      scope=tests/scenario
+      ;;
+    *) return 0 ;;
+  esac
+  readers="$(git grep -l -E "^[[:space:]]*#[[:space:]]*include[[:space:]]*[<\"]${name//./\\.}[>\"]" -- "$scope")" ||
+    status=$?
+  # 1 は、1 件も当たらないこと
+  if [ "$status" -gt 1 ]; then
+    exit "$status"
+  fi
+}
+
+# 変えたヘッダー $1 を、選んだ .cpp のどれかが、ほかのヘッダーを経由した場合も含めて読むかを調べる。
+# $2 は、選んだ .cpp に当たる正規表現。読まなければ、実際に読む .cpp を patterns に足す
+cover_header() {
+  local header reader queue="$1" seen=" $1 " sources=()
+  # 消したヘッダーには、検査する中身がない
+  if [ ! -f "$1" ]; then
+    return 0
+  fi
+  while [ -n "$queue" ]; do
+    header="${queue%%$'\n'*}"
+    queue="${queue#"$header"}"
+    queue="${queue#$'\n'}"
+    set_readers "$header"
+    while IFS= read -r reader; do
+      if [ -z "$reader" ] || [[ "$seen" == *" $reader "* ]]; then
+        continue
+      fi
+      seen="$seen$reader "
+      if [[ "$reader" != *.cpp ]]; then
+        queue="${queue:+$queue$'\n'}$reader"
+      elif [[ "$reader" =~ $2 ]]; then
+        return 0
+      else
+        sources+=("$reader")
+      fi
+    done <<< "$readers"
+  done
+  if [ "${#sources[@]}" -eq 0 ]; then
+    check_all "読む .cpp が見つからない: \`$printable\`"
+  fi
+  patterns+=("${sources[@]}")
+}
+
+# 検査する .cpp を選ぶ、git ls-files のパターン。消したファイルは当たらない
+patterns=()
 count=0
 while IFS= read -r -d '' path; do
   count=$((count + 1))
+  set_printable "$path"
+  if lint_ignores "$path"; then
+    continue
+  fi
+  # 書式の検査だけが読む
   case "$path" in
-    # clang-tidy の結果が変わらないもの。ここにないファイルは、すべての検査にする
-    *.md | docs/* | .claude/* | db/* | tools/* | .clang-format | tests/scenario/compose.yaml) ;;
-    libs/*.cpp | tests/*.cpp)
-      # 正規表現やコマンドで意味を持つ文字を含む名前は、個別に指定しない
-      if [[ ! "$path" =~ ^[A-Za-z0-9_./-]+$ ]]; then
-        check_all "名前に使えない文字がある"
-      fi
-      # 消したファイルは検査しない
-      if [ -f "$path" ]; then
-        files+=("$path")
-      fi
-      ;;
-    *)
-      check_all "ほかのファイルの結果が変わりうる変更がある: ${path//[$'\r\n']/?}"
-      ;;
+    .clang-format | scripts/format.sh) continue ;;
   esac
-done <"$changed_file"
+  # 正規表現やコマンドで意味を持つ文字を含む名前は、個別に指定しない
+  if [ "$path" != "$printable" ]; then
+    check_all "名前に使えない文字がある: \`$printable\`"
+  fi
+  case "$path" in
+    libs/*/*.cpp | tests/scenario/*.cpp) patterns+=("$path") ;;
+    # テスト用のヘッダーは、テストだけが読む
+    libs/*/src/test_*.hpp)
+      patterns+=("${path%%/src/*}/*.test.cpp")
+      cover_header "$path" "^${path%%/src/*}/.*\.test\.cpp\$"
+      ;;
+    libs/*/*)
+      module="${path#libs/}"
+      patterns+=("libs/${module%%/*}/*.cpp")
+      if [ "$path" != "libs/${module%%/*}/CMakeLists.txt" ]; then
+        cover_header "$path" "^libs/${module%%/*}/"
+      fi
+      ;;
+    tests/scenario/*)
+      patterns+=("tests/scenario/*.cpp")
+      if [ "$path" != tests/scenario/CMakeLists.txt ]; then
+        cover_header "$path" "^tests/scenario/"
+      fi
+      ;;
+    libs/CMakeLists.txt)
+      set_listed_modules
+      if [ -z "$listed_modules" ]; then
+        check_all "モジュールの一覧のほかの行を変えた: \`$printable\`"
+      fi
+      for module in $listed_modules; do
+        patterns+=("libs/$module/*.cpp")
+      done
+      ;;
+    *) check_all "ほかのファイルの結果が変わりうる: \`$printable\`" ;;
+  esac
+done < "$changed_file"
 
 if [ "$count" -eq 0 ]; then
   check_all "変えたファイルが 0 件"
 fi
 
+files=()
+if [ "${#patterns[@]}" -gt 0 ]; then
+  selected="$(git ls-files -- "${patterns[@]}")"
+  while IFS= read -r path; do
+    if [ -n "$path" ]; then
+      files+=("$path")
+    fi
+  done <<< "$selected"
+fi
+
 if [ "${#files[@]}" -eq 0 ]; then
-  echo "検査する .cpp がない"
+  summarize "検査する .cpp がない"
   exit 0
 fi
 
-echo "変えた .cpp だけを検査する:"
+summarize "${#files[@]} 個の .cpp を検査する"
 printf -- '- %s\n' "${files[@]}"
 scripts/toolchain-run.sh scripts/tidy.sh "${files[@]}"
