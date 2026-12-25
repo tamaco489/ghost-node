@@ -11,6 +11,24 @@
 #include "support/http_client.hpp"
 
 namespace ghost::scenario {
+namespace {
+
+std::vector<PortRequest> to_load_port(std::vector<HttpRequest> requests) {
+  std::vector<PortRequest> result;
+  result.reserve(requests.size());
+  for (HttpRequest& request : requests) {
+    result.push_back({.port = Port::kLoad, .request = std::move(request)});
+  }
+  return result;
+}
+
+HttpResponse send(const PortRequest& request) {
+  HttpClient client =
+      request.port == Port::kAdmin ? admin_client() : load_client();
+  return client.send(request.request);
+}
+
+}  // namespace
 
 std::string outcome_of(const HttpResponse& response) {
   std::string status = std::to_string(response.status);
@@ -39,6 +57,9 @@ OutcomeCounts count_outcomes(const std::vector<SendResult>& results) {
 }
 
 ConcurrentRequests::ConcurrentRequests(std::vector<HttpRequest> requests)
+    : ConcurrentRequests(to_load_port(std::move(requests))) {}
+
+ConcurrentRequests::ConcurrentRequests(std::vector<PortRequest> requests)
     : requests_(std::move(requests)),
       results_(requests_.size()),
       ready_(static_cast<std::ptrdiff_t>(requests_.size())) {
@@ -52,7 +73,7 @@ ConcurrentRequests::ConcurrentRequests(std::vector<HttpRequest> requests)
       threads_.emplace_back([this, i] {
         ready_.arrive_and_wait();
         try {
-          results_[i].response = load_client().send(requests_[i]);
+          results_[i].response = send(requests_[i]);
         } catch (const std::exception& error) {
           results_[i].failure = error.what();
         }
@@ -74,6 +95,10 @@ const std::vector<SendResult>& ConcurrentRequests::wait() & {
 }
 
 std::vector<SendResult> send_together(std::vector<HttpRequest> requests) {
+  return send_together(to_load_port(std::move(requests)));
+}
+
+std::vector<SendResult> send_together(std::vector<PortRequest> requests) {
   ConcurrentRequests sending(std::move(requests));
   return sending.wait();
 }
