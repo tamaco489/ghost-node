@@ -297,6 +297,14 @@ TEST_F(RaidScenario, ResetRestoresRaids) {
 }
 
 TEST_F(RaidScenario, WaitsByDefault) {
+  // 始めの初期化のあとに、遅延は 0 になっている
+  ASSERT_EQ(admin_
+                .send({.method = "POST",
+                       .path = "/admin/reset",
+                       .headers = {{"Content-Type", "application/json"}},
+                       .body = R"({"targets":["latency"]})"})
+                .status,
+            204);
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(attack_request(kUser, 1)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 5ms);
