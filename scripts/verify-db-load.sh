@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # データの投入 (scripts/db-load.sh) を繰り返しても DB が同じ状態になり、失敗したときは元のまま残るかを確かめる。
 # 使い捨ての PostgreSQL に、リポジトリの写しから投入する。手元の DB と、作業中のファイルは変えない。
-#   1. all を 2 回続けると、すべての表と、生成した SQL が一致する
+#   1. all を 2 回続けると、すべての表と、生成した SQL が一致し、マスターの投入の日時は変わる
 #   2. ユーザーと共有の表を変えたあと、次の 4 つの投入が失敗し、DB が変わらない
 #      壊れた CSV、最後の写しで失敗する SQL、進行中のクエストを消したマスター、サーバーの起動中
 #   3. master のあと、共有の表は初期状態に戻り、ユーザーの表は変わらない
 #   4. users のあと、すべての表が初期状態に戻る
 #   5. CSV を 1 文字変えて master を流すと、マスターのバージョンが変わる
-# 表は、件数、主キーの順に並べた中身の md5、続きの番号で比べる。master_meta の loaded_at は除くが、
-# 失敗した投入の前後では、これも同じかを見る。
+# 表は、件数、主キーの順に並べた中身の md5、続きの番号で比べる。master_meta の loaded_at は除き、
+# all の 1 回目と 2 回目で違うかと、失敗した投入の前後で同じかを、別に見る。
 # サーバーは、同じサービス名で待つだけのコンテナで代える。db-load.sh は、コンテナの状態だけを見るため。
 # 投入の時間も測るので、ほかの重い処理を動かさずに流す。時間と SQL の大きさが目安を超えても、不合格にはしない。
 # まとめ (summary.md)、投入の出力、比べた値は tmp/logs/verify-db-load/<日時>/ に残す。
@@ -210,6 +210,20 @@ check_changed() {
   record "$1" "$2 と $3 で違う表: ${changed:-なし}" "$reason"
 }
 
+# 記録 $2 と $3 で、master_meta の loaded_at が違うかを確かめる。$1: 確認の名前
+check_reloaded() {
+  local before="" after="" reason=""
+  # 読めないファイルは空のまま残し、下で不合格にする
+  before="$(cat "$dir/$2.loaded-at.txt")" || true
+  after="$(cat "$dir/$3.loaded-at.txt")" || true
+  if [ -z "$before" ] || [ -z "$after" ]; then
+    reason="loaded_at を読めない"
+  elif [ "$before" = "$after" ]; then
+    reason="loaded_at が変わらない"
+  fi
+  record "$1" "${before:-なし} → ${after:-なし}" "$reason"
+}
+
 # ユーザーの表をすべて変える (ranking_initial_scores を除く)
 # master の投入が通るように、マスターにあるアイテムを、上限までの数で持たせる
 dirty_users() {
@@ -377,6 +391,7 @@ write_summary() {
   echo "- 本物のサーバーを動かしたままの投入。待つだけのコンテナで代えた"
   echo "- SQL を生成している間にサーバーが起動したときの、投入の直前の 2 回目の確認"
   echo "- 投入を途中で止めたとき"
+  echo "- サーバーを止めて master を入れ、起動し直したときに、API が新しいマスターを返すか"
 }
 
 # 写しと、作業用のファイルを消す
@@ -469,6 +484,8 @@ for name in all-1 all-2; do
   load_ok "$name" all
   snapshot "$name"
   (cd "$copy/db/generated" && shasum -a 256 master.sql shared.sql users.sql) > "$dir/$name.sha256"
+  # db-load.sh が渡す loaded_at は秒単位なので、次の投入が同じ秒にならないように空ける
+  sleep 1
 done
 (cd "$copy/db/generated" && wc -c master.sql shared.sql users.sql) |
   awk '$2 != "total" { print $1, $2 }' > "$dir/all-1.sizes.txt"
@@ -483,6 +500,7 @@ check_changed "all を 2 回続けると、表が一致する" all-1 all-2 ""
 reason=""
 cmp -s "$dir/all-1.sha256" "$dir/all-2.sha256" || reason="SHA-256 が違う"
 record "all を 2 回続けると、生成した SQL が一致する" "master.sql、shared.sql、users.sql の SHA-256" "$reason"
+check_reloaded "all を 2 回続けると、マスターの投入の日時 (loaded_at) が変わる" all-1 all-2
 initial_version="$(query -c 'SELECT version FROM master_meta')"
 initial_counts="$(shared_counts)"
 
