@@ -203,9 +203,8 @@ TEST_F(DrawDatabaseTest, DrawsItemsDecidedBySeed) {
   EXPECT_EQ(integer("SELECT count(*) FROM inventories"), 10);
   for (const auto& item : items) {
     SCOPED_TRACE(item.dump());
-    EXPECT_EQ(item.size(), 5U);
-    EXPECT_EQ(item.at("quantity"), 1);
-    EXPECT_EQ(item.at("acquired_at"), "2026-01-02T00:00:00.000Z");
+    // item_id、rarity、item_uid だけを返す
+    EXPECT_EQ(item.size(), 3U);
     const auto found = connection_->begin()->execute(
         "SELECT 1 FROM inventories WHERE item_uid = $1 AND item_id = $2 "
         "AND user_id = $3 AND quantity = 1 AND acquired_at = $4",

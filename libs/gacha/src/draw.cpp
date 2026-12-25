@@ -97,9 +97,9 @@ std::variant<Decision, http::Error> accept(db::Transaction& transaction,
 http::Response to_response(const Drawn& drawn) {
   nlohmann::json items = nlohmann::json::array();
   for (const DrawnItem& drawn_item : drawn.items) {
-    nlohmann::json item = inventory::to_json(drawn_item.slot);
-    item["rarity"] = drawn_item.rarity;
-    items.push_back(std::move(item));
+    items.push_back({{"item_id", drawn_item.slot.item_id},
+                     {"rarity", drawn_item.rarity},
+                     {"item_uid", drawn_item.slot.item_uid}});
   }
   return http::json_response(200, {{"gacha_id", drawn.gacha_id},
                                    {"items", std::move(items)},

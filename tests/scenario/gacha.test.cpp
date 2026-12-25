@@ -52,7 +52,7 @@ std::string outcome_of(const HttpResponse& response) {
          response.json().at("error").at("code").get<std::string>();
 }
 
-// 引いた順の、アイテムとレアリティ。枠の番号と日時は、引くたびに変わる
+// 引いた順の、アイテムとレアリティ。枠の番号は、引くたびに変わる
 std::vector<std::pair<std::int64_t, int>> items_of(
     const HttpResponse& response) {
   std::vector<std::pair<std::int64_t, int>> items;
@@ -168,16 +168,19 @@ TEST_F(GachaScenario, UsesFreeGemsFirstAndGrantsItems) {
   EXPECT_EQ(body.at("wallet").at("free_gems"), 0);
   EXPECT_EQ(body.at("wallet").at("paid_gems"), 3000);
 
-  // 引いたアイテムは、rarity のほかが、所持品の一覧の枠と同じになる
-  std::map<std::int64_t, nlohmann::json> drawn_slots;
-  for (nlohmann::json item : body.at("items")) {
-    EXPECT_EQ(item.erase("rarity"), 1U);
-    drawn_slots.emplace(item.at("item_uid").get<std::int64_t>(), item);
+  // 引いたアイテムと同じ枠だけが、所持品の一覧に 1 個ずつ増える
+  std::map<std::int64_t, std::int64_t> drawn_slots;
+  for (const nlohmann::json& item : body.at("items")) {
+    EXPECT_EQ(item.size(), 3U) << item;
+    drawn_slots.emplace(item.at("item_uid").get<std::int64_t>(),
+                        item.at("item_id").get<std::int64_t>());
   }
-  std::map<std::int64_t, nlohmann::json> owned_slots;
+  std::map<std::int64_t, std::int64_t> owned_slots;
   const nlohmann::json inventory = get("/v1/users/me/inventory").json();
   for (const nlohmann::json& slot : inventory.at("data")) {
-    owned_slots.emplace(slot.at("item_uid").get<std::int64_t>(), slot);
+    EXPECT_EQ(slot.at("quantity"), 1);
+    owned_slots.emplace(slot.at("item_uid").get<std::int64_t>(),
+                        slot.at("item_id").get<std::int64_t>());
   }
   EXPECT_EQ(drawn_slots.size(), 10U);
   EXPECT_EQ(drawn_slots, owned_slots);
