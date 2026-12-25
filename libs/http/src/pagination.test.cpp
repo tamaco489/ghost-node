@@ -5,14 +5,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 namespace ghost::http {
 namespace {
@@ -102,8 +101,8 @@ TEST(ParsePageRequestTest, RejectsDuplicateParameters) {
 }
 
 TEST(ParsePageRequestTest, ReturnsNoOffsetWhenItOverflows) {
-  const auto result = parse("page=9223372036854775807&page_size=100",
-                            kDefaultLimits);
+  const auto result =
+      parse("page=9223372036854775807&page_size=100", kDefaultLimits);
   ASSERT_TRUE(std::holds_alternative<PageRequest>(result));
   const auto& request = std::get<PageRequest>(result);
   EXPECT_EQ(request.page, 9223372036854775807);
@@ -112,8 +111,8 @@ TEST(ParsePageRequestTest, ReturnsNoOffsetWhenItOverflows) {
 
 TEST(ParsePageRequestTest, KeepsLargestOffset) {
   // (page - 1) * 1 が最大の値になる境界
-  const auto result = parse("page=9223372036854775807&page_size=1",
-                            kDefaultLimits);
+  const auto result =
+      parse("page=9223372036854775807&page_size=1", kDefaultLimits);
   ASSERT_TRUE(std::holds_alternative<PageRequest>(result));
   EXPECT_EQ(std::get<PageRequest>(result).offset, 9223372036854775806);
 }

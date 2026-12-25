@@ -1,10 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <nlohmann/json_fwd.hpp>
 #include <optional>
 #include <variant>
-
-#include <nlohmann/json_fwd.hpp>
 
 #include "ghost/http/error.hpp"
 #include "ghost/http/query.hpp"

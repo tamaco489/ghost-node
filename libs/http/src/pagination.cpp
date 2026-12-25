@@ -3,20 +3,19 @@
 #include <algorithm>
 #include <charconv>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
-#include <nlohmann/json.hpp>
-
 namespace ghost::http {
 namespace {
 
-Error invalid_parameter(std::string_view name) {
-  return {.status = 400,
-          .code = "invalid_parameter",
-          .message = std::string(name) + " is out of range"};
+Error out_of_range(std::string_view name, std::int64_t max) {
+  return invalid_parameter(std::string(name) +
+                           " must be an integer between 1 and " +
+                           std::to_string(max));
 }
 
 // 数字だけの値を読む。空と、末尾の余り、あふれは失敗にする。
@@ -43,21 +42,21 @@ std::variant<PageRequest, Error> parse_page_request(
   if (const auto it = parameters.find("page"); it != parameters.end()) {
     const auto value = parse_digits(it->second);
     if (!value || *value < 1) {
-      return invalid_parameter("page");
+      return out_of_range("page", std::numeric_limits<std::int64_t>::max());
     }
     request.page = *value;
   }
   if (const auto it = parameters.find("page_size"); it != parameters.end()) {
     const auto value = parse_digits(it->second);
     if (!value || *value < 1 || *value > limits.max_page_size) {
-      return invalid_parameter("page_size");
+      return out_of_range("page_size", limits.max_page_size);
     }
     request.page_size = *value;
   }
 
   // page >= 1、page_size >= 1 なので、割り算で比べればあふれない。
-  if (request.page - 1 > std::numeric_limits<std::int64_t>::max() /
-                             request.page_size) {
+  if (request.page - 1 >
+      std::numeric_limits<std::int64_t>::max() / request.page_size) {
     request.offset = std::nullopt;
   } else {
     request.offset = (request.page - 1) * request.page_size;
