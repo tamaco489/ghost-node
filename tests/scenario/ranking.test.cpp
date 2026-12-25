@@ -1,0 +1,339 @@
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <latch>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "support/database.hpp"
+#include "support/error_response.hpp"
+#include "support/http_client.hpp"
+#include "support/scenario_test.hpp"
+#include "support/users.hpp"
+
+namespace ghost::scenario {
+namespace {
+
+using namespace std::chrono_literals;
+using SteadyClock = std::chrono::steady_clock;
+
+const std::string kScoreEndpoint = "POST /v1/rankings/{event_id}/scores";
+const std::string kMeEndpoint = "GET /v1/rankings/{event_id}/me";
+
+// 初期のスコアのどれより高い点。初期のスコアは 1000000 以下
+constexpr std::int64_t kTopScore = 999'999'999;
+
+constexpr std::int64_t kUser = kRankingUsers.first;
+
+// 開催中、開催前、終了済み、種類が raid のイベント
+constexpr const char* kActive = "1";
+constexpr const char* kUpcoming = "2";
+constexpr const char* kEnded = "3";
+constexpr const char* kRaid = "4";
+
+Headers authorization(std::int64_t user_id) {
+  return {{"Authorization", "Bearer user-" + std::to_string(user_id)},
+          {"Content-Type", "application/json"}};
+}
+
+HttpRequest score_request(std::int64_t user_id, std::int64_t score,
+                          const std::string& event_id = kActive) {
+  return {.method = "POST",
+          .path = "/v1/rankings/" + event_id + "/scores",
+          .headers = authorization(user_id),
+          .body = R"({"score":)" + std::to_string(score) + "}"};
+}
+
+HttpRequest me_request(std::int64_t user_id,
+                       const std::string& event_id = kActive) {
+  return {.method = "GET",
+          .path = "/v1/rankings/" + event_id + "/me",
+          .headers = authorization(user_id)};
+}
+
+// requests のそれぞれを、別の接続で同時に送り、送った順のステータスを返す。
+// 応答を受け取れなかったものは -1
+std::vector<int> send_concurrently(const std::vector<HttpRequest>& requests) {
+  std::vector<int> statuses(requests.size(), -1);
+  std::latch ready(static_cast<std::ptrdiff_t>(requests.size()));
+  {
+    std::vector<std::jthread> threads;
+    threads.reserve(requests.size());
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+      threads.emplace_back([&, i] {
+        ready.arrive_and_wait();
+        try {
+          statuses[i] = load_client().send(requests[i]).status;
+        } catch (const std::exception&) {
+          statuses[i] = -1;
+        }
+      });
+    }
+  }
+  return statuses;
+}
+
+class RankingScenario : public ScenarioTest {
+ protected:
+  // 初期化は 1 万件を超える行を書くので、土台ではなく、ここで行う
+  void SetUp() override {
+    ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
+    ASSERT_EQ(reset("rankings"), 204);
+  }
+
+  int reset(const std::string& target) {
+    return admin_
+        .send({.method = "POST",
+               .path = "/admin/reset",
+               .headers = {{"Content-Type", "application/json"}},
+               .body = R"({"targets":[")" + target + R"("]})"})
+        .status;
+  }
+
+  int put_clock(const std::string& now) {
+    return put(admin_, "/admin/clock",
+               R"({"mode":"fixed","now":")" + now + R"("})")
+        .status;
+  }
+
+  int put_latency(const std::string& endpoint, int min_ms, int max_ms) {
+    return put(admin_, "/admin/latency",
+               nlohmann::json({{"endpoint", endpoint},
+                               {"min_ms", min_ms},
+                               {"max_ms", max_ms}})
+                   .dump())
+        .status;
+  }
+
+  std::int64_t best_score(std::int64_t user_id) {
+    return database_.integer(
+        "SELECT best_score FROM ranking_scores WHERE event_id = 1 "
+        "AND user_id = " +
+        std::to_string(user_id));
+  }
+
+  // 達成した日時 (ミリ秒)
+  std::int64_t achieved_at(std::int64_t user_id) {
+    return database_.integer(
+        "SELECT (extract(epoch FROM achieved_at) * 1000)::bigint "
+        "FROM ranking_scores WHERE event_id = 1 AND user_id = " +
+        std::to_string(user_id));
+  }
+
+  std::int64_t participants() {
+    return database_.integer(
+        "SELECT count(*) FROM ranking_scores WHERE event_id = 1");
+  }
+
+  // 使うユーザーのスコアを消し、スコアのないところから始める
+  void clear_scores(std::int64_t first, std::int64_t last) {
+    database_.execute(
+        "DELETE FROM ranking_scores WHERE event_id = 1 AND user_id BETWEEN " +
+        std::to_string(first) + " AND " + std::to_string(last));
+  }
+
+  HttpClient admin_ = admin_client();
+  Database database_;
+};
+
+TEST_F(RankingScenario, SubmitsScoreAndShowsRankAtOnce) {
+  clear_scores(kUser, kUser);
+  HttpClient client = load_client();
+
+  const HttpResponse before = client.send(me_request(kUser));
+  ASSERT_EQ(before.status, 200) << before.body;
+  EXPECT_EQ(before.header("content-type"), "application/json");
+  EXPECT_EQ(before.json(),
+            nlohmann::json({{"event_id", 1},
+                            {"rank", nullptr},
+                            {"score", nullptr},
+                            {"total_participants", participants()}}));
+
+  const HttpResponse sent = client.send(score_request(kUser, kTopScore));
+  ASSERT_EQ(sent.status, 200) << sent.body;
+  EXPECT_EQ(sent.json(), nlohmann::json({{"event_id", 1},
+                                         {"best_score", kTopScore},
+                                         {"updated", true}}));
+  EXPECT_EQ(client.send(me_request(kUser)).json(),
+            nlohmann::json({{"event_id", 1},
+                            {"rank", 1},
+                            {"score", kTopScore},
+                            {"total_participants", participants()}}));
+}
+
+TEST_F(RankingScenario, RegistersZeroAsFirstScore) {
+  clear_scores(kUser, kUser);
+  HttpClient client = load_client();
+  EXPECT_EQ(
+      client.send(score_request(kUser, 0)).json(),
+      nlohmann::json({{"event_id", 1}, {"best_score", 0}, {"updated", true}}));
+  EXPECT_EQ(best_score(kUser), 0);
+  EXPECT_EQ(client.send(me_request(kUser)).json()["score"], 0);
+}
+
+TEST_F(RankingScenario, KeepsScoreAndTimeUnlessHigher) {
+  clear_scores(kUser, kUser);
+  HttpClient client = load_client();
+  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
+  ASSERT_EQ(client.send(score_request(kUser, 500)).status, 200);
+  const std::int64_t achieved = achieved_at(kUser);
+  ASSERT_EQ(put_clock("2030-01-02T03:04:09.000Z"), 200);
+  for (const std::int64_t score : {500, 400, 0}) {
+    SCOPED_TRACE(score);
+    const HttpResponse response = client.send(score_request(kUser, score));
+    ASSERT_EQ(response.status, 200) << response.body;
+    EXPECT_EQ(response.json(),
+              nlohmann::json(
+                  {{"event_id", 1}, {"best_score", 500}, {"updated", false}}));
+    EXPECT_EQ(best_score(kUser), 500);
+    EXPECT_EQ(achieved_at(kUser), achieved);
+  }
+  EXPECT_EQ(client.send(score_request(kUser, 501)).json()["updated"], true);
+  EXPECT_GT(achieved_at(kUser), achieved);
+}
+
+TEST_F(RankingScenario, RanksEarlierAchievementFirstThenSmallerUserId) {
+  const std::int64_t first = kRankingUsers.first;
+  const std::int64_t last = kRankingUsers.first + 3;
+  clear_scores(first, last);
+  HttpClient client = load_client();
+
+  ASSERT_EQ(put_clock("2030-01-02T03:04:05.000Z"), 200);
+  ASSERT_EQ(client.send(score_request(first + 2, kTopScore)).status, 200);
+  ASSERT_EQ(put_clock("2030-01-02T03:04:06.000Z"), 200);
+  ASSERT_EQ(client.send(score_request(first, kTopScore)).status, 200);
+  // 時刻を固定したままの同点は、user_id の順になる
+  ASSERT_EQ(client.send(score_request(first + 3, kTopScore)).status, 200);
+  ASSERT_EQ(client.send(score_request(first + 1, kTopScore)).status, 200);
+
+  // 先に達成した first + 2、次に同じ時刻の first、first + 1、first + 3
+  for (const auto& [user_id, rank] :
+       {std::pair{first + 2, 1}, std::pair{first, 2}, std::pair{first + 1, 3},
+        std::pair{first + 3, 4}}) {
+    SCOPED_TRACE(user_id);
+    EXPECT_EQ(client.send(me_request(user_id)).json()["rank"], rank);
+  }
+}
+
+TEST_F(RankingScenario, RejectsInvalidRequests) {
+  HttpClient client = load_client();
+  HttpRequest without_token = score_request(kUser, 1);
+  without_token.headers.erase(std::string("Authorization"));
+  const HttpResponse unauthorized = client.send(without_token);
+  EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
+  EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
+  HttpRequest me_without_token = me_request(kUser);
+  me_without_token.headers.erase(std::string("Authorization"));
+  EXPECT_TRUE(is_error(client.send(me_without_token), 401, "unauthorized"));
+
+  for (const std::string id : {"0", "-1", "01", "x"}) {
+    SCOPED_TRACE(id);
+    EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, id)), 400,
+                         "invalid_parameter"));
+    EXPECT_TRUE(
+        is_error(client.send(me_request(kUser, id)), 400, "invalid_parameter"));
+  }
+  for (const std::string body :
+       {"", "[]", "{}", R"({"score":-1})", R"({"score":1000000000})",
+        R"({"score":1.5})", R"({"score":"1"})", R"({"score":null})",
+        R"({"score":1,"extra":1})"}) {
+    SCOPED_TRACE(body);
+    HttpRequest request = score_request(kUser, 1);
+    request.body = body;
+    EXPECT_TRUE(is_error(client.send(request), 400, "invalid_parameter"));
+  }
+  // 種類が ranking でないイベントと、ないイベント
+  for (const std::string id : {kRaid, "99999"}) {
+    SCOPED_TRACE(id);
+    EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, id)), 404,
+                         "event_not_found"));
+    EXPECT_TRUE(
+        is_error(client.send(me_request(kUser, id)), 404, "event_not_found"));
+  }
+  // 開催の前と後
+  for (const std::string id : {kUpcoming, kEnded}) {
+    SCOPED_TRACE(id);
+    EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, id)), 409,
+                         "event_not_active"));
+  }
+}
+
+TEST_F(RankingScenario, LimitsDelay) {
+  EXPECT_EQ(put_latency(kScoreEndpoint, 0, 201), 400);
+  EXPECT_EQ(put_latency(kScoreEndpoint, 0, 200), 200);
+}
+
+TEST_F(RankingScenario, WaitsByDefault) {
+  ASSERT_EQ(reset("latency"), 204);
+  auto start = SteadyClock::now();
+  EXPECT_EQ(load_client().send(score_request(kUser, 1)).status, 200);
+  EXPECT_GE(SteadyClock::now() - start, 3ms);
+  start = SteadyClock::now();
+  EXPECT_EQ(load_client().send(me_request(kUser)).status, 200);
+  EXPECT_GE(SteadyClock::now() - start, 20ms);
+}
+
+TEST_F(RankingScenario, WaitsInLockEvenWhenConflict) {
+  ASSERT_EQ(put_latency(kScoreEndpoint, 100, 100), 200);
+  // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
+  const auto start = SteadyClock::now();
+  std::vector<HttpRequest> requests;
+  requests.reserve(3);
+  for (std::int64_t i = 0; i < 3; ++i) {
+    requests.push_back(score_request(kUser + i, 1, kUpcoming));
+  }
+  EXPECT_EQ(send_concurrently(requests), std::vector<int>({409, 409, 409}));
+  EXPECT_GE(SteadyClock::now() - start, 300ms);
+}
+
+TEST_F(RankingScenario, DoesNotWaitForInvalidRequests) {
+  ASSERT_EQ(put_latency(kScoreEndpoint, 200, 200), 200);
+  const auto start = SteadyClock::now();
+  HttpClient client = load_client();
+  EXPECT_EQ(client.send(score_request(kUser, 1, kRaid)).status, 404);
+  EXPECT_EQ(client.send(score_request(kUser, -1)).status, 400);
+  EXPECT_EQ(client.send(score_request(kUser, 1, "0")).status, 400);
+  EXPECT_LT(SteadyClock::now() - start, 200ms);
+}
+
+TEST_F(RankingScenario, KeepsHighestScoreOfSameUserSentConcurrently) {
+  const std::int64_t user_id = kConcurrentUsers.first;
+  ASSERT_EQ(put_latency(kScoreEndpoint, 1, 2), 200);
+  for (int round = 0; round < 5; ++round) {
+    SCOPED_TRACE(round);
+    clear_scores(user_id, user_id);
+    std::vector<HttpRequest> requests;
+    requests.reserve(20);
+    for (std::int64_t i = 0; i < 20; ++i) {
+      // 送る順と、点の順を変える
+      requests.push_back(score_request(user_id, kTopScore - (i * 7) % 20));
+    }
+    const std::vector<int> statuses = send_concurrently(requests);
+    EXPECT_EQ(statuses, std::vector<int>(20, 200));
+    EXPECT_EQ(best_score(user_id), kTopScore);
+    EXPECT_EQ(load_client().send(me_request(user_id)).json()["rank"], 1);
+  }
+}
+
+TEST_F(RankingScenario, RestoresInitialRanking) {
+  clear_scores(kUser, kUser);
+  ASSERT_EQ(load_client().send(score_request(kUser, kTopScore)).status, 200);
+  ASSERT_EQ(reset("rankings"), 204);
+  EXPECT_EQ(database_.integer("SELECT count(*) FROM ranking_scores"),
+            database_.integer("SELECT count(*) FROM ranking_initial_scores"));
+  EXPECT_EQ(database_.integer(
+                "SELECT count(*) FROM (SELECT event_id, user_id, best_score, "
+                "achieved_at FROM ranking_scores EXCEPT SELECT event_id, "
+                "user_id, best_score, achieved_at FROM ranking_initial_scores) "
+                "AS diff"),
+            0);
+}
+
+}  // namespace
+}  // namespace ghost::scenario

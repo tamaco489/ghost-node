@@ -15,6 +15,7 @@
 #include "ghost/admin/latency_handler.hpp"
 #include "ghost/admin/limited_item_handler.hpp"
 #include "ghost/admin/metrics_handler.hpp"
+#include "ghost/admin/raid_handler.hpp"
 #include "ghost/admin/random_handler.hpp"
 #include "ghost/admin/reset_handler.hpp"
 #include "ghost/admin/settings_handler.hpp"
@@ -37,6 +38,8 @@
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/notice/notices.hpp"
+#include "ghost/raid/raid.hpp"
+#include "ghost/ranking/scores.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
@@ -175,6 +178,13 @@ int main() {
              ghost::guild::donate_handler(clock));
     load.add("POST", "/v1/friends/requests",
              ghost::friends::friend_request_handler(clock));
+    load.add("GET", "/v1/raids/{raid_id}", ghost::raid::status_handler(clock));
+    load.add("POST", "/v1/raids/{raid_id}/attacks",
+             ghost::raid::attack_handler(clock));
+    load.add("POST", "/v1/rankings/{event_id}/scores",
+             ghost::ranking::score_handler(master.events, clock));
+    load.add("GET", "/v1/rankings/{event_id}/me",
+             ghost::ranking::my_rank_handler(master.events, clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
@@ -186,6 +196,8 @@ int main() {
     admin.add("PUT", "/admin/faults", ghost::admin::fault_handler(injection));
     admin.add("PUT", "/admin/limited-items/{limited_item_id}",
               ghost::admin::change_limited_item);
+    admin.add("PUT", "/admin/raids/{raid_id}",
+              ghost::admin::change_raid(clock));
     admin.add("PUT", "/admin/users/{user_id}",
               ghost::admin::user_handler(master.items, clock));
     admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));

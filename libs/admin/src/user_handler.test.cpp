@@ -61,8 +61,7 @@ TEST(UserHandler, RejectsInvalidRequest) {
            R"({"inventory":[{"item_id":4001,"quantity":100}]})",
            R"({"inventory":[{"item_id":1001,"quantity":2}]})",
            R"({"inventory":[{"item_id":4001,"quantity":1,"item_uid":1}]})",
-           R"({"inventory":[{"item_id":4001,"quantity":1},)"
-           R"({"item_id":4001,"quantity":1}]})",
+           R"({"inventory":[{"item_id":4001,"quantity":1},{"item_id":4001,"quantity":1}]})",
            R"({"wallet":null})",
            R"({"wallet":[]})",
            R"({"wallet":1})",

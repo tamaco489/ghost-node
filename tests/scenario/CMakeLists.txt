@@ -30,6 +30,8 @@ ghost_add_scenario_test(
   master_lists.test.cpp
   metrics.test.cpp
   notices.test.cpp
+  raid.test.cpp
+  ranking.test.cpp
   reservation.test.cpp
   token_refresh.test.cpp
   users_me.test.cpp
