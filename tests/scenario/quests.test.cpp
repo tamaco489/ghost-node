@@ -350,8 +350,13 @@ TEST_F(Quests, WaitsForInjectedDelayExceptInvalidRequest) {
 }
 
 TEST_F(Quests, FinishWaitsByDefault) {
-  // 初期化すると、遅延が既定に戻る。時刻も戻るが、トークンの期限は切れない
-  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
+  // 遅延だけを既定に戻す
+  ASSERT_EQ(admin_
+                .send({.method = "POST",
+                       .path = "/admin/reset",
+                       .headers = {{"Content-Type", "application/json"}},
+                       .body = R"({"targets":["latency"]})"})
+                .status,
             204);
   ASSERT_NO_FATAL_FAILURE(
       change_user({{"quest_in_progress", in_progress(kQuest)}}));
