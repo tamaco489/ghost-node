@@ -167,6 +167,8 @@ int main() {
              ghost::guild::guild_handler(clock));
     load.add("POST", "/v1/guilds/{guild_id}/join",
              ghost::guild::join_handler(clock));
+    load.add("POST", "/v1/guilds/{guild_id}/donations",
+             ghost::guild::donate_handler(clock));
     load.add("POST", "/v1/friends/requests",
              ghost::friends::friend_request_handler(clock));
     load.add("GET", "/v1/raids/{raid_id}", ghost::raid::status_handler(clock));
