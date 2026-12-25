@@ -94,9 +94,10 @@ class UseItemDatabaseTest : public ::testing::Test {
     transaction->commit();
   }
 
-  std::int64_t integer(const std::string& sql) {
+  std::int64_t integer(const std::string& sql,
+                       const std::vector<db::Value>& params) {
     return connection_->begin()
-        ->execute(sql, {})
+        ->execute(sql, params)
         .rows.at(0)
         .at(0)
         .get<std::int64_t>();
@@ -106,14 +107,14 @@ class UseItemDatabaseTest : public ::testing::Test {
   std::int64_t quantity(std::int64_t item_uid) {
     return integer(
         "SELECT COALESCE(sum(quantity), 0)::bigint FROM inventories "
-        "WHERE item_uid = " +
-        std::to_string(item_uid));
+        "WHERE item_uid = $1",
+        {item_uid});
   }
 
   // DB に書いたスタミナ
   std::int64_t stamina(std::int64_t user_id) {
-    return integer("SELECT current::bigint FROM staminas WHERE user_id = " +
-                   std::to_string(user_id));
+    return integer("SELECT current::bigint FROM staminas WHERE user_id = $1",
+                   {user_id});
   }
 
   // 処理を最後まで進める。遅延は注入しない。
@@ -159,7 +160,6 @@ void expect_error(const http::Response& response, int status,
 }
 
 TEST_F(UseItemDatabaseTest, RecoversStaminaAboveMaxAndRemovesEmptySlot) {
-  // 上限に届くまでは、回復の途中の 100 秒を持ち越す
   const http::Response first = use("1", R"({"quantity":1})");
   ASSERT_EQ(first.status, 200) << first.body;
   EXPECT_EQ(nlohmann::json::parse(first.body),
@@ -176,7 +176,8 @@ TEST_F(UseItemDatabaseTest, RecoversStaminaAboveMaxAndRemovesEmptySlot) {
   const auto last = nlohmann::json::parse(use("1", R"({"quantity":4})").body);
   EXPECT_EQ(last["remaining_quantity"], 0);
   EXPECT_EQ(last["stamina"]["current"], 140);
-  EXPECT_EQ(integer("SELECT count(*) FROM inventories WHERE item_uid = 1"), 0);
+  EXPECT_EQ(
+      integer("SELECT count(*) FROM inventories WHERE item_uid = $1", {1}), 0);
   EXPECT_EQ(stamina(kUser), 140);
   EXPECT_EQ(quantity(3), 7);
   EXPECT_EQ(stamina(kOther), 90);

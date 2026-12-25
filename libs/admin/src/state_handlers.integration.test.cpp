@@ -207,11 +207,11 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenWalletAndStaminaOfUser) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ReplacesInventoryOfOnlyThatUser) {
-  // 数が正しければ、同じ重ねられないアイテムを 2 つ書ける
   json_of(put_user("2", R"({"inventory":[{"item_id":4001,"quantity":5}]})"));
   const auto other = json_of(put_user("2", "{}"));
   json_of(put_user("1", R"({"inventory":[{"item_id":4001,"quantity":7}]})"));
 
+  // 重ねられないアイテムは、2 つ書ける
   const auto changed = json_of(put_user(
       "1", R"({"inventory":[{"item_id":4001,"quantity":99},)"
            R"({"item_id":1001,"quantity":1},{"item_id":1001,"quantity":1}]})"));
