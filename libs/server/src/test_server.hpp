@@ -225,18 +225,27 @@ inline sim::Injection::EndpointSpecs make_endpoint_specs(
   return specs;
 }
 
+// DB のほかに、注入の一覧に入れておく外部の呼び出し先。タイムアウトも起こせる
+inline constexpr std::string_view kExternalTarget = "external";
+
 // シードを固定した乱数と、それを使う注入。同じ一覧で 2 つ作ると、もう片方で、
 // 選ばれるはずの値を調べられる。
 struct TestInjection {
   explicit TestInjection(const sim::Injection::EndpointSpecs& specs = {})
-      : injection(random, specs, {{std::string(kDatabaseTarget), {}}}) {}
+      : injection(random, specs,
+                  {{std::string(kDatabaseTarget), {}},
+                   {std::string(kExternalTarget),
+                    {.timeout = std::chrono::milliseconds{1000}}}}) {}
 
   void change(std::string_view endpoint, const sim::EndpointChange& change) {
     EXPECT_EQ(injection.change_endpoint(endpoint, change),
               sim::ChangeResult::kChanged);
   }
   void change_database(const sim::TargetChange& change) {
-    EXPECT_EQ(injection.change_target(kDatabaseTarget, change),
+    change_target(kDatabaseTarget, change);
+  }
+  void change_target(std::string_view target, const sim::TargetChange& change) {
+    EXPECT_EQ(injection.change_target(target, change),
               sim::ChangeResult::kChanged);
   }
   sim::EndpointDecision next(std::string_view endpoint,
@@ -276,6 +285,10 @@ class RunningServer {
 
   void change_database(const sim::TargetChange& change) {
     injection_.change_database(change);
+  }
+
+  void change_target(std::string_view target, const sim::TargetChange& change) {
+    injection_.change_target(target, change);
   }
 
   // サーバーを止め、数えた値を返す。残っているリクエストが終わるまで待つので、
