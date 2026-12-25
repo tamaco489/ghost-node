@@ -69,6 +69,7 @@ just down         # 両方を止める (データは残る)
 | `GET /v1/health`                 | 負荷用 | `{"status":"ok"}` を返します                                                                                                                                                                                                                                                                  |
 | `GET /v1/master/items/{item_id}` | 負荷用 | アイテムのマスターを 1 件、JSON で返します。起動のときに読んだものを返し、PostgreSQL は使いません。`item_id` が 1 以上の整数でなければ 400、アイテムがなければ 404 を返します                                                                                                                 |
 | `GET /v1/users/me`               | 負荷用 | トークンのユーザーのプロフィール (`id`、`name`、`level`、`created_at`) を JSON で返します。トークンは `Authorization: Bearer user-{user_id}` の形で送ります。ヘッダーがない、形式が違う、ユーザーがいないときは 401 (`unauthorized`)、期限が切れているときは 401 (`token_expired`) を返します |
+| `POST /v1/auth/token/refresh`    | 負荷用 | アクセストークンの期限を、サーバーの現在時刻の 24 時間後にし、`access_token` と `expires_at` を返します。本文の誤りは 400、形式が違うかユーザーがいないときは 401 (`unauthorized`)、期限切れは 401 (`refresh_token_expired`) です                                                             |
 | `GET /metrics`                   | 管理用 | 負荷用のポートのリクエストの件数と時間、接続の数を、Prometheus のテキスト形式で返します                                                                                                                                                                                                       |
 | `PUT /admin/clock`               | 管理用 | サーバーの現在時刻を変えます。`mode` は、`now` で止める `fixed`、`advance_seconds` だけ進めて動かし続ける `offset`、実時間に戻す `real` です。変えたあとの時刻を返します                                                                                                                      |
 | `PUT /admin/random`              | 管理用 | 乱数を `seed` (0〜2^53 − 1 の整数) の初めからにします。204 を返します                                                                                                                                                                                                                         |
@@ -76,12 +77,18 @@ just down         # 両方を止める (データは残る)
 
 ほかのパスには 404 を返します。応答を書き終える前に接続が切れたリクエストは、メトリクスでは `status="499"` で数えます。
 
-設定を変える管理用のエンドポイントは、JSON のオブジェクトを受け取ります。変えた設定は、サーバーを起動し直すまで、全体に効きます。値の誤り、知らない項目、`mode` に合わない項目があれば、何も変えずに 400 を返します。`/admin/latency` の `endpoint` は、`GET /v1/health` のように、上の表のとおりに書きます。負荷用のポートにないエンドポイントには 404 を返します。遅延は成功の応答だけに掛かり、`reset_rate` はそのエンドポイントへのすべてのリクエストに掛かります。
+設定を変える管理用のエンドポイントは、JSON のオブジェクトを受け取ります。変えた設定は、サーバーを起動し直すまで、全体に効きます。値の誤り、知らない項目、`mode` に合わない項目があれば、何も変えずに 400 を返します。`/admin/latency` の `endpoint` は、`GET /v1/health` のように、上の表のとおりに書きます。負荷用のポートにないエンドポイントには 404 を返します。遅延は成功の応答だけに掛かります。ただし、`POST /v1/auth/token/refresh` では、`refresh_token_expired` と、ユーザーがいないときの 401 にも掛かります。`reset_rate` はそのエンドポイントへのすべてのリクエストに掛かります。
 
 ```sh
 curl -X PUT -d '{"mode":"fixed","now":"2026-12-24T12:00:00+09:00"}' http://127.0.0.1:19090/admin/clock
 curl -X PUT -d '{"seed":42}' http://127.0.0.1:19090/admin/random
 curl -X PUT -d '{"endpoint":"GET /v1/health","min_ms":100,"max_ms":200}' http://127.0.0.1:19090/admin/latency
+```
+
+`POST /v1/auth/token/refresh` には、`Authorization` を付けず、本文でリフレッシュトークンを送ります。使うと、投入したデータでは 2099 年までのアクセストークンの期限が、24 時間後に縮みます。更新を混ぜた負荷のあとは、データを入れ直します。
+
+```sh
+curl -X POST -d '{"refresh_token":"refresh-123"}' http://127.0.0.1:18080/v1/auth/token/refresh
 ```
 
 ### データの入れ方
