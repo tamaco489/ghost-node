@@ -12,6 +12,8 @@ ghost_add_library(
   src/raid_handler.cpp
   src/random_handler.cpp
   src/reset_handler.cpp
+  src/settings_handler.cpp
+  src/settings_json.cpp
   src/token_list_handler.cpp
   src/user_handler.cpp)
 target_link_libraries(
@@ -31,6 +33,7 @@ ghost_add_unit_test(
   src/raid_handler.test.cpp
   src/random_handler.test.cpp
   src/reset_handler.test.cpp
+  src/settings_handler.test.cpp
   src/token_list_handler.test.cpp
   src/user_handler.test.cpp
   LIBS
