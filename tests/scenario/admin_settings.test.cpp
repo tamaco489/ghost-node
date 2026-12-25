@@ -4,12 +4,12 @@
 #include <cstddef>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/metrics.hpp"
+#include "support/scenario_test.hpp"
 
 namespace ghost::scenario {
 namespace {
@@ -20,14 +20,6 @@ using std::chrono::steady_clock;
 const std::string kHealth = "GET /v1/health";
 const std::string kItem = "GET /v1/master/items/{item_id}";
 constexpr auto kItemPath = "/v1/master/items/1001";
-
-HttpResponse put(HttpClient& client, const std::string& path,
-                 const std::string& body) {
-  return client.send({.method = "PUT",
-                      .path = path,
-                      .headers = {{"Content-Type", "application/json"}},
-                      .body = body});
-}
 
 struct Timed {
   int status;
@@ -40,28 +32,8 @@ Timed timed_get(HttpClient& client, const std::string& path) {
   return {.status = status, .elapsed = steady_clock::now() - start};
 }
 
-// 設定はサーバー全体に効くので、テストが途中で失敗しても、TearDown で既定に
-// 戻す。
-class AdminSettings : public ::testing::Test {
+class AdminSettings : public ScenarioTest {
  protected:
-  void TearDown() override {
-    // 1 つの送信が失敗しても、残りを戻す
-    for (const auto& [path, body] :
-         std::vector<std::pair<std::string, std::string>>{
-             {"/admin/latency", latency_body(kHealth, 0, 0)},
-             {"/admin/latency", latency_body(kItem, 0, 0)},
-             {"/admin/clock", R"({"mode":"real"})"},
-             {"/admin/random", R"({"seed":42})"}}) {
-      SCOPED_TRACE(body);
-      try {
-        const int status = put(admin_, path, body).status;
-        EXPECT_EQ(status, path == "/admin/random" ? 204 : 200);
-      } catch (const TransportError& error) {
-        ADD_FAILURE() << error.what();
-      }
-    }
-  }
-
   static std::string latency_body(const std::string& endpoint, int delay_ms,
                                   double reset_rate) {
     return nlohmann::json({{"endpoint", endpoint},

@@ -4,6 +4,7 @@ ghost_add_library(
   0
   SOURCES
   src/error.cpp
+  src/id.cpp
   src/if_none_match.cpp
   src/json_body.cpp
   src/json_response.cpp
@@ -19,6 +20,7 @@ ghost_add_unit_test(
   http
   SOURCES
   src/error.test.cpp
+  src/id.test.cpp
   src/if_none_match.test.cpp
   src/json_body.test.cpp
   src/json_response.test.cpp

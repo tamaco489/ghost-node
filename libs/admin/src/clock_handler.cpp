@@ -4,7 +4,9 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
+#include <variant>
 
+#include "date_time.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
@@ -15,30 +17,12 @@ namespace {
 // 1 回に進められる秒数。365 日の 10 年分
 constexpr std::int64_t kMaxAdvanceSeconds = 315'360'000;
 
-bool is_settable(sim::Clock::TimePoint time) {
-  return time >= kClockBegin && time < kClockEnd;
-}
-
-std::string range_text() {
-  return "from " + sim::to_utc_text(kClockBegin) + " to " +
-         sim::to_utc_text(kClockEnd - sim::Clock::TimePoint::duration{1});
-}
-
-http::Response invalid(const std::string& message) {
-  return http::error_response(http::invalid_parameter(message));
-}
-
 http::Response set_fixed(sim::AdjustableClock& clock, const std::string& now) {
-  const auto time = sim::parse_rfc3339(now);
-  if (!time) {
-    return invalid(
-        "now must be an existing RFC 3339 date-time with a time offset, such "
-        "as 2026-12-24T12:00:00+09:00");
+  const auto time = parse_date_time("now", now);
+  if (const auto* error = std::get_if<http::Error>(&time)) {
+    return http::error_response(*error);
   }
-  if (!is_settable(*time)) {
-    return invalid("now must be " + range_text());
-  }
-  clock.set_fixed(*time);
+  clock.set_fixed(std::get<sim::Clock::TimePoint>(time));
   return http::json_response(
       200, {{"mode", "fixed"}, {"now", sim::to_utc_text(clock.now())}});
 }
@@ -47,8 +31,9 @@ http::Response advance(sim::AdjustableClock& clock,
                        std::chrono::seconds seconds) {
   // 時刻を変える処理はループのスレッドだけで動くので、確かめてから進めるまでに
   // ほかの変更は挟まらない
-  if (!is_settable(clock.now() + seconds)) {
-    return invalid("advance_seconds must keep the clock " + range_text());
+  if (!is_in_range(clock.now() + seconds)) {
+    return http::error_response(http::invalid_parameter(
+        "advance_seconds must keep the clock " + range_text()));
   }
   clock.advance(seconds);
   return http::json_response(

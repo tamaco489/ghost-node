@@ -1,0 +1,190 @@
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "ghost/admin/limited_item_handler.hpp"
+#include "ghost/admin/reset_handler.hpp"
+#include "ghost/admin/user_handler.hpp"
+#include "test_request.hpp"
+#include "test_worker.hpp"
+
+namespace ghost::admin {
+namespace {
+
+using namespace std::chrono_literals;
+
+constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
+constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
+
+std::string environment(const char* name) {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
+  const char* value = std::getenv(name);
+  if (value == nullptr) {
+    throw std::runtime_error(std::string(name) +
+                             " がない。just test-db で動かす");
+  }
+  return value;
+}
+
+std::unique_ptr<db::Connection> connect() {
+  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
+                      .user = environment("GHOST_TEST_DB_USER"),
+                      .password = environment("GHOST_TEST_DB_PASSWORD"),
+                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
+}
+
+// 送るたびに、処理が終わってから次の処理を同じ接続で始めるので、確定し忘れた
+// 変更は、次に読むと消えている。
+class StateHandlersDatabaseTest : public ::testing::Test {
+ protected:
+  // 予約が 2 つある限定アイテム 1 と、ユーザー 1 と 2 を入れる
+  void SetUp() override {
+    run("TRUNCATE users, limited_items, limited_item_stocks, "
+        "limited_item_reservations",
+        {});
+    run("INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES (1, 'a', 1, $1, $1, $2), (2, 'b', 1, $1, $1, $2)",
+        {kStart, kEnd});
+    run("INSERT INTO limited_items (id, item_id, price_paid_gems, "
+        "stock_total, sale_starts_at, sale_ends_at) "
+        "VALUES (1, 1001, 100, 10, $1, $2)",
+        {kStart, kEnd});
+    run("INSERT INTO limited_item_stocks (limited_item_id, stock_total, "
+        "price_paid_gems, sale_starts_at, sale_ends_at, reserved_count, "
+        "sold_count) VALUES (1, 10, 100, $1, $2, 2, 0)",
+        {kStart, kEnd});
+    run("INSERT INTO limited_item_reservations "
+        "(limited_item_id, user_id, reserved_at) VALUES (1, 1, $1), (1, 2, $1)",
+        {kStart});
+  }
+
+  void run(const std::string& sql, const std::vector<db::Value>& params) {
+    const auto transaction = connection_->begin();
+    transaction->execute(sql, params);
+    transaction->commit();
+  }
+
+  http::Response put_item(const std::string& id, const std::string& body) {
+    return run_to_end(
+        change_limited_item(make_exchange(body, {{"limited_item_id", id}})),
+        *connection_);
+  }
+
+  http::Response put_user(const std::string& id, const std::string& body) {
+    return run_to_end(change_user(make_exchange(body, {{"user_id", id}})),
+                      *connection_);
+  }
+
+  std::unique_ptr<db::Connection> connection_ = connect();
+};
+
+nlohmann::json json_of(const http::Response& response) {
+  EXPECT_EQ(response.status, 200) << response.body;
+  EXPECT_EQ(response.content_type, "application/json");
+  return nlohmann::json::parse(response.body);
+}
+
+void expect_error(const http::Response& response, int status,
+                  const std::string& code) {
+  EXPECT_EQ(response.status, status);
+  EXPECT_EQ(error_code(response), code);
+}
+
+TEST_F(StateHandlersDatabaseTest, ChangesLimitedItem) {
+  const nlohmann::json expected = {
+      {"id", 1},
+      {"item_id", 1001},
+      {"price_paid_gems", 1'000'000'000'000'000},
+      {"stock_total", 1'000'000'000},
+      {"reserved_count", 0},
+      {"sold_count", 0},
+      {"remaining", 1'000'000'000},
+      {"sale_starts_at", "1970-01-01T00:00:00.000Z"},
+      {"sale_ends_at", "8999-12-31T23:59:59.999Z"},
+      {"my_status", "none"}};
+  EXPECT_EQ(
+      json_of(put_item("1", R"({"stock_total":1000000000,)"
+                            R"("price_paid_gems":1000000000000000,)"
+                            R"("sale_starts_at":"1970-01-01T09:00:00+09:00",)"
+                            R"("sale_ends_at":"8999-12-31T23:59:59.9999Z",)"
+                            R"("clear_records":true})")),
+      expected);
+  EXPECT_EQ(json_of(put_item("1", "{}")), expected);
+}
+
+TEST_F(StateHandlersDatabaseTest, RejectsLimitedItemWithoutChange) {
+  const auto before = json_of(put_item("1", "{}"));
+  EXPECT_EQ(before["reserved_count"], 2);
+  expect_error(put_item("2", "{}"), 404, "limited_item_not_found");
+  expect_error(put_item("1", R"({"stock_total":1,"price_paid_gems":1})"), 409,
+               "stock_below_reserved");
+  expect_error(
+      put_item(
+          "1",
+          R"({"sale_starts_at":"2027-01-01T00:00:00Z","price_paid_gems":1})"),
+      400, "invalid_parameter");
+  EXPECT_EQ(json_of(put_item("1", R"({"clear_records":false})")), before);
+}
+
+TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
+  nlohmann::json expected = {
+      {"user_id", 1},
+      {"access_token_expires_at", "2026-01-01T00:00:00.000Z"},
+      {"refresh_token_expires_at", "2027-01-01T00:00:00.000Z"}};
+  const auto other = json_of(put_user("2", "{}"));
+  EXPECT_EQ(json_of(put_user("1", "{}")), expected);
+
+  expected["access_token_expires_at"] = "2030-01-01T00:00:00.123Z";
+  EXPECT_EQ(
+      json_of(put_user(
+          "1",
+          R"({"access_token_expires_at":"2030-01-01T09:00:00.1239+09:00"})")),
+      expected);
+  expected["refresh_token_expires_at"] = "1970-01-01T00:00:00.000Z";
+  EXPECT_EQ(json_of(put_user(
+                "1", R"({"refresh_token_expires_at":"1970-01-01T00:00:00Z"})")),
+            expected);
+  expected["access_token_expires_at"] = "2031-01-01T00:00:00.000Z";
+  expected["refresh_token_expires_at"] = "2032-01-01T00:00:00.000Z";
+  EXPECT_EQ(json_of(put_user(
+                "1", R"({"access_token_expires_at":"2031-01-01T00:00:00Z",)"
+                     R"("refresh_token_expires_at":"2032-01-01T00:00:00Z"})")),
+            expected);
+  EXPECT_EQ(json_of(put_user("1", "{}")), expected);
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
+}
+
+TEST_F(StateHandlersDatabaseTest, ReportsUnknownUser) {
+  for (const std::string body :
+       {"{}", R"({"access_token_expires_at":"2031-01-01T00:00:00Z"})"}) {
+    expect_error(put_user("3", body), 404, "user_not_found");
+  }
+}
+
+TEST_F(StateHandlersDatabaseTest, ResetRestoresLimitedItems) {
+  const sim::SystemClock system_clock;
+  sim::AdjustableClock clock(system_clock);
+  sim::Random random;
+  sim::Injection injection(random, {}, {});
+  const auto reset = reset_handler(clock, random, injection);
+
+  auto expected = json_of(put_item("1", "{}"));
+  expected.update({{"reserved_count", 0}, {"remaining", 10}});
+  json_of(put_item("1", R"({"stock_total":5,"price_paid_gems":1,)"
+                        R"("sale_ends_at":"2028-01-01T00:00:00Z"})"));
+  const http::Response response =
+      run_to_end(reset(make_exchange("")), *connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(json_of(put_item("1", "{}")), expected);
+}
+
+}  // namespace
+}  // namespace ghost::admin

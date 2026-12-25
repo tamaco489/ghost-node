@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "ghost/http/error.hpp"
 
@@ -57,6 +58,18 @@ class JsonBody {
 
   // 文字列の項目。なければ誤りにする。誤りのときは空の文字列を返す。
   [[nodiscard]] std::string required_string(std::string_view name);
+
+  // なければ nullopt を返す。null は誤りにする。
+  [[nodiscard]] std::optional<std::string> optional_string(
+      std::string_view name);
+
+  // 文字列だけの配列の項目。空の配列も受ける。なければ nullopt を返す。
+  // null と、文字列でない要素は誤りにする。
+  [[nodiscard]] std::optional<std::vector<std::string>> optional_strings(
+      std::string_view name);
+
+  // true か false の項目。なければ nullopt を返す。null は誤りにする。
+  [[nodiscard]] std::optional<bool> optional_boolean(std::string_view name);
 
   // すべて正しければ nullopt を返す。required_* と optional_* で 1 度も
   // 読んでいない項目を、知らない項目とみなす。

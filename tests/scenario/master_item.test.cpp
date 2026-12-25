@@ -5,13 +5,16 @@
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/scenario_test.hpp"
 
 namespace ghost::scenario {
 namespace {
 
+using MasterItem = ScenarioTest;
+
 const std::string kItems = "/v1/master/items/";
 
-TEST(MasterItem, ReturnsItem) {
+TEST_F(MasterItem, ReturnsItem) {
   const HttpResponse response = load_client().get(kItems + "1001");
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");
@@ -23,7 +26,7 @@ TEST(MasterItem, ReturnsItem) {
                                              {"stamina_recovery", nullptr}}));
 }
 
-TEST(MasterItem, ReturnsStaminaRecoveryOfConsumable) {
+TEST_F(MasterItem, ReturnsStaminaRecoveryOfConsumable) {
   const HttpResponse response = load_client().get(kItems + "4001");
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.json(), nlohmann::json({{"id", 4001},
@@ -34,7 +37,7 @@ TEST(MasterItem, ReturnsStaminaRecoveryOfConsumable) {
                                              {"stamina_recovery", 10}}));
 }
 
-TEST(MasterItem, RejectsInvalidId) {
+TEST_F(MasterItem, RejectsInvalidId) {
   HttpClient client = load_client();
   for (const std::string id :
        {"0", "-1", "%2B1001", "01001", "%201001", "1001%20", "abc", "1001a",
@@ -46,7 +49,7 @@ TEST(MasterItem, RejectsInvalidId) {
   EXPECT_EQ(client.get(kItems + "1001").new_connections, 0);
 }
 
-TEST(MasterItem, ReportsUnknownId) {
+TEST_F(MasterItem, ReportsUnknownId) {
   HttpClient client = load_client();
   const HttpResponse response = client.get(kItems + "99999");
   EXPECT_TRUE(is_error(response, 404, "item_not_found"));

@@ -4,11 +4,10 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
 namespace ghost::scenario {
@@ -47,25 +46,8 @@ HttpRequest profile_request(std::int64_t user_id) {
       .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
 }
 
-// 時刻と遅延はサーバー全体に効く。テストが途中で失敗しても、TearDown で
-// 既定に戻す。
-class TokenRefresh : public ::testing::Test {
+class TokenRefresh : public ScenarioTest {
  protected:
-  void TearDown() override {
-    // 1 つの送信が失敗しても、残りを戻す
-    for (const auto& [path, body] :
-         std::vector<std::pair<std::string, std::string>>{
-             {"/admin/latency", latency_body(0)},
-             {"/admin/clock", R"({"mode":"real"})"}}) {
-      SCOPED_TRACE(path);
-      try {
-        EXPECT_EQ(put_admin(path, body).status, 200);
-      } catch (const TransportError& error) {
-        ADD_FAILURE() << error.what();
-      }
-    }
-  }
-
   static std::string latency_body(int delay_ms) {
     return nlohmann::json({{"endpoint", "POST /v1/auth/token/refresh"},
                            {"min_ms", delay_ms},
@@ -73,17 +55,10 @@ class TokenRefresh : public ::testing::Test {
         .dump();
   }
 
-  HttpResponse put_admin(const std::string& path, const std::string& body) {
-    return admin_.send({.method = "PUT",
-                        .path = path,
-                        .headers = {{"Content-Type", "application/json"}},
-                        .body = body});
-  }
-
   void stop_clock_at(const std::string& now) {
     const HttpResponse response =
-        put_admin("/admin/clock",
-                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump());
+        put(admin_, "/admin/clock",
+            nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump());
     ASSERT_EQ(response.status, 200) << response.body;
   }
 
@@ -111,8 +86,8 @@ TEST_F(TokenRefresh, ExtendsExpirationTo24HoursFromNow) {
   EXPECT_EQ(load_.send(refresh_request(body_of(kUser))).status, 200);
   EXPECT_EQ(load_.send(profile_request(kUser)).status, 200);
 
-  const HttpResponse advanced =
-      put_admin("/admin/clock", R"({"mode":"offset","advance_seconds":86400})");
+  const HttpResponse advanced = put(
+      admin_, "/admin/clock", R"({"mode":"offset","advance_seconds":86400})");
   ASSERT_EQ(advanced.status, 200) << advanced.body;
   EXPECT_TRUE(
       is_error(load_.send(profile_request(kUser)), 401, "token_expired"));
@@ -155,7 +130,8 @@ TEST_F(TokenRefresh, RejectsInvalidToken) {
 
 TEST_F(TokenRefresh, DelaysOnlyResponsesDecidedByDatabase) {
   constexpr milliseconds kDelay{1000};
-  const HttpResponse changed = put_admin("/admin/latency", latency_body(1000));
+  const HttpResponse changed =
+      put(admin_, "/admin/latency", latency_body(1000));
   ASSERT_EQ(changed.status, 200) << changed.body;
 
   struct Case {

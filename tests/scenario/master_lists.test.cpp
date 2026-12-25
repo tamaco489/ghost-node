@@ -5,9 +5,14 @@
 #include <string>
 
 #include "support/http_client.hpp"
+#include "support/scenario_test.hpp"
 
 namespace ghost::scenario {
 namespace {
+
+using MasterVersion = ScenarioTest;
+using MasterItems = ScenarioTest;
+using MasterQuests = ScenarioTest;
 
 constexpr std::size_t kVersionLength = 12;
 
@@ -21,7 +26,7 @@ HttpRequest items_request(const std::string& if_none_match) {
           .headers = {{"If-None-Match", if_none_match}}};
 }
 
-TEST(MasterVersion, ReturnsVersionAndUpdatedAt) {
+TEST_F(MasterVersion, ReturnsVersionAndUpdatedAt) {
   const HttpResponse response = load_client().get("/v1/master/version");
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");
@@ -34,7 +39,7 @@ TEST(MasterVersion, ReturnsVersionAndUpdatedAt) {
   EXPECT_EQ(updated_at[10], 'T');
 }
 
-TEST(MasterItems, ReturnsAllItemsInAscendingIdOrder) {
+TEST_F(MasterItems, ReturnsAllItemsInAscendingIdOrder) {
   HttpClient client = load_client();
   const HttpResponse response = client.get("/v1/master/items");
   EXPECT_EQ(response.status, 200);
@@ -59,7 +64,7 @@ TEST(MasterItems, ReturnsAllItemsInAscendingIdOrder) {
   }
 }
 
-TEST(MasterItems, ReturnsNotModifiedWhenEtagMatches) {
+TEST_F(MasterItems, ReturnsNotModifiedWhenEtagMatches) {
   HttpClient client = load_client();
   const std::string etag = current_etag(client);
   for (const std::string& condition :
@@ -72,7 +77,7 @@ TEST(MasterItems, ReturnsNotModifiedWhenEtagMatches) {
   }
 }
 
-TEST(MasterItems, ReturnsBodyWhenEtagDiffers) {
+TEST_F(MasterItems, ReturnsBodyWhenEtagDiffers) {
   HttpClient client = load_client();
   const HttpResponse response = client.send(items_request("\"other\""));
   EXPECT_EQ(response.status, 200);
@@ -80,7 +85,7 @@ TEST(MasterItems, ReturnsBodyWhenEtagDiffers) {
   EXPECT_EQ(response.header("etag"), current_etag(client));
 }
 
-TEST(MasterQuests, ReturnsQuestsWithDrops) {
+TEST_F(MasterQuests, ReturnsQuestsWithDrops) {
   const HttpResponse response = load_client().get("/v1/master/quests");
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");
