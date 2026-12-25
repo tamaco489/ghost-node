@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PostgreSQL だけを起動し、接続できるまで待つ。
-# justfile の db-up から呼ぶ。
+# justfile の db-up と、scripts/server-check.sh から呼ぶ。
 # 使い方: scripts/db-up.sh
 set -euo pipefail
 

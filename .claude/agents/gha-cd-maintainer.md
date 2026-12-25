@@ -7,7 +7,7 @@ color: green
 
 # gha-cd-maintainer
 
-GitHub Actions の CDの実装と修正を担当する。進め方は `.claude/rules/common/working.md` に従う。
+GitHub Actions の CD の実装と修正を担当する。進め方は `.claude/rules/common/working.md` に従う。
 
 ## 担当
 
