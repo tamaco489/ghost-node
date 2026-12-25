@@ -39,6 +39,7 @@ Every target resets the shared tables to their initial state. `master` leaves th
 | `users`  | User tables and shared tables   |
 
 Run `just verify-user-data` to check that the generated users have the intended counts and distributions. It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The access tokens of 2500 of the 50000 users have expired, and 500 of those users can refresh them. You can compare these numbers with the 401 responses counted by a load testing tool. The results are saved in `tmp/logs/verify-user-data/`, and the exit code is 1 if any value does not match.
+
 ## Checking the delays
 
 This checks that the delays set with `/admin/latency` for `GET /v1/master/items/{item_id}`, measured from outside, have the configured range and distribution, that the same seed gives the same sequence, and that the values in `GET /metrics` match. Run it on macOS. Load the data with `just db-load all` first.
