@@ -40,7 +40,7 @@ std::variant<ScoreRequest, http::Error> parse_score(
   }
   http::JsonBody body(exchange.request.body);
   const auto score = body.required_integer("score", 0, kMaxScore);
-  if (auto error = body.finish(http::UnknownFields::kReject)) {
+  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   const auto event = find_event(events, std::get<std::int64_t>(id));

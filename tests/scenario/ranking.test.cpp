@@ -257,8 +257,7 @@ TEST_F(RankingScenario, RejectsInvalidRequests) {
   }
   for (const std::string body :
        {"", "[]", "{}", R"({"score":-1})", R"({"score":1000000000})",
-        R"({"score":1.5})", R"({"score":"1"})", R"({"score":null})",
-        R"({"score":1,"extra":1})"}) {
+        R"({"score":1.5})", R"({"score":"1"})", R"({"score":null})"}) {
     SCOPED_TRACE(body);
     HttpRequest request = score_request(kUser, 1);
     request.body = body;
@@ -278,6 +277,17 @@ TEST_F(RankingScenario, RejectsInvalidRequests) {
     EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, id)), 409,
                          "event_not_active"));
   }
+}
+
+TEST_F(RankingScenario, IgnoresUnknownFields) {
+  clear_scores(kUser, kUser);
+  HttpRequest request = score_request(kUser, 1);
+  request.body = R"({"score":1,"extra":1})";
+  const HttpResponse sent = load_client().send(request);
+  ASSERT_EQ(sent.status, 200) << sent.body;
+  EXPECT_EQ(
+      sent.json(),
+      nlohmann::json({{"event_id", 1}, {"best_score", 1}, {"updated", true}}));
 }
 
 TEST_F(RankingScenario, LimitsDelay) {
