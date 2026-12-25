@@ -113,6 +113,10 @@ verify-latency:
 _verify-latency: _server-up
     scripts/verify-latency.sh
 
+# 使い捨ての PostgreSQL とサーバーを起動し、管理 API で設定した失敗の率と回数が設定どおりに出るかを確かめる (手元の Go も使う。動いているサーバーと DB は変えない)
+verify-fault-rate:
+    scripts/heavy.sh scripts/verify-fault-rate.sh
+
 # サーバーを止めて、コンテナを消す
 server-down:
     docker compose down server
