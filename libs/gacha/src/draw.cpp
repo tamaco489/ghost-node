@@ -107,8 +107,8 @@ http::Response to_response(const Drawn& drawn) {
                                    {"wallet", wallet::to_json(drawn.balance)}});
 }
 
-// work を 1
-// つのトランザクションで行い、確定する。キーがあれば、応答も保存する。
+// work を 1 つのトランザクションで行い、確定する。キーがあれば、応答も
+// 保存する。
 Outcome run(db::Connection& connection,
             const std::optional<idempotency::Attempt>& attempt,
             const idempotency::Work& work) {
