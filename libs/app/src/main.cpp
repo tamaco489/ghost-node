@@ -38,6 +38,7 @@
 #include "ghost/master/items.hpp"
 #include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/master/quests.hpp"
+#include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/notice/notices.hpp"
@@ -56,6 +57,7 @@
 #include "ghost/sim/clock.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
+#include "ghost/synthesis/synthesize.hpp"
 #include "ghost/user/profile.hpp"
 #include "ghost/user/stamina_handler.hpp"
 #include "ghost/wallet/balance_handler.hpp"
@@ -107,6 +109,7 @@ struct Master {
   ghost::master::Version version;
   ghost::master::Items items;
   ghost::master::Quests quests;
+  ghost::master::Recipes recipes;
   ghost::master::Events events;
   ghost::master::LoginBonusRewards login_bonus_rewards;
   ghost::notice::Notices notices;
@@ -119,6 +122,7 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   ghost::master::Version version(*connection);
   ghost::master::Items items(*connection);
   ghost::master::Quests quests(*connection);
+  ghost::master::Recipes recipes(*connection);
   ghost::master::Events events(*connection);
   ghost::master::LoginBonusRewards login_bonus_rewards(*connection);
   ghost::notice::Notices notices(*connection);
@@ -126,6 +130,7 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   return {.version = std::move(version),
           .items = std::move(items),
           .quests = std::move(quests),
+          .recipes = std::move(recipes),
           .events = std::move(events),
           .login_bonus_rewards = std::move(login_bonus_rewards),
           .notices = std::move(notices),
@@ -185,6 +190,12 @@ int main() {
              ghost::present::present_list_handler(clock));
     load.add("POST", "/v1/presents/receive-all",
              ghost::present::receive_all_handler(master.items, clock));
+    load.add("POST", "/v1/synthesis",
+             ghost::synthesis::synthesis_handler(master.recipes, master.items,
+                                                 clock, random));
+    load.add("POST", "/v1/synthesis/bulk",
+             ghost::synthesis::bulk_synthesis_handler(
+                 master.recipes, master.items, clock, random));
     load.add(
         "POST", "/v1/login-bonus",
         ghost::login_bonus::receive_handler(master.login_bonus_rewards, clock));
