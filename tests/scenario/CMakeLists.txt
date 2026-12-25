@@ -11,10 +11,12 @@ ghost_add_scenario_test(
   support/scenario_test.cpp
   admin_settings.test.cpp
   error_response.test.cpp
+  events.test.cpp
   health.test.cpp
   master_item.test.cpp
   master_lists.test.cpp
   metrics.test.cpp
+  notices.test.cpp
   token_refresh.test.cpp
   users_me.test.cpp
   admin_state.test.cpp
