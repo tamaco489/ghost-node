@@ -74,12 +74,8 @@ nlohmann::json to_json(const db::Row& row) {
 
 std::variant<HistoryPage, http::Error> read_histories(
     db::Transaction& transaction, std::int64_t user_id,
-    const std::string& query_text) {
-  const auto parsed = parse_history_query(query_text);
-  if (const auto* error = std::get_if<http::Error>(&parsed)) {
-    return *error;
-  }
-  const auto& [type, page] = std::get<HistoryQuery>(parsed);
+    const HistoryQuery& query) {
+  const auto& [type, page] = query;
 
   std::vector<db::Value> params{user_id};
   if (type) {
@@ -121,10 +117,12 @@ server::Handler history_list_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange](db::Transaction& transaction,
-                   const auth::Authenticated& caller) {
-          return read_histories(transaction, caller.user_id,
-                                exchange->request.query);
+        [exchange](const auth::Authenticated& /*caller*/) {
+          return parse_history_query(exchange->request.query);
+        },
+        [](db::Transaction& transaction, const auth::Authenticated& caller,
+           const HistoryQuery& query) {
+          return read_histories(transaction, caller.user_id, query);
         },
         [exchange](HistoryPage page) {
           return server::Wait{.delay = exchange->take_delay(page.page),

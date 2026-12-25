@@ -87,12 +87,8 @@ nlohmann::json to_json(const db::Row& row) {
 
 std::variant<http::Response, http::Error> read_inventory(
     db::Transaction& transaction, std::int64_t user_id,
-    const std::string& query_text, const IdArrays& id_arrays) {
-  const auto parsed = parse_inventory_query(query_text, id_arrays);
-  if (const auto* error = std::get_if<http::Error>(&parsed)) {
-    return *error;
-  }
-  const auto& [item_ids, page] = std::get<InventoryQuery>(parsed);
+    const InventoryQuery& query) {
+  const auto& [item_ids, page] = query;
 
   std::vector<db::Value> params{user_id};
   if (item_ids) {
@@ -139,10 +135,12 @@ server::Handler inventory_list_handler(const sim::Clock& clock,
           id_arrays](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange, id_arrays](db::Transaction& transaction,
-                              const auth::Authenticated& caller) {
-          return read_inventory(transaction, caller.user_id,
-                                exchange->request.query, *id_arrays);
+        [exchange, id_arrays](const auth::Authenticated& /*caller*/) {
+          return parse_inventory_query(exchange->request.query, *id_arrays);
+        },
+        [](db::Transaction& transaction, const auth::Authenticated& caller,
+           const InventoryQuery& query) {
+          return read_inventory(transaction, caller.user_id, query);
         },
         [exchange](http::Response response) {
           return server::Wait{
