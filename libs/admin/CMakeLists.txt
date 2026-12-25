@@ -23,7 +23,6 @@ target_link_libraries(
   PUBLIC ghost::master ghost::metrics ghost::ranking ghost::server ghost::sim
   PRIVATE ghost::auth ghost::db ghost::friend ghost::guild ghost::http
           ghost::idempotency ghost::inventory ghost::limited_item
-          ghost::idempotency ghost::inventory ghost::limited_item
           ghost::present ghost::quest ghost::raid ghost::room ghost::user
           ghost::wallet)
 
