@@ -13,6 +13,7 @@ namespace ghost::admin {
 // - limited_items: 限定アイテムの現在の値と、予約と購入の記録
 // - guilds: ギルドのメンバーを消し、人数と共有のコインを初期値に戻す。定員は
 //   戻さない
+// - friend_requests: フレンド申請をすべて消す。フレンドの関係は変えない
 // - clock: clock を実時間に戻す
 // - random: random を既定のシードの初めからにする
 // - latency: injection のすべてのエンドポイントを既定値に戻す

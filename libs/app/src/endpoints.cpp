@@ -49,6 +49,7 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
         .delay_limit = milliseconds{200}}},
+      {"POST /v1/friends/requests", {}},
   };
 }
 
