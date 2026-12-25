@@ -12,7 +12,7 @@ fi
 
 cd "$(dirname "$0")/.."
 
-# cpp: ci-cpp の lint、build
+# cpp: ci-cpp の lint
 # test: ci-cpp の test-asan、test-tsan
 # containers: ci-cpp の containers
 # go: ci-go の lint、test、generate
@@ -47,6 +47,7 @@ select_for() {
     .clang-format | .clang-tidy | Dockerfile | .dockerignore | compose.yaml) ;;
     .github/workflows/ci-cpp.yaml) ;;
     scripts/toolchain-run.sh | scripts/build.sh | scripts/format.sh | scripts/tidy.sh) ;;
+    scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh) ;;
     scripts/db-load.sh | scripts/db-up.sh | scripts/server-check.sh) ;;
     scripts/test-unit.sh | scripts/test-integration.sh | scripts/test-db.sh | scripts/test-scenario.sh) ;;
     *) go=true ;;
@@ -58,10 +59,11 @@ select_for() {
     scripts/install-golangci-lint.sh | scripts/db-gen-check.sh) return 0 ;;
   esac
 
-  # 書式、静的解析、リリースのビルドが読まない
+  # 書式と静的解析が読まない
   case "$1" in
     db/* | tools/* | compose.yaml | tests/scenario/compose.yaml) ;;
-    scripts/test-unit.sh | scripts/test-integration.sh | scripts/test-db.sh | scripts/test-scenario.sh) ;;
+    scripts/build.sh | scripts/test-unit.sh | scripts/test-integration.sh | scripts/test-db.sh) ;;
+    scripts/test-scenario.sh) ;;
     scripts/db-gen.sh | scripts/db-up.sh | scripts/db-load.sh | scripts/server-check.sh) ;;
     *) cpp=true ;;
   esac
@@ -69,7 +71,7 @@ select_for() {
   # サニタイザー付きのテストが読まない
   case "$1" in
     .clang-format | .clang-tidy) ;;
-    scripts/format.sh | scripts/tidy.sh | scripts/server-check.sh | scripts/db-up.sh) ;;
+    scripts/format.sh | scripts/tidy.sh | scripts/ci-tidy.sh | scripts/server-check.sh | scripts/db-up.sh) ;;
     tools/sqlgen/*_test.go | tools/sqlgen/testdata/*) ;;
     *) test=true ;;
   esac
@@ -78,6 +80,7 @@ select_for() {
   case "$1" in
     tests/* | libs/*.test.cpp | .clang-format | .clang-tidy) ;;
     scripts/format.sh | scripts/tidy.sh | scripts/build.sh | scripts/toolchain-run.sh) ;;
+    scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh) ;;
     scripts/test-unit.sh | scripts/test-integration.sh | scripts/test-db.sh | scripts/test-scenario.sh) ;;
     tools/sqlgen/*_test.go | tools/sqlgen/testdata/*) ;;
     *) containers=true ;;

@@ -1,21 +1,21 @@
 ---
 paths:
   - ".github/workflows/ci-*.{yml,yaml}"
-  - "scripts/ci-changes.sh"
+  - "scripts/ci-*.sh"
 ---
 
 # CI の規約
 
 ## 対象
 
-- `.github/workflows/ci-*.yaml` と `scripts/ci-changes.sh`
+- `.github/workflows/ci-*.yaml` と `scripts/ci-*.sh`
 - `.claude/rules/github-actions/common.md` も読む。サニタイザーの決まりは `.claude/rules/cpp/test.md`、コンテナの決まりは `.claude/rules/container/docker.md` にある
 
 ## 守ること
 
 ### ビルドの環境
 
-- C++ は、手元と同じ Dockerfile を CI でもビルドし、そのコンテナの中でビルドとテストをする。コンパイラー、clang-format、clang-tidy のバージョンは Dockerfile だけに書く
+- C++ は、手元と同じ Dockerfile のイメージを CI でも使い (キャッシュがなければビルドする)、そのコンテナの中でビルドとテストをする。コンパイラー、clang-format、clang-tidy のバージョンは Dockerfile だけに書く
 - macOS のランナーと、OS の matrix は使わない
 - コンテナの中か外かは `just` のレシピに閉じ込め、workflow に `docker` のコマンドを並べない
 
@@ -40,6 +40,7 @@ paths:
 - ジョブや、ジョブが読むファイル (レシピ、スクリプト、Dockerfile、テストが開くファイル) を足したり変えたりしたら、一覧を見直す
 - 条件は `if: ${{ !cancelled() && needs.changes.outputs.<名前> != 'false' }}` と書く。`needs` だけだと、選ぶジョブが失敗したときに飛ばされ、必須のチェックでは成功の扱いになる
 - `main` への push では、すべてのジョブを動かす
+- PR の clang-tidy は、変えた `.cpp` だけを検査する (`scripts/ci-tidy.sh`)。`main` と、結果が変わらないと分かっていないファイル (ヘッダー、`.clang-tidy`、CMake の設定、Dockerfile など) を変えた PR と、差分が分からないときは、すべてを検査する
 
 ### テスト
 
@@ -55,11 +56,27 @@ paths:
 - `actions/setup-go` には、`go-version-file` と `cache-dependency-path` の両方に `tools/sqlgen/go.mod` を書く。`go.mod` が直下にないので、書かないとキャッシュが効かず、警告だけで進む
 - golangci-lint のバージョンを固定する。対象の Go 以上のバージョンでビルドされたものを使う
 
+### 時間
+
+- PR の各ジョブは、ランナーの待ちを除いて 5 分以内にする。超える変更を入れるときは、超える場合と理由を PR に書く
+- 時間は、ジョブの `startedAt` から `completedAt` で測る。内訳は、ステップの時刻とログで見る
+
+  ```sh
+  gh run view <実行の ID> --json jobs \
+    --jq '.jobs[] | "\(.name) \((.completedAt | fromdate) - (.startedAt | fromdate))s"'
+  ```
+
+- ジョブやステップを足すときは、足す前後の時間を比べる。同じコードを別の設定でコンパイルするジョブを、安易に足さない
+
 ### キャッシュ
 
-- 最初は入れない。待ち時間が問題になってから足し、効いていることをログで確かめる
-- 同じキーは上書きできない。ビルドのキャッシュは、キーの末尾に `github.sha` を付け、`restore-keys` で前のものを拾う
+- ccache と道具のイメージを保存するのは `main` への push だけにし、PR は `actions/cache/restore` で読むだけにする。PR ごとに保存すると、10 GB の枠から `main` のキャッシュが追い出される
+- 同じキーは上書きできない。ccache のキャッシュは、キーの末尾に `github.sha` を付け、`restore-keys` で前のものを拾う
+- ccache のキャッシュは、サニタイザーの種類ごとにキーを分ける。大きさの上限は `scripts/toolchain-run.sh` で決める
 - ccache を Dockerfile の `RUN --mount=type=cache` に置かない。既定では GitHub Actions のキャッシュに残らず、毎回空になる
+- 道具のイメージのキーは、週 (`date -u +%G-%V`) と `Dockerfile` のハッシュにする。週を入れないと、apt のパッケージが古いまま残る。`restore-keys` は付けない。`toolchain` の段がほかのファイルを読むようになったら、そのファイルもキーに入れる
+- 効いていることをログで確かめる。ccache は `scripts/build.sh` が出す統計の `Hits`、道具のイメージは `Load the toolchain image` のステップを見る
+- キャッシュがなくても、遅くなるだけで通るようにする。`fail-on-cache-miss` は使わない
 
 ## 公式ドキュメント
 
@@ -68,3 +85,5 @@ paths:
 - [setup-go](https://github.com/actions/setup-go): Go のジョブを変えるとき
 - [Dependency caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching): キャッシュを足すとき
 - [GitHub Actions での Docker のキャッシュ](https://docs.docker.com/build/ci/github-actions/cache/): イメージのビルドを速くするとき
+- [actions/cache](https://github.com/actions/cache): キャッシュのステップを変えるとき
+- [ccache の手引き](https://ccache.dev/manual/latest.html): ccache の設定を変えるとき

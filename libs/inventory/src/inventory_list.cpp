@@ -1,6 +1,5 @@
 #include "ghost/inventory/inventory_list.hpp"
 
-#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -14,10 +13,12 @@
 
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/db/connection.hpp"
+#include "ghost/db/id_array.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/http/pagination.hpp"
 #include "ghost/http/query.hpp"
+#include "ghost/inventory/slots.hpp"
 
 namespace ghost::inventory {
 namespace {
@@ -25,9 +26,7 @@ namespace {
 constexpr http::PageLimits kPageLimits{.default_page_size = 20,
                                        .max_page_size = 100};
 
-// 種類ごとの、アイテムの ID を並べた PostgreSQL の配列の文字列 ({1001,1002})。
-// db::Value は配列を扱わないので、文字列で渡し、SQL の中で変換する。
-// DOC: https://www.postgresql.org/docs/18/arrays.html
+// 種類ごとの、アイテムの ID を並べた配列の文字列
 using IdArrays = std::map<std::string, std::string, std::less<>>;
 
 struct InventoryQuery {
@@ -39,15 +38,7 @@ struct InventoryQuery {
 IdArrays make_id_arrays(const master::Items& items) {
   IdArrays arrays;
   for (const auto& [category, ids] : items.ids_by_category()) {
-    std::string array = "{";
-    for (const std::int64_t id : ids) {
-      if (array.size() > 1) {
-        array += ',';
-      }
-      array += std::to_string(id);
-    }
-    array += '}';
-    arrays.emplace(category, std::move(array));
+    arrays.emplace(category, db::to_array_text(ids));
   }
   return arrays;
 }
@@ -74,15 +65,6 @@ std::variant<InventoryQuery, http::Error> parse_inventory_query(
     parsed.item_ids = found->second;
   }
   return parsed;
-}
-
-nlohmann::json to_json(const db::Row& row) {
-  return {{"item_uid", row.at(0).get<std::int64_t>()},
-          {"item_id", row.at(1).get<std::int64_t>()},
-          {"quantity", row.at(2).get<std::int32_t>()},
-          {"acquired_at",
-           sim::to_utc_text(std::chrono::floor<std::chrono::milliseconds>(
-               row.at(3).get<db::Timestamp>()))}};
 }
 
 std::variant<http::Response, http::Error> read_inventory(
@@ -116,7 +98,7 @@ std::variant<http::Response, http::Error> read_inventory(
                    "ORDER BY item_id, item_uid LIMIT $2 OFFSET $3",
         params);
     for (const db::Row& row : rows.rows) {
-      data.push_back(to_json(row));
+      data.push_back(to_json(to_slot(row)));
     }
   }
   return http::json_response(
