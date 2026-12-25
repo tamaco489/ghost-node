@@ -24,6 +24,7 @@
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
+#include "ghost/friend/friend_request.hpp"
 #include "ghost/guild/guild.hpp"
 #include "ghost/history/history_list.hpp"
 #include "ghost/inventory/inventory_list.hpp"
@@ -166,6 +167,8 @@ int main() {
              ghost::guild::guild_handler(clock));
     load.add("POST", "/v1/guilds/{guild_id}/join",
              ghost::guild::join_handler(clock));
+    load.add("POST", "/v1/friends/requests",
+             ghost::friends::friend_request_handler(clock));
     load.add("GET", "/v1/raids/{raid_id}", ghost::raid::status_handler(clock));
     load.add("POST", "/v1/raids/{raid_id}/attacks",
              ghost::raid::attack_handler(clock));
