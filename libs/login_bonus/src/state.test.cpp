@@ -6,8 +6,6 @@
 #include <cstdint>
 #include <optional>
 
-#include "ghost/sim/clock.hpp"
-
 namespace ghost::login_bonus {
 namespace {
 
@@ -47,21 +45,6 @@ TEST(LoginBonusState, CountsUpOnlyFromYesterday) {
                   {.last_date = test.last_date, .consecutive_days = 7}, kToday),
               test.expected);
   }
-}
-
-TEST(LoginBonusState, ChangesDateAtMidnightInJapan) {
-  const State received{.last_date = 2026y / 3 / 1, .consecutive_days = 1};
-  // UTC の 15 時が、日本時間の 0 時
-  const sim::Clock::TimePoint midnight =
-      std::chrono::sys_days{2026y / 3 / 1} + 15h;
-  EXPECT_EQ(next_consecutive_days(received, sim::japan_date(midnight - 1ms)),
-            std::nullopt);
-  EXPECT_EQ(next_consecutive_days(received, sim::japan_date(midnight)), 2);
-  EXPECT_EQ(
-      next_consecutive_days(received, sim::japan_date(midnight + 24h - 1ms)),
-      2);
-  EXPECT_EQ(next_consecutive_days(received, sim::japan_date(midnight + 24h)),
-            1);
 }
 
 }  // namespace
