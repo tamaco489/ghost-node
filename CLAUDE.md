@@ -18,6 +18,7 @@
 | 動かす環境   | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                                                                                                |
 | テスト       | GoogleTest。HTTP のクライアントは libcurl                                                                                                                           |
 | 検査         | C++ は clang-format と clang-tidy、Go は golangci-lint、シェルは shellcheck、ワークフローは actionlint と zizmor                                                    |
+| 負荷の測定   | 負荷の測定の道具は oha 1.17.0 と k6 2.4.0。どちらもコンテナで動かす                                                                                                 |
 | CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile のイメージを使う。Go は `setup-go` で入れる。ccache とイメージは `actions/cache` に残す。action は lockfile で固定する |
 | ポート       | 負荷用 18080、管理用 19090                                                                                                                                          |
 | コマンド     | `justfile` にまとめる                                                                                                                                               |

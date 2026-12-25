@@ -35,6 +35,7 @@
 | 動かす環境 | Linux のコンテナ (macOS でも、Docker Compose で動かします)              |
 | テスト     | GoogleTest、libcurl                                                     |
 | 検査       | clang-format、clang-tidy、golangci-lint、shellcheck、actionlint、zizmor |
+| 負荷の測定 | oha、k6                                                                 |
 | CI         | GitHub Actions                                                          |
 
 ## 使い方
