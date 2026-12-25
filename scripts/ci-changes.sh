@@ -2,7 +2,7 @@
 # PR で変えたファイルから、CI のどのジョブとテストを動かすかを選び、$GITHUB_OUTPUT に書く。
 # 選んだものと、テストをすべて動かす原因のファイルを、実行の概要 ($GITHUB_STEP_SUMMARY) に出す。
 # PR 以外のイベントと、差分を PR の変更とみなせないときは、すべてを動かす。
-# .github/workflows/ の ci-cpp.yaml と ci-go.yaml から呼ぶ。手元では使わない。
+# .github/workflows/ の ci-cpp.yaml、ci-go.yaml、ci-lint.yaml から呼ぶ。手元では使わない。
 # 選び方を変えたら、scripts/ci-changes-test.sh の期待の表も直す。
 # 使い方: scripts/ci-changes.sh
 set -euo pipefail
@@ -21,6 +21,7 @@ source scripts/ci-lib.sh
 # image: ci-cpp の containers。server_check が false なら、サーバーのイメージのビルドだけにする
 # ci: ci-cpp の selection
 # go: ci-go の lint、test、generate
+# lint: ci-lint の lint
 cpp=false
 unit=false
 integration=false
@@ -29,6 +30,7 @@ image=false
 server_check=false
 ci=false
 go=false
+lint=false
 
 # 変えたモジュール (空白区切り)。tested_modules は、テストだけを変えたもの
 modules=""
@@ -53,6 +55,7 @@ select_all() {
   server_check=true
   ci=true
   go=true
+  lint=true
 }
 
 select_all_tests() {
@@ -109,18 +112,20 @@ select_tests() {
 # 並べるのは、ジョブが読まないと分かっているファイル。どこにもないファイルは、すべてのジョブを動かす。
 # ジョブや、ジョブが読むファイルを足したら、この一覧を見直す。case の * は / にも当たる
 select_for() {
-  # どのジョブも読まない
+  select_lint "$1"
+
+  # ci-cpp と ci-go のどのジョブも読まない
   case "$1" in
     *.md | docs/* | .claude/* | .gitignore | .env.example) return 0 ;;
     .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) return 0 ;;
     .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
-    scripts/verify-*.sh) return 0 ;;
+    scripts/verify-*.sh | scripts/install-lint-tools.sh) return 0 ;;
   esac
 
   # 選び方と、justfile を読めるかの確認
   case "$1" in
     # verify.just には、CI が呼ばないレシピだけを置く
-    scripts/ci-changes-test.sh | scripts/ci-replay.sh | verify.just)
+    scripts/ci-changes-test.sh | scripts/ci-replay.sh | verify.just | .github/workflows/ci-lint.yaml)
       ci=true
       return 0
       ;;
@@ -166,8 +171,21 @@ select_for() {
   esac
 }
 
+# シェルと workflow の検査が読むかもしれないファイルなら、lint を true にする
+select_lint() {
+  case "$1" in
+    *.sh) lint=true ;;
+    *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
+    libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
+    .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
+    Dockerfile | .dockerignore | compose.yaml | verify.just) ;;
+    .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
+    *) lint=true ;;
+  esac
+}
+
 select_from_diff() {
-  local path count=0
+  local path added count=0
 
   # HEAD がないときは、ここで失敗にする
   git rev-parse --quiet --verify 'HEAD^{commit}' > /dev/null
@@ -188,6 +206,13 @@ select_from_diff() {
     printf -- '- %s\n' "$printable"
     select_for "$path"
   done < "$changed_file"
+
+  # 足したスクリプトと workflow の行が期待の表にあるかを、main に入る前に確かめる
+  added="$(git diff --name-only --no-renames --diff-filter=A 'HEAD^1' HEAD -- \
+    scripts .github/workflows ':(exclude)scripts/verify-*.sh')"
+  if [ -n "$added" ]; then
+    ci=true
+  fi
 
   if [ "$count" -eq 0 ]; then
     select_all "変えたファイルが 0 件"
@@ -259,7 +284,8 @@ tsan_modules=$tsan_modules
 image=$image
 server_check=$server_check
 ci=$ci
-go=$go"
+go=$go
+lint=$lint"
 echo "結果:"
 echo "$result"
 echo "$result" >> "$GITHUB_OUTPUT"
@@ -289,6 +315,7 @@ summary_row() {
   fi
   summary_row "ジョブの選び方" "$ci" ""
   summary_row "Go" "$go" ""
+  summary_row "シェルと workflow の静的解析" "$lint" ""
   if [ -n "$reasons" ]; then
     echo
     echo "テストを絞らずに、すべて動かす原因:"
