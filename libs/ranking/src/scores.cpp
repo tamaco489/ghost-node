@@ -1,6 +1,5 @@
 #include "ghost/ranking/scores.hpp"
 
-#include <algorithm>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
@@ -8,45 +7,19 @@
 #include <utility>
 
 #include "ghost/auth/authenticated_worker.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ranking_event.hpp"
 
 namespace ghost::ranking {
 namespace {
 
 constexpr std::int64_t kMaxScore = 999'999'999;
 
-http::Error event_not_found(std::int64_t id) {
-  return {.status = 404,
-          .code = "event_not_found",
-          .message = "ranking event " + std::to_string(id) + " was not found"};
-}
-
-// 種類が ranking のイベント。なければ nullptr
-const master::Event* find_ranking_event(const master::Events& events,
-                                        std::int64_t id) {
-  const auto& all = events.events();
-  const auto found =
-      std::ranges::find_if(all, [id](const master::Event& event) {
-        return event.id == id && event.type == "ranking";
-      });
-  return found == all.end() ? nullptr : &*found;
-}
-
 struct ScoreRequest {
   std::int64_t event_id;
   std::int64_t score;
 };
-
-std::variant<std::int64_t, http::Error> parse_event_id(
-    const server::Exchange& exchange) {
-  const auto id = http::parse_id(exchange.parameters.at("event_id"));
-  if (!id) {
-    return http::invalid_id("event_id");
-  }
-  return *id;
-}
 
 std::variant<ScoreRequest, http::Error> parse_score(
     const server::Exchange& exchange) {

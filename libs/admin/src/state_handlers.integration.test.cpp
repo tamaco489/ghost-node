@@ -295,7 +295,8 @@ TEST_F(StateHandlersDatabaseTest, ResetClearsIdempotencyKeysOnlyWhenChosen) {
   sim::AdjustableClock clock(system_clock);
   sim::Random random;
   sim::Injection injection(random, {}, {});
-  const auto reset = reset_handler(clock, random, injection);
+  ranking::TopCache ranking_cache;
+  const auto reset = reset_handler(clock, random, injection, ranking_cache);
   const auto count_after = [&](const std::string& body) {
     run("INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, "
         "status, response_status, response_body, created_at) VALUES "
@@ -318,7 +319,8 @@ TEST_F(StateHandlersDatabaseTest, ResetRestoresLimitedItems) {
   sim::AdjustableClock clock(system_clock);
   sim::Random random;
   sim::Injection injection(random, {}, {});
-  const auto reset = reset_handler(clock, random, injection);
+  ranking::TopCache ranking_cache;
+  const auto reset = reset_handler(clock, random, injection, ranking_cache);
 
   auto expected = json_of(put_item("1", "{}"));
   expected.update({{"reserved_count", 0}, {"remaining", 10}});
@@ -335,7 +337,8 @@ TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
   sim::AdjustableClock clock(system_clock);
   sim::Random random;
   sim::Injection injection(random, {}, {});
-  const auto reset = reset_handler(clock, random, injection);
+  ranking::TopCache ranking_cache;
+  const auto reset = reset_handler(clock, random, injection, ranking_cache);
   const auto before = json_of(put_item("1", "{}"));
   for (const std::string body : {R"({"targets":["friend_requests"]})", ""}) {
     SCOPED_TRACE(body);

@@ -1,0 +1,35 @@
+#include "ranking_event.hpp"
+
+#include <algorithm>
+#include <string>
+
+#include "ghost/http/id.hpp"
+
+namespace ghost::ranking {
+
+std::variant<std::int64_t, http::Error> parse_event_id(
+    const server::Exchange& exchange) {
+  const auto id = http::parse_id(exchange.parameters.at("event_id"));
+  if (!id) {
+    return http::invalid_id("event_id");
+  }
+  return *id;
+}
+
+const master::Event* find_ranking_event(const master::Events& events,
+                                        std::int64_t id) {
+  const auto& all = events.events();
+  const auto found =
+      std::ranges::find_if(all, [id](const master::Event& event) {
+        return event.id == id && event.type == "ranking";
+      });
+  return found == all.end() ? nullptr : &*found;
+}
+
+http::Error event_not_found(std::int64_t id) {
+  return {.status = 404,
+          .code = "event_not_found",
+          .message = "ranking event " + std::to_string(id) + " was not found"};
+}
+
+}  // namespace ghost::ranking

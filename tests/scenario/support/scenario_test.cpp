@@ -36,6 +36,7 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/raids/{raid_id}",
     "POST /v1/raids/{raid_id}/attacks",
     "POST /v1/rankings/{event_id}/scores",
+    "GET /v1/rankings/{event_id}",
     "GET /v1/rankings/{event_id}/me",
     "POST /v1/rooms",
     "GET /v1/rooms/{room_id}",
