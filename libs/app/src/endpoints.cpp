@@ -95,6 +95,8 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
         .delay_limit = milliseconds{200}}},
+      // 決済代行の応答の時間は、target_specs の payment で決める
+      {"POST /v1/shop/paid-currency/purchases", {}},
       // ストアの応答の時間は、target_specs の store で決める
       {"POST /v1/shop/receipts/verify", {}},
   };
