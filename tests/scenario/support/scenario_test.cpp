@@ -36,6 +36,10 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/guilds/{guild_id}/join",
     "POST /v1/guilds/{guild_id}/donations",
     "POST /v1/friends/requests",
+    "GET /v1/raids/{raid_id}",
+    "POST /v1/raids/{raid_id}/attacks",
+    "POST /v1/rankings/{event_id}/scores",
+    "GET /v1/rankings/{event_id}/me",
 };
 
 // 遅延が件数に比例するもの。ほかのエンドポイントに per_unit_ms を送ると、400 に
@@ -54,8 +58,15 @@ constexpr auto kFaultTargets = {"payment", "store", "room_allocator",
 
 void ScenarioTest::SetUp() {
   HttpClient admin = admin_client();
+  // ランキングのスコアは、1 万件を超える行を書くので戻さない。
+  // 使うテストが、始めに自分で戻す
   const HttpResponse reset =
-      admin.send({.method = "POST", .path = "/admin/reset"});
+      admin.send({.method = "POST",
+                  .path = "/admin/reset",
+                  .headers = {{"Content-Type", "application/json"}},
+                  .body = R"({"targets":["limited_items","guilds",)"
+                          R"("friend_requests","raids","clock","random",)"
+                          R"("latency","faults"]})"});
   ASSERT_EQ(reset.status, 204) << reset.body;
   // 初期化で戻る既定値は、0 とは限らない
   for (const std::string endpoint : kLoadEndpoints) {

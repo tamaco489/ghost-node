@@ -112,6 +112,8 @@ class ItemUse : public ScenarioTest {
   }
 
   // 所持品を 1 つの枠だけにし、その番号を返す。
+  // 呼ぶ側は item_id に名前の付いた定数を渡すので、取り違えにくい
+  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   nlohmann::json give(std::int64_t item_id, std::int64_t quantity,
                       std::int64_t user_id = kUser) {
     const auto slot =

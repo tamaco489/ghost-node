@@ -118,6 +118,8 @@ class UseItemDatabaseTest : public ::testing::Test {
   }
 
   // 処理を最後まで進める。遅延は注入しない。
+  // 本文は JSON なので、番号と取り違えにくい
+  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   http::Response use(const std::string& item_uid, const std::string& body,
                      db::Connection& connection) {
     auto exchange = std::make_shared<server::Exchange>();

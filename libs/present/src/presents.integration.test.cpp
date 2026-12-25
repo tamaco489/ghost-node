@@ -84,6 +84,8 @@ NewPresent coins(std::int64_t quantity) {
           .expires_at = std::nullopt};
 }
 
+// 番号と個数は桁が違い、取り違えるとアイテムが見つからない
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 NewPresent item(std::int64_t item_id, std::int64_t quantity) {
   NewPresent present = coins(quantity);
   present.reward.type = RewardType::kItem;
