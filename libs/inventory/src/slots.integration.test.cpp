@@ -132,7 +132,9 @@ std::string code_of(const http::Response& response) {
 TEST_F(SlotsDatabaseTest, FindsOnlyOwnSlot) {
   const auto transaction = connection_->begin();
   const auto slot = find_slot(*transaction, kUser, 1);
-  ASSERT_TRUE(slot);
+  if (!slot) {
+    FAIL() << "自分の枠がない";
+  }
   EXPECT_EQ(to_json(*slot),
             nlohmann::json({{"item_uid", 1},
                             {"item_id", 4001},
