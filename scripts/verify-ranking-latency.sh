@@ -68,10 +68,15 @@ require_initial_scores() {
 # 待たないと、終わったあとも送信が残り、重い処理のロックも外れない
 finish() {
   local status=$?
-  trap '' INT TERM
+  # 片付けの途中で止められると、設定が残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
+  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  trap '' INT TERM PIPE
+  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  echo -n > /dev/null
   wait
-  # cleanup は、直前の終了コードを読む
+  # 続きの cleanup が、画面に出せないだけで終わらないようにする
   set +e
+  # cleanup は、直前の終了コードを読む
   (exit "$status")
   cleanup
 }
