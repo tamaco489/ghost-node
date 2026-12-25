@@ -346,6 +346,23 @@ TEST_F(GachaScenario, ReplaysResponseLostByReset) {
   EXPECT_EQ(histories(), histories_before + 1);
 }
 
+TEST_F(GachaScenario, DrawsAgainWithSameKeyAfter24Hours) {
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T00:00:00Z"));
+  const HttpResponse first = load_.send(draw_request(1, "day"));
+  ASSERT_EQ(first.status, 200) << first.body;
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T23:59:59Z"));
+  EXPECT_EQ(load_.send(draw_request(1, "day")).body, first.body);
+  EXPECT_EQ(gems(), 5700);
+
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-02T00:00:00Z"));
+  const HttpResponse second = load_.send(draw_request(1, "day"));
+  EXPECT_EQ(second.status, 200) << second.body;
+  EXPECT_NE(second.body, first.body);
+  EXPECT_EQ(gems(), 5400);
+  EXPECT_EQ(slots(), 2);
+  EXPECT_EQ(put(admin_, "/admin/clock", R"({"mode":"real"})").status, 200);
+}
+
 TEST_F(GachaScenario, DatabaseFaultChangesNothingAndReleasesKey) {
   ASSERT_EQ(
       put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
