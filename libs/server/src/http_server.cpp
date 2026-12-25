@@ -227,9 +227,13 @@ void HttpServer::complete(const InFlight& in_flight, http::Response response) {
   --in_flight_;
   // 応答を受け取った相手が /metrics を読むと、この失敗も入っているように、
   // 応答を書く前に数える。切断にも当たったら、両方を数える
-  const auto& injection = in_flight.exchange->injection;
-  if (injection && injection->has_database_error()) {
-    count_fault(in_flight, kDatabaseTarget, metrics::FaultKind::kError);
+  if (const auto& injection = in_flight.exchange->injection) {
+    for (const FailedCall& failed : injection->failed_calls()) {
+      count_fault(in_flight, failed.target,
+                  failed.result == sim::CallResult::kTimeout
+                      ? metrics::FaultKind::kTimeout
+                      : metrics::FaultKind::kError);
+    }
   }
   if (is_reset(in_flight)) {
     reset(in_flight);

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -210,6 +211,29 @@ TEST_F(ResetHandler, RestoresRankingsWithoutOtherSettings) {
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
 }
 
+TEST_F(ResetHandler, RestoresOnlyRoomsInLockOrder) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["rooms"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  ASSERT_EQ(connection_.statements.size(), 4U);
+  EXPECT_NE(connection_.statements.at(0).find("FROM rooms ORDER BY id"),
+            std::string::npos);
+  EXPECT_NE(connection_.statements.at(1).find("DELETE FROM room_members"),
+            std::string::npos);
+  EXPECT_NE(connection_.statements.at(2).find("DELETE FROM rooms"),
+            std::string::npos);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, RestoresRoomsByDefault) {
+  static_cast<void>(run_to_end(first_step(""), connection_));
+  EXPECT_TRUE(std::ranges::any_of(
+      connection_.statements, [](const std::string& statement) {
+        return statement.find("DELETE FROM rooms") != std::string::npos;
+      }));
+}
+
 TEST_F(ResetHandler, RestoresSettingsAfterCommit) {
   const server::Next next = run_work(first_step(""), connection_);
   ASSERT_FALSE(connection_.statements.empty());
@@ -233,7 +257,7 @@ TEST_F(ResetHandler, RejectsInvalidBodyWithoutChange) {
         R"({"targets":[1]})", R"({"target":["clock"]})",
         R"({"targets":["clock","random","latency","faults","none"]})",
         R"({"targets":["limited_items","none"]})", R"({"targets":["Clock"]})",
-        R"({"targets":[""]})",
+        R"({"targets":["rooms","room"]})", R"({"targets":[""]})",
         // 対象にない名前
         R"({"targets":["clock","fault"]})", R"({"targets":["Raids"]})"}) {
     SCOPED_TRACE(body);
