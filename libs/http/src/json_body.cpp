@@ -209,20 +209,43 @@ std::optional<bool> JsonBody::optional_boolean(std::string_view name) {
 void JsonBody::optional_object(std::string_view name,
                                UnknownFields unknown_fields,
                                const std::function<void(JsonBody&)>& read) {
+  if (const auto* value = find(name)) {
+    read_object(std::string(name), *value, unknown_fields, read);
+  }
+}
+
+bool JsonBody::optional_objects(std::string_view name,
+                                UnknownFields unknown_fields,
+                                const std::function<void(JsonBody&)>& read) {
   const auto* value = find(name);
   if (value == nullptr) {
-    return;
+    return false;
   }
-  if (!value->is_object()) {
-    fail(std::format("{} must be an object", name));
+  if (!value->is_array()) {
+    fail(std::format("{} must be an array of objects", name));
+    return true;
+  }
+  for (std::size_t i = 0; i < value->size(); ++i) {
+    read_object(std::format("{}[{}]", name, i), value->at(i), unknown_fields,
+                read);
+  }
+  return true;
+}
+
+void JsonBody::read_object(const std::string& label,
+                           const nlohmann::json& value,
+                           UnknownFields unknown_fields,
+                           const std::function<void(JsonBody&)>& read) {
+  if (!value.is_object()) {
+    fail(std::format("{} must be an object", label));
     return;
   }
   // 重なった項目、深さ、値の数は、外側を読むときに、中まで調べてある
   JsonBody fields;
-  fields.object_ = *value;
+  fields.object_ = value;
   read(fields);
   if (const auto error = fields.finish(unknown_fields)) {
-    fail(std::format("{}: {}", name, error->message));
+    fail(std::format("{}: {}", label, error->message));
   }
 }
 

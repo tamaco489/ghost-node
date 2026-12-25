@@ -85,6 +85,13 @@ class JsonBody {
   void optional_object(std::string_view name, UnknownFields unknown_fields,
                        const std::function<void(JsonBody&)>& read);
 
+  // オブジェクトの配列の項目。要素ごとに、先頭から順に read に渡す。
+  // なければ、read を呼ばずに false を返す。あれば、空の配列でも true を返す。
+  // null と、配列でない値と、オブジェクトでない要素は誤りにする。
+  // 中の項目の誤りの扱いは optional_object と同じ。
+  bool optional_objects(std::string_view name, UnknownFields unknown_fields,
+                        const std::function<void(JsonBody&)>& read);
+
   // すべて正しければ nullopt を返す。required_* と optional_* で 1 度も
   // 読んでいない項目を、知らない項目とみなす。
   [[nodiscard]] std::optional<Error> finish(UnknownFields unknown_fields) const;
@@ -93,6 +100,10 @@ class JsonBody {
   // 空のオブジェクト
   JsonBody() = default;
 
+  // 中の項目を read に読ませ、誤りを label を付けて覚える
+  void read_object(const std::string& label, const nlohmann::json& value,
+                   UnknownFields unknown_fields,
+                   const std::function<void(JsonBody&)>& read);
   // なければ nullptr
   const nlohmann::json* find(std::string_view name);
   void fail(std::string message);

@@ -1,6 +1,7 @@
 #include "ghost/user/stamina.hpp"
 
 #include <algorithm>
+#include <nlohmann/json.hpp>
 
 namespace ghost::user {
 
@@ -24,6 +25,17 @@ Stamina stamina_at(const StoredStamina& stored, sim::Clock::TimePoint now) {
   return {.current = current,
           .next_recover_at = updated_at + kStaminaRecoverInterval,
           .updated_at = updated_at};
+}
+
+nlohmann::json to_json(const Stamina& stamina) {
+  nlohmann::json next_recover_at = nullptr;
+  if (stamina.next_recover_at) {
+    next_recover_at = sim::to_utc_text(*stamina.next_recover_at);
+  }
+  return {{"current", stamina.current},
+          {"max", kMaxStamina},
+          {"recover_interval_seconds", kStaminaRecoverInterval.count()},
+          {"next_recover_at", next_recover_at}};
 }
 
 }  // namespace ghost::user

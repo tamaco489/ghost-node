@@ -8,6 +8,7 @@
 #include <variant>
 #include <vector>
 
+#include "test_items.hpp"
 #include "test_request.hpp"
 #include "test_worker.hpp"
 
@@ -15,7 +16,10 @@ namespace ghost::admin {
 namespace {
 
 server::Step first_step(const std::string& id, const std::string& body) {
-  return change_user(make_exchange(body, {{"user_id", id}}));
+  // 返した処理が、あとで参照する
+  static const master::Items items = make_items();
+  static const sim::SystemClock clock;
+  return user_handler(items, clock)(make_exchange(body, {{"user_id", id}}));
 }
 
 void expect_rejected(const std::string& id, const std::string& body) {
@@ -38,28 +42,47 @@ TEST(UserHandler, RejectsInvalidRequest) {
   const std::string unknown_stamina_field =
       R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00Z",)"
       R"("max":1}})";
-  for (const std::string& body : std::vector<std::string>{
-           "", "[]", R"({"access_token_expires_at":null})",
-           R"({"access_token_expires_at":1})",
-           R"({"access_token_expires_at":"2026-01-01T00:00:00"})",
-           R"({"access_token_expires_at":"1969-12-31T23:59:59.999Z"})",
-           R"({"refresh_token_expires_at":"9000-01-01T00:00:00Z"})",
-           // まだ作っていない項目
-           R"({"inventory":[]})", R"({"user_id":1})", R"({"wallet":null})",
-           R"({"wallet":[]})", R"({"wallet":1})", R"({"wallet":{"coins":-1}})",
-           R"({"wallet":{"coins":1.0}})", R"({"wallet":{"coins":null}})",
-           R"({"wallet":{"paid_gems":1000000000000001}})",
-           R"({"wallet":{"free_gems":1000000000000001}})",
-           R"({"wallet":{"coins":1000000000000001}})",
-           R"({"wallet":{"coins":1,"gems":1}})",
-           R"({"wallet":{"coins":1,"coins":1}})", R"({"stamina":null})",
-           R"({"stamina":{}})", R"({"stamina":{"current":1}})",
-           R"({"stamina":{"updated_at":"2026-01-01T00:00:00Z"}})",
-           R"({"stamina":{"current":-1,"updated_at":"2026-01-01T00:00:00Z"}})",
-           too_much_stamina,
-           R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00"}})",
-           R"({"stamina":{"current":1,"updated_at":"9000-01-01T00:00:00Z"}})",
-           unknown_stamina_field}) {
+  for (
+      const std::string& body : std::vector<std::string>{
+          "",
+          "[]",
+          R"({"access_token_expires_at":null})",
+          R"({"access_token_expires_at":1})",
+          R"({"access_token_expires_at":"2026-01-01T00:00:00"})",
+          R"({"access_token_expires_at":"1969-12-31T23:59:59.999Z"})",
+          R"({"refresh_token_expires_at":"9000-01-01T00:00:00Z"})",
+          R"({"user_id":1})",
+          R"({"inventory":null})",
+          R"({"inventory":{}})",
+          R"({"inventory":[1]})",
+          R"({"inventory":[{"item_id":4001}]})",
+          R"({"inventory":[{"quantity":1}]})",
+          R"({"inventory":[{"item_id":0,"quantity":1}]})",
+          R"({"inventory":[{"item_id":4001,"quantity":0}]})",
+          R"({"inventory":[{"item_id":4001,"quantity":100}]})",
+          R"({"inventory":[{"item_id":1001,"quantity":2}]})",
+          R"({"inventory":[{"item_id":4001,"quantity":1,"item_uid":1}]})",
+          R"({"inventory":[{"item_id":4001,"quantity":1},{"item_id":4001,"quantity":1}]})",
+          R"({"wallet":null})",
+          R"({"wallet":[]})",
+          R"({"wallet":1})",
+          R"({"wallet":{"coins":-1}})",
+          R"({"wallet":{"coins":1.0}})",
+          R"({"wallet":{"coins":null}})",
+          R"({"wallet":{"paid_gems":1000000000000001}})",
+          R"({"wallet":{"free_gems":1000000000000001}})",
+          R"({"wallet":{"coins":1000000000000001}})",
+          R"({"wallet":{"coins":1,"gems":1}})",
+          R"({"wallet":{"coins":1,"coins":1}})",
+          R"({"stamina":null})",
+          R"({"stamina":{}})",
+          R"({"stamina":{"current":1}})",
+          R"({"stamina":{"updated_at":"2026-01-01T00:00:00Z"}})",
+          R"({"stamina":{"current":-1,"updated_at":"2026-01-01T00:00:00Z"}})",
+          too_much_stamina,
+          R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00"}})",
+          R"({"stamina":{"current":1,"updated_at":"9000-01-01T00:00:00Z"}})",
+          unknown_stamina_field}) {
     ASSERT_NO_FATAL_FAILURE(expect_rejected("1", body));
   }
 }
@@ -75,6 +98,9 @@ TEST(UserHandler, LocksUserBeforeChange) {
     if (sql.find("FROM staminas") != std::string::npos) {
       return db::Result{.rows = {{std::int32_t{1}, time}}};
     }
+    if (sql.find("FROM inventories") != std::string::npos) {
+      return db::Result{};
+    }
     return db::Result{.rows = {{time, time}}, .affected_rows = 1};
   });
   const http::Response changed = run_to_end(
@@ -84,12 +110,12 @@ TEST(UserHandler, LocksUserBeforeChange) {
                       R"("updated_at":"2026-01-01T00:00:00Z"}})"),
       connection);
   EXPECT_EQ(changed.status, 200);
-  ASSERT_EQ(connection.statements.size(), 8U);
+  ASSERT_EQ(connection.statements.size(), 9U);
   EXPECT_TRUE(connection.statements.at(0).ends_with("FOR UPDATE"));
   EXPECT_TRUE(connection.statements.at(1).starts_with("UPDATE users"));
   EXPECT_TRUE(connection.statements.at(2).starts_with("UPDATE wallets"));
   EXPECT_TRUE(connection.statements.at(3).starts_with("UPDATE staminas"));
-  EXPECT_EQ(connection.statements.at(7), "COMMIT");
+  EXPECT_EQ(connection.statements.at(8), "COMMIT");
 
   // 変える項目がなければ、書き込まない
   connection.statements.clear();
