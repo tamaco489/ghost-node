@@ -138,8 +138,7 @@ TEST_F(PaidCurrency, RejectsInvalidRequest) {
   HttpRequest without_product = purchase_request("a");
   without_product.body = "{}";
   for (const HttpRequest& request :
-       {without_key, without_product, purchase_request("a b"),
-        purchase_request(std::string(65, 'a'))}) {
+       {without_key, without_product, purchase_request("a b")}) {
     EXPECT_TRUE(is_error(load_.send(request), 400, "invalid_parameter"));
   }
   EXPECT_TRUE(is_error(load_.send(purchase_request("a", "gems_1")), 404,

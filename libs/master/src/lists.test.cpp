@@ -14,7 +14,9 @@
 #include "ghost/db/error.hpp"
 #include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
+#include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/master/quests.hpp"
+#include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
 #include "ghost/sim/clock.hpp"
 
@@ -263,6 +265,42 @@ TEST(MasterQuests, GuidesToLoadDataWhenNothingIsLoaded) {
       "just db-load all でデータを入れてから、もう一度起動する");
 }
 
+TEST(MasterRecipes, FindsRecipeWithMaterials) {
+  FakeConnection connection(std::vector<std::vector<db::Row>>{
+      {{std::int64_t{1}, std::int64_t{1002}, std::int64_t{5'000'000'000}, 7000},
+       {std::int64_t{2}, std::int64_t{1004}, std::int64_t{0}, 10000}},
+      {{std::int64_t{1}, std::int64_t{3001}, 10},
+       {std::int64_t{1}, std::int64_t{3031}, 2},
+       // 親のない素材は読み飛ばす
+       {std::int64_t{3}, std::int64_t{3001}, 1}}});
+  const Recipes recipes(connection);
+  const Recipe* recipe = recipes.find(1);
+  ASSERT_NE(recipe, nullptr);
+  EXPECT_EQ(recipe->id, 1);
+  EXPECT_EQ(recipe->output_item_id, 1002);
+  EXPECT_EQ(recipe->coins_cost, 5'000'000'000);
+  EXPECT_EQ(recipe->success_rate_basis_points, 7000);
+  ASSERT_EQ(recipe->materials.size(), 2U);
+  EXPECT_EQ(recipe->materials[0].item_id, 3001);
+  EXPECT_EQ(recipe->materials[0].quantity, 10);
+  EXPECT_EQ(recipe->materials[1].item_id, 3031);
+  EXPECT_EQ(recipe->materials[1].quantity, 2);
+  ASSERT_NE(recipes.find(2), nullptr);
+  EXPECT_TRUE(recipes.find(2)->materials.empty());
+  EXPECT_EQ(recipes.find(3), nullptr);
+}
+
+TEST(MasterRecipes, GuidesToLoadDataWhenNothingIsLoaded) {
+  EXPECT_EQ(load_failure<Recipes>(
+                FakeConnection(std::vector<std::vector<db::Row>>{{}, {}})),
+            "レシピのマスター (recipes) が 1 件もない。"
+            "just db-load all でデータを入れてから、もう一度起動する");
+  EXPECT_EQ(load_failure<Recipes>(
+                FakeConnection(db::Error("failed", "42P01", false))),
+            "レシピのマスターの表 (recipes、recipe_materials) がない。"
+            "just db-load all でデータを入れてから、もう一度起動する");
+}
+
 // 応答の `data` の ID を、並んだ順に返す。
 std::vector<std::int64_t> ids_of(const http::Response& response) {
   std::vector<std::int64_t> ids;
@@ -359,6 +397,28 @@ TEST(MasterEvents, GuidesToLoadDataWhenNothingIsLoaded) {
 TEST(MasterEvents, PassesOtherDatabaseErrorThrough) {
   FakeConnection connection(db::Error("failed", "57014", false));
   EXPECT_THROW(Events{connection}, db::Error);
+}
+
+TEST(MasterLoginBonusRewards, RequiresEveryDay) {
+  EXPECT_EQ(load_failure<LoginBonusRewards>(
+                FakeConnection(std::vector<std::vector<db::Row>>{{}})),
+            "ログインボーナスの報酬のマスター (login_bonus_rewards) が "
+            "1 件もない。"
+            "just db-load all でデータを入れてから、もう一度起動する");
+  EXPECT_EQ(load_failure<LoginBonusRewards>(
+                FakeConnection(db::Error("failed", "42P01", false))),
+            "ログインボーナスの報酬のマスターの表 (login_bonus_rewards) が"
+            "ない。just db-load all でデータを入れてから、もう一度起動する");
+  const db::Row row{"coins", std::optional<std::int64_t>(), 1};
+  EXPECT_EQ(load_failure<LoginBonusRewards>(FakeConnection(
+                std::vector<std::vector<db::Row>>{std::vector(6, row)})),
+            "ログインボーナスの報酬のマスター (login_bonus_rewards) に、"
+            "1 日目から 7 日目までがそろっていない");
+}
+
+TEST(MasterLoginBonusRewards, PassesOtherDatabaseErrorThrough) {
+  FakeConnection connection(db::Error("failed", "57014", false));
+  EXPECT_THROW(LoginBonusRewards{connection}, db::Error);
 }
 
 TEST(MasterQuests, PassesOtherDatabaseErrorThrough) {
