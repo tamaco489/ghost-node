@@ -43,8 +43,12 @@ namespace ghost::idempotency {
 //           return std::move(*previous);
 //         }
 //         const auto fault = exchange->take_database_fault();
+//         auto delay = fault.delay;
+//         if (fault.result == sim::CallResult::kSuccess) {
+//           delay += exchange->take_delay();
+//         }
 //         return server::Wait{
-//             .delay = exchange->take_delay() + fault.delay,
+//             .delay = delay,
 //             .next = [fault, attempt = std::get<idempotency::Attempt>(
 //                                 registration)]() -> server::Step {
 //               return server::on_worker(

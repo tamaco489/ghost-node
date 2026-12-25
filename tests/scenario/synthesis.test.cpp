@@ -4,14 +4,13 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
+#include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/scenario_test.hpp"
@@ -55,11 +54,15 @@ class Synthesis : public ScenarioTest {
   // 時刻を止め、その時刻では切れない期限を付ける
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
+    ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
+    change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"}});
+  }
+
+  void set_clock(const std::string& now) {
     ASSERT_EQ(put(admin_, "/admin/clock",
-                  R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})")
+                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
                   .status,
               200);
-    change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"}});
   }
 
   void change_user(const nlohmann::json& change) {
@@ -110,6 +113,17 @@ class Synthesis : public ScenarioTest {
     return total;
   }
 
+  // DB にある、アイテムの数の合計と、コイン
+  std::int64_t stored_quantity(std::int64_t item_id) {
+    return database_.integer(
+        "SELECT COALESCE(sum(quantity), 0) FROM inventories WHERE item_id = " +
+        std::to_string(item_id) + " AND user_id = " + std::to_string(kUser));
+  }
+  std::int64_t stored_coins() {
+    return database_.integer("SELECT coins FROM wallets WHERE user_id = " +
+                             std::to_string(kUser));
+  }
+
   std::int64_t history_count() {
     return get("/v1/users/me/histories?type=synthesis")
         .at("pagination")
@@ -137,6 +151,7 @@ class Synthesis : public ScenarioTest {
 
   HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
+  Database database_;
 };
 
 TEST_F(Synthesis, SameSeedGivesSameResults) {
@@ -199,6 +214,28 @@ TEST_F(Synthesis, SameSeedGivesSameResults) {
   EXPECT_EQ(summaries(20), expected);
 }
 
+// ほかのテストは最新の履歴を読むので、それより前の日時にする。
+TEST_F(Synthesis, RecordsTimeOfSynthesis) {
+  const auto histories_at_synthesis = [this] {
+    return database_.integer(
+        "SELECT count(*) FROM histories WHERE type = 'synthesis' AND "
+        "created_at = '2029-12-31T03:04:05.678Z' AND user_id = " +
+        std::to_string(kUser));
+  };
+  const std::int64_t before = histories_at_synthesis();
+  ASSERT_NO_FATAL_FAILURE(set_clock("2029-12-31T03:04:05.678Z"));
+  ASSERT_NO_FATAL_FAILURE(give({.stones = 210, .coins = 105'000}));
+  ASSERT_NO_FATAL_FAILURE(reseed(7));
+  synthesize(single_request());
+  EXPECT_EQ(histories_at_synthesis(), before + 1);
+  const nlohmann::json body = synthesize(bulk_request(20));
+  EXPECT_EQ(histories_at_synthesis(), before + 21);
+  EXPECT_FALSE(body.at("items").empty());
+  for (const auto& item : body.at("items")) {
+    EXPECT_EQ(item.at("acquired_at"), "2029-12-31T03:04:05.678Z") << item;
+  }
+}
+
 TEST_F(Synthesis, ChangesNothingWhenShort) {
   const std::int64_t histories = history_count();
   // 2 回分はあるが、3 回分には 1 つ足りない
@@ -245,55 +282,40 @@ TEST_F(Synthesis, RejectsInvalidRequest) {
 }
 
 TEST_F(Synthesis, DoesNotOverspendWhenSentTogether) {
-  constexpr std::size_t kSenders = 20;
+  constexpr int kSenders = 20;
+  constexpr int kAccepted = 7;
   constexpr std::int64_t kCount = 2;
   // 7 件分と、1 回分の素材。コインは余らせる
-  constexpr std::int64_t kStones = 7 * kCount * kStoneCost + kStoneCost;
+  constexpr std::int64_t kStones = kAccepted * kCount * kStoneCost + kStoneCost;
   constexpr std::int64_t kCoins = 1'000'000;
-  for (int i = 0; i < 5; ++i) {
-    SCOPED_TRACE(i);
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(give({.stones = kStones, .coins = kCoins}));
     const std::int64_t histories = history_count();
-    std::vector<HttpResponse> responses(kSenders);
-    std::latch ready(kSenders);
-    {
-      std::vector<std::jthread> threads;
-      threads.reserve(kSenders);
-      try {
-        for (std::size_t sender = 0; sender < kSenders; ++sender) {
-          threads.emplace_back([&, sender] {
-            ready.arrive_and_wait();
-            try {
-              responses[sender] = load_client().send(bulk_request(kCount));
-            } catch (const std::exception& error) {
-              ADD_FAILURE() << error.what();
-            }
-          });
-        }
-      } catch (...) {
-        // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-        ready.count_down(
-            static_cast<std::ptrdiff_t>(kSenders - threads.size()));
-        throw;
-      }
-    }
-    std::int64_t accepted = 0;
-    std::int64_t rejected = 0;
+    const auto results =
+        send_together(std::vector(kSenders, bulk_request(kCount)));
+    EXPECT_EQ(
+        count_outcomes(results),
+        OutcomeCounts({{"200", kAccepted},
+                       {"422 insufficient_materials", kSenders - kAccepted}}));
     std::int64_t swords = 0;
-    for (const HttpResponse& response : responses) {
-      if (response.status == 200) {
-        ++accepted;
-        swords += response.json().at("success_count").get<std::int64_t>();
-      } else if (is_error(response, 422, "insufficient_materials")) {
-        ++rejected;
+    for (const SendResult& result : results) {
+      if (result.response.status == 200) {
+        swords +=
+            result.response.json().at("success_count").get<std::int64_t>();
       }
     }
-    EXPECT_EQ(accepted, 7);
-    EXPECT_EQ(accepted + rejected, static_cast<std::int64_t>(kSenders));
-    EXPECT_EQ(owned(kStone), kStones - accepted * kCount * kStoneCost);
-    EXPECT_EQ(coins(), kCoins - accepted * kCount * kCoinsCost);
+    constexpr std::int64_t kStonesLeft =
+        kStones - kAccepted * kCount * kStoneCost;
+    constexpr std::int64_t kCoinsLeft =
+        kCoins - kAccepted * kCount * kCoinsCost;
+    EXPECT_EQ(owned(kStone), kStonesLeft);
+    EXPECT_EQ(coins(), kCoinsLeft);
     EXPECT_EQ(owned(kSword), swords);
-    EXPECT_EQ(history_count() - histories, accepted * kCount);
+    EXPECT_EQ(stored_quantity(kStone), kStonesLeft);
+    EXPECT_EQ(stored_coins(), kCoinsLeft);
+    EXPECT_EQ(stored_quantity(kSword), swords);
+    EXPECT_EQ(history_count() - histories, kAccepted * kCount);
   }
 }
 

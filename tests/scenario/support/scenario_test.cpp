@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "support/http_client.hpp"
 
@@ -105,6 +106,15 @@ void ScenarioTest::SetUp() {
     const HttpResponse faults = put(admin, "/admin/faults", body.dump());
     ASSERT_EQ(faults.status, 200) << faults.body;
   }
+}
+
+void ScenarioTest::reset_state(const std::vector<std::string>& targets) {
+  const HttpResponse reset = admin_client().send(
+      {.method = "POST",
+       .path = "/admin/reset",
+       .headers = {{"Content-Type", "application/json"}},
+       .body = nlohmann::json({{"targets", targets}}).dump()});
+  ASSERT_EQ(reset.status, 204) << reset.body;
 }
 
 }  // namespace ghost::scenario

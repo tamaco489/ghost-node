@@ -2,7 +2,7 @@
 
 [English](./running.md) | [日本語](./running.ja.md)
 
-How the server starts up, how to load the data, and how to check the metrics.
+How the server starts up, how to load the data, and how to check the delays, the way connections behave, and the metrics.
 
 ## Startup and connections
 
@@ -37,6 +37,30 @@ Every target resets the shared tables to their initial state. `master` leaves th
 | `all`    | All tables                      |
 | `master` | Master tables and shared tables |
 | `users`  | User tables and shared tables   |
+
+## Checking the delays
+
+This checks that the delays set with `/admin/latency` for `GET /v1/master/items/{item_id}`, measured from outside, have the configured range and distribution, that the same seed gives the same sequence, and that the values in `GET /metrics` match. Run it on macOS. Load the data with `just db-load all` first.
+
+```sh
+just verify-latency
+```
+
+It first builds the server from the current source and starts it. If the source or other inputs have changed, the running server is recreated, so open connections are dropped and settings changed through `/admin/`, such as faults, return to their initial state. When it ends, even if you stop it partway, the clock, random number, and latency settings return to their initial state. The data does not change.
+
+The check takes 5 to 8 minutes. During the check, do not run other heavy work or send requests to the server from elsewhere. The results are kept in `tmp/logs/verify-latency/`.
+
+## Checking how connections behave
+
+This checks that connection reuse, disconnects, the connection limit (4096 on the load port), and the idle timeout (120 seconds with nothing sent) work as designed, and that the connection counts in `GET /metrics` match. Run it on macOS. Load the data with `just db-load all` first.
+
+```sh
+just verify-connections
+```
+
+It first builds the server from the current source and starts it. If the source or other inputs have changed, the running server is recreated, so open connections are dropped and settings changed through `/admin/`, such as latency, faults, and the clock, return to their initial state. Even when the server is not recreated, the latency settings return to their initial state. The data does not change.
+
+The check takes about two and a half minutes. The client runs in a container, so you do not need to install any tools. During the check, do not run other heavy work or connect to the load port from elsewhere. The results are kept in `tmp/logs/verify-connections/`.
 
 ## Checking the metrics
 

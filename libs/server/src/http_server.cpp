@@ -137,6 +137,7 @@ void HttpServer::start(net::ConnectionId id, http::Request request,
   auto exchange = std::make_shared<Exchange>();
   exchange->request = std::move(request);
   Next first;
+  bool unparsed = false;
   if (auto* found = std::get_if<router::RouteMatch<Handler>>(&matched)) {
     exchange->pattern = std::move(found->pattern);
     exchange->parameters = std::move(found->parameters);
@@ -151,12 +152,18 @@ void HttpServer::start(net::ConnectionId id, http::Request request,
   } else {
     auto& error = std::get<router::RouteError>(matched);
     exchange->pattern = std::move(error.pattern);
+    // ルートの検索が 400 を返すのは、パスの % が壊れているときだけ
+    unparsed = error.error.status == 400;
     first = [response = http::error_response(error.error)] { return response; };
   }
   tcp_.set_processing(id, true);
   // このあとは、必ず complete で減らす
   ++in_flight_;
-  run({id, std::move(exchange), received_at}, std::move(first));
+  run({.connection = id,
+       .exchange = std::move(exchange),
+       .received_at = received_at,
+       .unparsed = unparsed},
+      std::move(first));
 }
 
 void HttpServer::run(const InFlight& in_flight, Next next) {
@@ -370,11 +377,14 @@ void HttpServer::count(const InFlight& in_flight, int status, TimePoint end) {
     return;
   }
   const Exchange& exchange = *in_flight.exchange;
+  // 空のメソッドは other になる
+  const std::string_view method =
+      in_flight.unparsed ? std::string_view{}
+                         : std::string_view{exchange.request.method};
   try {
     metrics_->count_request(
-        exchange.request.method,
-        exchange.pattern.empty() ? kUnmatched : exchange.pattern, status,
-        end - in_flight.received_at);
+        method, exchange.pattern.empty() ? kUnmatched : exchange.pattern,
+        status, end - in_flight.received_at);
   } catch (const std::exception& error) {
     // メモリーの不足。数えられなくても、応答と接続の処理は続ける
     log_failure(exchange, error.what());

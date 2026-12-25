@@ -134,24 +134,24 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
         server::WorkerGroup::kAdmin,
         [targets](db::Connection& connection) {
           const auto transaction = connection.begin();
-          // 1 つのトランザクションで、表の順に行をロックする
+          // 1 つのトランザクションで、決めた表の順に行をロックする
           if (targets.limited_items) {
             limited_item::restore_stocks(*transaction);
-          }
-          if (targets.guilds) {
-            guild::restore_guilds(*transaction);
-          }
-          if (targets.friend_requests) {
-            friends::clear_friend_requests(*transaction);
           }
           if (targets.raids) {
             raid::restore_raids(*transaction);
           }
-          if (targets.rankings) {
-            ranking::restore_scores(*transaction);
+          if (targets.guilds) {
+            guild::restore_guilds(*transaction);
           }
           if (targets.rooms) {
             room::restore_rooms(*transaction);
+          }
+          if (targets.rankings) {
+            ranking::restore_scores(*transaction);
+          }
+          if (targets.friend_requests) {
+            friends::clear_friend_requests(*transaction);
           }
           if (targets.receipts) {
             shop::clear_receipts(*transaction);

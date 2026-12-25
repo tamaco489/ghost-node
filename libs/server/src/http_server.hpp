@@ -68,6 +68,8 @@ class HttpServer final : private net::ConnectionHandler {
     TimePoint received_at;
     // 最初の処理をワーカーに渡したか
     bool admitted = false;
+    // 解析できなかったリクエストか。数えるときに、送られたメソッドを使わない
+    bool unparsed = false;
   };
 
   // 引き渡したが、書き終えたかがまだ分からない応答。
