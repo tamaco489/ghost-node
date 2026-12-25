@@ -1,7 +1,7 @@
-ghost_add_library(master LEVEL 3 SOURCES src/items.cpp src/quests.cpp
-                  src/version.cpp)
+ghost_add_library(master LEVEL 3 SOURCES src/events.cpp src/items.cpp
+                  src/quests.cpp src/version.cpp)
 target_link_libraries(ghost_master PUBLIC ghost::db ghost::http ghost::server
-                                          PRIVATE ghost::sim)
+                                          ghost::sim)
 
 ghost_add_unit_test(
   master
@@ -9,8 +9,7 @@ ghost_add_unit_test(
   src/items.test.cpp
   src/lists.test.cpp
   LIBS
-  ghost::metrics
-  ghost::sim)
+  ghost::metrics)
 
 ghost_add_integration_test(master SOURCES src/items.integration.test.cpp
                            src/lists.integration.test.cpp)

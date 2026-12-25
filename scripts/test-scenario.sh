@@ -302,6 +302,8 @@ check_status_without_db /v1/master/items/1001 200
 check_status_without_db /v1/master/version 200
 check_status_without_db /v1/master/items 200
 check_status_without_db /v1/master/quests 200
+check_status_without_db /v1/notices 200
+check_status_without_db /v1/events 200
 
 # 3. SIGTERM で止める。DB は止まっている。動いているときの停止は server-check.sh が確かめる
 stop_server

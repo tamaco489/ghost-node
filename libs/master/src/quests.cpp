@@ -10,7 +10,7 @@
 
 #include "ghost/db/error.hpp"
 #include "ghost/http/json_response.hpp"
-#include "no_data.hpp"
+#include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {

@@ -5,5 +5,6 @@ ghost_add_executable(app LEVEL 8 SOURCES src/endpoints.cpp src/health.cpp
 target_link_libraries(ghost_app PRIVATE ghost::admin ghost::auth ghost::db
                                         ghost::http ghost::limited_item
                                         ghost::master ghost::metrics
-                                        ghost::server ghost::sim ghost::user)
+                                        ghost::notice ghost::server
+                                        ghost::sim ghost::user)
 set_target_properties(ghost_app PROPERTIES OUTPUT_NAME ghost-node)

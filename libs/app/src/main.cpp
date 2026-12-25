@@ -22,10 +22,12 @@
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/limited_item/reservation.hpp"
+#include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
+#include "ghost/notice/notices.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
@@ -80,6 +82,8 @@ struct Master {
   ghost::master::Version version;
   ghost::master::Items items;
   ghost::master::Quests quests;
+  ghost::master::Events events;
+  ghost::notice::Notices notices;
 };
 
 // ワーカーの接続とは別の接続で読み、読み終えたら閉じる。
@@ -88,9 +92,13 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   ghost::master::Version version(*connection);
   ghost::master::Items items(*connection);
   ghost::master::Quests quests(*connection);
+  ghost::master::Events events(*connection);
+  ghost::notice::Notices notices(*connection);
   return {.version = std::move(version),
           .items = std::move(items),
-          .quests = std::move(quests)};
+          .quests = std::move(quests),
+          .events = std::move(events),
+          .notices = std::move(notices)};
 }
 
 }  // namespace
@@ -124,6 +132,10 @@ int main() {
              ghost::master::item_handler(master.items));
     load.add("GET", "/v1/master/quests",
              ghost::master::quest_list_handler(master.quests));
+    load.add("GET", "/v1/notices",
+             ghost::notice::notice_list_handler(master.notices, clock));
+    load.add("GET", "/v1/events",
+             ghost::master::event_list_handler(master.events, clock));
     load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
     load.add("POST", "/v1/auth/token/refresh",
              ghost::auth::token_refresh_handler(clock));
