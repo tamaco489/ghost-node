@@ -240,9 +240,15 @@ TEST_F(AdminSettings, SurvivesHostileJson) {
 }
 
 TEST_F(AdminSettings, StateReturnsDefaultsAfterReset) {
-  // 土台の SetUp が遅延を 0 にした限定アイテムの予約は、既定と違う
+  // 土台の SetUp はすべての遅延を 0 にする。既定が 0 でないエンドポイント
+  // (予約など) だけが、既定と違うものとして 0 の値で出る
   const nlohmann::json before = state();
-  EXPECT_EQ(before["latencies"].size(), 1U);
+  EXPECT_FALSE(before["latencies"].empty());
+  for (const nlohmann::json& latency : before["latencies"]) {
+    EXPECT_EQ(latency["min_ms"], 0) << latency;
+    EXPECT_EQ(latency["max_ms"], 0) << latency;
+    EXPECT_EQ(latency["reset_rate"], 0) << latency;
+  }
 
   ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
             204);
