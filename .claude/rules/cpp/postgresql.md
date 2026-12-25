@@ -39,7 +39,7 @@ paths:
 
 ### 認証の要る API
 
-- `auth::on_authenticated_worker` か `auth::on_authenticated_precheck` で作る。400 の検査は `validate` に書く。`work` に書くと、DB の障害が先に掛かり、400 になるはずのリクエストが 500 になる
+- `auth::on_authenticated_worker` か `auth::on_authenticated_precheck` で作る。400 の検査は `validate` に書く。`work` に書くと、DB の障害が先に掛かり、400 になるはずのリクエストが 500 になる。`on_authenticated_worker` では、DB を使わずマスターだけで決まる 404 も、同じ理由で `validate` で返す
 - `on_authenticated_precheck` は DB の障害を引かない。続きの処理で `take_database_fault()` を 1 回だけ呼ぶ。忘れてもビルドは通るので、`fail_next` で失敗するテストを書く
 
 ### 接続

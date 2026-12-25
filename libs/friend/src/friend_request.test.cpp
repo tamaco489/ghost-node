@@ -149,13 +149,15 @@ TEST(FriendRequestHandler, WaitsAfterCommitAndResponds) {
                     "count", "insert", "commit"}));
 }
 
-// 後ろの条件も満たす状態で、先に確かめるほうのエラーを返すか
-TEST(FriendRequestHandler, ChecksInOrderWithoutWaiting) {
+// 後ろの条件も満たす状態で、先に確かめるほうのエラーを返すか。404 では待たず、
+// 409 と 422 では、ロックを放したあとに待つか
+TEST(FriendRequestHandler, ChecksInOrderAndWaitsExceptForMissingTarget) {
   struct Case {
     State state;
     int status;
     std::string code;
     std::string message;
+    bool waited;
     Events events;
   };
   const std::vector<Case> cases = {
@@ -166,22 +168,27 @@ TEST(FriendRequestHandler, ChecksInOrderWithoutWaiting) {
        404,
        "user_not_found",
        "user 2 was not found",
+       false,
        {"authenticate", "lock"}},
       {{.is_friend = true, .is_requested = true, .total = kFriendLimit},
        409,
        "already_friends",
        "user 2 is already a friend",
-       {"authenticate", "lock", "find friend"}},
+       true,
+       {"authenticate", "lock", "find friend", "commit"}},
       {{.is_requested = true, .total = kFriendLimit},
        409,
        "already_requested",
        "user 2 already has a request from the user",
-       {"authenticate", "lock", "find friend", "find request"}},
+       true,
+       {"authenticate", "lock", "find friend", "find request", "commit"}},
       {{.total = kFriendLimit},
        422,
        "friend_limit_reached",
        "user 2 has reached the friend limit",
-       {"authenticate", "lock", "find friend", "find request", "count"}},
+       true,
+       {"authenticate", "lock", "find friend", "find request", "count",
+        "commit"}},
   };
   for (const Case& expected : cases) {
     SCOPED_TRACE(expected.code);
@@ -191,7 +198,7 @@ TEST(FriendRequestHandler, ChecksInOrderWithoutWaiting) {
               nlohmann::json({{"error",
                                {{"code", expected.code},
                                 {"message", expected.message}}}}));
-    EXPECT_FALSE(result.waited);
+    EXPECT_EQ(result.waited, expected.waited);
     EXPECT_EQ(result.events, expected.events);
   }
 }
@@ -241,6 +248,7 @@ TEST(FriendRequestHandler, FailsBeforeLockOnlyForValidRequests) {
   EXPECT_EQ(failed.response.status, 500);
   EXPECT_EQ(nlohmann::json::parse(failed.response.body)["error"]["code"],
             "internal_error");
+  EXPECT_FALSE(failed.waited);
   EXPECT_EQ(failed.events, Events({"authenticate"}));
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 0);
   const auto succeeded = run_handler({}, kBody, &injection);

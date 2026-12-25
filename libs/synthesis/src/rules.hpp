@@ -40,7 +40,8 @@ struct Owned {
 [[nodiscard]] std::optional<http::Error> find_shortage(
     const master::Recipe& recipe, std::int64_t count, const Owned& owned);
 
-// 1 回分の成功を抽選する。成功率によらず、乱数を必ず 1 回引く。
+// 1 回分の成功を抽選する。0〜9999 の整数を引き、万分率の成功率より小さければ
+// 成功にする。成功率によらず、乱数を必ず 1 回引く。
 [[nodiscard]] bool draw_success(const master::Recipe& recipe,
                                 sim::Random& random);
 

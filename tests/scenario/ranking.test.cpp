@@ -1,17 +1,14 @@
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -66,28 +63,6 @@ HttpRequest top_request(const std::string& query = "",
           .headers = authorization(kUser)};
 }
 
-// requests のそれぞれを、別の接続で同時に送り、送った順のステータスを返す。
-// 応答を受け取れなかったものは -1
-std::vector<int> send_concurrently(const std::vector<HttpRequest>& requests) {
-  std::vector<int> statuses(requests.size(), -1);
-  std::latch ready(static_cast<std::ptrdiff_t>(requests.size()));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(requests.size());
-    for (std::size_t i = 0; i < requests.size(); ++i) {
-      threads.emplace_back([&, i] {
-        ready.arrive_and_wait();
-        try {
-          statuses[i] = load_client().send(requests[i]).status;
-        } catch (const std::exception&) {
-          statuses[i] = -1;
-        }
-      });
-    }
-  }
-  return statuses;
-}
-
 class RankingScenario : public ScenarioTest {
  protected:
   // 初期化は 1 万件を超える行を書くので、土台ではなく、ここで行う
@@ -134,12 +109,12 @@ class RankingScenario : public ScenarioTest {
     return put(admin_, "/admin/faults", body.dump()).status;
   }
 
-  // 達成した日時 (ミリ秒)
-  std::int64_t achieved_at(std::int64_t user_id) {
+  // 達成した日時が time と一致するか。達成した日時は、応答に出ない
+  bool is_achieved_at(std::int64_t user_id, const std::string& time) {
     return database_.integer(
-        "SELECT (extract(epoch FROM achieved_at) * 1000)::bigint "
-        "FROM ranking_scores WHERE event_id = 1 AND user_id = " +
-        std::to_string(user_id));
+               "SELECT count(*) FROM ranking_scores WHERE event_id = 1 "
+               "AND achieved_at = '" +
+               time + "' AND user_id = " + std::to_string(user_id)) == 1;
   }
 
   std::int64_t participants() {
@@ -198,7 +173,7 @@ TEST_F(RankingScenario, KeepsScoreAndTimeUnlessHigher) {
   HttpClient client = load_client();
   ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
   ASSERT_EQ(client.send(score_request(kUser, 500)).status, 200);
-  const std::int64_t achieved = achieved_at(kUser);
+  EXPECT_TRUE(is_achieved_at(kUser, "2030-01-02T03:04:05.678Z"));
   ASSERT_EQ(put_clock("2030-01-02T03:04:09.000Z"), 200);
   for (const std::int64_t score : {500, 400, 0}) {
     SCOPED_TRACE(score);
@@ -208,10 +183,10 @@ TEST_F(RankingScenario, KeepsScoreAndTimeUnlessHigher) {
               nlohmann::json(
                   {{"event_id", 1}, {"best_score", 500}, {"updated", false}}));
     EXPECT_EQ(best_score(kUser), 500);
-    EXPECT_EQ(achieved_at(kUser), achieved);
+    EXPECT_TRUE(is_achieved_at(kUser, "2030-01-02T03:04:05.678Z"));
   }
   EXPECT_EQ(client.send(score_request(kUser, 501)).json()["updated"], true);
-  EXPECT_GT(achieved_at(kUser), achieved);
+  EXPECT_TRUE(is_achieved_at(kUser, "2030-01-02T03:04:09.000Z"));
 }
 
 TEST_F(RankingScenario, RanksEarlierAchievementFirstThenSmallerUserId) {
@@ -257,8 +232,7 @@ TEST_F(RankingScenario, RejectsInvalidRequests) {
   }
   for (const std::string body :
        {"", "[]", "{}", R"({"score":-1})", R"({"score":1000000000})",
-        R"({"score":1.5})", R"({"score":"1"})", R"({"score":null})",
-        R"({"score":1,"extra":1})"}) {
+        R"({"score":1.5})", R"({"score":"1"})", R"({"score":null})"}) {
     SCOPED_TRACE(body);
     HttpRequest request = score_request(kUser, 1);
     request.body = body;
@@ -278,6 +252,34 @@ TEST_F(RankingScenario, RejectsInvalidRequests) {
     EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, id)), 409,
                          "event_not_active"));
   }
+}
+
+TEST_F(RankingScenario, IgnoresUnknownFields) {
+  clear_scores(kUser, kUser);
+  HttpRequest request = score_request(kUser, 1);
+  request.body = R"({"score":1,"extra":1})";
+  const HttpResponse sent = load_client().send(request);
+  ASSERT_EQ(sent.status, 200) << sent.body;
+  EXPECT_EQ(
+      sent.json(),
+      nlohmann::json({{"event_id", 1}, {"best_score", 1}, {"updated", true}}));
+}
+
+// 期間は db/master/events.csv の値。kUpcoming は 2099 年に始まり、kEnded は
+// 2000 年に終わる。
+TEST_F(RankingScenario, AcceptsScoreOnlyFromStartUntilEnd) {
+  HttpClient client = load_client();
+  ASSERT_EQ(put_clock("2098-12-31T23:59:59Z"), 200);
+  EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kUpcoming)), 409,
+                       "event_not_active"));
+  ASSERT_EQ(put_clock("2099-01-01T00:00:00Z"), 200);
+  EXPECT_EQ(client.send(score_request(kUser, 1, kUpcoming)).status, 200);
+
+  ASSERT_EQ(put_clock("2000-12-31T23:59:58Z"), 200);
+  EXPECT_EQ(client.send(score_request(kUser, 1, kEnded)).status, 200);
+  ASSERT_EQ(put_clock("2000-12-31T23:59:59Z"), 200);
+  EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kEnded)), 409,
+                       "event_not_active"));
 }
 
 TEST_F(RankingScenario, LimitsDelay) {
@@ -304,7 +306,8 @@ TEST_F(RankingScenario, WaitsInLockEvenWhenConflict) {
   for (std::int64_t i = 0; i < 3; ++i) {
     requests.push_back(score_request(kUser + i, 1, kUpcoming));
   }
-  EXPECT_EQ(send_concurrently(requests), std::vector<int>({409, 409, 409}));
+  EXPECT_EQ(count_outcomes(send_together(requests)),
+            OutcomeCounts({{"409 event_not_active", 3}}));
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
@@ -318,10 +321,35 @@ TEST_F(RankingScenario, DoesNotWaitForInvalidRequests) {
   EXPECT_LT(SteadyClock::now() - start, 200ms);
 }
 
+TEST_F(RankingScenario, MissingEventDoesNotUseDatabaseFault) {
+  ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 3000}, {"max", 3000}}},
+                                {"fail_next", 2}}),
+            200);
+  const auto start = SteadyClock::now();
+  HttpClient client = load_client();
+  EXPECT_EQ(client.send(score_request(kUser, -1, kRaid)).status, 400);
+  EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kRaid)), 404,
+                       "event_not_found"));
+  EXPECT_TRUE(
+      is_error(client.send(me_request(kUser, kRaid)), 404, "event_not_found"));
+  EXPECT_LT(SteadyClock::now() - start, 3000ms);
+  EXPECT_EQ(put(admin_, "/admin/faults", R"({"target":"database"})")
+                .json()["fail_next"],
+            2);
+
+  // イベントがあれば、どちらも障害を引く
+  ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 0}, {"max", 0}}}}),
+            200);
+  EXPECT_TRUE(
+      is_error(client.send(score_request(kUser, 1)), 500, "internal_error"));
+  EXPECT_TRUE(is_error(client.send(me_request(kUser)), 500, "internal_error"));
+  EXPECT_EQ(client.send(me_request(kUser)).status, 200);
+}
+
 TEST_F(RankingScenario, KeepsHighestScoreOfSameUserSentConcurrently) {
   const std::int64_t user_id = kConcurrentUsers.first;
   ASSERT_EQ(put_latency(kScoreEndpoint, 1, 2), 200);
-  for (int round = 0; round < 5; ++round) {
+  for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     clear_scores(user_id, user_id);
     std::vector<HttpRequest> requests;
@@ -330,8 +358,8 @@ TEST_F(RankingScenario, KeepsHighestScoreOfSameUserSentConcurrently) {
       // 送る順と、点の順を変える
       requests.push_back(score_request(user_id, kTopScore - (i * 7) % 20));
     }
-    const std::vector<int> statuses = send_concurrently(requests);
-    EXPECT_EQ(statuses, std::vector<int>(20, 200));
+    EXPECT_EQ(count_outcomes(send_together(requests)),
+              OutcomeCounts({{"200", 20}}));
     EXPECT_EQ(best_score(user_id), kTopScore);
     EXPECT_EQ(load_client().send(me_request(user_id)).json()["rank"], 1);
   }
@@ -418,10 +446,8 @@ TEST_F(RankingScenario, OnlyOneAggregatesWhenCacheExpires) {
   ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 3000}, {"max", 3000}}},
                                 {"error_rate", 1}}),
             200);
-  const std::vector<int> statuses =
-      send_concurrently(std::vector<HttpRequest>(40, top_request()));
-  EXPECT_EQ(std::ranges::count(statuses, 500), 1);
-  EXPECT_EQ(std::ranges::count(statuses, 200), 39);
+  EXPECT_EQ(count_outcomes(send_together(std::vector(40, top_request()))),
+            OutcomeCounts({{"200", 39}, {"500 internal_error", 1}}));
 }
 
 // 待つ件数を一般用のワーカーの 16 本より多くし、ワーカーを持たないことも
@@ -430,10 +456,8 @@ TEST_F(RankingScenario, WaitersContinueAfterOneAggregationFails) {
   ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 300}, {"max", 300}}},
                                 {"fail_next", 1}}),
             200);
-  const std::vector<int> statuses =
-      send_concurrently(std::vector<HttpRequest>(40, top_request()));
-  EXPECT_EQ(std::ranges::count(statuses, 500), 1);
-  EXPECT_EQ(std::ranges::count(statuses, 200), 39);
+  EXPECT_EQ(count_outcomes(send_together(std::vector(40, top_request()))),
+            OutcomeCounts({{"200", 39}, {"500 internal_error", 1}}));
 }
 
 TEST_F(RankingScenario, CachedTopIgnoresDatabaseFault) {
