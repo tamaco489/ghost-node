@@ -22,6 +22,10 @@ _verify-ranking-latency: _server-up
 verify-fault-rate:
     scripts/heavy.sh scripts/verify-fault-rate.sh
 
+# 使い捨ての PostgreSQL で、投入を繰り返しても同じ状態になり、失敗したら元のまま残るかを確かめる (手元の DB は変えない。投入の時間も測るので、ほかの重い処理を動かさない)
+verify-db-load:
+    scripts/heavy.sh scripts/verify-db-load.sh
+
 # 使い捨ての PostgreSQL とサーバーを起動し、ユーザー 5 万人のデータの人数と分布が決めたとおりかを確かめる (手元の Go も使う。手元の DB とサーバーは変えない)
 verify-user-data:
     scripts/heavy.sh scripts/verify-user-data.sh
