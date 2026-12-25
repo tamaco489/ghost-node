@@ -189,8 +189,13 @@ server::Handler draw_handler(const master::Gachas& gachas,
             return std::move(*previous);
           }
           const auto fault = exchange->take_database_fault();
+          auto delay = fault.delay;
+          // DB の失敗では、障害の遅延だけを待つ
+          if (fault.result == sim::CallResult::kSuccess) {
+            delay += exchange->take_delay();
+          }
           return server::Wait{
-              .delay = exchange->take_delay() + fault.delay,
+              .delay = delay,
               .next = [fault, &items, &clock, &random,
                        accepted = std::get<Accepted>(
                            std::move(decision))]() -> server::Step {

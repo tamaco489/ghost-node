@@ -278,7 +278,7 @@ server::Handler donate_handler(const sim::Clock& clock) {
           http::JsonBody body(exchange->request.body);
           const auto coins =
               body.required_integer("coins", 1, kMaxDonationCoins);
-          if (const auto error = body.finish(http::UnknownFields::kReject)) {
+          if (const auto error = body.finish(http::UnknownFields::kIgnore)) {
             return *error;
           }
           return DonationRequest{.guild_id = std::get<std::int64_t>(id),
