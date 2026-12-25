@@ -48,7 +48,7 @@
 | `.claude/rules/db/load.md`                      | psql での作り直しとデータの投入                             | `db/`、`scripts/db-*.sh`                                                                                             |
 | `.claude/rules/container/docker.md`             | Dockerfile、`.dockerignore`、Compose、PostgreSQL のコンテナ | `Dockerfile`、`.dockerignore`、`compose.yaml` (`tests/scenario/` のものも)                                           |
 | `.claude/rules/github-actions/common.md`        | 権限、action の固定、外から来る値                           | `.github/workflows/`、`.github/actions/`、`.github/actionlint.yaml`                                                  |
-| `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`                                                                                                          |
+| `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`、`scripts/ci-changes.sh`                                                                                 |
 | `.claude/rules/github-actions/cd.md`            | 配るときの権限と順番                                        | `cd-*.yaml`                                                                                                          |
 | `.claude/rules/github-actions/claude-action.md` | Claude を動かす workflow の起動、許可、トークン             | `claude-*.yaml`、`.github/claude/`                                                                                   |
 | `.claude/rules/deps/update.md`                  | 依存のバージョンの上げ方と、そろえる場所                    | `go.mod`、`go.sum`、`.tool-versions`、`Dockerfile`、`compose.yaml`、`cmake/`、`actions.lock`、`scripts/install-*.sh` |
