@@ -3,14 +3,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -260,42 +258,26 @@ TEST_F(Presents, RejectsInvalidRequest) {
 }
 
 TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {
-  constexpr std::size_t kSenders = 20;
-  for (int i = 0; i < 5; ++i) {
-    SCOPED_TRACE(i);
+  constexpr int kSenders = 20;
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(set_presents(repeat(coins(10), 150)));
-    std::vector<std::int64_t> received(kSenders);
-    std::latch ready(kSenders);
-    {
-      std::vector<std::jthread> threads;
-      threads.reserve(kSenders);
-      try {
-        for (std::size_t sender = 0; sender < kSenders; ++sender) {
-          threads.emplace_back([&, sender] {
-            ready.arrive_and_wait();
-            try {
-              received[sender] = load_client()
-                                     .send(receive_request())
-                                     .json()
-                                     .at("received_count");
-            } catch (const std::exception& error) {
-              ADD_FAILURE() << error.what();
-            }
-          });
-        }
-      } catch (...) {
-        // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-        ready.count_down(
-            static_cast<std::ptrdiff_t>(kSenders - threads.size()));
-        throw;
-      }
-    }
+    const auto results =
+        send_together(std::vector(kSenders, receive_request()));
+    ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", kSenders}}));
     std::int64_t total = 0;
-    for (const std::int64_t count : received) {
-      total += count;
+    for (const SendResult& result : results) {
+      total += result.response.json().at("received_count").get<std::int64_t>();
     }
     EXPECT_EQ(total, 150);
     EXPECT_EQ(owned_coins(), 1500);
+    EXPECT_EQ(database_.integer("SELECT coins FROM wallets WHERE user_id = " +
+                                std::to_string(kUser)),
+              1500);
+    EXPECT_EQ(database_.integer("SELECT count(*) FROM presents WHERE "
+                                "received_at IS NOT NULL AND user_id = " +
+                                std::to_string(kUser)),
+              150);
   }
 }
 

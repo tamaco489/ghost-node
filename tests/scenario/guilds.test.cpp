@@ -1,20 +1,16 @@
 #include <gtest/gtest.h>
 
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
-#include <map>
 #include <nlohmann/json.hpp>
-#include <numeric>
 #include <set>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -47,51 +43,6 @@ HttpRequest join_request(std::int64_t user_id, const std::string& guild = "1") {
 HttpRequest state_request(std::int64_t user_id,
                           const std::string& guild = "1") {
   return request("GET", user_id, "/v1/guilds/" + guild);
-}
-
-// 結果 (200、または 409 の code) ごとの件数。
-using Counts = std::map<std::string, int>;
-
-std::string outcome_of(const HttpResponse& response) {
-  std::string status = std::to_string(response.status);
-  if (response.status == 200) {
-    return status;
-  }
-  return status + " " +
-         response.json().at("error").at("code").get<std::string>();
-}
-
-// users のそれぞれが、別の接続で、ギルドに同時に加入する。guilds は、users と
-// 同じ長さで、加入先を指す。
-std::vector<std::string> join_concurrently(
-    const std::vector<std::int64_t>& users,
-    const std::vector<std::string>& guilds) {
-  std::vector<std::string> outcomes(users.size());
-  std::latch ready(static_cast<std::ptrdiff_t>(users.size()));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(users.size());
-    for (std::size_t i = 0; i < users.size(); ++i) {
-      threads.emplace_back([&, i] {
-        ready.arrive_and_wait();
-        try {
-          outcomes.at(i) =
-              outcome_of(load_client().send(join_request(users[i], guilds[i])));
-        } catch (const std::exception& error) {
-          outcomes.at(i) = error.what();
-        }
-      });
-    }
-  }
-  return outcomes;
-}
-
-Counts count(const std::vector<std::string>& outcomes) {
-  Counts counts;
-  for (const std::string& outcome : outcomes) {
-    ++counts[outcome];
-  }
-  return counts;
 }
 
 class GuildScenario : public ScenarioTest {
@@ -228,24 +179,31 @@ TEST_F(GuildScenario, WaitsInLockEvenWhenFull) {
   database_.execute("UPDATE guilds SET capacity = 1 WHERE id = 1");
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   const auto start = SteadyClock::now();
-  const std::vector<std::int64_t> users = {kUser, kOtherUser,
-                                           kGuildUsers.first + 2};
-  EXPECT_EQ(count(join_concurrently(users, {"1", "1", "1"})),
-            Counts({{"200", 1}, {"409 guild_full", 2}}));
+  EXPECT_EQ(count_outcomes(
+                send_together({join_request(kUser), join_request(kOtherUser),
+                               join_request(kGuildUsers.first + 2)})),
+            OutcomeCounts({{"200", 1}, {"409 guild_full", 2}}));
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
 TEST_F(GuildScenario, FillsGuildWhenJoinedConcurrently) {
   ASSERT_EQ(put_latency(1, 2), 200);
-  std::vector<std::int64_t> users(100);
-  std::iota(users.begin(), users.end(), kConcurrentUsers.first);
-  const std::vector<std::string> guilds(users.size(), "1");
-  EXPECT_EQ(count(join_concurrently(users, guilds)),
-            Counts({{"200", 30}, {"409 guild_full", 70}}));
-  EXPECT_EQ(member_count(1), 30);
-  EXPECT_EQ(member_rows(1), 30);
-  EXPECT_EQ(load_client().send(state_request(kUser)).json()["members"].size(),
-            30U);
+  std::vector<HttpRequest> requests;
+  requests.reserve(100);
+  for (std::int64_t i = 0; i < 100; ++i) {
+    requests.push_back(join_request(kConcurrentUsers.first + i));
+  }
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"guilds"}));
+    EXPECT_EQ(count_outcomes(send_together(requests)),
+              OutcomeCounts({{"200", 30}, {"409 guild_full", 70}}));
+    EXPECT_EQ(member_count(1), 30);
+    EXPECT_EQ(member_rows(1), 30);
+    const nlohmann::json state =
+        load_client().send(state_request(kUser)).json();
+    EXPECT_EQ(state.at("members").size(), 30U);
+  }
 }
 
 TEST_F(GuildScenario, JoinsOnlyOneGuildWhenSameUserJoinsTwoConcurrently) {
@@ -255,22 +213,26 @@ TEST_F(GuildScenario, JoinsOnlyOneGuildWhenSameUserJoinsTwoConcurrently) {
   // になり、already_in_guild を確かめられない
   database_.execute("UPDATE guilds SET capacity = " +
                     std::to_string(kUsers + 1) + " WHERE id IN (1, 2)");
-  std::vector<std::int64_t> users;
-  std::vector<std::string> guilds;
+  std::vector<HttpRequest> requests;
+  requests.reserve(2 * std::size_t{kUsers});
   for (std::int64_t i = 0; i < kUsers; ++i) {
-    users.insert(users.end(), 2, kConcurrentUsers.first + i);
-    guilds.emplace_back("1");
-    guilds.emplace_back("2");
+    requests.push_back(join_request(kConcurrentUsers.first + i, "1"));
+    requests.push_back(join_request(kConcurrentUsers.first + i, "2"));
   }
-  const auto outcomes = join_concurrently(users, guilds);
-  for (std::size_t i = 0; i < outcomes.size(); i += 2) {
-    SCOPED_TRACE(users.at(i));
-    EXPECT_EQ(std::multiset<std::string>({outcomes.at(i), outcomes.at(i + 1)}),
-              std::multiset<std::string>({"200", "409 already_in_guild"}));
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"guilds"}));
+    const auto results = send_together(requests);
+    for (std::size_t i = 0; i < results.size(); i += 2) {
+      SCOPED_TRACE(i);
+      EXPECT_EQ(std::multiset<std::string>(
+                    {outcome_of(results.at(i)), outcome_of(results.at(i + 1))}),
+                std::multiset<std::string>({"200", "409 already_in_guild"}));
+    }
+    EXPECT_EQ(member_rows(1) + member_rows(2), kUsers);
+    EXPECT_EQ(member_count(1), member_rows(1));
+    EXPECT_EQ(member_count(2), member_rows(2));
   }
-  EXPECT_EQ(member_rows(1) + member_rows(2), kUsers);
-  EXPECT_EQ(member_count(1), member_rows(1));
-  EXPECT_EQ(member_count(2), member_rows(2));
 }
 
 TEST_F(GuildScenario, ResetAllowsJoiningAgain) {
@@ -299,16 +261,7 @@ TEST_F(GuildScenario, DoesNotBlockStateAndOtherEndpoints) {
   Database holder;
   holder.execute("BEGIN");
   holder.execute("SELECT 1 FROM guilds WHERE id = 1 FOR UPDATE");
-  std::atomic<bool> done = false;
-  std::string outcome;
-  std::jthread joining([&] {
-    try {
-      outcome = outcome_of(load_client().send(join_request(kUser)));
-    } catch (const std::exception& error) {
-      outcome = error.what();
-    }
-    done = true;
-  });
+  ConcurrentRequests joining({join_request(kUser)});
   const auto deadline = SteadyClock::now() + 20s;
   while (database_.integer("SELECT count(*) FROM pg_stat_activity "
                            "WHERE wait_event_type = 'Lock'") < 1 &&
@@ -319,11 +272,10 @@ TEST_F(GuildScenario, DoesNotBlockStateAndOtherEndpoints) {
   HttpClient load = load_client();
   EXPECT_EQ(load.send(state_request(kOtherUser)).status, 200);
   EXPECT_EQ(load.send(request("GET", kOtherUser, "/v1/users/me")).status, 200);
-  EXPECT_FALSE(done);
+  EXPECT_FALSE(joining.done());
 
   holder.execute("ROLLBACK");
-  joining.join();
-  EXPECT_EQ(outcome, "200");
+  EXPECT_EQ(count_outcomes(joining.wait()), OutcomeCounts({{"200", 1}}));
   EXPECT_EQ(member_rows(1), 1);
 }
 

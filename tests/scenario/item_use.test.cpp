@@ -1,16 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
-#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
+#include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/scenario_test.hpp"
@@ -50,39 +47,6 @@ HttpRequest discard_request(const nlohmann::json& item_uid,
 HttpRequest without_token(HttpRequest request) {
   request.headers.erase("Authorization");
   return request;
-}
-
-// requests を、別の接続で同時に送り、ステータスごとの件数を返す。応答を
-// 受け取れなかったものは 0 に数える。
-std::map<int, int> send_together(const std::vector<HttpRequest>& requests) {
-  std::vector<int> statuses(requests.size());
-  std::latch ready(static_cast<std::ptrdiff_t>(requests.size()));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(requests.size());
-    try {
-      for (std::size_t i = 0; i < requests.size(); ++i) {
-        threads.emplace_back([&, i] {
-          ready.arrive_and_wait();
-          try {
-            statuses[i] = load_client().send(requests[i]).status;
-          } catch (const std::exception& error) {
-            ADD_FAILURE() << error.what();
-          }
-        });
-      }
-    } catch (...) {
-      // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-      ready.count_down(
-          static_cast<std::ptrdiff_t>(requests.size() - threads.size()));
-      throw;
-    }
-  }
-  std::map<int, int> counts;
-  for (const int status : statuses) {
-    ++counts[status];
-  }
-  return counts;
 }
 
 class ItemUse : public ScenarioTest {
@@ -154,8 +118,20 @@ class ItemUse : public ScenarioTest {
               200);
   }
 
+  // DB にある、所持品の数の合計と、スタミナ
+  std::int64_t stored_quantity() {
+    return database_.integer(
+        "SELECT COALESCE(sum(quantity), 0) FROM inventories WHERE user_id = " +
+        std::to_string(kUser));
+  }
+  std::int64_t stored_stamina() {
+    return database_.integer("SELECT current FROM staminas WHERE user_id = " +
+                             std::to_string(kUser));
+  }
+
   HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
+  Database database_;
 };
 
 TEST_F(ItemUse, UsesItemUntilSlotDisappears) {
@@ -240,33 +216,39 @@ TEST_F(ItemUse, RejectsWithoutChange) {
 }
 
 TEST_F(ItemUse, NeverUsesMoreThanOwned) {
-  for (int i = 0; i < 10; ++i) {
-    SCOPED_TRACE(i);
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
     change_user(kUser,
                 {{"stamina",
                   {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}});
     const auto item_uid = give(kPotion, 50);
-    EXPECT_EQ(send_together(std::vector(30, use_request(item_uid, 3))),
-              (std::map<int, int>{{200, 16}, {422, 14}}));
+    EXPECT_EQ(count_outcomes(
+                  send_together(std::vector(30, use_request(item_uid, 3)))),
+              OutcomeCounts({{"200", 16}, {"422 insufficient_quantity", 14}}));
     EXPECT_EQ(slots().at(0).at("quantity"), 2);
     EXPECT_EQ(stamina(), 480);
+    EXPECT_EQ(stored_quantity(), 2);
+    EXPECT_EQ(stored_stamina(), 480);
   }
 }
 
 TEST_F(ItemUse, DiscardsDuringUse) {
-  for (int i = 0; i < 10; ++i) {
-    SCOPED_TRACE(i);
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
     change_user(kUser,
                 {{"stamina",
                   {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}});
     const auto item_uid = give(kPotion, 99);
     auto requests = std::vector(20, use_request(item_uid, 1));
     requests.insert(requests.begin() + 10, discard_request(item_uid));
-    auto counts = send_together(requests);
-    EXPECT_EQ(counts[204], 1);
-    EXPECT_EQ(counts[200] + counts[404], 20) << nlohmann::json(counts);
+    auto counts = count_outcomes(send_together(requests));
+    EXPECT_EQ(counts["204"], 1);
+    EXPECT_EQ(counts["200"] + counts["404 item_not_found"], 20)
+        << nlohmann::json(counts);
     EXPECT_EQ(slots(), nlohmann::json::array());
-    EXPECT_EQ(stamina(), counts[200] * 10);
+    EXPECT_EQ(stamina(), counts["200"] * 10);
+    EXPECT_EQ(stored_quantity(), 0);
+    EXPECT_EQ(stored_stamina(), counts["200"] * 10);
   }
 }
 
