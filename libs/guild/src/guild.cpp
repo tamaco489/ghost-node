@@ -71,11 +71,10 @@ http::Response to_response(const Membership& membership) {
 }
 
 http::Response to_response(const Donation& donation) {
-  return http::json_response(200,
-                             {{"guild_id", donation.guild_id},
-                              {"donated_coins", donation.donated_coins},
-                              {"shared_coins", donation.shared_coins},
-                              {"coins", donation.coins}});
+  return http::json_response(200, {{"guild_id", donation.guild_id},
+                                   {"donated_coins", donation.donated_coins},
+                                   {"shared_coins", donation.shared_coins},
+                                   {"coins", donation.coins}});
 }
 
 // 検査した寄付のリクエスト。
@@ -196,8 +195,9 @@ std::variant<Donation, http::Error> donate(
                        .message = "the user does not have enough coins"};
   }
 
-  transaction.execute("UPDATE wallets SET coins = coins - $1 WHERE user_id = $2",
-                      {coins, user_id});
+  transaction.execute(
+      "UPDATE wallets SET coins = coins - $1 WHERE user_id = $2",
+      {coins, user_id});
   transaction.execute(
       "UPDATE guilds SET shared_coins = shared_coins + $1 WHERE id = $2",
       {coins, id});
@@ -281,8 +281,9 @@ server::Handler donate_handler(const sim::Clock& clock) {
                    const DonationRequest& request) {
           return donate(transaction, request.guild_id, caller.user_id,
                         request.coins, [&exchange] {
-                          // 1 つの行の取り合いを再現するため、トランザクションを
-                          // 開いたまま、ワーカーのスレッドで待つ
+                          // 1 つの行の取り合いを再現するため、
+                          // トランザクションを開いたまま、
+                          // ワーカーのスレッドで待つ
                           std::this_thread::sleep_for(exchange->take_delay());
                         });
         },

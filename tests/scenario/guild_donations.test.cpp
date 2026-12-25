@@ -33,18 +33,19 @@ constexpr std::int64_t kInitialCoins = 100;
 
 HttpRequest donate_request(std::int64_t user_id, const std::string& body,
                            const std::string& guild = "1") {
-  return {.method = "POST",
-          .path = "/v1/guilds/" + guild + "/donations",
-          .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)},
-                      {"Content-Type", "application/json"}},
-          .body = body};
+  return {
+      .method = "POST",
+      .path = "/v1/guilds/" + guild + "/donations",
+      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)},
+                  {"Content-Type", "application/json"}},
+      .body = body};
 }
 
 HttpRequest join_request(std::int64_t user_id, const std::string& guild = "1") {
-  return {.method = "POST",
-          .path = "/v1/guilds/" + guild + "/join",
-          .headers = {
-              {"Authorization", "Bearer user-" + std::to_string(user_id)}}};
+  return {
+      .method = "POST",
+      .path = "/v1/guilds/" + guild + "/join",
+      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
 }
 
 std::string coins_body(std::int64_t coins) {
@@ -69,12 +70,12 @@ class DonationScenario : public ScenarioTest {
     if (HasFatalFailure()) {
       return;
     }
-    database_.execute("UPDATE guilds SET capacity = 30 WHERE id BETWEEN 1 AND 5");
-    database_.execute("UPDATE wallets SET coins = " +
-                      std::to_string(kInitialCoins) +
-                      " WHERE user_id BETWEEN " +
-                      std::to_string(kDonationUsers.first) + " AND " +
-                      std::to_string(kDonationUsers.last));
+    database_.execute(
+        "UPDATE guilds SET capacity = 30 WHERE id BETWEEN 1 AND 5");
+    database_.execute(
+        "UPDATE wallets SET coins = " + std::to_string(kInitialCoins) +
+        " WHERE user_id BETWEEN " + std::to_string(kDonationUsers.first) +
+        " AND " + std::to_string(kDonationUsers.last));
     HttpClient client = load_client();
     for (std::int64_t user = kDonationUsers.first; user <= kDonationUsers.last;
          ++user) {
@@ -115,20 +116,21 @@ class DonationScenario : public ScenarioTest {
 TEST_F(DonationScenario, DonatesAndReturnsBalances) {
   HttpClient client = load_client();
   const std::int64_t before = shared_coins(1);
-  const HttpResponse donated = client.send(donate_request(kUser, coins_body(30)));
+  const HttpResponse donated =
+      client.send(donate_request(kUser, coins_body(30)));
   ASSERT_EQ(donated.status, 200) << donated.body;
   EXPECT_EQ(donated.header("content-type"), "application/json");
-  EXPECT_EQ(donated.json(),
-            nlohmann::json({{"guild_id", 1},
-                            {"donated_coins", 30},
-                            {"shared_coins", before + 30},
-                            {"coins", kInitialCoins - 30}}));
+  EXPECT_EQ(donated.json(), nlohmann::json({{"guild_id", 1},
+                                            {"donated_coins", 30},
+                                            {"shared_coins", before + 30},
+                                            {"coins", kInitialCoins - 30}}));
   EXPECT_EQ(shared_coins(1), before + 30);
   EXPECT_EQ(coins(kUser), kInitialCoins - 30);
-  EXPECT_EQ(client.send({.method = "GET",
-                         .path = "/v1/guilds/1",
-                         .headers = {{"Authorization",
-                                      "Bearer user-" + std::to_string(kUser)}}})
+  EXPECT_EQ(client
+                .send({.method = "GET",
+                       .path = "/v1/guilds/1",
+                       .headers = {{"Authorization",
+                                    "Bearer user-" + std::to_string(kUser)}}})
                 .json()["shared_coins"],
             before + 30);
 }
@@ -143,8 +145,9 @@ TEST_F(DonationScenario, RejectsInvalidRequest) {
 
   for (const std::string guild : {"0", "x"}) {
     SCOPED_TRACE(guild);
-    EXPECT_TRUE(is_error(client.send(donate_request(kUser, coins_body(1), guild)),
-                         400, "invalid_parameter"));
+    EXPECT_TRUE(
+        is_error(client.send(donate_request(kUser, coins_body(1), guild)), 400,
+                 "invalid_parameter"));
   }
   for (const std::string body :
        {R"({"coins":0})", R"({"coins":1000001})", R"({"coins":1.5})",
@@ -162,15 +165,14 @@ TEST_F(DonationScenario, RejectsMissingGuildNonMemberAndShortage) {
   const HttpResponse missing =
       client.send(donate_request(kUser, coins_body(1), "99999"));
   EXPECT_TRUE(is_error(missing, 404, "guild_not_found"));
-  EXPECT_TRUE(
-      is_error(client.send(donate_request(kUser, coins_body(1), "2")), 409,
-               "not_a_member"));
+  EXPECT_TRUE(is_error(client.send(donate_request(kUser, coins_body(1), "2")),
+                       409, "not_a_member"));
   EXPECT_TRUE(is_error(
       client.send(donate_request(kUser, coins_body(kInitialCoins + 1))), 422,
       "insufficient_coins"));
-  EXPECT_EQ(client.send(donate_request(kOtherUser, coins_body(kInitialCoins)))
-                .status,
-            200);
+  EXPECT_EQ(
+      client.send(donate_request(kOtherUser, coins_body(kInitialCoins))).status,
+      200);
   EXPECT_EQ(shared_coins(1), before + kInitialCoins);
   EXPECT_EQ(coins(kUser), kInitialCoins);
   EXPECT_EQ(coins(kOtherUser), 0);
@@ -182,7 +184,12 @@ TEST_F(DonationScenario, LimitsDelay) {
 }
 
 TEST_F(DonationScenario, WaitsByDefault) {
-  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
+  ASSERT_EQ(admin_
+                .send({.method = "POST",
+                       .path = "/admin/reset",
+                       .headers = {{"Content-Type", "application/json"}},
+                       .body = R"({"targets":["latency"]})"})
+                .status,
             204);
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(donate_request(kUser, coins_body(1))).status,
@@ -198,6 +205,7 @@ TEST_F(DonationScenario, WaitsInLockEvenWhenRejected) {
   std::latch ready(3);
   {
     std::vector<std::jthread> threads;
+    threads.reserve(3);
     for (std::size_t i = 0; i < 3; ++i) {
       threads.emplace_back([&, i] {
         ready.arrive_and_wait();

@@ -267,9 +267,8 @@ DonateResult run_donate(const State& state, std::int64_t coins) {
 TEST(Donate, LocksGuildThenWaitsThenLocksUser) {
   const auto result = run_donate({}, 30);
   EXPECT_EQ(result.code, "");
-  EXPECT_EQ(result.events,
-            Events({"lock", "wait", "member", "lock-user", "read-coins",
-                    "update", "update"}));
+  EXPECT_EQ(result.events, Events({"lock", "wait", "member", "lock-user",
+                                   "read-coins", "update", "update"}));
 }
 
 TEST(Donate, ReturnsBalancesAfterDonating) {
@@ -301,6 +300,8 @@ TEST(Donate, DoesNotWaitForUnknownGuild) {
   EXPECT_EQ(result.events, Events({"lock"}));
 }
 
+// ギルドの ID と本文を取り違えると、応答の検査が失敗して気づける
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 HandlerResult run_donate_handler(const State& state, const std::string& id,
                                  const std::string& body,
                                  sim::Injection* injection = nullptr) {
@@ -360,12 +361,11 @@ TEST(DonateHandler, FailsBeforeLockOnlyForValidRequests) {
                            {{std::string(server::kDatabaseTarget), {}}});
   ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
             sim::ChangeResult::kChanged);
-  EXPECT_EQ(run_donate_handler({}, "1", R"({"coins":0})", &injection)
-                .response.status,
-            400);
+  EXPECT_EQ(
+      run_donate_handler({}, "1", R"({"coins":0})", &injection).response.status,
+      400);
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
-  const auto failed =
-      run_donate_handler({}, "1", R"({"coins":1})", &injection);
+  const auto failed = run_donate_handler({}, "1", R"({"coins":1})", &injection);
   EXPECT_EQ(failed.response.status, 500);
   EXPECT_EQ(failed.events, Events({"clock", "authenticate"}));
   EXPECT_EQ(

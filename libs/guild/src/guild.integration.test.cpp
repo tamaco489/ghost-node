@@ -308,19 +308,29 @@ TEST_F(GuildDatabaseTest, KeepsTotalsEqualWhenDonatedConcurrently) {
     threads.reserve(static_cast<std::size_t>(kJoiners));
     for (std::int64_t i = 0; i < kJoiners; ++i) {
       threads.emplace_back([&, i] {
+        const auto first = static_cast<std::size_t>(i) * 2;
+        std::unique_ptr<db::Connection> connection;
         try {
-          const auto connection = connect();
-          ready.arrive_and_wait();
+          connection = connect();
+        } catch (const std::exception& error) {
+          codes.at(first) = error.what();
+          codes.at(first + 1) = error.what();
+        }
+        // 失敗しても数え、ほかのスレッドが待ち続けないようにする
+        ready.arrive_and_wait();
+        if (connection == nullptr) {
+          return;
+        }
+        try {
           for (std::size_t round = 0; round < 2; ++round) {
             const auto transaction = connection->begin();
             const auto result = donate(*transaction, 1, i + 1, 600, [] {});
             transaction->commit();
-            codes.at(static_cast<std::size_t>(i) * 2 + round) =
-                donate_code(result);
+            codes.at(first + round) = donate_code(result);
           }
         } catch (const std::exception& error) {
-          ready.count_down();
-          codes.at(static_cast<std::size_t>(i) * 2) = error.what();
+          codes.at(first) = error.what();
+          codes.at(first + 1) = error.what();
         }
       });
     }
