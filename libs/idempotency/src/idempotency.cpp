@@ -24,8 +24,8 @@ constexpr std::string_view kUndefinedTable = "42P01";
 
 // 登録できなかったキーの記録から、返すものを決める。
 // 呼ぶのは 1 か所で、取り違えると、どの記録とも合わずにテストが失敗する
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::variant<Registration, http::Error> read_existing(
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     db::Transaction& transaction, std::int64_t user_id, const std::string& key,
     const std::string& hash) {
   const db::Result result = transaction.execute(
