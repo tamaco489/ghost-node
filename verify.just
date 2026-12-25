@@ -10,6 +10,14 @@ verify-latency:
 _verify-latency: _server-up
     scripts/verify-latency.sh
 
+# サーバーをビルドして起動し、ランキングの上位の一覧の遅延が、速い応答と遅い応答の二山に分かれるかを確かめる (先に just db-load all でデータを入れておく。3 分半ほどかかり、測る間はほかの重い処理を動かさない)
+verify-ranking-latency:
+    scripts/heavy.sh just _verify-ranking-latency
+
+# verify-ranking-latency の中身。1 つのロックで包む理由は _verify-latency と同じ
+_verify-ranking-latency: _server-up
+    scripts/verify-ranking-latency.sh
+
 # サーバーをビルドして起動し、接続の使い回し、切断、上限、期限の動きと /metrics の接続の数を確かめる (先に just db-load all でデータを入れておく。2 分半ほどかかり、その間はほかの重い処理を動かさず、負荷用のポートにつながない)
 verify-connections:
     scripts/heavy.sh just _verify-connections
