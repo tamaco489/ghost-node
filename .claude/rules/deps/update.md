@@ -49,6 +49,7 @@ paths:
 | golangci-lint                                   | `.tool-versions` のバージョン、`scripts/install-golangci-lint.sh` のハッシュ                                                                                          |
 | shellcheck、actionlint、zizmor、gh actions-lock | `scripts/install-lint-tools.sh` のバージョン、ハッシュ、出典の URL。actionlint は `.github/actionlint.yaml` と `.github/workflows/claude-implement.yaml` のコメントも |
 | gh-flow                                         | `.github/workflows/claude-implement.yaml` の `PLUGINS_SHA`                                                                                                            |
+| oha、k6                                         | 使っている `scripts/verify-*.sh` のタグとダイジェスト、出典の URL。複数の台本で使うときは、すべて同じバージョンとダイジェストにする。`CLAUDE.md` の前提の表も         |
 | CI のランナー                                   | すべての workflow の `runs-on`、`.github/actionlint.yaml`、`CLAUDE.md` の前提の表、GitHub Actions の規約                                                              |
 
 ### 上げ方
