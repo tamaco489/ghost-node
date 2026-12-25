@@ -93,9 +93,12 @@ master::Items make_items() {
 }
 
 // 認証とワーカーの処理を終えたあとの、次の 1 歩を返す。
+// 引数を取り違えても、認証かクエリの検査で失敗するので、型を分けない
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 server::Step step_after_work(FakeConnection& connection,
                              const std::string& query,
                              const std::string& authorization) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   const FixedClock clock;
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.query = query;
