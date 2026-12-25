@@ -309,6 +309,11 @@ cleanup() {
   trap '' INT TERM PIPE
   # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
+  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
+    show "最後まで測らずに終わったので、失敗にする" >&2
+    status=1
+  fi
   # サブシェルで動かし、失敗しても終了コードを選べるようにする
   (reset_settings) || {
     show "設定を初期状態に戻せない。just server-up などで、サーバーを起動し直す" >&2
@@ -354,6 +359,7 @@ main() {
     exit 1
   fi
 
+  finished=false
   trap cleanup EXIT
   # 書かないと、Ctrl-C で止めたときに、終了コードが 0 になることがある
   trap 'exit 130' INT
@@ -423,6 +429,7 @@ main() {
   cat "$dir/summary.md"
   echo
   echo "記録: $dir"
+  finished=true
   if [ "$passed" = false ]; then
     exit 1
   fi
