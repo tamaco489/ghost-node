@@ -61,9 +61,21 @@ go-test:
 go-mod-check:
     go -C tools/sqlgen mod tidy -diff
 
-# Go のコードに古い書き方がないかを確かめる
-go-fix-check:
-    go -C tools/sqlgen fix -diff ./...
+# シェルのファイルを shellcheck で検査する (まだコミットしていないファイルも含む)
+shell-lint:
+    shellcheck $(git ls-files --cached --others --exclude-standard '*.sh')
+
+# workflow の構文を actionlint で検査する
+workflow-lint:
+    actionlint
+
+# workflow の安全性を zizmor で検査する (--strict-collection: 読めないファイルを飛ばさずに失敗させる)
+workflow-audit:
+    zizmor --strict-collection .github/workflows
+
+# action が lockfile で固定され、タグの中身が変わっていないかを確かめる
+actions-lock-check:
+    gh actions-lock --verify
 
 # マスター、共有の表、ユーザー 5 万人の、投入用の SQL を生成する (手元の Go で動く)
 db-gen:

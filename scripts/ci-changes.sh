@@ -2,6 +2,7 @@
 # PR で変えたファイルから、CI のどのジョブを動かすかを選び、cpp、test、containers、go の true か false を
 # $GITHUB_OUTPUT に書く。PR 以外のイベントと、差分を PR の変更とみなせないときは、すべて true にする。
 # .github/workflows/ の ci-cpp.yaml と ci-go.yaml から呼ぶ。手元では使わない。
+# ci-lint.yaml には、lint の true か false を渡す。
 # 使い方: scripts/ci-changes.sh
 set -euo pipefail
 
@@ -15,10 +16,12 @@ cd "$(dirname "$0")/.."
 # cpp: ci-cpp の lint
 # test: ci-cpp の test-asan、test-tsan
 # containers: ci-cpp の containers
+# lint: ci-lint の lint
 # go: ci-go の lint、test、generate
 cpp=false
 test=false
 containers=false
+lint=false
 go=false
 
 select_all() {
@@ -26,6 +29,7 @@ select_all() {
   cpp=true
   test=true
   containers=true
+  lint=true
   go=true
 }
 
@@ -33,10 +37,13 @@ select_all() {
 # 並べるのは、ジョブが読まないと分かっているファイル。どこにもないファイルは、すべてのジョブを動かす。
 # ジョブや、ジョブが読むファイルを足したら、この一覧を見直す。case の * は / にも当たる
 select_for() {
-  # どのジョブも読まない
+  select_lint "$1"
+
+  # ci-cpp と ci-go のどのジョブも読まない
   case "$1" in
     *.md | docs/* | .claude/* | .gitignore | .env.example) return 0 ;;
     .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) return 0 ;;
+    .github/workflows/ci-lint.yaml | scripts/install-lint-tools.sh) return 0 ;;
     .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     scripts/verify-latency.sh) return 0 ;;
   esac
@@ -87,6 +94,18 @@ select_for() {
   esac
 }
 
+# シェルと workflow の検査が読むかもしれないファイルなら、lint を true にする
+select_lint() {
+  case "$1" in
+    *.sh) lint=true ;;
+    *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
+    libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
+    .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
+    Dockerfile | .dockerignore | compose.yaml) ;;
+    *) lint=true ;;
+  esac
+}
+
 select_from_diff() {
   local path count=0
 
@@ -125,6 +144,7 @@ fi
 result="cpp=$cpp
 test=$test
 containers=$containers
+lint=$lint
 go=$go"
 echo "結果:"
 echo "$result"
