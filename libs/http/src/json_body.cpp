@@ -206,6 +206,26 @@ std::optional<bool> JsonBody::optional_boolean(std::string_view name) {
   return value->get<bool>();
 }
 
+void JsonBody::optional_object(std::string_view name,
+                               UnknownFields unknown_fields,
+                               const std::function<void(JsonBody&)>& read) {
+  const auto* value = find(name);
+  if (value == nullptr) {
+    return;
+  }
+  if (!value->is_object()) {
+    fail(std::format("{} must be an object", name));
+    return;
+  }
+  // 重なった項目、深さ、値の数は、外側を読むときに、中まで調べてある
+  JsonBody fields;
+  fields.object_ = *value;
+  read(fields);
+  if (const auto error = fields.finish(unknown_fields)) {
+    fail(std::format("{}: {}", name, error->message));
+  }
+}
+
 std::optional<Error> JsonBody::finish(UnknownFields unknown_fields) const {
   if (error_ || unknown_fields == UnknownFields::kIgnore) {
     return error_;

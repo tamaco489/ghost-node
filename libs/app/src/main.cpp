@@ -11,18 +11,24 @@
 
 #include "endpoints.hpp"
 #include "ghost/admin/clock_handler.hpp"
+#include "ghost/admin/fault_handler.hpp"
 #include "ghost/admin/latency_handler.hpp"
 #include "ghost/admin/limited_item_handler.hpp"
 #include "ghost/admin/metrics_handler.hpp"
 #include "ghost/admin/random_handler.hpp"
 #include "ghost/admin/reset_handler.hpp"
+#include "ghost/admin/settings_handler.hpp"
 #include "ghost/admin/token_list_handler.hpp"
 #include "ghost/admin/user_handler.hpp"
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/friend/friend_request.hpp"
+#include "ghost/guild/guild.hpp"
+#include "ghost/history/history_list.hpp"
+#include "ghost/inventory/inventory_list.hpp"
 #include "ghost/limited_item/reservation.hpp"
+#include "ghost/limited_item/status.hpp"
 #include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/quests.hpp"
@@ -35,6 +41,8 @@
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
 #include "ghost/user/profile.hpp"
+#include "ghost/user/stamina_handler.hpp"
+#include "ghost/wallet/balance_handler.hpp"
 #include "health.hpp"
 
 namespace {
@@ -118,7 +126,8 @@ int main() {
     ghost::sim::AdjustableClock clock(system_clock);
     ghost::metrics::Metrics metrics;
     ghost::sim::Random random;
-    ghost::sim::Injection injection(random, ghost::app::endpoint_specs(), {});
+    ghost::sim::Injection injection(random, ghost::app::endpoint_specs(),
+                                    ghost::app::target_specs());
     // 管理用の処理が接続の数を読むので、ルートより先に置き場所を作る。
     // 処理が動くのは run の中だけなので、そのときには必ず入っている
     std::optional<ghost::server::Server> server;
@@ -138,10 +147,24 @@ int main() {
     load.add("GET", "/v1/events",
              ghost::master::event_list_handler(master.events, clock));
     load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
+    load.add("GET", "/v1/users/me/histories",
+             ghost::history::history_list_handler(clock));
+    load.add("GET", "/v1/users/me/inventory",
+             ghost::inventory::inventory_list_handler(clock, master.items));
+    load.add("GET", "/v1/users/me/wallet",
+             ghost::wallet::balance_handler(clock));
+    load.add("GET", "/v1/users/me/stamina",
+             ghost::user::stamina_handler(clock));
     load.add("POST", "/v1/auth/token/refresh",
              ghost::auth::token_refresh_handler(clock));
+    load.add("GET", "/v1/limited-items/{limited_item_id}",
+             ghost::limited_item::status_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
+    load.add("GET", "/v1/guilds/{guild_id}",
+             ghost::guild::guild_handler(clock));
+    load.add("POST", "/v1/guilds/{guild_id}/join",
+             ghost::guild::join_handler(clock));
     load.add("POST", "/v1/friends/requests",
              ghost::friends::friend_request_handler(clock));
     ghost::server::Server::Router admin;
@@ -152,10 +175,13 @@ int main() {
     admin.add("PUT", "/admin/random", ghost::admin::random_handler(random));
     admin.add("PUT", "/admin/latency",
               ghost::admin::latency_handler(injection));
+    admin.add("PUT", "/admin/faults", ghost::admin::fault_handler(injection));
     admin.add("PUT", "/admin/limited-items/{limited_item_id}",
               ghost::admin::change_limited_item);
     admin.add("PUT", "/admin/users/{user_id}", ghost::admin::change_user);
     admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
+    admin.add("GET", "/admin/state",
+              ghost::admin::settings_handler(clock, random, injection));
     admin.add("POST", "/admin/reset",
               ghost::admin::reset_handler(clock, random, injection));
 

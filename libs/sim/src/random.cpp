@@ -34,6 +34,11 @@ void Random::reseed(std::uint64_t seed) {
   seed_ = {.value = seed, .generation = seed_.generation + 1};
 }
 
+std::uint64_t Random::seed() const {
+  const std::scoped_lock lock(mutex_);
+  return seed_.value;
+}
+
 // 引数の順番は、数直線の並びと同じ「最小、最大」に決めている
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 std::int64_t Random::uniform(std::string_view name, std::int64_t min,

@@ -55,8 +55,28 @@ class AdminSettings : public ScenarioTest {
                                                {"reset_rate", reset_rate}}));
   }
 
+  // GET /admin/state の本文
+  nlohmann::json state() {
+    const HttpResponse response = admin_.get("/admin/state");
+    EXPECT_EQ(response.status, 200) << response.body;
+    EXPECT_EQ(response.header("content-type"), "application/json");
+    return response.json();
+  }
+
   HttpClient admin_ = admin_client();
 };
+
+// PUT /admin/faults の、全対象の既定値。target の昇順
+const nlohmann::json kDefaultFaults = nlohmann::json::parse(R"([
+  {"target":"database","latency_ms":{"min":0,"max":0},
+   "error_rate":0,"timeout_rate":0,"fail_next":0},
+  {"target":"payment","latency_ms":{"min":200,"max":800},
+   "error_rate":0.02,"timeout_rate":0.005,"fail_next":0},
+  {"target":"room_allocator","latency_ms":{"min":100,"max":500},
+   "error_rate":0,"timeout_rate":0,"fail_next":0},
+  {"target":"store","latency_ms":{"min":300,"max":1500},
+   "error_rate":0.01,"timeout_rate":0,"fail_next":0}
+])");
 
 TEST_F(AdminSettings, DelaysOnlySuccessOfConfiguredEndpoint) {
   constexpr milliseconds kDelay{1000};
@@ -219,6 +239,78 @@ TEST_F(AdminSettings, SurvivesHostileJson) {
   EXPECT_EQ(admin_.get("/metrics").new_connections, 0);
 }
 
+TEST_F(AdminSettings, StateReturnsDefaultsAfterReset) {
+  // 土台の SetUp はすべての遅延を 0 にする。既定が 0 でないエンドポイント
+  // (予約など) だけが、既定と違うものとして 0 の値で出る
+  const nlohmann::json before = state();
+  EXPECT_FALSE(before["latencies"].empty());
+  for (const nlohmann::json& latency : before["latencies"]) {
+    EXPECT_EQ(latency["min_ms"], 0) << latency;
+    EXPECT_EQ(latency["max_ms"], 0) << latency;
+    EXPECT_EQ(latency["reset_rate"], 0) << latency;
+  }
+
+  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
+            204);
+  const nlohmann::json after = state();
+  EXPECT_EQ(after["clock"]["mode"], "real");
+  EXPECT_EQ(after["seed"], 42);
+  EXPECT_EQ(after["faults"], kDefaultFaults);
+  EXPECT_EQ(after["latencies"], nlohmann::json::array());
+}
+
+TEST_F(AdminSettings, StateReturnsValuesSetByAdminEndpoints) {
+  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
+            204);
+  const HttpResponse clock =
+      put(admin_, "/admin/clock",
+          R"({"mode":"fixed","now":"2030-01-02T09:00:00+09:00"})");
+  ASSERT_EQ(clock.status, 200);
+  ASSERT_EQ(put(admin_, "/admin/random", R"({"seed":9007199254740991})").status,
+            204);
+  const HttpResponse faults = put(
+      admin_, "/admin/faults",
+      R"({"target":"payment","latency_ms":{"min":1,"max":2},"fail_next":3})");
+  ASSERT_EQ(faults.status, 200);
+  const HttpResponse latency =
+      put(admin_, "/admin/latency", latency_body(kHealth, 5, 0.5));
+  ASSERT_EQ(latency.status, 200);
+
+  nlohmann::json expected_faults = kDefaultFaults;
+  expected_faults[1] = faults.json();
+  EXPECT_EQ(
+      state(),
+      nlohmann::json({{"clock", clock.json()},
+                      {"seed", 9007199254740991},
+                      {"faults", expected_faults},
+                      {"latencies", nlohmann::json::array({latency.json()})}}));
+}
+
+TEST_F(AdminSettings, ReadingStateKeepsFailNextAndRandomStreams) {
+  ASSERT_EQ(put(admin_, "/admin/faults", R"({"target":"store","fail_next":3})")
+                .status,
+            200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kHealth, 0, 0.5));
+  // 32 件の、どれが切れたかを返す。始める前に、reads の回数だけ状態を読む
+  const auto resets = [this](int reads) {
+    EXPECT_EQ(put(admin_, "/admin/random", R"({"seed":7})").status, 204);
+    for (int i = 0; i < reads; ++i) {
+      EXPECT_EQ(state()["faults"][3]["fail_next"], 3);
+    }
+    std::vector<bool> results;
+    for (int i = 0; i < 32; ++i) {
+      try {
+        results.push_back(load_client().get("/v1/health").status != 200);
+      } catch (const TransportError&) {
+        results.push_back(true);
+      }
+    }
+    return results;
+  };
+  const auto first = resets(0);
+  EXPECT_EQ(resets(3), first);
+}
+
 TEST_F(AdminSettings, IsNotAvailableOnLoadPort) {
   HttpClient load = load_client();
   for (const std::string path :
@@ -226,6 +318,7 @@ TEST_F(AdminSettings, IsNotAvailableOnLoadPort) {
     SCOPED_TRACE(path);
     EXPECT_TRUE(is_error(put(load, path, "{}"), 404, "route_not_found"));
   }
+  EXPECT_TRUE(is_error(load.get("/admin/state"), 404, "route_not_found"));
 }
 
 }  // namespace

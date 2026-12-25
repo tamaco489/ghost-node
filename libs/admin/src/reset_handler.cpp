@@ -7,6 +7,7 @@
 
 #include "ghost/db/connection.hpp"
 #include "ghost/friend/friend_request.hpp"
+#include "ghost/guild/guild.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/limited_item/stock.hpp"
@@ -16,10 +17,12 @@ namespace {
 
 struct Targets {
   bool limited_items = false;
+  bool guilds = false;
   bool friend_requests = false;
   bool clock = false;
   bool random = false;
   bool latency = false;
+  bool faults = false;
 };
 
 std::variant<Targets, http::Error> parse_targets(const std::string& text) {
@@ -30,15 +33,19 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
   }
   if (!names) {
     return Targets{.limited_items = true,
+                   .guilds = true,
                    .friend_requests = true,
                    .clock = true,
                    .random = true,
-                   .latency = true};
+                   .latency = true,
+                   .faults = true};
   }
   Targets targets;
   for (const std::string& name : *names) {
     if (name == "limited_items") {
       targets.limited_items = true;
+    } else if (name == "guilds") {
+      targets.guilds = true;
     } else if (name == "friend_requests") {
       targets.friend_requests = true;
     } else if (name == "clock") {
@@ -47,10 +54,12 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.random = true;
     } else if (name == "latency") {
       targets.latency = true;
+    } else if (name == "faults") {
+      targets.faults = true;
     } else {
       return http::invalid_parameter(
-          R"(targets must contain only "limited_items", "friend_requests", )"
-          R"("clock", "random", and "latency")");
+          R"(targets must contain only "limited_items", "guilds", )"
+          R"("friend_requests", "clock", "random", "latency", and "faults")");
     }
   }
   return targets;
@@ -78,9 +87,12 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       if (targets.latency) {
         injection.restore_endpoints();
       }
+      if (targets.faults) {
+        injection.restore_targets();
+      }
       return http::Response{.status = 204};
     };
-    if (!targets.limited_items && !targets.friend_requests) {
+    if (!targets.limited_items && !targets.guilds && !targets.friend_requests) {
       return restore_settings();
     }
     return server::on_worker(
@@ -89,6 +101,9 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
           const auto transaction = connection.begin();
           if (targets.limited_items) {
             limited_item::restore_stocks(*transaction);
+          }
+          if (targets.guilds) {
+            guild::restore_guilds(*transaction);
           }
           if (targets.friend_requests) {
             friends::clear_friend_requests(*transaction);

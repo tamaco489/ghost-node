@@ -71,6 +71,15 @@ TEST(Handler, TakesNoDelayWithoutInjection) {
   EXPECT_EQ(exchange->take_delay(1), milliseconds{0});
 }
 
+TEST(Handler, TakesNoDatabaseFaultWithoutInjection) {
+  const auto exchange = make_exchange("");
+  for (int i = 0; i < 2; ++i) {
+    const auto fault = exchange->take_database_fault();
+    EXPECT_EQ(fault.result, sim::CallResult::kSuccess);
+    EXPECT_EQ(fault.delay, milliseconds{0});
+  }
+}
+
 TEST(Handler, WorkReceivesConnectionOfWorker) {
   FakeConnection connection;
   const Offload offload = on_worker(

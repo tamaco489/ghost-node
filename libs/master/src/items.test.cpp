@@ -139,6 +139,14 @@ TEST(Items, ReturnsPreparedBody) {
                                           {"stamina_recovery", nullptr}}));
 }
 
+TEST(Items, GroupsIdsByCategory) {
+  const Items::IdsByCategory expected{{"weapon", {1001}},
+                                      {"armor", {}},
+                                      {"material", {9'223'372'036'854'775'807}},
+                                      {"consumable", {4001}}};
+  EXPECT_EQ(make_items().ids_by_category(), expected);
+}
+
 TEST(Items, RejectsInvalidId) {
   const Items items = make_items();
   for (const std::string id :
@@ -190,7 +198,7 @@ class DelayedServer {
       : injection_(random_,
                    {{"GET /items/{item_id}",
                      {.defaults = {.min_delay = delay, .max_delay = delay}}}},
-                   {}),
+                   {{std::string(server::kDatabaseTarget), {}}}),
         server_(options(), router(items_), {}, metrics_, injection_,
                 unused_connection),
         thread_([this] { server_.run(); }) {}

@@ -52,6 +52,16 @@ TEST(RandomTest, DefaultSeedIs42) {
   EXPECT_EQ(take(random, kDraw, 5), (Values{6893, 1570, 8192, 2822, 3022}));
 }
 
+TEST(RandomTest, SeedReturnsLastSeedWithoutDrawing) {
+  Random random;
+  EXPECT_EQ(random.seed(), Random::kDefaultSeed);
+  random.reseed(7);
+  EXPECT_EQ(random.seed(), 7U);
+  static_cast<void>(random.seed());
+  Random fresh(7);
+  EXPECT_EQ(take(random, kDraw, 5), take(fresh, kDraw, 5));
+}
+
 TEST(RandomTest, StreamsDoNotAffectEachOther) {
   Random random(42);
   Values draws;

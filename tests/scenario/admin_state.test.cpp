@@ -102,16 +102,16 @@ TEST_F(AdminState, RejectsInvalidLimitedItemWithoutChange) {
 }
 
 TEST_F(AdminState, ExpiresTokenOfUser) {
+  nlohmann::json expected = put(admin_, kUserPath, "{}").json();
+  expected.update({{"user_id", kUser},
+                   {"access_token_expires_at", "2020-01-01T00:00:00.000Z"},
+                   {"refresh_token_expires_at", "2099-12-31T23:59:59.000Z"}});
   const HttpResponse expired =
       put(admin_, kUserPath,
           R"({"access_token_expires_at":"2020-01-01T00:00:00Z",)"
           R"("refresh_token_expires_at":"2099-12-31T23:59:59Z"})");
   EXPECT_EQ(expired.status, 200);
-  EXPECT_EQ(expired.json(),
-            nlohmann::json(
-                {{"user_id", kUser},
-                 {"access_token_expires_at", "2020-01-01T00:00:00.000Z"},
-                 {"refresh_token_expires_at", "2099-12-31T23:59:59.000Z"}}));
+  EXPECT_EQ(expired.json(), expected);
   EXPECT_TRUE(is_error(profile(), 401, "token_expired"));
 
   EXPECT_EQ(put(admin_, kUserPath,
@@ -124,7 +124,7 @@ TEST_F(AdminState, ExpiresTokenOfUser) {
 TEST_F(AdminState, RejectsInvalidUser) {
   for (const std::string body :
        {"", R"({"access_token_expires_at":"2020-01-01"})",
-        R"({"access_token_expires_at":"2020-01-01T00:00:00Z","wallet":{}})"}) {
+        R"({"access_token_expires_at":"2020-01-01T00:00:00Z","unknown":{}})"}) {
     SCOPED_TRACE(body);
     EXPECT_TRUE(
         is_error(put(admin_, kUserPath, body), 400, "invalid_parameter"));
@@ -158,7 +158,7 @@ TEST_F(AdminState, UnknownTargetResetsNothing) {
                 R"({"mode":"fixed","now":"2090-01-01T00:00:00Z"})")
                 .status,
             200);
-  for (const std::string target : {"none", "faults", "raids"}) {
+  for (const std::string target : {"none", "Clock", "limited_item"}) {
     SCOPED_TRACE(target);
     EXPECT_TRUE(is_error(
         reset(R"({"targets":["limited_items","clock",")" + target + R"("]})"),

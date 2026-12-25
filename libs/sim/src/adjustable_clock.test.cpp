@@ -103,6 +103,29 @@ TEST(AdjustableClockTest, UseRealDiscardsFixedAndOffset) {
   EXPECT_EQ(clock.now(), kStart + 1s);
 }
 
+TEST(AdjustableClockTest, ReadReturnsLastModeWithTime) {
+  FakeClock base;
+  AdjustableClock clock(base);
+  using Mode = AdjustableClock::Mode;
+
+  const auto expect_read = [&clock](Mode mode, Clock::TimePoint now) {
+    const auto reading = clock.read();
+    EXPECT_EQ(reading.mode, mode);
+    EXPECT_EQ(reading.now, now);
+  };
+  expect_read(Mode::kReal, kStart);
+  clock.set_fixed(kPast);
+  expect_read(Mode::kFixed, kPast);
+  // 0 秒でも、進めたら offset になる
+  clock.advance(0s);
+  expect_read(Mode::kOffset, kPast);
+  clock.use_real();
+  clock.advance(0s);
+  expect_read(Mode::kOffset, kStart);
+  clock.use_real();
+  expect_read(Mode::kReal, kStart);
+}
+
 TEST(AdjustableClockTest, ConcurrentAdvancesAreAllCounted) {
   constexpr int kThreads = 4;
   constexpr int kRepeats = 1000;
