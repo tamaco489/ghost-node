@@ -9,7 +9,7 @@ An HTTP server written in C++ that serves as a target for load testing tools.
 Its behavior is known in advance. Putting load on it and comparing the results with what the tool reports shows whether the load testing tool measures correctly.
 
 > [!NOTE]
-> This project is under development. The only endpoints are a health check and metrics.
+> This project is under development. The only endpoints are a health check, item master data, and metrics.
 
 ## Goals
 
@@ -39,18 +39,20 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 
 ## Usage
 
-You need Docker and [just](https://just.systems/). Loading the data also needs Go, at the version in [.tool-versions](../.tool-versions). First, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
+You need Docker, [just](https://just.systems/), and Go at the version in [.tool-versions](../.tool-versions). Go is used to load the data before running the server, and by the scenario tests (`just test-scenario`). First, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
 
 ```sh
-just build      # build
-just test-unit  # run the unit tests
-just up         # start PostgreSQL and the server, and wait until they accept connections
-just down       # stop both (data is kept)
+just build        # build
+just test-unit    # run the unit tests
+just db-up        # start PostgreSQL
+just db-load all  # load the data (once, before the first start)
+just up           # start PostgreSQL and the server, and wait until they accept connections
+just down         # stop both (data is kept)
 ```
 
 The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for administration. Run `just server-logs` to see its logs. Run `just` to list the other commands.
 
-At startup, the server opens 33 connections to PostgreSQL (one per worker thread) before it accepts requests. If any of them cannot be opened, it logs the reason and exits. It reads where to connect from the following environment variables, and if any are missing, it prints their names and exits. When you run it with `just`, [compose.yaml](../compose.yaml) sets them.
+At startup, the server reads the item master data from PostgreSQL and opens 33 connections (one per worker thread) before it accepts requests. If the data has not been loaded or any connection cannot be opened, it logs the reason and exits. For this reason, load the data with `just db-load all` before the first start. The master data is read only at startup, so restart the server after reloading the data. The server reads where to connect from the following environment variables, and if any are missing, it prints their names and exits. When you run it with `just`, [compose.yaml](../compose.yaml) sets them.
 
 | Environment variable | Details       |
 | -------------------- | ------------- |
@@ -62,10 +64,11 @@ At startup, the server opens 33 connections to PostgreSQL (one per worker thread
 
 If PostgreSQL stops after startup, the server keeps running. A request that uses a lost connection gets a 500, and the server reconnects before the next use of that connection.
 
-| Endpoint         | Port           | Details                                                                                                              |
-| ---------------- | -------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/health` | Load           | Returns `{"status":"ok"}`                                                                                            |
-| `GET /metrics`   | Administration | Returns the request counts, request durations, and connection counts of the load port, in the Prometheus text format |
+| Endpoint                         | Port           | Details                                                                                                                                                                                                               |
+| -------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health`                 | Load           | Returns `{"status":"ok"}`                                                                                                                                                                                             |
+| `GET /v1/master/items/{item_id}` | Load           | Returns one item of the master data as JSON. The response comes from the data read at startup, without using PostgreSQL. Returns 400 if `item_id` is not an integer of 1 or greater, and 404 if there is no such item |
+| `GET /metrics`                   | Administration | Returns the request counts, request durations, and connection counts of the load port, in the Prometheus text format                                                                                                  |
 
 Other paths return 404. In the metrics, a request whose connection closed before the response was fully written is counted with `status="499"`.
 
