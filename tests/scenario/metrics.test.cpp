@@ -3,9 +3,12 @@
 #include <gtest/gtest.h>
 
 #include "support/http_client.hpp"
+#include "support/scenario_test.hpp"
 
 namespace ghost::scenario {
 namespace {
+
+using Metrics = ScenarioTest;
 
 constexpr auto kHealthRequests =
     R"(ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="200"})";
@@ -14,7 +17,7 @@ constexpr auto kUnmatchedRequests =
 constexpr auto kAcceptedConnections =
     "ghost_node_http_connections_accepted_total";
 
-TEST(Metrics, CountsRequestsAndConnectionsOnLoadPort) {
+TEST_F(Metrics, CountsRequestsAndConnectionsOnLoadPort) {
   HttpClient admin = admin_client();
   HttpClient load = load_client();
 
@@ -33,7 +36,7 @@ TEST(Metrics, CountsRequestsAndConnectionsOnLoadPort) {
       1);
 }
 
-TEST(Metrics, DoesNotCountAdminPort) {
+TEST_F(Metrics, DoesNotCountAdminPort) {
   HttpClient admin = admin_client();
 
   const MetricsSnapshot before(admin);
