@@ -97,6 +97,8 @@ class GuildDatabaseTest : public ::testing::Test {
     return join_guild(*connection_, id, user_id);
   }
 
+  // 1 行目の bigint の列を読む。int の列と sum() の結果は、
+  // bigint に変えてから渡す
   std::int64_t integer(const std::string& sql,
                        const std::vector<db::Value>& params) {
     return run(sql, params).rows.at(0).at(0).get<std::int64_t>();
@@ -108,7 +110,8 @@ class GuildDatabaseTest : public ::testing::Test {
   }
 
   std::int64_t member_count(std::int64_t id) {
-    return integer("SELECT member_count FROM guilds WHERE id = $1", {id});
+    return integer("SELECT member_count::bigint FROM guilds WHERE id = $1",
+                   {id});
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -225,6 +228,9 @@ TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
 
 // 1 人が 2 つのギルドに同時に加入しても、成功は 1 つだけか
 TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
+  // 定員に達すると guild_full になり、確かめたいことと分けられないので、
+  // ギルド 2 にも全員が入れるようにする
+  run("UPDATE guilds SET capacity = 30 WHERE id = 2", {});
   for (std::int64_t user_id = 1; user_id <= 20; ++user_id) {
     SCOPED_TRACE(user_id);
     std::vector<std::string> codes(2);
@@ -265,7 +271,7 @@ TEST_F(GuildDatabaseTest, RestoresGuilds) {
   }
   EXPECT_EQ(member_rows(1) + member_rows(2), 0);
   EXPECT_EQ(member_count(1) + member_count(2), 0);
-  EXPECT_EQ(integer("SELECT sum(shared_coins) FROM guilds", {}), 1000);
+  EXPECT_EQ(integer("SELECT sum(shared_coins)::bigint FROM guilds", {}), 1000);
   EXPECT_EQ(integer("SELECT initial_shared_coins FROM guilds WHERE id = 1", {}),
             500);
   EXPECT_EQ(code_of(join_guild(1, 1)), "");
@@ -286,8 +292,10 @@ TEST_F(GuildDatabaseTest, HandlesRequest) {
     exchange->request.headers = {{"Authorization", "Bearer user-1"}};
     exchange->parameters = {{"guild_id", "1"}};
     const server::Step first = guild_handler(clock_)(exchange);
-    const server::Step last =
+    const server::Step after_work =
         std::get<server::Offload>(first.action).work(*connection_)();
+    // 確定したあとに遅延を待ってから応答する
+    const server::Step last = std::get<server::Wait>(after_work.action).next();
     return std::get<http::Response>(last.action);
   };
   const auto joined = post("1");
