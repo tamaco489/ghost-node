@@ -9,7 +9,7 @@ An HTTP server written in C++ that serves as a target for load testing tools.
 Its behavior is known in advance. Putting load on it and comparing the results with what the tool reports shows whether the load testing tool measures correctly.
 
 > [!NOTE]
-> This project is under development. The only endpoints are a health check, item master data, the profile of the current user, and metrics.
+> This project is under development. The only endpoints are a health check, master data, the profile of the current user, and metrics.
 
 ## Goals
 
@@ -67,6 +67,9 @@ If PostgreSQL stops after startup, the server keeps running. A request that uses
 | Endpoint                         | Port           | Details                                                                                                                                                                                                                                                                                                           |
 | -------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/health`                 | Load           | Returns `{"status":"ok"}`                                                                                                                                                                                                                                                                                         |
+| `GET /v1/master/version` | Load | Returns the master data version (12 characters) as `version` and the time it was loaded as `updated_at`. Needs no authentication, and the response comes from the data read at startup, without using PostgreSQL |
+| `GET /v1/master/items` | Load | Returns all items in `data`, in ascending order of ID, in the same shape as one item below. There is no paging. The `ETag` is the master data version in double quotes. If `If-None-Match` matches (any one of multiple values, or `*`), it returns 304 with the same `ETag` and no body. The response comes from the data read at startup, without using PostgreSQL |
+| `GET /v1/master/quests` | Load | Returns all quests in `data`, in ascending order of ID. Each has `id`, `name`, `stamina_cost`, and `drops` (`item_id`, `probability` from 0 to 1, `min_quantity`, and `max_quantity`). It has no `ETag`. The response comes from the data read at startup, without using PostgreSQL |
 | `GET /v1/master/items/{item_id}` | Load           | Returns one item of the master data as JSON. The response comes from the data read at startup, without using PostgreSQL. Returns 400 if `item_id` is not an integer of 1 or greater, and 404 if there is no such item                                                                                             |
 | `GET /v1/users/me`               | Load           | Returns the profile of the user the token belongs to (`id`, `name`, `level`, and `created_at`) as JSON. Send the token as `Authorization: Bearer user-{user_id}`. Returns 401 (`unauthorized`) if the header is missing or malformed or there is no such user, and 401 (`token_expired`) if the token has expired |
 | `GET /metrics`                   | Administration | Returns the request counts, request durations, and connection counts of the load port, in the Prometheus text format                                                                                                                                                                                              |
