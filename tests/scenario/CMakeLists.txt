@@ -32,6 +32,8 @@ ghost_add_scenario_test(
   notices.test.cpp
   presents.test.cpp
   quests.test.cpp
+  raid.test.cpp
+  ranking.test.cpp
   reservation.test.cpp
   token_refresh.test.cpp
   users_me.test.cpp
