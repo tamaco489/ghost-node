@@ -3,8 +3,8 @@
 # 使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、ポートで動かし、手元の
 # サーバーと DB には触れない。購入の記録と、増えた通貨は、管理 API では戻せないため。
 # payment、store、database のそれぞれで、遅延とタイムアウトを 0 にして、次のことを確かめる。
-#   1. 失敗の件数が範囲に入り、前半と後半で偏らないこと。件数だけが外れたら、別のシードで 1 回だけ
-#      やり直す
+#   1. 失敗の件数が範囲に入り、前半と後半で偏らず、続けて失敗しすぎないこと。件数だけが外れたら、
+#      別のシードで 1 回だけやり直す
 #   2. 同じシードで 10000 件を 2 回、1 件ずつ順に送ると、同じ番号が失敗すること
 #   3. 同じシードで 10000 件を 8 本で並行に送っても、失敗の合計が変わらないこと
 #   4. fail_next の 500 件がすべて失敗し、そのあとは、率だけのときと同じ番号が失敗すること
@@ -245,6 +245,20 @@ run() {
   fi
 }
 
+# $1 の失敗が、続けて $2 件を超えて出ていないかを確かめる。超えていれば、clean を false にする
+# 番号の順に数える。1 本で順に送るので、番号の順は、送った順、応答の順、サーバーが乱数を引く順と
+# 同じになる。並行に送ると、番号の順と乱数を引く順が違うので、使わない
+check_longest_run() {
+  local longest
+  longest="$(awk '
+    { len = (NR > 1 && $1 == last + 1) ? len + 1 : 1; last = $1; if (len > longest) longest = len }
+    END { print longest + 0 }' "$dir/$1.failed.txt")"
+  check_range "$1: 続けて失敗した件数の最長" 0 "$2" "$longest"
+  if ! in_range "$longest" 0 "$2"; then
+    clean=false
+  fi
+}
+
 # $1 と $2 で違う行の数を出す
 count_differences() {
   local status=0 differences
@@ -265,12 +279,15 @@ expected_fail_next() {
 }
 
 # 対象 $1 を確かめる。$2: 率、$3 と $4: 失敗の件数の範囲、$5: 前半と後半の差の上限
+# $6: 続けて失敗する件数の上限
 verify_target() {
   local base="$1-seed1" base_failed name differences overlap remaining difference
   configure "$1" "$2" 0 1
   run "$base-a" "$1" "$requests" 1
   base_failed="$failed"
   name="$base-a"
+  # やり直しの前に見る。上限を超えるのは偶然ではまず起きないので、別のシードの結果で隠さない
+  check_longest_run "$name" "$6"
   if ! in_range "$failed" "$3" "$4"; then
     if [ "$clean" = true ]; then
       echo "$name の失敗の件数 $failed が $3〜$4 を外れたので、シード 2 で 1 回だけやり直す"
@@ -279,6 +296,7 @@ verify_target() {
       name="$1-seed2"
       configure "$1" "$2" 0 2
       run "$name" "$1" "$requests" 1
+      check_longest_run "$name" "$6"
     else
       echo "$name は、件数のほかも合わないので、やり直さない" >&2
     fi
@@ -385,6 +403,7 @@ write_report() {
   cat "$dir/runs.txt"
   printf '\n## 比べた値\n\n'
   echo "失敗の件数の範囲と、前半と後半の差の上限は、二項分布の標準偏差の 3 倍から決めた。"
+  echo "続けて失敗する件数の上限は、正しいサーバーが超える確率が 0.01% 以下になる、最も小さい値にした。"
   printf '\n| 確認 | 期待 | 実際 | 判定 |\n| --- | --- | --- | --- |\n'
   cat "$dir/checks.txt"
   printf '\n## 確かめていないこと\n\n'
@@ -524,9 +543,16 @@ YAML
   sample_load 送る前
 
   # 件数の範囲は 10000 件 × 率 ± 3σ。前半と後半の差の σ は、合計の σ と同じになる
-  verify_target payment 0.02 158 242 42
-  verify_target store 0.01 71 129 29
-  verify_target database 0.1 910 1090 90
+  # 続けて失敗する件数の上限は、1 件ごとに独立に失敗するサーバーが、10000 件のどこかで超える確率が
+  # 0.01% 以下になる、最も小さい値。確率は、「今、続けて失敗している件数」ごとの確率を、1 件ずつ
+  # 進める漸化式で計算した。成功 (1 - 率) で 0 件に戻り、失敗 (率) で 1 件増え、上限を超えたら抜ける
+  #   payment:  4 を超えるのは 0.0031% (3 なら 0.16%)
+  #   store:    3 を超えるのは 0.0099% (2 なら 0.98%)
+  #   database: 7 を超えるのは 0.0090% (6 なら 0.090%)
+  # 計算で決めた値なので、測った値に合わせて変えない。不合格を合格にするために広げない
+  verify_target payment 0.02 158 242 42 4
+  verify_target store 0.01 71 129 29 3
+  verify_target database 0.1 910 1090 90 7
 
   restore_settings
   sample_load 終わり
