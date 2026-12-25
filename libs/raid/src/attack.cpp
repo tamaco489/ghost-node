@@ -30,7 +30,7 @@ std::variant<AttackRequest, http::Error> parse_attack(
   }
   http::JsonBody body(exchange.request.body);
   const auto damage = body.required_integer("damage", kMinDamage, kMaxDamage);
-  if (auto error = body.finish(http::UnknownFields::kReject)) {
+  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   return AttackRequest{.raid_id = *id, .damage = damage};

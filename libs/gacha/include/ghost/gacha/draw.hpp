@@ -60,8 +60,8 @@ struct Drawn {
 // 前の時刻で決める。
 //
 // 注入した遅延は、本来の処理のトランザクションの前に、ロックの外で待つ。待つのは
-// 本来の処理に進むときだけで、200 のほかに、422 の insufficient_gems と、DB の
-// 障害の 500 でも待つ。
+// 本来の処理に進むときだけで、200 のほかに、422 の insufficient_gems でも待つ。
+// 注入した DB の失敗の 500 では、障害の遅延だけを待つ。
 //
 // 引数は参照を持ち続けるので、処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler draw_handler(const master::Gachas& gachas,

@@ -66,7 +66,8 @@ void restore_scores(db::Transaction& transaction);
 
 // トークンのユーザーのスコアを、パスの event_id のランキングに送る処理を作る。
 // 注入した遅延は、ranking_events の行をロックしたまま、競合用のワーカーで待つ。
-// 200 と 409 で待ち、400、401、404 では待たない。
+// 200 と 409 で待ち、400、401、404 では待たない。この 3 つでは、DB の障害も
+// 引かない。
 //
 // events と clock は参照を持ち続けるので、処理を登録した Server より長く
 // 生かす。
@@ -78,7 +79,8 @@ server::Handler score_handler(const master::Events& events,
                               const sim::Clock&& clock) = delete;
 
 // トークンのユーザーの、パスの event_id のランキングでの順位を返す処理を作る。
-// 注入した遅延は、成功のときだけ、一般用のワーカーのあとで待つ。
+// 注入した遅延は、成功のときだけ、一般用のワーカーのあとで待つ。400、401、404
+// では、DB の障害も引かない。
 //
 // events と clock は参照を持ち続けるので、処理を登録した Server より長く
 // 生かす。

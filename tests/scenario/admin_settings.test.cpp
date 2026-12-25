@@ -161,6 +161,9 @@ TEST_F(AdminSettings, ChangesClock) {
   EXPECT_EQ(
       fixed.json(),
       nlohmann::json({{"mode", "fixed"}, {"now", "2030-01-02T00:00:00.123Z"}}));
+  // Date ヘッダーは、時刻を切り替えても実時間のまま
+  EXPECT_NE(load_client().get("/v1/health").header("date"),
+            "Wed, 02 Jan 2030 00:00:00 GMT");
 
   // 止めた時刻から動き始めるので、応答の時刻は、進めた分より少しあとになる
   const HttpResponse offset = put(
@@ -172,9 +175,15 @@ TEST_F(AdminSettings, ChangesClock) {
   EXPECT_LT(offset.json()["now"].get<std::string>(),
             "2030-01-02T01:01:00.000Z");
 
+  // 止めた時刻も、進めた分も残らない
+  ASSERT_EQ(put(admin_, "/admin/clock",
+                R"({"mode":"fixed","now":"2090-01-01T00:00:00Z"})")
+                .status,
+            200);
   const HttpResponse real = put(admin_, "/admin/clock", R"({"mode":"real"})");
   EXPECT_EQ(real.status, 200);
   EXPECT_EQ(real.json()["mode"], "real");
+  EXPECT_LT(real.json()["now"].get<std::string>(), "2030");
 }
 
 TEST_F(AdminSettings, RejectsInvalidBodiesWithoutChange) {

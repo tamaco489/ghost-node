@@ -17,22 +17,47 @@ namespace {
 constexpr std::int64_t kMaxScore = 999'999'999;
 
 struct ScoreRequest {
-  std::int64_t event_id;
+  const master::Event* event;
   std::int64_t score;
 };
 
+// イベントはマスターから探し、DB は使わない。validate で呼ぶので、404 では
+// DB の障害を引かない
+std::variant<const master::Event*, http::Error> find_event(
+    const master::Events& events, std::int64_t id) {
+  const master::Event* event = find_ranking_event(events, id);
+  if (event == nullptr) {
+    return event_not_found(id);
+  }
+  return event;
+}
+
 std::variant<ScoreRequest, http::Error> parse_score(
-    const server::Exchange& exchange) {
+    const server::Exchange& exchange, const master::Events& events) {
   const auto id = parse_event_id(exchange);
   if (const auto* error = std::get_if<http::Error>(&id)) {
     return *error;
   }
   http::JsonBody body(exchange.request.body);
   const auto score = body.required_integer("score", 0, kMaxScore);
-  if (auto error = body.finish(http::UnknownFields::kReject)) {
+  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
-  return ScoreRequest{.event_id = std::get<std::int64_t>(id), .score = score};
+  const auto event = find_event(events, std::get<std::int64_t>(id));
+  if (const auto* error = std::get_if<http::Error>(&event)) {
+    return *error;
+  }
+  return ScoreRequest{.event = std::get<const master::Event*>(event),
+                      .score = score};
+}
+
+std::variant<const master::Event*, http::Error> parse_event(
+    const server::Exchange& exchange, const master::Events& events) {
+  const auto id = parse_event_id(exchange);
+  if (const auto* error = std::get_if<http::Error>(&id)) {
+    return *error;
+  }
+  return find_event(events, std::get<std::int64_t>(id));
 }
 
 http::Response to_response(const ScoreSubmission& submission) {
@@ -149,21 +174,15 @@ server::Handler score_handler(const master::Events& events,
       [&events, &clock](const server::ExchangePtr& exchange) -> server::Step {
         return auth::on_authenticated_worker(
             server::WorkerGroup::kContention, exchange, clock,
-            [exchange](const auth::Authenticated& /*caller*/) {
-              return parse_score(*exchange);
+            [exchange, &events](const auth::Authenticated& /*caller*/) {
+              return parse_score(*exchange, events);
             },
-            [exchange, &events, &clock](db::Transaction& transaction,
-                                        const auth::Authenticated& caller,
-                                        const ScoreRequest& request)
-                -> std::variant<ScoreSubmission, http::Error> {
-              const master::Event* event =
-                  find_ranking_event(events, request.event_id);
-              if (event == nullptr) {
-                return event_not_found(request.event_id);
-              }
+            [exchange, &clock](db::Transaction& transaction,
+                               const auth::Authenticated& caller,
+                               const ScoreRequest& request) {
               return submit_score(
-                  transaction, *event, caller.user_id, request.score, clock,
-                  [&exchange] {
+                  transaction, *request.event, caller.user_id, request.score,
+                  clock, [&exchange] {
                     // 1 つの行の取り合いを再現するため、トランザクションを
                     // 開いたまま、ワーカーのスレッドで待つ
                     std::this_thread::sleep_for(exchange->take_delay());
@@ -177,26 +196,22 @@ server::Handler score_handler(const master::Events& events,
 
 server::Handler my_rank_handler(const master::Events& events,
                                 const sim::Clock& clock) {
-  return
-      [&events, &clock](const server::ExchangePtr& exchange) -> server::Step {
-        return auth::on_authenticated_worker(
-            server::WorkerGroup::kGeneral, exchange, clock,
-            [exchange](const auth::Authenticated& /*caller*/) {
-              return parse_event_id(*exchange);
-            },
-            [&events](db::Transaction& transaction,
-                      const auth::Authenticated& caller,
-                      std::int64_t id) -> std::variant<MyRank, http::Error> {
-              if (find_ranking_event(events, id) == nullptr) {
-                return event_not_found(id);
-              }
-              return read_my_rank(transaction, id, caller.user_id);
-            },
-            [exchange](const MyRank& rank) {
-              return server::Wait{.delay = exchange->take_delay(),
-                                  .next = [rank] { return to_response(rank); }};
-            });
-      };
+  return [&events,
+          &clock](const server::ExchangePtr& exchange) -> server::Step {
+    return auth::on_authenticated_worker(
+        server::WorkerGroup::kGeneral, exchange, clock,
+        [exchange, &events](const auth::Authenticated& /*caller*/) {
+          return parse_event(*exchange, events);
+        },
+        [](db::Transaction& transaction, const auth::Authenticated& caller,
+           const master::Event* event) -> std::variant<MyRank, http::Error> {
+          return read_my_rank(transaction, event->id, caller.user_id);
+        },
+        [exchange](const MyRank& rank) {
+          return server::Wait{.delay = exchange->take_delay(),
+                              .next = [rank] { return to_response(rank); }};
+        });
+  };
 }
 
 }  // namespace ghost::ranking
