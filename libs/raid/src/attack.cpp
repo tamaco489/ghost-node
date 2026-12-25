@@ -45,10 +45,14 @@ http::Response to_response(const AttackResult& result) {
 
 }  // namespace
 
+// id、user_id、damage を取り違えると、単体テストと結合テストで残り HP か
+// 攻撃の記録が合わなくなるので、型を分けない
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 std::variant<AttackResult, http::Error> attack(
     db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
     std::int64_t damage, const sim::Clock& clock,
     const std::function<void()>& wait_in_lock) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   // ロックを取る文では、その行だけを読む
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result locked = transaction.execute(

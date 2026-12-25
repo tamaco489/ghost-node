@@ -76,7 +76,8 @@ class ConcurrentAttacks {
           try {
             const HttpResponse response =
                 load_client().send(attack_request(user_id, damage));
-            outcomes_[i] = {.status = response.status, .body = response.body};
+            outcomes_[i].status = response.status;
+            outcomes_[i].body = response.body;
           } catch (const std::exception& error) {
             outcomes_[i].failure = error.what();
           }

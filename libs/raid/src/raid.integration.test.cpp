@@ -75,6 +75,8 @@ class RaidDatabaseTest : public ::testing::Test {
     return result;
   }
 
+  // 1 行目の bigint の列を読む。bigint の sum() は numeric になるので、
+  // bigint に変えてから渡す
   std::int64_t integer(const std::string& sql) {
     return run(sql, {}).rows.at(0).at(0).get<std::int64_t>();
   }
@@ -117,7 +119,8 @@ TEST_F(RaidDatabaseTest, DefeatsOnceAndRejectsFurtherAttacks) {
   const auto rejected = attack_raid(1, 9, 1);
   EXPECT_EQ(std::get<http::Error>(rejected).code, "raid_defeated");
   EXPECT_EQ(integer("SELECT count(*) FROM raid_attacks"), 2);
-  EXPECT_EQ(integer("SELECT sum(damage_dealt) FROM raid_attacks"), 1000);
+  EXPECT_EQ(integer("SELECT sum(damage_dealt)::bigint FROM raid_attacks"),
+            1000);
   EXPECT_EQ(std::get<http::Error>(attack_raid(3, 9, 1)).code, "raid_not_found");
 }
 
@@ -140,8 +143,7 @@ TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
       *zero_transaction, 1, {.max_hp = 2000, .current_hp = 0}, kLater));
   zero_transaction->commit();
   EXPECT_EQ(zero.status, "defeated");
-  ASSERT_TRUE(zero.defeated_at.has_value());
-  EXPECT_TRUE(*zero.defeated_at == kLater);
+  EXPECT_TRUE(zero.defeated_at == kLater);
   EXPECT_FALSE(zero.defeated_by_user_id.has_value());
 
   const auto missing_transaction = connection_->begin();
