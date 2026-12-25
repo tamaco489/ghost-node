@@ -28,13 +28,13 @@
 
 `/admin/latency` には、次の決まりもあります。
 
-- **必須の項目**: `endpoint`、`min_ms`、`max_ms` は必須です。`per_unit_ms` と `reset_rate` (0〜1) は省け、省くと今の値を変えません。
+- **必須の項目**: `endpoint`、`min_ms`、`max_ms` は必須です。`per_unit_ms` と `reset_rate` (0〜1) は省け、省くと今の値を変えません。`min_ms` が `max_ms` より大きいと 400 を返します。
 - **遅延が掛からない成功の応答**: `GET /v1/rankings/{event_id}` では、集計し直す 1 件だけに掛かり、キャッシュを返すときには掛かりません。`POST /v1/login-bonus` では、その日の初回だけに掛かります。`Idempotency-Key` の再送に前回の応答を返すときにも掛かりません。
 - **切断の数え方**: `reset_rate` による切断は、メトリクスの `ghost_node_fault_injections_total{target="connection",kind="reset"}` で数えます。リクエストの件数では `status="499"` になります。
 
 遅延の既定値は、多くのエンドポイントで 0 です。競合を作る 7 つの API (限定アイテムの予約と購入、ギルドの加入と寄付、レイドの攻撃、スコアの送信、ルームの参加) と、`GET /v1/rankings/{event_id}`、`GET /v1/rankings/{event_id}/me` の既定は、[負荷用の API](./load.ja.md#競合と呼び出しの例) にあります。`GET /v1/users/me/histories` の既定は「5 ミリ秒 + ページ番号 × 2 ミリ秒」で、`/admin/latency` では、`min_ms` と `max_ms` が 5 ミリ秒、`per_unit_ms` が 2 ミリ秒に当たります。ページ番号に比例する分は、最大 500 ミリ秒です。`POST /v1/presents/receive-all` の既定は「受け取る件数 × 5 ミリ秒」です。`POST /v1/synthesis` の既定は 50〜150 ミリ秒、`POST /v1/synthesis/bulk` の既定は「`count` × 30 ミリ秒」です。`POST /v1/login-bonus` の既定は 80 ミリ秒で、その日の初回だけに掛かります。`POST /v1/gacha/{gacha_id}/draws` の既定は 30〜100 ミリ秒です。`POST /v1/quests/{quest_id}/finish` の既定は 10〜30 ミリ秒です。`per_unit_ms` (0〜1000 の整数) は、`GET /v1/users/me/histories`、`POST /v1/presents/receive-all`、`POST /v1/synthesis/bulk` だけに指定できます。ほかに指定すると 400 を返します。`per_unit_ms` を使っても、`/admin/latency` の遅延は、合わせて最大 60 秒です。
 
-`/admin/faults` の `target` と既定値は次のとおりです。省いた項目は変えません。`latency_ms` は `min` と `max` の両方を書き、どちらも 0〜60000 の整数です。`error_rate` と `timeout_rate` は 0〜1 で、合計が 1 を超えると 400 を返します。`timeout_rate` を書けるのは `payment` だけで、ほかの対象では 0 でも 400 を返します。`fail_next` は 0〜10^9 で、残っている間は率より優先します。
+`/admin/faults` の `target` と既定値は次のとおりです。省いた項目は変えません。`latency_ms` は `min` と `max` の両方を書き、どちらも 0〜60000 の整数で、`min` が `max` より大きいと 400 を返します。`error_rate` と `timeout_rate` は 0〜1 で、合計が 1 を超えると 400 を返します。`timeout_rate` を書けるのは `payment` だけで、ほかの対象では 0 でも 400 を返します。`fail_next` は 0〜10^9 で、残っている間は率より優先します。
 
 | `target`         | 遅延 (ミリ秒) | `error_rate` | `timeout_rate` |
 | ---------------- | ------------- | ------------ | -------------- |
@@ -47,11 +47,11 @@
 
 `room_allocator` の障害は、認証と本文の検査を通り、まだルームにいないユーザーの `POST /v1/rooms` に、1 件につき 1 回だけ掛かります。遅延はトランザクションの外で待ち、待つ間は接続もワーカーも使いません。失敗すると、ルームを作らず、遅延を待ったあとに 503 (`room_server_unavailable`) を返します。`/admin/latency` の遅延は、この遅延に足します。注入した失敗は、メトリクスの `ghost_node_fault_injections_total{target="room_allocator",kind="error"}` で数えます。
 
-`payment` の障害は、認証、本文、`Idempotency-Key`、商品の検査を通った新しい購入の `POST /v1/shop/paid-currency/purchases` に、1 件につき 1 回だけ掛かります。失敗すると、遅延を待ったあとに 502 (`payment_gateway_error`) を返します。`timeout_rate` に当たるか、選ばれた遅延が 3 秒以上なら、3 秒待って 504 (`payment_gateway_timeout`) を返します。遅延が 3 秒以上のときは、`fail_next` が残っていても 504 になり、`fail_next` も 1 減ります。注入した失敗は `ghost_node_fault_injections_total{target="payment",kind="error"}`、タイムアウトは `kind="timeout"` で数えます。
+`payment` の障害は、認証、本文、`Idempotency-Key`、商品の検査を通った新しい購入の `POST /v1/shop/paid-currency/purchases` に、1 件につき 1 回だけ掛かります。失敗すると、遅延を待ったあとに 502 (`payment_gateway_error`) を返します。`timeout_rate` に当たるか、選ばれた遅延が 3 秒以上なら、3 秒待って 504 (`payment_gateway_timeout`) を返します。遅延が 3 秒以上のときは、`fail_next` が残っていても 504 になり、`fail_next` も 1 減ります。`/admin/latency` の遅延は、この遅延に足します。3 秒とは比べないので、504 は 3 秒より遅く返ることがあります。注入した失敗は `ghost_node_fault_injections_total{target="payment",kind="error"}`、タイムアウトは `kind="timeout"` で数えます。
 
 設定した失敗の率と `fail_next` の回数が、応答とメトリクスに設定どおりに出るかは、macOS で `just verify-fault-rate` を実行すると確かめられます。`payment`、`store`、`database` に、それぞれ 10000 件を、シードを決めて何度か送ります。使い捨ての PostgreSQL とサーバーを別に起動するので、動いているサーバーと、入れたデータは変わりません。結果は `tmp/logs/verify-fault-rate/` に残り、合わない値があると、終了コードが 1 になります。
 
-`store` の障害は、認証と本文の検査を通り、まだ使われていないレシートの `POST /v1/shop/receipts/verify` に、1 件につき 1 回だけ掛かります。失敗すると、遅延を待ったあとに 503 (`store_unavailable`) を返します。注入した失敗は `ghost_node_fault_injections_total{target="store",kind="error"}` で数えます。
+`store` の障害は、認証と本文の検査を通り、まだ使われていないレシートの `POST /v1/shop/receipts/verify` に、1 件につき 1 回だけ掛かります。失敗すると、遅延を待ったあとに 503 (`store_unavailable`) を返します。`/admin/latency` の遅延は、この遅延に足します。注入した失敗は `ghost_node_fault_injections_total{target="store",kind="error"}` で数えます。
 
 `/admin/limited-items` と `/admin/users` は、省いた項目を変えません。`wallet` の中で省いた項目も変えません。`stock_total` は 0〜10^9、`price_paid_gems` と `wallet` の 3 つの項目は 0〜10^15、`stamina` の `current` は 0〜10^9 の整数、日時は時差を付けた 1970〜8999 年の値で、外れると 400 を返します。対象がなければ 404 を返します。販売の開始が終了と同じか後になる変更には 400、在庫が予約数より少なくなる変更には 409 を返します。`/admin/reset` は、限定アイテムを `just db-load` で入れたマスターの値に戻し、予約と購入の記録を消します。ギルドは、メンバーをすべて消し、`member_count` を 0、`shared_coins` を初期値に戻します。`capacity` は戻しません。フレンド申請もすべて消しますが、フレンドの関係は変えません。使用済みのレシートの記録もすべて消しますが、付与した有償ジェムは戻しません。ルームは、参加者と一緒にすべて消します。まだ確定していない作成は消さず、初期化のあとに確定したルームは残ります。ユーザーの状態は戻しません。レイドも、マスターの最大 HP の初期値に戻し、残り HP を満タンにして、攻撃と討伐の記録を消します。`rankings` は、ランキングのスコアを消し、`just db-load` で入れた初期のスコアから写し直し、上位の一覧のキャッシュも消します。1 万件を超える行を書くので、ほかの対象より時間が掛かります。`idempotency` では、再送を見分けるための `Idempotency-Key` の記録をすべて消します。処理中のものも消すので、成功するはずだった処理も取り消され、500 を返します。
 
