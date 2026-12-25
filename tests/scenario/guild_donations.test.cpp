@@ -1,17 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
-#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -52,19 +48,9 @@ std::string coins_body(std::int64_t coins) {
   return nlohmann::json({{"coins", coins}}).dump();
 }
 
-std::string outcome_of(const HttpResponse& response) {
-  std::string status = std::to_string(response.status);
-  if (response.status == 200) {
-    return status;
-  }
-  return status + " " +
-         response.json().at("error").at("code").get<std::string>();
-}
-
 class DonationScenario : public ScenarioTest {
  protected:
-  // 範囲のユーザーのコインを揃え、ギルド 1 に加入させる。ギルドの状態は、
-  // 初期化で戻る
+  // ギルドの状態は、定員を除いて、初期化で戻る
   void SetUp() override {
     ScenarioTest::SetUp();
     if (HasFatalFailure()) {
@@ -72,6 +58,12 @@ class DonationScenario : public ScenarioTest {
     }
     database_.execute(
         "UPDATE guilds SET capacity = 30 WHERE id BETWEEN 1 AND 5");
+    prepare_donors();
+  }
+
+  // 範囲のユーザーのコインを揃え、ギルド 1 に加入させる。どのギルドにも
+  // 加入していない状態で呼ぶ
+  void prepare_donors() {
     database_.execute(
         "UPDATE wallets SET coins = " + std::to_string(kInitialCoins) +
         " WHERE user_id BETWEEN " + std::to_string(kDonationUsers.first) +
@@ -201,70 +193,43 @@ TEST_F(DonationScenario, WaitsInLockEvenWhenRejected) {
   ASSERT_EQ(put_latency(100, 100), 200);
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   const auto start = SteadyClock::now();
-  std::vector<std::string> outcomes(3);
-  std::latch ready(3);
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(3);
-    for (std::size_t i = 0; i < 3; ++i) {
-      threads.emplace_back([&, i] {
-        ready.arrive_and_wait();
-        try {
-          outcomes.at(i) = outcome_of(load_client().send(donate_request(
-              kDonationUsers.first + static_cast<std::int64_t>(i),
-              coins_body(kInitialCoins + 1))));
-        } catch (const std::exception& error) {
-          outcomes.at(i) = error.what();
-        }
-      });
-    }
+  std::vector<HttpRequest> requests;
+  requests.reserve(3);
+  for (std::int64_t i = 0; i < 3; ++i) {
+    requests.push_back(donate_request(kDonationUsers.first + i,
+                                      coins_body(kInitialCoins + 1)));
   }
+  const auto results = send_together(requests);
   EXPECT_GE(SteadyClock::now() - start, 300ms);
-  for (const std::string& outcome : outcomes) {
-    EXPECT_EQ(outcome, "422 insufficient_coins");
-  }
+  EXPECT_EQ(count_outcomes(results),
+            OutcomeCounts({{"422 insufficient_coins", 3}}));
 }
 
 // 1 人が同時に 2 回寄付しても、持っている分を超えない。増分と減少が合うか
 TEST_F(DonationScenario, KeepsTotalsEqualWhenDonatedConcurrently) {
   ASSERT_EQ(put_latency(1, 2), 200);
-  const std::int64_t shared_before = shared_coins(1);
-  const std::int64_t users_before = total_user_coins();
   constexpr std::int64_t kDonation = 60;
-
-  std::vector<std::int64_t> users;
+  constexpr int kUsers =
+      static_cast<int>(kDonationUsers.last - kDonationUsers.first + 1);
+  // 同じ人の 2 件が並ぶ順に送る
+  std::vector<HttpRequest> requests;
   for (std::int64_t user = kDonationUsers.first; user <= kDonationUsers.last;
        ++user) {
-    users.insert(users.end(), 2, user);
+    requests.insert(requests.end(), 2,
+                    donate_request(user, coins_body(kDonation)));
   }
-  std::vector<std::string> outcomes(users.size());
-  std::latch ready(static_cast<std::ptrdiff_t>(users.size()));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(users.size());
-    for (std::size_t i = 0; i < users.size(); ++i) {
-      threads.emplace_back([&, i] {
-        ready.arrive_and_wait();
-        try {
-          outcomes.at(i) = outcome_of(load_client().send(
-              donate_request(users.at(i), coins_body(kDonation))));
-        } catch (const std::exception& error) {
-          outcomes.at(i) = error.what();
-        }
-      });
-    }
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"guilds"}));
+    ASSERT_NO_FATAL_FAILURE(prepare_donors());
+    const std::int64_t shared_before = shared_coins(1);
+    const std::int64_t users_before = total_user_coins();
+    EXPECT_EQ(
+        count_outcomes(send_together(requests)),
+        OutcomeCounts({{"200", kUsers}, {"422 insufficient_coins", kUsers}}));
+    EXPECT_EQ(shared_coins(1) - shared_before, kUsers * kDonation);
+    EXPECT_EQ(users_before - total_user_coins(), kUsers * kDonation);
   }
-  std::map<std::string, int> counts;
-  for (const std::string& outcome : outcomes) {
-    ++counts[outcome];
-  }
-  const int users_count = static_cast<int>(users.size() / 2);
-  EXPECT_EQ(counts, (std::map<std::string, int>{
-                        {"200", users_count},
-                        {"422 insufficient_coins", users_count}}));
-  const std::int64_t donated = users_count * kDonation;
-  EXPECT_EQ(shared_coins(1) - shared_before, donated);
-  EXPECT_EQ(users_before - total_user_coins(), donated);
 }
 
 }  // namespace

@@ -1,16 +1,12 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
-#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -43,6 +39,10 @@ class Receipts : public ScenarioTest {
  protected:
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
+    reset_wallet();
+  }
+
+  void reset_wallet() {
     const HttpResponse response =
         put(admin_, "/admin/users/" + std::to_string(kUser),
             R"({"wallet":{"paid_gems":5,"free_gems":6,"coins":7}})");
@@ -145,39 +145,26 @@ TEST_F(Receipts, StoreFailureIsCountedAndCanBeSentAgain) {
 }
 
 TEST_F(Receipts, GrantsOnceWhenSentTogether) {
-  constexpr std::size_t kSenders = 10;
   // どのリクエストも、使用済みになる前にストアを呼ぶ
   ASSERT_NO_FATAL_FAILURE(
       change_store({{"latency_ms", {{"min", 500}, {"max", 500}}}}));
-  std::vector<int> statuses(kSenders);
-  std::latch ready(kSenders);
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(kSenders);
-    try {
-      for (std::size_t i = 0; i < kSenders; ++i) {
-        threads.emplace_back([&, i] {
-          ready.arrive_and_wait();
-          try {
-            statuses[i] =
-                load_client().send(verify_request("gems_120:same")).status;
-          } catch (const std::exception& error) {
-            ADD_FAILURE() << error.what();
-          }
-        });
-      }
-    } catch (...) {
-      // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-      ready.count_down(static_cast<std::ptrdiff_t>(kSenders - threads.size()));
-      throw;
-    }
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"receipts"}));
+    ASSERT_NO_FATAL_FAILURE(reset_wallet());
+    EXPECT_EQ(count_outcomes(send_together(
+                  std::vector(10, verify_request("gems_120:same")))),
+              OutcomeCounts({{"200", 1}, {"409 receipt_already_used", 9}}));
+    EXPECT_EQ(paid_gems(), 125);
+    EXPECT_EQ(
+        database_.integer("SELECT paid_gems FROM wallets WHERE user_id = " +
+                          std::to_string(kUser)),
+        125);
+    EXPECT_EQ(database_.integer("SELECT count(*) FROM receipts WHERE "
+                                "receipt = 'gems_120:same' AND user_id = " +
+                                std::to_string(kUser)),
+              1);
   }
-  std::map<int, int> counts;
-  for (const int status : statuses) {
-    ++counts[status];
-  }
-  EXPECT_EQ(counts, (std::map<int, int>{{200, 1}, {409, 9}}));
-  EXPECT_EQ(paid_gems(), 125);
 }
 
 }  // namespace

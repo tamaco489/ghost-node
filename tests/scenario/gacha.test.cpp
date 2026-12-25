@@ -1,18 +1,15 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -40,16 +37,6 @@ HttpRequest draw_request(int count,
     request.headers.emplace("Idempotency-Key", *key);
   }
   return request;
-}
-
-// ステータスと、エラーなら code。
-std::string outcome_of(const HttpResponse& response) {
-  std::string status = std::to_string(response.status);
-  if (response.status == 200) {
-    return status;
-  }
-  return status + " " +
-         response.json().at("error").at("code").get<std::string>();
 }
 
 // 引いた順の、アイテムとレアリティ。枠の番号は、引くたびに変わる
@@ -121,35 +108,6 @@ class GachaScenario : public ScenarioTest {
         "SELECT count(*) FROM histories WHERE type = 'gacha' AND "
         "summary = 'ガチャ 1 を 10 回引いた' AND user_id = " +
         std::to_string(kUser));
-  }
-
-  // requests を同時に送り、応答を同じ順に返す。
-  static std::vector<HttpResponse> send_together(
-      const std::vector<HttpRequest>& requests) {
-    std::vector<HttpResponse> responses(requests.size());
-    std::latch ready(static_cast<std::ptrdiff_t>(requests.size()));
-    {
-      std::vector<std::jthread> threads;
-      threads.reserve(requests.size());
-      try {
-        for (std::size_t i = 0; i < requests.size(); ++i) {
-          threads.emplace_back([&, i] {
-            ready.arrive_and_wait();
-            try {
-              responses.at(i) = load_client().send(requests.at(i));
-            } catch (const std::exception& error) {
-              ADD_FAILURE() << error.what();
-            }
-          });
-        }
-      } catch (...) {
-        // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-        ready.count_down(
-            static_cast<std::ptrdiff_t>(requests.size() - threads.size()));
-        throw;
-      }
-    }
-    return responses;
   }
 
   HttpClient admin_ = admin_client();
@@ -296,11 +254,9 @@ TEST_F(GachaScenario, DelaysDoNotAddUpForSameUser) {
   constexpr int kCount = 8;
   ASSERT_EQ(put_latency(1000), 200);
   const auto start = SteadyClock::now();
-  const auto responses = send_together(std::vector(kCount, draw_request(1)));
+  const auto results = send_together(std::vector(kCount, draw_request(1)));
   const auto elapsed = SteadyClock::now() - start;
-  for (const HttpResponse& response : responses) {
-    EXPECT_EQ(outcome_of(response), "200");
-  }
+  EXPECT_EQ(count_outcomes(results), OutcomeCounts({{"200", kCount}}));
   // ユーザーの行をロックしたまま待つと、1 件ずつ進み、件数 × 1000 ミリ秒掛かる
   EXPECT_GE(elapsed, 1000ms);
   EXPECT_LT(elapsed, 4000ms);
@@ -421,41 +377,40 @@ TEST_F(GachaScenario, ReplayDoesNotUseDatabaseFault) {
 TEST_F(GachaScenario, DrawsOnceWhenSameKeyIsSentTogether) {
   // 待っている間に、残りの 9 件が届くようにする
   ASSERT_EQ(put_latency(50), 200);
-  const std::int64_t histories_before = histories();
-  for (int round = 1; round <= 5; ++round) {
+  for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"idempotency"}));
+    ASSERT_NO_FATAL_FAILURE(set_gems(5000, 1000));
+    const std::int64_t histories_before = histories();
     const HttpRequest request =
         draw_request(1, "together-" + std::to_string(round));
-    const auto responses = send_together(std::vector(10, request));
+    const auto results = send_together(std::vector(10, request));
     const std::string body = load_.send(request).body;
-    std::map<std::string, int> counts;
-    for (const HttpResponse& response : responses) {
-      const std::string outcome = outcome_of(response);
-      ++counts[outcome];
-      if (outcome == "200") {
-        EXPECT_EQ(response.body, body);
+    for (const SendResult& result : results) {
+      if (result.response.status == 200) {
+        EXPECT_EQ(result.response.body, body);
       }
     }
+    OutcomeCounts counts = count_outcomes(results);
     EXPECT_GE(counts["200"], 1);
-    EXPECT_EQ(counts["200"] + counts["409 idempotency_key_in_use"], 10);
-    EXPECT_EQ(gems(), 6000 - 300 * round);
-    EXPECT_EQ(slots(), round);
-    EXPECT_EQ(histories(), histories_before + round);
+    EXPECT_EQ(counts["200"] + counts["409 idempotency_key_in_use"], 10)
+        << nlohmann::json(counts).dump();
+    EXPECT_EQ(gems(), 5700);
+    EXPECT_EQ(slots(), 1);
+    EXPECT_EQ(histories(), histories_before + 1);
   }
 }
 
 TEST_F(GachaScenario, NeverOverspendsWhenSentTogether) {
-  // 10 回分だけ持たせ、20 件を同時に送る
-  ASSERT_NO_FATAL_FAILURE(set_gems(1400, 1600));
-  std::map<std::string, int> counts;
-  for (const HttpResponse& response :
-       send_together(std::vector(20, draw_request(1)))) {
-    ++counts[outcome_of(response)];
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
+    // 10 回分だけ持たせ、20 件を同時に送る
+    ASSERT_NO_FATAL_FAILURE(set_gems(1400, 1600));
+    EXPECT_EQ(count_outcomes(send_together(std::vector(20, draw_request(1)))),
+              OutcomeCounts({{"200", 10}, {"422 insufficient_gems", 10}}));
+    EXPECT_EQ(gems(), 0);
+    EXPECT_EQ(slots(), 10);
   }
-  EXPECT_EQ(counts, (std::map<std::string, int>{
-                        {"200", 10}, {"422 insufficient_gems", 10}}));
-  EXPECT_EQ(gems(), 0);
-  EXPECT_EQ(slots(), 10);
 }
 
 }  // namespace

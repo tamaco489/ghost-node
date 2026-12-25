@@ -1,17 +1,14 @@
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
@@ -64,28 +61,6 @@ HttpRequest top_request(const std::string& query = "",
   return {.method = "GET",
           .path = "/v1/rankings/" + event_id + query,
           .headers = authorization(kUser)};
-}
-
-// requests のそれぞれを、別の接続で同時に送り、送った順のステータスを返す。
-// 応答を受け取れなかったものは -1
-std::vector<int> send_concurrently(const std::vector<HttpRequest>& requests) {
-  std::vector<int> statuses(requests.size(), -1);
-  std::latch ready(static_cast<std::ptrdiff_t>(requests.size()));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(requests.size());
-    for (std::size_t i = 0; i < requests.size(); ++i) {
-      threads.emplace_back([&, i] {
-        ready.arrive_and_wait();
-        try {
-          statuses[i] = load_client().send(requests[i]).status;
-        } catch (const std::exception&) {
-          statuses[i] = -1;
-        }
-      });
-    }
-  }
-  return statuses;
 }
 
 class RankingScenario : public ScenarioTest {
@@ -321,7 +296,8 @@ TEST_F(RankingScenario, WaitsInLockEvenWhenConflict) {
   for (std::int64_t i = 0; i < 3; ++i) {
     requests.push_back(score_request(kUser + i, 1, kUpcoming));
   }
-  EXPECT_EQ(send_concurrently(requests), std::vector<int>({409, 409, 409}));
+  EXPECT_EQ(count_outcomes(send_together(requests)),
+            OutcomeCounts({{"409 event_not_active", 3}}));
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
@@ -338,7 +314,7 @@ TEST_F(RankingScenario, DoesNotWaitForInvalidRequests) {
 TEST_F(RankingScenario, KeepsHighestScoreOfSameUserSentConcurrently) {
   const std::int64_t user_id = kConcurrentUsers.first;
   ASSERT_EQ(put_latency(kScoreEndpoint, 1, 2), 200);
-  for (int round = 0; round < 5; ++round) {
+  for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     clear_scores(user_id, user_id);
     std::vector<HttpRequest> requests;
@@ -347,8 +323,8 @@ TEST_F(RankingScenario, KeepsHighestScoreOfSameUserSentConcurrently) {
       // 送る順と、点の順を変える
       requests.push_back(score_request(user_id, kTopScore - (i * 7) % 20));
     }
-    const std::vector<int> statuses = send_concurrently(requests);
-    EXPECT_EQ(statuses, std::vector<int>(20, 200));
+    EXPECT_EQ(count_outcomes(send_together(requests)),
+              OutcomeCounts({{"200", 20}}));
     EXPECT_EQ(best_score(user_id), kTopScore);
     EXPECT_EQ(load_client().send(me_request(user_id)).json()["rank"], 1);
   }
@@ -435,10 +411,8 @@ TEST_F(RankingScenario, OnlyOneAggregatesWhenCacheExpires) {
   ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 3000}, {"max", 3000}}},
                                 {"error_rate", 1}}),
             200);
-  const std::vector<int> statuses =
-      send_concurrently(std::vector<HttpRequest>(40, top_request()));
-  EXPECT_EQ(std::ranges::count(statuses, 500), 1);
-  EXPECT_EQ(std::ranges::count(statuses, 200), 39);
+  EXPECT_EQ(count_outcomes(send_together(std::vector(40, top_request()))),
+            OutcomeCounts({{"200", 39}, {"500 internal_error", 1}}));
 }
 
 // 待つ件数を一般用のワーカーの 16 本より多くし、ワーカーを持たないことも
@@ -447,10 +421,8 @@ TEST_F(RankingScenario, WaitersContinueAfterOneAggregationFails) {
   ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 300}, {"max", 300}}},
                                 {"fail_next", 1}}),
             200);
-  const std::vector<int> statuses =
-      send_concurrently(std::vector<HttpRequest>(40, top_request()));
-  EXPECT_EQ(std::ranges::count(statuses, 500), 1);
-  EXPECT_EQ(std::ranges::count(statuses, 200), 39);
+  EXPECT_EQ(count_outcomes(send_together(std::vector(40, top_request()))),
+            OutcomeCounts({{"200", 39}, {"500 internal_error", 1}}));
 }
 
 TEST_F(RankingScenario, CachedTopIgnoresDatabaseFault) {

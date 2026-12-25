@@ -1,15 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <latch>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <vector>
 
+#include "support/concurrent_requests.hpp"
+#include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/scenario_test.hpp"
@@ -87,6 +85,7 @@ class LoginBonus : public ScenarioTest {
 
   HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
+  Database database_;
 };
 
 TEST_F(LoginBonus, ReceivesOncePerDayInJapan) {
@@ -150,50 +149,38 @@ TEST_F(LoginBonus, RequiresValidToken) {
 }
 
 TEST_F(LoginBonus, AddsOnePresentWhenSentTogether) {
-  constexpr std::size_t kSenders = 20;
+  constexpr int kSenders = 20;
   // 遅延を入れ、全員が、まだ受け取っていない状態を読んでから受け取る
   ASSERT_EQ(put(admin_, "/admin/latency",
                 R"({"endpoint":"POST /v1/login-bonus",)"
                 R"("min_ms":200,"max_ms":200})")
                 .status,
             200);
-  for (int i = 0; i < 5; ++i) {
-    SCOPED_TRACE(i);
+  for (int round = 0; round < kConcurrentRounds; ++round) {
+    SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(
         change_user({{"last_login_bonus_date", nullptr},
                      {"presents", nlohmann::json::array()}}));
-    std::vector<HttpResponse> responses(kSenders);
-    std::latch ready(kSenders);
-    {
-      std::vector<std::jthread> threads;
-      threads.reserve(kSenders);
-      try {
-        for (std::size_t sender = 0; sender < kSenders; ++sender) {
-          threads.emplace_back([&, sender] {
-            ready.arrive_and_wait();
-            try {
-              responses[sender] = load_client().send(receive_request());
-            } catch (const std::exception& error) {
-              ADD_FAILURE() << error.what();
-            }
-          });
-        }
-      } catch (...) {
-        // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
-        ready.count_down(
-            static_cast<std::ptrdiff_t>(kSenders - threads.size()));
-        throw;
-      }
-    }
+    const auto results =
+        send_together(std::vector(kSenders, receive_request()));
+    ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", kSenders}}));
     int received = 0;
-    for (const HttpResponse& response : responses) {
-      ASSERT_EQ(response.status, 200) << response.body;
-      const nlohmann::json body = response.json();
+    for (const SendResult& result : results) {
+      const nlohmann::json body = result.response.json();
       EXPECT_EQ(body.at("consecutive_days"), 1);
       received += body.at("received").get<bool>() ? 1 : 0;
     }
     EXPECT_EQ(received, 1);
     EXPECT_EQ(presents().size(), 1U);
+    EXPECT_EQ(
+        database_.integer("SELECT count(*) FROM presents WHERE user_id = " +
+                          std::to_string(kUser)),
+        1);
+    EXPECT_EQ(database_.integer("SELECT count(*) FROM login_bonuses WHERE "
+                                "last_date = '2030-01-01' AND "
+                                "consecutive_days = 1 AND user_id = " +
+                                std::to_string(kUser)),
+              1);
   }
 }
 
