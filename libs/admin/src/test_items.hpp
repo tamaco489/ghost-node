@@ -5,6 +5,7 @@
 #include <string>
 
 #include "ghost/master/items.hpp"
+#include "ghost/master/quests.hpp"
 #include "test_worker.hpp"
 
 namespace ghost::admin {
@@ -18,6 +19,17 @@ inline master::Items make_items() {
                  {std::int64_t{4001}, "水薬", "consumable", 1, 99, 10}}};
   });
   return master::Items(connection);
+}
+
+// 素材を落とさない、クエスト 10 だけのマスター。
+inline master::Quests make_quests() {
+  FakeConnection connection([](const std::string& sql) {
+    if (sql.find("FROM quest_drops") != std::string::npos) {
+      return db::Result{};
+    }
+    return db::Result{.rows = {{std::int64_t{10}, "草原", 5}}};
+  });
+  return master::Quests(connection);
 }
 
 }  // namespace ghost::admin

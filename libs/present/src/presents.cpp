@@ -55,21 +55,26 @@ std::vector<Present> read_unreceived(db::Transaction& transaction,
   return presents;
 }
 
+void add_present(db::Transaction& transaction, std::int64_t user_id,
+                 const NewPresent& present, sim::Clock::TimePoint now) {
+  const auto expires_at =
+      present.expires_at ? std::optional<db::Timestamp>(*present.expires_at)
+                         : std::nullopt;
+  transaction.execute(
+      "INSERT INTO presents (user_id, reward_type, item_id, quantity, "
+      "message, created_at, expires_at) "
+      "VALUES ($1, $2, $3, $4::bigint::int, $5, $6, $7)",
+      {user_id, std::string(to_text(present.reward.type)),
+       present.reward.item_id, present.reward.quantity, present.message,
+       present.created_at.value_or(now), expires_at});
+}
+
 void replace_presents(db::Transaction& transaction, std::int64_t user_id,
                       const std::vector<NewPresent>& presents,
                       sim::Clock::TimePoint now) {
   transaction.execute("DELETE FROM presents WHERE user_id = $1", {user_id});
   for (const NewPresent& present : presents) {
-    const auto expires_at =
-        present.expires_at ? std::optional<db::Timestamp>(*present.expires_at)
-                           : std::nullopt;
-    transaction.execute(
-        "INSERT INTO presents (user_id, reward_type, item_id, quantity, "
-        "message, created_at, expires_at) "
-        "VALUES ($1, $2, $3, $4::bigint::int, $5, $6, $7)",
-        {user_id, std::string(to_text(present.reward.type)),
-         present.reward.item_id, present.reward.quantity, present.message,
-         present.created_at.value_or(now), expires_at});
+    add_present(transaction, user_id, present, now);
   }
 }
 
