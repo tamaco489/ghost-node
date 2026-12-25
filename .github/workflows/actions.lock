@@ -10,6 +10,8 @@ workflows:
     '.github/workflows/ci-go.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
+    '.github/workflows/ci-lint.yaml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/claude-implement.yaml':
         - 'actions/checkout@v7.0.1'
         - 'anthropics/claude-code-action@v1.0.298'

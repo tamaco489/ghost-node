@@ -53,6 +53,7 @@ lint_ignores() {
     scripts/verify-*.sh | scripts/db-*.sh | scripts/server-check.sh) return 0 ;;
     scripts/build.sh | scripts/test-*.sh | scripts/install-golangci-lint.sh) return 0 ;;
     scripts/ci-changes-test.sh | scripts/ci-replay.sh) return 0 ;;
+    .github/workflows/ci-lint.yaml | scripts/install-lint-tools.sh) return 0 ;;
   esac
   return 1
 }

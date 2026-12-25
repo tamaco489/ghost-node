@@ -71,6 +71,28 @@ func Test複数の表で分かる条件の誤り(t *testing.T) {
 			edits: []edit{{"gacha_items.csv", "4000", ""}},
 			want:  []string{"gacha_items.csv:2:probability: 空欄にできない"},
 		},
+		"ログインボーナスの途中の日の行がない": {
+			edits: []edit{{"login_bonus_rewards.csv", "3,free_gems,,100\n", ""}},
+			want:  []string{"login_bonus_rewards.csv: day が 3 の行がない"},
+		},
+		"ログインボーナスの最初の日の行がない": {
+			edits: []edit{{"login_bonus_rewards.csv", "1,coins,,1\n", ""}},
+			want:  []string{"login_bonus_rewards.csv: day が 1 の行がない"},
+		},
+		"ログインボーナスの 2 つの日の行がない": {
+			edits: []edit{
+				{"login_bonus_rewards.csv", "3,free_gems,,100\n", ""},
+				{"login_bonus_rewards.csv", "5,free_gems,,200\n", ""},
+			},
+			want: []string{
+				"login_bonus_rewards.csv: day が 3 の行がない",
+				"login_bonus_rewards.csv: day が 5 の行がない",
+			},
+		},
+		"day を読めない行があれば、ログインボーナスの欠けを確かめない": {
+			edits: []edit{{"login_bonus_rewards.csv", "3,free_gems,,100", ",free_gems,,100"}},
+			want:  []string{"login_bonus_rewards.csv:4:day: 空欄にできない"},
+		},
 		"限定アイテムの max_stack が 1 ではない": {
 			edits: []edit{{"limited_items.csv", "1,1,0,0", "1,20,0,0"}},
 			want:  []string{"limited_items.csv:2:item_id: アイテム 20 の max_stack が 1 ではない: 99"},
