@@ -36,10 +36,12 @@ http::Response to_response(const Outcome& outcome) {
 
 }  // namespace
 
-std::variant<Finished, http::Error> finish_quest(
-    db::Transaction& transaction, const master::Items& items,
-    std::int64_t user_id, const master::Quest& quest, const sim::Clock& clock,
-    sim::Random& random) {
+std::variant<Finished, http::Error> finish_quest(db::Transaction& transaction,
+                                                 const master::Items& items,
+                                                 std::int64_t user_id,
+                                                 const master::Quest& quest,
+                                                 const sim::Clock& clock,
+                                                 sim::Random& random) {
   if (!auth::lock_user(transaction, user_id)) {
     throw std::runtime_error("クエストを終えるユーザーが users にいない");
   }

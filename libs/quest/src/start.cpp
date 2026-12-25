@@ -67,27 +67,26 @@ std::variant<Started, http::Error> start_quest(db::Transaction& transaction,
 
 server::Handler start_handler(const master::Quests& quests,
                               const sim::Clock& clock) {
-  return
-      [&quests, &clock](const server::ExchangePtr& exchange) -> server::Step {
-        return auth::on_authenticated_worker(
-            server::WorkerGroup::kGeneral, exchange, clock,
-            [&quests, exchange](const auth::Authenticated& /*caller*/) {
-              return find_quest(*exchange, quests);
-            },
-            [&clock](db::Transaction& transaction,
-                     const auth::Authenticated& caller,
-                     const master::Quest* quest)
-                -> std::variant<Outcome, http::Error> {
-              return Outcome{
-                  start_quest(transaction, caller.user_id, *quest, clock)};
-            },
-            [exchange](Outcome outcome) {
-              return server::Wait{.delay = exchange->take_delay(),
-                                  .next = [outcome = std::move(outcome)] {
-                                    return to_response(outcome);
-                                  }};
-            });
-      };
+  return [&quests,
+          &clock](const server::ExchangePtr& exchange) -> server::Step {
+    return auth::on_authenticated_worker(
+        server::WorkerGroup::kGeneral, exchange, clock,
+        [&quests, exchange](const auth::Authenticated& /*caller*/) {
+          return find_quest(*exchange, quests);
+        },
+        [&clock](
+            db::Transaction& transaction, const auth::Authenticated& caller,
+            const master::Quest* quest) -> std::variant<Outcome, http::Error> {
+          return Outcome{
+              start_quest(transaction, caller.user_id, *quest, clock)};
+        },
+        [exchange](Outcome outcome) {
+          return server::Wait{.delay = exchange->take_delay(),
+                              .next = [outcome = std::move(outcome)] {
+                                return to_response(outcome);
+                              }};
+        });
+  };
 }
 
 }  // namespace ghost::quest

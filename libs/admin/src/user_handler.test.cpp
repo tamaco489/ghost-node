@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <string>
 #include <variant>
 #include <vector>
@@ -123,25 +124,20 @@ TEST(UserHandler, RejectsInvalidPresents) {
 }
 
 TEST(UserHandler, RejectsInvalidQuestInProgress) {
-  const auto quest = [](const std::string& value) {
-    return R"({"quest_in_progress":)" + value + "}";
-  };
-  const std::string id = R"("quest_id":10)";
-  const std::string time = R"("started_at":"2026-01-01T00:00:00Z")";
-  for (const std::string& body : std::vector<std::string>{
-           quest("[]"),
-           quest("10"),
-           quest("{}"),
-           quest("{" + id + "}"),
-           quest("{" + time + "}"),
-           quest(R"({"quest_id":0,)" + time + "}"),
-           quest("{" + id + R"(,"started_at":null})"),
-           quest("{" + id + R"(,"started_at":"2026-01-01T00:00:00"})"),
-           quest("{" + id + R"(,"started_at":"9000-01-01T00:00:00Z"})"),
-           quest("{" + id + "," + time + R"(,"x":1})"),
+  for (const std::string& value : std::vector<std::string>{
+           "[]",
+           "10",
+           "{}",
+           R"({"quest_id":10})",
+           R"({"started_at":"2026-01-01T00:00:00Z"})",
+           R"({"quest_id":0,"started_at":"2026-01-01T00:00:00Z"})",
+           R"({"quest_id":10,"started_at":null})",
+           R"({"quest_id":10,"started_at":"2026-01-01T00:00:00"})",
+           R"({"quest_id":10,"started_at":"9000-01-01T00:00:00Z"})",
+           R"({"quest_id":10,"started_at":"2026-01-01T00:00:00Z","x":1})",
        }) {
-    SCOPED_TRACE(body);
-    expect_rejected("1", body);
+    SCOPED_TRACE(value);
+    expect_rejected("1", std::format(R"({{"quest_in_progress":{}}})", value));
   }
 }
 
