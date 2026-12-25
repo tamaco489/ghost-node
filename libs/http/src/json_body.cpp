@@ -1,8 +1,8 @@
 #include "ghost/http/json_body.hpp"
 
+#include <algorithm>
 #include <format>
 #include <utility>
-#include <vector>
 
 namespace ghost::http {
 namespace {
@@ -157,16 +157,53 @@ std::optional<double> JsonBody::optional_number(std::string_view name,
 }
 
 std::string JsonBody::required_string(std::string_view name) {
-  const auto* value = find(name);
-  if (value == nullptr) {
+  auto value = optional_string(name);
+  if (!value) {
+    // 値が誤っていたときは、先に覚えた誤りが残る
     fail(std::format("{} is required", name));
     return {};
   }
+  return *std::move(value);
+}
+
+std::optional<std::string> JsonBody::optional_string(std::string_view name) {
+  const auto* value = find(name);
+  if (value == nullptr) {
+    return std::nullopt;
+  }
   if (!value->is_string()) {
     fail(std::format("{} must be a string", name));
-    return {};
+    return std::nullopt;
   }
   return value->get<std::string>();
+}
+
+std::optional<std::vector<std::string>> JsonBody::optional_strings(
+    std::string_view name) {
+  const auto* value = find(name);
+  if (value == nullptr) {
+    return std::nullopt;
+  }
+  if (!value->is_array() ||
+      !std::ranges::all_of(*value, [](const nlohmann::json& element) {
+        return element.is_string();
+      })) {
+    fail(std::format("{} must be an array of strings", name));
+    return std::nullopt;
+  }
+  return value->get<std::vector<std::string>>();
+}
+
+std::optional<bool> JsonBody::optional_boolean(std::string_view name) {
+  const auto* value = find(name);
+  if (value == nullptr) {
+    return std::nullopt;
+  }
+  if (!value->is_boolean()) {
+    fail(std::format("{} must be true or false", name));
+    return std::nullopt;
+  }
+  return value->get<bool>();
 }
 
 std::optional<Error> JsonBody::finish(UnknownFields unknown_fields) const {

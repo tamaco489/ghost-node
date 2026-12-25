@@ -7,11 +7,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ghost::http {
 namespace {
 
 using std::string_view_literals::operator""sv;
+
+using Strings = std::vector<std::string>;
 
 constexpr auto kMin = std::numeric_limits<std::int64_t>::min();
 constexpr auto kMax = std::numeric_limits<std::int64_t>::max();
@@ -43,12 +46,18 @@ std::string error_message(const JsonBody& body) {
 }
 
 TEST(JsonBodyTest, ReadsEachTypeOfField) {
-  JsonBody body(R"({"i":-3,"j":4,"n":0.25,"m":1,"s":"a\u0000b"})");
+  JsonBody body(R"({"i":-3,"j":4,"n":0.25,"m":1,"s":"a\u0000b",)"
+                R"("t":"","l":["x","","x"],"e":[],"b":true,"c":false})");
   EXPECT_EQ(body.required_integer("i", -3, 5), -3);
   EXPECT_EQ(body.optional_integer("j", 0, 4), 4);
   EXPECT_EQ(body.optional_number("n", 0, 1), 0.25);
   EXPECT_EQ(body.optional_number("m", 0, 1), 1.0);
   EXPECT_EQ(body.required_string("s"), std::string("a\0b"sv));
+  EXPECT_EQ(body.optional_string("t"), "");
+  EXPECT_EQ(body.optional_strings("l"), (Strings{"x", "", "x"}));
+  EXPECT_EQ(body.optional_strings("e"), Strings{});
+  EXPECT_EQ(body.optional_boolean("b"), true);
+  EXPECT_EQ(body.optional_boolean("c"), false);
   EXPECT_EQ(body.finish(UnknownFields::kReject), std::nullopt);
 }
 
@@ -56,6 +65,9 @@ TEST(JsonBodyTest, ReturnsNulloptForMissingOptionalFields) {
   JsonBody body(" {} ");
   EXPECT_EQ(body.optional_integer("i", 1, 5), std::nullopt);
   EXPECT_EQ(body.optional_number("n", 1, 5), std::nullopt);
+  EXPECT_EQ(body.optional_string("s"), std::nullopt);
+  EXPECT_EQ(body.optional_strings("l"), std::nullopt);
+  EXPECT_EQ(body.optional_boolean("b"), std::nullopt);
   EXPECT_EQ(body.finish(UnknownFields::kReject), std::nullopt);
 }
 
@@ -134,6 +146,29 @@ TEST(JsonBodyTest, RejectsNumberAndStringOfOtherTypes) {
     JsonBody string(text);
     EXPECT_EQ(string.required_string("v"), "");
     EXPECT_EQ(error_message(string), "v must be a string");
+    JsonBody optional_string(text);
+    EXPECT_EQ(optional_string.optional_string("v"), std::nullopt);
+    EXPECT_EQ(error_message(optional_string), "v must be a string");
+  }
+}
+
+TEST(JsonBodyTest, RejectsArraysThatHoldOtherThanStrings) {
+  for (const std::string_view value : {"null", R"("a")", "{}", R"({"a":"b"})",
+                                       "[1]", R"(["a",null])", R"([["a"]])"}) {
+    SCOPED_TRACE(value);
+    JsonBody body(R"({"v":)" + std::string(value) + "}");
+    EXPECT_EQ(body.optional_strings("v"), std::nullopt);
+    EXPECT_EQ(error_message(body), "v must be an array of strings");
+  }
+}
+
+TEST(JsonBodyTest, RejectsValuesThatAreNotBoolean) {
+  for (const std::string_view value :
+       {"null", "0", "1", R"("true")", "[]", "{}"}) {
+    SCOPED_TRACE(value);
+    JsonBody body(R"({"v":)" + std::string(value) + "}");
+    EXPECT_EQ(body.optional_boolean("v"), std::nullopt);
+    EXPECT_EQ(error_message(body), "v must be true or false");
   }
 }
 

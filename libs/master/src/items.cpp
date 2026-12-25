@@ -1,15 +1,13 @@
 #include "ghost/master/items.hpp"
 
-#include <charconv>
 #include <nlohmann/json.hpp>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <system_error>
 
 #include "ghost/db/error.hpp"
 #include "ghost/http/error.hpp"
+#include "ghost/http/id.hpp"
 #include "ghost/http/json_response.hpp"
 
 namespace ghost::master {
@@ -54,21 +52,6 @@ http::Response make_response(const db::Row& row) {
   return http::json_response(200, body);
 }
 
-std::optional<std::int64_t> parse_id(std::string_view text) {
-  // from_chars は、負の数と先頭の 0 を読めてしまう
-  if (text.empty() || text.front() < '1' || text.front() > '9') {
-    return std::nullopt;
-  }
-  std::int64_t id = 0;
-  const char* const begin = text.data();
-  const char* const end = begin + text.size();
-  const auto [parsed_end, error] = std::from_chars(begin, end, id);
-  if (error != std::errc{} || parsed_end != end) {
-    return std::nullopt;
-  }
-  return id;
-}
-
 }  // namespace
 
 Items::Items(db::Connection& connection) {
@@ -89,12 +72,9 @@ const http::Response* Items::find_response(std::int64_t id) const {
 
 server::Handler item_handler(const Items& items) {
   return [&items](const server::ExchangePtr& exchange) -> server::Step {
-    const auto id = parse_id(exchange->parameters.at("item_id"));
+    const auto id = http::parse_id(exchange->parameters.at("item_id"));
     if (!id) {
-      return http::error_response(
-          {.status = 400,
-           .code = "invalid_parameter",
-           .message = "item_id must be an integer greater than or equal to 1"});
+      return http::error_response(http::invalid_id("item_id"));
     }
     const http::Response* response = items.find_response(*id);
     if (response == nullptr) {
