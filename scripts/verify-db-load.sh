@@ -395,10 +395,19 @@ remove_copy() {
   [ ! -e "$work" ]
 }
 
+# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
+# bash に残り、次に書くファイルに混ざるため
+show() {
+  (echo "$1" 2> /dev/null) || true
+}
+
 cleanup() {
-  local status=$? pid waited
-  # 片付けの途中で止められると、残りが消えない
-  trap '' INT TERM
+  local status=$? pid waited down_status=0
+  # 片付けの途中で止められると、残りが消えない。出力を tee に渡していると、Ctrl-C で tee も終わり、
+  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  trap '' INT TERM PIPE
+  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  echo -n > /dev/null
 
   # 途中で止めたときは、投入がまだ動いている。SQL を生成する Go には送らず、書き終えさせる
   for pid in $(jobs -pr); do
@@ -417,20 +426,24 @@ cleanup() {
     (write_summary "不合格 (途中で終わった。終了コード $status)" > "$dir/summary.md") || true
     [ "$status" -ne 0 ] || status=1
   fi
+  # 出力はファイルに向ける。docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
+  # DOC: https://pkg.go.dev/os/signal#hdr-SIGPIPE
   if [ "$compose_started" = true ]; then
     if [ "$status" -ne 0 ]; then
       compose logs --no-color --no-log-prefix db > "$dir/db.log" 2>&1 || true
     fi
-    if ! compose down --volumes --timeout 0; then
-      echo "片付けに失敗した。$project で始まる名前のコンテナ、ボリューム、ネットワークが残っているかもしれない" >&2
+    compose down --volumes --timeout 0 > "$dir/down.log" 2>&1 || down_status=$?
+    cat "$dir/down.log" >&2 2> /dev/null || true
+    if [ "$down_status" -ne 0 ]; then
+      show "片付けに失敗した。$project で始まる名前のコンテナ、ボリューム、ネットワークが残っているかもしれない" >&2
       [ "$status" -ne 0 ] || status=1
     fi
   fi
   if ! remove_copy; then
-    echo "写しを消せない: $work" >&2
+    show "写しを消せない: $work" >&2
     [ "$status" -ne 0 ] || status=1
   fi
-  echo "記録: ${dir#"$PWD/"}"
+  show "記録: ${dir#"$PWD/"}"
   exit "$status"
 }
 trap cleanup EXIT
