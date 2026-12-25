@@ -8,6 +8,7 @@
 #   2. 履歴は 250 ページ目から、プレゼントは 100 件で、頭打ちになること
 #   3. per_unit_ms を 2 倍にすると、傾きも 2 倍の範囲に入ること
 #   4. 素材が足りない 422 でも、傾きが成功と同じ範囲に入ること
+#   5. 注入を 0 にして測った中央値との差が、件数ごとに、設定した式の値の ±5ms に入ること
 # どの応答でも、ステータスと、本文の件数などが期待どおりかを確かめ、違えば、時間が合っていても
 # 不合格にする。合わない値があっても最後まで確かめ、1 つでもあれば 1 で終わる。
 # ほかの重い処理が動いていると、値がずれる。測る前に見つけたら、測らずに 1 で終わる。測り始めた
@@ -38,6 +39,8 @@ readonly initial_coins=1000000
 readonly max_received=100
 # 頭打ちにならなければ、比べる 2 点の差は 100ms 以上になる
 readonly plateau_limit_ms=20
+# 注入の分と式の値の差を許す幅。仮の値で、測った値を見て決める。不合格を合格にするために広げない
+readonly injected_tolerance_ms=5
 readonly newline=$'\n'
 
 # 比べた値を記録する。$1: 項目、$2: 期待した値、$3: 実際の値、$4: 合えば true
@@ -269,6 +272,20 @@ judge_plateau() {
   check_range "$1: 件数 $2 と $3 の中央値の差" 0 "$plateau_limit_ms" "$difference" ms
 }
 
+# $1 の件数ごとに、注入の分 ($1 の中央値 − 注入 0 で測った $1-zero の中央値) を、式の値と比べる
+# すべての件数に同じだけ余分な遅延が乗ると、傾きは変わらないので、値そのものを見る
+# 式の値は、比例しない分 $2 + 1 件あたりの遅延 $3 × 件数。件数が $4 を超えると、$4 の値で止まる
+judge_injected() {
+  local point injected expected
+  while read -r point injected expected; do
+    check_range "$1: 件数 $point の注入の分 (式の値 ${expected}ms)" \
+      "$((expected - injected_tolerance_ms))" "$((expected + injected_tolerance_ms))" "$injected" ms
+  done <<< "$(awk -v fixed="$2" -v unit="$3" -v max="$4" '
+    FNR == NR { zero[$1] = $2; next }
+    { printf "%d %.3f %d\n", $1, $2 - zero[$1], fixed + unit * ($1 > max ? max : $1) }
+  ' "$dir/$1-zero.medians.txt" "$dir/$1.medians.txt")"
+}
+
 # 測っている間に、ほかの重い処理があったかを見る。$1: いつ見たか
 watch_load() {
   sample_load "$1"
@@ -295,13 +312,17 @@ wait_until_quiet() {
 }
 
 verify_history() {
+  local points=(1 50 100 150 200 250 300 400)
   use_defaults history
-  measure_points history history 20 1 50 100 150 200 250 300 400
+  measure_points history history 20 "${points[@]}"
   judge_slope history 2 250
   # 1 件あたりの遅延が長すぎると、手前で頭打ちになり、250 までの傾きが範囲に収まることがある
   judge_slope history 2 150
   judge_plateau history 250 300
   judge_plateau history 250 400
+  use_unit_delay history-zero history 0 0
+  measure_points history-zero history 20 "${points[@]}"
+  judge_injected history 5 2 250
   # 比例する分の上限は変わらず、125 ページで頭打ちになるので、その手前までを測る
   use_unit_delay history-double history 5 4
   measure_points history-double history 20 1 50 100
@@ -309,22 +330,30 @@ verify_history() {
 }
 
 verify_present() {
+  local points=(1 25 50 75 100 150)
   use_defaults present
-  measure_points present present 20 1 25 50 75 100 150
+  measure_points present present 20 "${points[@]}"
   judge_slope present 5 100
   judge_plateau present 100 150
+  use_unit_delay present-zero present 0 0
+  measure_points present-zero present 20 "${points[@]}"
+  judge_injected present 0 5 100
   use_unit_delay present-double present 0 10
   measure_points present-double present 20 1 50 100
   judge_slope present-double 10 100
 }
 
-# 合成は、成功と失敗で DB の処理の量が違うので、回数を増やす
+# 合成は、成功と失敗で DB の処理の量が違うので、回数を増やす。注入 0 は、許す幅が広いので 20 回にする
 verify_synthesis() {
+  local points=(1 5 10 15 20)
   use_defaults synthesis
-  measure_points synthesis synthesis 100 1 5 10 15 20
+  measure_points synthesis synthesis 100 "${points[@]}"
   judge_slope synthesis 30 20
   measure_points synthesis-shortage shortage 20 1 10 20
   judge_slope synthesis-shortage 30 20
+  use_unit_delay synthesis-zero synthesis 0 0
+  measure_points synthesis-zero synthesis 20 "${points[@]}"
+  judge_injected synthesis 0 30 20
   use_unit_delay synthesis-double synthesis 0 60
   measure_points synthesis-double synthesis 100 1 10 20
   judge_slope synthesis-double 60 20
@@ -389,7 +418,7 @@ write_report() {
   write_conditions
   echo "| DB | 使い捨ての PostgreSQL に、\`scripts/db-load.sh all\` で入れたデータ |"
   echo "| かかった時間 | $SECONDS 秒 |"
-  printf '\n名前に double が付く測定では、遅延の設定を次のとおりに変えた。ほかの測定では、既定のまま変えていない。\n\n'
+  printf '\n名前に double か zero が付く測定では、遅延の設定を次のとおりに変えた。ほかの測定では、既定のまま変えていない。\n\n'
   # shellcheck disable=SC2016 # ` は Markdown のコードブロック
   printf '```text\n%s\n```\n' "$(cat "$dir/settings.txt")"
   printf '\nここで作ったサーバーと DB のほかに動いていたもの。\n\n'
@@ -405,6 +434,8 @@ write_report() {
   printf '\n| 測定 | 近似に使った件数 | 設定した 1 件あたりの遅延 | 傾き | 切片 |\n| --- | --- | --- | --- | --- |\n'
   cat "$dir/slopes.txt"
   printf '\n## 比べた値\n\n'
+  echo "注入の分は、名前に zero が付く測定 (注入 0) との中央値の差。許す幅の ±${injected_tolerance_ms}ms は仮の値。"
+  echo
   echo "| 確認 | 期待 | 実際 | 判定 |"
   echo "| --- | --- | --- | --- |"
   cat "$dir/checks.txt"
@@ -412,7 +443,7 @@ write_report() {
   echo "- 並行に送ったときの遅延"
   echo "- コインが足りない 422 の遅延"
   echo "- 2 倍にしたときの、頭打ちになる件数"
-  echo "- 件数に比例しない分の長さ (切片。履歴の固定の 5ms など)"
+  echo "- 素材が足りない 422 と、2 倍にしたときの、件数ごとの注入の分 (傾きだけを確かめた)"
 }
 
 # 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
