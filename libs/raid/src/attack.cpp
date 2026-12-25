@@ -17,6 +17,25 @@
 namespace ghost::raid {
 namespace {
 
+struct AttackRequest {
+  std::int64_t raid_id;
+  std::int64_t damage;
+};
+
+std::variant<AttackRequest, http::Error> parse_attack(
+    const server::Exchange& exchange) {
+  const auto id = http::parse_id(exchange.parameters.at("raid_id"));
+  if (!id) {
+    return http::invalid_id("raid_id");
+  }
+  http::JsonBody body(exchange.request.body);
+  const auto damage = body.required_integer("damage", kMinDamage, kMaxDamage);
+  if (auto error = body.finish(http::UnknownFields::kReject)) {
+    return *std::move(error);
+  }
+  return AttackRequest{.raid_id = *id, .damage = damage};
+}
+
 http::Response to_response(const AttackResult& result) {
   return http::json_response(200, {{"raid_id", result.raid_id},
                                    {"damage_dealt", result.damage_dealt},
@@ -72,21 +91,14 @@ server::Handler attack_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kContention, exchange, clock,
+        [exchange](const auth::Authenticated& /*caller*/) {
+          return parse_attack(*exchange);
+        },
         [exchange, &clock](db::Transaction& transaction,
-                           const auth::Authenticated& caller)
-            -> std::variant<AttackResult, http::Error> {
-          const auto id = http::parse_id(exchange->parameters.at("raid_id"));
-          if (!id) {
-            return http::invalid_id("raid_id");
-          }
-          http::JsonBody body(exchange->request.body);
-          const auto damage =
-              body.required_integer("damage", kMinDamage, kMaxDamage);
-          if (auto error = body.finish(http::UnknownFields::kReject)) {
-            return *std::move(error);
-          }
-          return attack(transaction, *id, caller.user_id, damage, clock,
-                        [&exchange] {
+                           const auth::Authenticated& caller,
+                           const AttackRequest& request) {
+          return attack(transaction, request.raid_id, caller.user_id,
+                        request.damage, clock, [&exchange] {
                           // 1 つの行の取り合いを再現するため、
                           // トランザクションを開いたまま、
                           // ワーカーのスレッドで待つ

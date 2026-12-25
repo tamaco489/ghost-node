@@ -110,15 +110,16 @@ server::Handler status_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange](db::Transaction& transaction,
-                   const auth::Authenticated& /*caller*/)
-            -> std::variant<Raid, http::Error> {
+        [exchange](const auth::Authenticated& /*caller*/)
+            -> std::variant<std::int64_t, http::Error> {
           const auto id = http::parse_id(exchange->parameters.at("raid_id"));
           if (!id) {
             return http::invalid_id("raid_id");
           }
-          return read_raid(transaction, *id);
+          return *id;
         },
+        [](db::Transaction& transaction, const auth::Authenticated& /*caller*/,
+           std::int64_t id) { return read_raid(transaction, id); },
         [exchange](Raid raid) {
           return server::Wait{.delay = exchange->take_delay(),
                               .next = [raid = std::move(raid)] {
