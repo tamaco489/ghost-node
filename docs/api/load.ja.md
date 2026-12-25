@@ -68,6 +68,12 @@
 | 501        | `method_not_implemented`     | 標準でないメソッド。パスがなくても、404 より先に返す                                                                                                     |
 | 505        | `http_version_not_supported` | HTTP/1.1 でない                                                                                                                                          |
 
+400 の `bad_request` と、411、413、414、431、505 では、`Connection: close` を付けて応答し、そのあとに接続を閉じます。400 の `invalid_parameter` など、ほかのエラーでは閉じません。
+
+負荷用の API は、本文の知らない項目を無視します。管理用の API は、400 を返します。
+
+PostgreSQL の行のロックを 5 秒待っても取れないと、500 (`internal_error`) を返します。同時に開ける接続は、負荷用のポートで 4096 本、管理用のポートで 64 本です。超えた接続は、応答を返さずにすぐ閉じます。負荷用のポートの分は、メトリクスの `ghost_node_http_connections_rejected_total` で数えます。どちらのポートでも、次のリクエストが 120 秒届かない接続は閉じます。
+
 `GET /v1/users/me/histories` と `GET /v1/users/me/inventory` の認証と 401 は、`GET /v1/users/me` と同じです。この 2 つと `GET /v1/users/me/presents` のページの扱いは同じです。`pagination` には `page`、`page_size`、`total_count` (絞り込んだあとの件数。期限が切れたプレゼントは除く) があります。最後のページを超えると、空の `data` で 200 を返します。知らない `type` と `category`、範囲外の値、同じ引数の重複には 400 を返します。
 
 所持品を使う API と消す API の認証と 401 も、`GET /v1/users/me` と同じです。`item_uid` が 1 以上の整数でないときと、使う API の本文か `quantity` が正しくないときは 400 (`invalid_parameter`) を返します。所持品がないか、ほかのユーザーのものなら、どちらも 404 (`item_not_found`) を返します。使う API は、消費アイテム (`consumable`) でなければ 422 (`item_not_usable`)、数が足りなければ 422 (`insufficient_quantity`) を返します。スタミナは、使うと最大値を超えられます。
@@ -138,6 +144,8 @@ curl -X POST -H 'Authorization: Bearer user-123' -H 'Idempotency-Key: draw-1' -d
 
 `GET /v1/rankings/{event_id}` は、速い応答と遅い応答の 2 つの山を作ります。集計の結果をイベントごとに 30 秒キャッシュし、切れた直後の 1 件だけが集計し直して、注入した遅延 (既定は 300 ミリ秒) を待ちます。その間のほかのリクエストには、古いキャッシュを返します。起動の直後と初期化のあとのように、キャッシュがないときは、全員が集計の終わりを待ちます。どの待ちも、接続もワーカーも使いません。集計に失敗すると、集計していた 1 件だけが 500 を返し、待っているリクエストがあれば、1 件が集計し直します。期限は `PUT /admin/clock` の時刻で数え、時刻を集計の前に戻したときも切れたとみなします。
 
+二山に分かれるかは、macOS で `just verify-ranking-latency` を実行すると確かめられます。先に `just db-load all` でデータを入れておく必要があります。始めに、今のソースからサーバーをビルドして起動します。ソースなどが変わっていれば、動いているサーバーを作り直すので、開いている接続は切れ、時刻、乱数、遅延、障害の設定も初期状態に戻ります。3 分半ほどかかり、遅い応答の間隔、割合、分布と、2 つの山の位置、`aggregated_at` の古さ、切れた直後に同時に送ったときに待つ件数を確かめます。スコアが初期の値と違うときは、測らずに終わります。時刻、乱数、遅延、障害の設定は、始める前と、終わったときと、途中で止めたときに、初期状態に戻ります。結果は `tmp/logs/verify-ranking-latency/` に残ります。確かめる間は、ほかの重い処理を動かさず、同じ API にほかから送りません。
+
 ```sh
 curl -H 'Authorization: Bearer user-123' http://127.0.0.1:18080/v1/guilds/1
 curl -X POST -H 'Authorization: Bearer user-123' http://127.0.0.1:18080/v1/guilds/1/join
@@ -155,6 +163,8 @@ curl -H 'Authorization: Bearer user-123' 'http://127.0.0.1:18080/v1/rankings/1?l
 ```
 
 `POST /v1/rooms` は、ルームの割り当て (`/admin/faults` の `room_allocator`。既定は 100〜500 ミリ秒) を、接続もワーカーも使わずに待つので、ほかのリクエストは遅くなりません。すでにルームにいれば、割り当てを呼ばず、待ちません。待つ間にほかのルームに参加したときは、ルームを作らずに 409 (`already_in_room`) を返します。`/admin/latency` の遅延は、割り当ての時間に足すので、待ったあとの 409 と 503 にも掛かります。`POST /v1/rooms/{room_id}/join` は、定員のある 1 つのルームの行を取り合う競合を作ります。ルームの行をロックしたまま、参加済みか、定員に達しているかを確かめる前に、注入した遅延を待ちます。409 でも待ち、400、401、404 では待ちません。既定は 5 ミリ秒で、上限は 200 ミリ秒です。`GET /v1/rooms/{room_id}` は行をロックせず、既定の遅延もありません。
+
+例の `1` は、データを入れた直後に最初に作ったルームの番号です。`POST /admin/reset` でルームを消しても、番号は 1 に戻りません。初期化したあとは、作成の応答の `id` に替えます。替えないと 404 (`room_not_found`) になります。
 
 ```sh
 curl -X POST -H 'Authorization: Bearer user-123' -d '{"capacity":2}' http://127.0.0.1:18080/v1/rooms

@@ -2,7 +2,21 @@
 
 [English](./running.md) | [日本語](./running.ja.md)
 
-How the server starts up, how to load the data, and how to check the way connections behave.
+How the server starts up, how to load the data, and how to use the recipes that measure and verify the server.
+
+## Verification recipes
+
+All of them run on macOS. The durations are rough. "Local DB and server" means the data loaded with `just db-load` and the server started with `just server-up`.
+
+| Recipe                        | What it checks                                       | Duration        | Local DB and server                                                                                                                                                                                                  | Details                                                             |
+| ----------------------------- | ---------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `just verify-latency`         | Range and distribution of the injected latency       | 5 to 8 minutes  | DB unchanged. The server is recreated if the sources or other inputs changed. Clock, random, and latency settings are reset                                                                                          | [Checking the delays](#checking-the-delays)                         |
+| `just verify-connections`     | Connection reuse, disconnects, limits, and timeouts  | 2.5 minutes     | DB unchanged. The server is recreated if the sources or other inputs changed. Latency settings are reset                                                                                                             | [Checking how connections behave](#checking-how-connections-behave) |
+| `just verify-ranking-latency` | The two latency peaks of the top ranking list        | 3.5 minutes     | DB unchanged. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are reset                                                                                   | [Load API](../api/load.md#contention-and-example-requests)          |
+| `just verify-fault-rate`      | Rates and counts of the injected errors and timeouts | About 2 minutes | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Admin API](../api/admin.md#settings-and-responses)                 |
+| `just verify-db-load`         | Repeated loading and failed loading                  | About 2 minutes | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Loading the data](#loading-the-data)                               |
+| `just verify-user-data`       | Number and distribution of users in the data         | About 1 minute  | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Loading the data](#loading-the-data)                               |
+| `just verify-payment-timeout` | Time until the payment timeout (504) is returned     | About 3 minutes | Purchase records and history of user 191 remain, and all `Idempotency-Key` records are deleted. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are reset | [Load API](../api/load.md#endpoints)                                |
 
 ## Startup and connections
 
@@ -37,6 +51,22 @@ Every target resets the shared tables to their initial state. `master` leaves th
 | `all`    | All tables                      |
 | `master` | Master tables and shared tables |
 | `users`  | User tables and shared tables   |
+
+`just verify-db-load` checks that repeated loads always give the same state and that a failed load leaves the database unchanged. It uses a disposable PostgreSQL and a copy of the repository, so your own database is not touched. It loads the data many times and measures how long that takes, so do not run other heavy work at the same time. The results are saved in `tmp/logs/verify-db-load/`, and the command exits with 1 if anything does not match. It runs on a Mac.
+
+Run `just verify-user-data` to check that the generated users have the intended counts and distributions. It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The access tokens of 2500 of the 50000 users have expired, and 500 of those users can refresh them. You can compare these numbers with the 401 responses counted by a load testing tool. The results are saved in `tmp/logs/verify-user-data/`, and the exit code is 1 if any value does not match.
+
+## Checking the delays
+
+This checks that the delays set with `/admin/latency` for `GET /v1/master/items/{item_id}`, measured from outside, have the configured range and distribution, that the same seed gives the same sequence, and that the values in `GET /metrics` match. Run it on macOS. Load the data with `just db-load all` first.
+
+```sh
+just verify-latency
+```
+
+It first builds the server from the current source and starts it. If the source or other inputs have changed, the running server is recreated, so open connections are dropped and settings changed through `/admin/`, such as faults, return to their initial state. When it ends, even if you stop it partway, the clock, random number, and latency settings return to their initial state. The data does not change.
+
+The check takes 5 to 8 minutes. During the check, do not run other heavy work or send requests to the server from elsewhere. The results are kept in `tmp/logs/verify-latency/`.
 
 ## Checking how connections behave
 
