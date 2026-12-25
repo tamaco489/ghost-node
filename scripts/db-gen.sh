@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CSV (db/master/) を検査し、投入用の SQL (db/generated/ の master.sql、shared.sql、users.sql) を生成する。
 # コンテナではなく、手元の Go で動かす。
-# justfile の db-gen から呼ぶ。
+# justfile の db-gen と、scripts/db-load.sh、scripts/db-gen-check.sh から呼ぶ。
 # 使い方: scripts/db-gen.sh
 set -euo pipefail
 

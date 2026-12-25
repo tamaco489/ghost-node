@@ -4,6 +4,7 @@
 # すべてを検査する。ヘッダーを読む、ほかのモジュールの .cpp は、main で検査する。ただし、同じモジュールの
 # .cpp が読まないヘッダーは、検査から漏れるので、実際に読む .cpp を検査する。
 # justfile の tidy-pr から呼ぶ。.github/workflows/ci-cpp.yaml が使う。
+# scripts/ci-changes-test.sh と scripts/ci-replay.sh も、選び方を確かめるために呼ぶ。
 # 選び方を変えたら、scripts/ci-changes-test.sh の期待の表も直す。
 # 使い方: scripts/ci-tidy.sh
 set -euo pipefail
