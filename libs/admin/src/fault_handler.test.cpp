@@ -95,8 +95,8 @@ TEST_F(FaultHandler, RejectsInvalidValuesWithoutChange) {
   constexpr auto kTimeoutRate = "timeout_rate must be a number from 0 to 1";
   constexpr auto kFailNext =
       "fail_next must be an integer from 0 to 1000000000";
-  constexpr auto kMin = "latency_ms.min must be an integer from 0 to 60000";
-  constexpr auto kMax = "latency_ms.max must be an integer from 0 to 60000";
+  constexpr auto kMin = "latency_ms: min must be an integer from 0 to 60000";
+  constexpr auto kMax = "latency_ms: max must be an integer from 0 to 60000";
 
   expect_error("", "request body is not valid JSON");
   expect_error("{}", "target is required");
@@ -113,15 +113,15 @@ TEST_F(FaultHandler, RejectsInvalidValuesWithoutChange) {
        {Case{R"("unknown":1)", R"(unexpected field "unknown" in request body)"},
         Case{R"("latency_ms":null)", kLatency},
         Case{R"("latency_ms":5)", kLatency},
-        Case{R"("latency_ms":{"max":1})", "latency_ms.min is required"},
-        Case{R"("latency_ms":{"min":1})", "latency_ms.max is required"},
+        Case{R"("latency_ms":{"max":1})", "latency_ms: min is required"},
+        Case{R"("latency_ms":{"min":1})", "latency_ms: max is required"},
         Case{R"("latency_ms":{"min":-1,"max":1})", kMin},
         Case{R"("latency_ms":{"min":0,"max":60001})", kMax},
         Case{R"("latency_ms":{"min":0,"max":1.0})", kMax},
         Case{R"("latency_ms":{"min":0,"max":1,"avg":1})",
-             R"(unexpected field "latency_ms.avg" in request body)"},
+             R"(latency_ms: unexpected field "avg" in request body)"},
         Case{R"("latency_ms":{"min":2,"max":1})",
-             "latency_ms.min must not be greater than latency_ms.max"},
+             "latency_ms: min must not be greater than max"},
         Case{R"("error_rate":-0.01)", kErrorRate},
         Case{R"("error_rate":1.01)", kErrorRate},
         Case{R"("error_rate":null)", kErrorRate},

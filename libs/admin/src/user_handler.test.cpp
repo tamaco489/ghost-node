@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <variant>
 
@@ -37,29 +38,58 @@ TEST(UserHandler, RejectsInvalidRequest) {
         R"({"access_token_expires_at":"1969-12-31T23:59:59.999Z"})",
         R"({"refresh_token_expires_at":"9000-01-01T00:00:00Z"})",
         // まだ作っていない項目
-        R"({"wallet":{"coins":1}})", R"({"user_id":1})"}) {
+        R"({"inventory":[]})", R"({"user_id":1})", R"({"wallet":null})",
+        R"({"wallet":[]})", R"({"wallet":1})", R"({"wallet":{"coins":-1}})",
+        R"({"wallet":{"coins":1.0}})", R"({"wallet":{"coins":null}})",
+        R"({"wallet":{"paid_gems":1000000000000001}})",
+        R"({"wallet":{"free_gems":1000000000000001}})",
+        R"({"wallet":{"coins":1000000000000001}})",
+        R"({"wallet":{"coins":1,"gems":1}})",
+        R"({"wallet":{"coins":1,"coins":1}})", R"({"stamina":null})",
+        R"({"stamina":{}})", R"({"stamina":{"current":1}})",
+        R"({"stamina":{"updated_at":"2026-01-01T00:00:00Z"}})",
+        R"({"stamina":{"current":-1,"updated_at":"2026-01-01T00:00:00Z"}})",
+        R"({"stamina":{"current":1000000001,)"
+        R"("updated_at":"2026-01-01T00:00:00Z"}})",
+        R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00"}})",
+        R"({"stamina":{"current":1,"updated_at":"9000-01-01T00:00:00Z"}})",
+        R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00Z",)"
+        R"("max":1}})"}) {
     ASSERT_NO_FATAL_FAILURE(expect_rejected("1", body));
   }
 }
 
 TEST(UserHandler, LocksUserBeforeChange) {
-  FakeConnection connection([](const std::string& /*sql*/) {
+  FakeConnection connection([](const std::string& sql) {
     const db::Timestamp time = std::chrono::sys_days{std::chrono::year{2026} /
                                                      std::chrono::January / 1};
-    return db::Result{.rows = {{time, time}}};
+    if (sql.find("FROM wallets") != std::string::npos) {
+      const std::int64_t amount = 1;
+      return db::Result{.rows = {{amount, amount, amount}}};
+    }
+    if (sql.find("FROM staminas") != std::string::npos) {
+      return db::Result{.rows = {{std::int32_t{1}, time}}};
+    }
+    return db::Result{.rows = {{time, time}}, .affected_rows = 1};
   });
   const http::Response changed = run_to_end(
-      first_step("1", R"({"access_token_expires_at":"2026-01-01T00:00:00Z"})"),
+      first_step("1", R"({"access_token_expires_at":"2026-01-01T00:00:00Z",)"
+                      R"("wallet":{"coins":1},)"
+                      R"("stamina":{"current":1,)"
+                      R"("updated_at":"2026-01-01T00:00:00Z"}})"),
       connection);
   EXPECT_EQ(changed.status, 200);
-  ASSERT_EQ(connection.statements.size(), 4U);
+  ASSERT_EQ(connection.statements.size(), 8U);
   EXPECT_TRUE(connection.statements.at(0).ends_with("FOR UPDATE"));
   EXPECT_TRUE(connection.statements.at(1).starts_with("UPDATE users"));
-  EXPECT_EQ(connection.statements.at(3), "COMMIT");
+  EXPECT_TRUE(connection.statements.at(2).starts_with("UPDATE wallets"));
+  EXPECT_TRUE(connection.statements.at(3).starts_with("UPDATE staminas"));
+  EXPECT_EQ(connection.statements.at(7), "COMMIT");
 
   // 変える項目がなければ、書き込まない
   connection.statements.clear();
-  EXPECT_EQ(run_to_end(first_step("1", "{}"), connection).status, 200);
+  EXPECT_EQ(run_to_end(first_step("1", R"({"wallet":{}})"), connection).status,
+            200);
   for (const std::string& sql : connection.statements) {
     EXPECT_FALSE(sql.starts_with("UPDATE")) << sql;
   }

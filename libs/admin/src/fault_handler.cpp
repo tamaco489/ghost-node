@@ -27,27 +27,26 @@ std::variant<FaultUpdate, http::Error> parse_update(const std::string& text) {
   http::JsonBody body(text);
   FaultUpdate update;
   update.target = body.required_string("target");
-  auto latency = body.optional_object("latency_ms");
+  bool is_reversed = false;
+  body.optional_object("latency_ms", http::UnknownFields::kReject,
+                       [&update, &is_reversed](http::JsonBody& latency) {
+                         const auto min_ms = latency.required_integer(
+                             "min", 0, sim::kMaxDelay.count());
+                         const auto max_ms = latency.required_integer(
+                             "max", 0, sim::kMaxDelay.count());
+                         is_reversed = min_ms > max_ms;
+                         update.change.min_delay = milliseconds{min_ms};
+                         update.change.max_delay = milliseconds{max_ms};
+                       });
   update.change.error_rate = body.optional_number("error_rate", 0.0, 1.0);
   update.change.timeout_rate = body.optional_number("timeout_rate", 0.0, 1.0);
   update.change.fail_next = body.optional_integer("fail_next", 0, kMaxFailNext);
   if (auto error = body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
-  if (latency) {
-    const auto min_ms =
-        latency->required_integer("min", 0, sim::kMaxDelay.count());
-    const auto max_ms =
-        latency->required_integer("max", 0, sim::kMaxDelay.count());
-    if (auto error = latency->finish(http::UnknownFields::kReject)) {
-      return *std::move(error);
-    }
-    if (min_ms > max_ms) {
-      return http::invalid_parameter(
-          "latency_ms.min must not be greater than latency_ms.max");
-    }
-    update.change.min_delay = milliseconds{min_ms};
-    update.change.max_delay = milliseconds{max_ms};
+  if (is_reversed) {
+    return http::invalid_parameter(
+        "latency_ms: min must not be greater than max");
   }
   return update;
 }

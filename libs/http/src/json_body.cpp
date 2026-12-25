@@ -107,15 +107,12 @@ JsonBody::JsonBody(std::string_view text) {
   object_ = std::move(value);
 }
 
-JsonBody::JsonBody(nlohmann::json object, std::string prefix)
-    : object_(std::move(object)), prefix_(std::move(prefix)) {}
-
 std::int64_t JsonBody::required_integer(std::string_view name, std::int64_t min,
                                         std::int64_t max) {
   const auto value = optional_integer(name, min, max);
   if (!value) {
     // 値が誤っていたときは、先に覚えた誤りが残る
-    fail(std::format("{} is required", label(name)));
+    fail(std::format("{} is required", name));
   }
   return value.value_or(min);
 }
@@ -139,8 +136,7 @@ std::optional<std::int64_t> JsonBody::optional_integer(std::string_view name,
       return number;
     }
   }
-  fail(std::format("{} must be an integer from {} to {}", label(name), min,
-                   max));
+  fail(std::format("{} must be an integer from {} to {}", name, min, max));
   return std::nullopt;
 }
 
@@ -156,7 +152,7 @@ std::optional<double> JsonBody::optional_number(std::string_view name,
       return number;
     }
   }
-  fail(std::format("{} must be a number from {} to {}", label(name), min, max));
+  fail(std::format("{} must be a number from {} to {}", name, min, max));
   return std::nullopt;
 }
 
@@ -164,7 +160,7 @@ std::string JsonBody::required_string(std::string_view name) {
   auto value = optional_string(name);
   if (!value) {
     // 値が誤っていたときは、先に覚えた誤りが残る
-    fail(std::format("{} is required", label(name)));
+    fail(std::format("{} is required", name));
     return {};
   }
   return *std::move(value);
@@ -176,7 +172,7 @@ std::optional<std::string> JsonBody::optional_string(std::string_view name) {
     return std::nullopt;
   }
   if (!value->is_string()) {
-    fail(std::format("{} must be a string", label(name)));
+    fail(std::format("{} must be a string", name));
     return std::nullopt;
   }
   return value->get<std::string>();
@@ -192,7 +188,7 @@ std::optional<std::vector<std::string>> JsonBody::optional_strings(
       !std::ranges::all_of(*value, [](const nlohmann::json& element) {
         return element.is_string();
       })) {
-    fail(std::format("{} must be an array of strings", label(name)));
+    fail(std::format("{} must be an array of strings", name));
     return std::nullopt;
   }
   return value->get<std::vector<std::string>>();
@@ -204,22 +200,30 @@ std::optional<bool> JsonBody::optional_boolean(std::string_view name) {
     return std::nullopt;
   }
   if (!value->is_boolean()) {
-    fail(std::format("{} must be true or false", label(name)));
+    fail(std::format("{} must be true or false", name));
     return std::nullopt;
   }
   return value->get<bool>();
 }
 
-std::optional<JsonBody> JsonBody::optional_object(std::string_view name) {
+void JsonBody::optional_object(std::string_view name,
+                               UnknownFields unknown_fields,
+                               const std::function<void(JsonBody&)>& read) {
   const auto* value = find(name);
   if (value == nullptr) {
-    return std::nullopt;
+    return;
   }
   if (!value->is_object()) {
-    fail(std::format("{} must be an object", label(name)));
-    return std::nullopt;
+    fail(std::format("{} must be an object", name));
+    return;
   }
-  return JsonBody(*value, label(name) + ".");
+  // 重なった項目、深さ、値の数は、外側を読むときに、中まで調べてある
+  JsonBody fields;
+  fields.object_ = *value;
+  read(fields);
+  if (const auto error = fields.finish(unknown_fields)) {
+    fail(std::format("{}: {}", name, error->message));
+  }
 }
 
 std::optional<Error> JsonBody::finish(UnknownFields unknown_fields) const {
@@ -228,15 +232,11 @@ std::optional<Error> JsonBody::finish(UnknownFields unknown_fields) const {
   }
   for (const auto& [name, value] : object_.items()) {
     if (!known_names_.contains(name)) {
-      return invalid_parameter("unexpected field " + quote(label(name)) +
+      return invalid_parameter("unexpected field " + quote(name) +
                                " in request body");
     }
   }
   return std::nullopt;
-}
-
-std::string JsonBody::label(std::string_view name) const {
-  return prefix_ + std::string(name);
 }
 
 const nlohmann::json* JsonBody::find(std::string_view name) {

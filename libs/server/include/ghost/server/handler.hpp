@@ -43,10 +43,10 @@ struct Exchange {
   // このリクエストに掛ける、DB の障害を引く。引いた失敗は、応答を返すときに
   // サーバーが数えるので、kSuccess でなければ、本来の処理をせずに 500 を返す。
   //
-  // ふつうは直接呼ばず、auth::on_authenticated_worker
-  // に任せる。呼ぶのは、本来の 処理で DB
-  // を使うところまで進んだリクエストだけで、1 件につき 1 回だけ。 2 回目は
-  // std::logic_error を投げる。
+  // ふつうは直接呼ばず、auth::on_authenticated_worker に任せる。
+  // 直接呼ぶのは、auth::on_authenticated_precheck のあとだけ。
+  // 本来の処理で DB を使うところまで進んだリクエストで、1 件につき 1 回だけ
+  // 呼ぶ。2 回目は std::logic_error を投げる。
   // 管理用のポートと、サーバーを使わないテストでは、いつも遅延のない成功を返す。
   [[nodiscard]] sim::CallDecision take_database_fault() const;
 

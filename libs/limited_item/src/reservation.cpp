@@ -87,7 +87,8 @@ server::Handler reservation_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kContention, exchange, clock,
-        [exchange]() -> std::variant<std::int64_t, http::Error> {
+        [exchange](const auth::Authenticated& /*caller*/)
+            -> std::variant<std::int64_t, http::Error> {
           const auto id =
               http::parse_id(exchange->parameters.at("limited_item_id"));
           if (!id) {
