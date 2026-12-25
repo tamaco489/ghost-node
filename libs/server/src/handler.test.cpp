@@ -65,6 +65,12 @@ TEST(Handler, CanRespondAtOnce) {
   EXPECT_EQ(response->status, 400);
 }
 
+TEST(Handler, TakesNoDelayWithoutInjection) {
+  const auto exchange = make_exchange("");
+  EXPECT_EQ(exchange->take_delay(), milliseconds{0});
+  EXPECT_EQ(exchange->take_delay(1), milliseconds{0});
+}
+
 TEST(Handler, WorkReceivesConnectionOfWorker) {
   FakeConnection connection;
   const Offload offload = on_worker(

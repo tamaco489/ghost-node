@@ -1,5 +1,7 @@
 #include "ghost/server/server.hpp"
 
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "ghost/net/event_loop.hpp"
@@ -7,18 +9,34 @@
 #include "worker_pool.hpp"
 
 namespace ghost::server {
+namespace {
+
+void require_listed(const Server::Router& router,
+                    const sim::Injection& injection) {
+  const auto settings = injection.settings();
+  for (const auto& route : router.routes()) {
+    const std::string name = endpoint_name(route.method, route.pattern);
+    if (!settings->endpoints.contains(name)) {
+      throw std::invalid_argument("負荷用のルートが、注入の一覧にない: " +
+                                  name);
+    }
+  }
+}
+
+}  // namespace
 
 class Server::Impl {
  public:
   Impl(const ServerOptions& options, Router load, Router admin,
-       metrics::Metrics& metrics, WorkerConnections connections)
+       metrics::Metrics& metrics, sim::Injection& injection,
+       WorkerConnections connections)
       : stop_timeout_(options.stop_timeout),
         load_(
             loop_, workers_, options.load, std::move(load),
-            [this] { stop_if_drained(); }, &metrics),
+            [this] { stop_if_drained(); }, &metrics, &injection),
         admin_(
             loop_, workers_, options.admin, std::move(admin),
-            [this] { stop_if_drained(); }, nullptr),
+            [this] { stop_if_drained(); }, nullptr, nullptr),
         workers_(options, std::move(connections)) {}
 
   [[nodiscard]] std::uint16_t load_port() const { return load_.port(); }
@@ -72,12 +90,15 @@ class Server::Impl {
   WorkerGroups workers_;
 };
 
-// Impl を作ると待ち受けが始まるので、その前に接続をすべて開く
 Server::Server(const ServerOptions& options, Router load, Router admin,
-               metrics::Metrics& metrics, const Connect& connect)
-    : impl_(std::make_unique<Impl>(options, std::move(load), std::move(admin),
-                                   metrics,
-                                   open_connections(options, connect))) {}
+               metrics::Metrics& metrics, sim::Injection& injection,
+               const Connect& connect) {
+  require_listed(load, injection);
+  // Impl を作ると待ち受けが始まるので、その前に接続をすべて開く
+  impl_ = std::make_unique<Impl>(options, std::move(load), std::move(admin),
+                                 metrics, injection,
+                                 open_connections(options, connect));
+}
 Server::~Server() = default;
 
 std::uint16_t Server::load_port() const { return impl_->load_port(); }

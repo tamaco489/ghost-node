@@ -112,6 +112,15 @@ std::variant<RouteTable::Match, RouteError> RouteTable::match(
                     std::string(allowed_pattern)};
 }
 
+std::vector<RouteTable::RouteName> RouteTable::routes() const {
+  std::vector<RouteName> names;
+  names.reserve(routes_.size());
+  for (const Route& route : routes_) {
+    names.push_back({route.method, route.pattern});
+  }
+  return names;
+}
+
 std::vector<RouteTable::Segment> RouteTable::parse_pattern(
     std::string_view pattern) {
   if (!pattern.starts_with('/')) {

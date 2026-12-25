@@ -20,12 +20,28 @@ namespace ghost::server {
 // 待っていても、ほかの組の処理は進む。
 enum class WorkerGroup : std::uint8_t { kGeneral, kContention, kAdmin };
 
+class EndpointInjection;
+
 // 処理中のリクエスト。接続が先に閉じても、使っている間は残る。
 struct Exchange {
+  // このリクエストに選ばれた、注入する遅延を受け取る。待つのは呼んだ側で、
+  // ロックの外なら Wait に渡し、行ロックを持ったまま待つなら work の中で待つ。
+  // 待たずに返すリクエストでは、呼ばなくてよい。
+  //
+  // units は、遅延に比例させる件数。使わないエンドポイントでは省略する。
+  // 呼べるのは、1 件につき 1 回だけ。2 回目は std::logic_error、units が負なら
+  // std::invalid_argument を投げる。
+  // 管理用のポートと、サーバーを使わないテストでは、いつも 0 を返す。
+  [[nodiscard]] std::chrono::milliseconds take_delay(
+      std::int64_t units = 0) const;
+
   http::Request request;
   router::PathParameters parameters;
   // 合ったルートのパスの形
   std::string pattern;
+  // サーバーが入れる。ハンドラーは take_delay だけを使う。
+  // 注入しないリクエストでは nullptr
+  std::shared_ptr<EndpointInjection> injection = nullptr;
 };
 
 // 続きの処理やワーカーで使うときは、参照ではなくコピーをキャプチャする。
@@ -71,7 +87,20 @@ class Step {
 // 500 の internal_error になる。例外の what() は、応答には入れず、ログに
 // 出す。機密情報を入れない。
 //
-// 相手が切っても、処理は最後まで進み、応答だけが捨てられる。
+// 相手が切っても、注入した切断に当たっても、処理は最後まで進み、応答だけが
+// 捨てられる。
+//
+// 注入する遅延は、次のように待つ。
+//
+//   Step get_item(const ExchangePtr& exchange) {
+//     if (exchange->request.query.empty()) {
+//       return http::Response{.status = 400};  // 待たない
+//     }
+//     return Wait{.delay = exchange->take_delay(),
+//                 .next = [exchange] { return find_item(exchange); }};
+//   }
+//
+// DB は、次のように使う。
 //
 //   Step get_item(const ExchangePtr& exchange) {
 //     return on_worker(
