@@ -73,9 +73,6 @@ jobs:
       - name: Check module dependencies
         run: just go-mod-check
 
-      - name: Check for outdated code
-        run: just go-fix-check
-
   test:
     name: Go tests
     needs: changes

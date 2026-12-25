@@ -10,6 +10,9 @@
 
 namespace ghost::sim {
 
+// 抽選 (ガチャなど) に使う列の名前。遅延と失敗の列とは分ける。
+inline constexpr std::string_view kDrawStream = "draw";
+
 // シードで結果が決まる乱数。名前ごとに別の列を持ち、ある列を引いても、
 // ほかの列の結果は変わらない。どの関数も、複数のスレッドから同時に呼べる。
 //
