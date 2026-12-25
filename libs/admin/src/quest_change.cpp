@@ -37,10 +37,9 @@ std::variant<std::optional<QuestChange>, http::Error> to_quest_change(
   if (auto* error = std::get_if<http::Error>(&started_at)) {
     return std::move(*error);
   }
-  return std::optional(
-      QuestChange{.progress = quest::Progress{
-                      .quest_id = input->fields->quest_id,
-                      .started_at = std::get<0>(started_at)}});
+  return std::optional(QuestChange{
+      .progress = quest::Progress{.quest_id = input->fields->quest_id,
+                                  .started_at = std::get<0>(started_at)}});
 }
 
 }  // namespace ghost::admin

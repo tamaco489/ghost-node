@@ -50,7 +50,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run("TRUNCATE users, wallets, staminas, inventories, limited_items, "
         "limited_item_stocks, limited_item_reservations, friend_requests, "
-        "presents, quest_progress",
+        "idempotency_keys, presents, quest_progress",
         {});
     run("INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
@@ -88,10 +88,9 @@ class StateHandlersDatabaseTest : public ::testing::Test {
   }
 
   http::Response put_user(const std::string& id, const std::string& body) {
-    return run_to_end(
-        user_handler(items_, quests_,
-                     clock_)(make_exchange(body, {{"user_id", id}})),
-        *connection_);
+    return run_to_end(user_handler(items_, quests_, clock_)(
+                          make_exchange(body, {{"user_id", id}})),
+                      *connection_);
   }
 
   std::int64_t friend_requests() {
@@ -298,9 +297,9 @@ TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
 
 TEST_F(StateHandlersDatabaseTest, ReplacesQuestInProgressOfOnlyThatUser) {
   const auto body = [](int quest_id, const std::string& started_at) {
-    return nlohmann::json({{"quest_in_progress",
-                            {{"quest_id", quest_id},
-                             {"started_at", started_at}}}})
+    return nlohmann::json(
+               {{"quest_in_progress",
+                 {{"quest_id", quest_id}, {"started_at", started_at}}}})
         .dump();
   };
   auto expected = json_of(put_user("1", "{}"));
@@ -311,9 +310,8 @@ TEST_F(StateHandlersDatabaseTest, ReplacesQuestInProgressOfOnlyThatUser) {
   json_of(put_user("1", body(10, "2026-01-01T00:00:00Z")));
   expected["quest_in_progress"] = {{"quest_id", 10},
                                    {"started_at", "2025-12-31T15:00:00.123Z"}};
-  EXPECT_EQ(
-      json_of(put_user("1", body(10, "2026-01-01T00:00:00.1239+09:00"))),
-      expected);
+  EXPECT_EQ(json_of(put_user("1", body(10, "2026-01-01T00:00:00.1239+09:00"))),
+            expected);
   // 省くと変えない
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
 
@@ -374,6 +372,29 @@ TEST_F(StateHandlersDatabaseTest, ReportsUnknownUser) {
         R"({"wallet":{"coins":1}})"}) {
     expect_error(put_user("3", body), 404, "user_not_found");
   }
+}
+
+TEST_F(StateHandlersDatabaseTest, ResetClearsIdempotencyKeysOnlyWhenChosen) {
+  const sim::SystemClock system_clock;
+  sim::AdjustableClock clock(system_clock);
+  sim::Random random;
+  sim::Injection injection(random, {}, {});
+  const auto reset = reset_handler(clock, random, injection);
+  const auto count_after = [&](const std::string& body) {
+    run("INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, "
+        "status, response_status, response_body, created_at) VALUES "
+        "(1, 'a', 'POST /a', repeat('0', 64), 'processing', NULL, NULL, $1), "
+        "(1, 'b', 'POST /a', repeat('0', 64), 'completed', 200, '{}', $1) "
+        "ON CONFLICT DO NOTHING",
+        {kStart});
+    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
+    const auto transaction = connection_->begin();
+    return transaction->execute("SELECT key FROM idempotency_keys", {})
+        .rows.size();
+  };
+  EXPECT_EQ(count_after(R"({"targets":["limited_items"]})"), 2U);
+  EXPECT_EQ(count_after(R"({"targets":["idempotency"]})"), 0U);
+  EXPECT_EQ(count_after(""), 0U);
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetRestoresLimitedItems) {

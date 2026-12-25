@@ -249,15 +249,15 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
       "FROM users WHERE id = $1",
       {user_id});
   const db::Row& row = result.rows.at(0);
-  return UserState{.user_id = user_id,
-                   .access_token_expires_at = row.at(0).get<db::Timestamp>(),
-                   .refresh_token_expires_at = row.at(1).get<db::Timestamp>(),
-                   .balance = wallet::read_balance(transaction, user_id),
-                   .stamina = user::read_stamina(transaction, user_id),
-                   .inventory = inventory::read_slots(transaction, user_id),
-                   .presents = present::read_unreceived(transaction, user_id),
-                   .quest_in_progress =
-                       quest::read_progress(transaction, user_id)};
+  return UserState{
+      .user_id = user_id,
+      .access_token_expires_at = row.at(0).get<db::Timestamp>(),
+      .refresh_token_expires_at = row.at(1).get<db::Timestamp>(),
+      .balance = wallet::read_balance(transaction, user_id),
+      .stamina = user::read_stamina(transaction, user_id),
+      .inventory = inventory::read_slots(transaction, user_id),
+      .presents = present::read_unreceived(transaction, user_id),
+      .quest_in_progress = quest::read_progress(transaction, user_id)};
 }
 
 std::string to_text(db::Timestamp time) {

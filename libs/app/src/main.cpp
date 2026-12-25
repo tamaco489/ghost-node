@@ -27,6 +27,7 @@
 #include "ghost/friend/friend_request.hpp"
 #include "ghost/guild/guild.hpp"
 #include "ghost/history/history_list.hpp"
+#include "ghost/idempotency/idempotency.hpp"
 #include "ghost/inventory/discard.hpp"
 #include "ghost/inventory/inventory_list.hpp"
 #include "ghost/item_use/use_item.hpp"
@@ -45,6 +46,7 @@
 #include "ghost/quest/start.hpp"
 #include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
+#include "ghost/room/room.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
@@ -132,6 +134,9 @@ int main() {
         });
     // ルートの処理が参照するので、サーバーより先に作り、あとに壊す
     const Master master = load_master(database);
+    // このサーバーは、まだリクエストを受け付けていない。残っている処理中の
+    // 記録は、前のサーバーが途中で終わったもの
+    ghost::idempotency::discard_unfinished(*ghost::db::connect(database));
     const ghost::sim::SystemClock system_clock;
     ghost::sim::AdjustableClock clock(system_clock);
     ghost::metrics::Metrics metrics;
@@ -201,6 +206,10 @@ int main() {
              ghost::ranking::score_handler(master.events, clock));
     load.add("GET", "/v1/rankings/{event_id}/me",
              ghost::ranking::my_rank_handler(master.events, clock));
+    load.add("POST", "/v1/rooms", ghost::room::create_handler(clock, random));
+    load.add("GET", "/v1/rooms/{room_id}", ghost::room::room_handler(clock));
+    load.add("POST", "/v1/rooms/{room_id}/join",
+             ghost::room::join_handler(clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(
