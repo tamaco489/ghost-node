@@ -1,14 +1,70 @@
 #include "ghost/inventory/slots.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-#include "id_array.hpp"
+#include "ghost/db/id_array.hpp"
 
 namespace ghost::inventory {
+namespace {
+
+// 1 個ずつ別の枠を作る。
+Granted grant_separately(db::Transaction& transaction, std::int64_t user_id,
+                         std::int64_t item_id, std::int64_t quantity,
+                         sim::Clock::TimePoint now) {
+  const db::Result inserted = transaction.execute(
+      "INSERT INTO inventories (user_id, item_id, quantity, acquired_at) "
+      "SELECT $1, $2, 1, $4 FROM generate_series(1, $3::bigint) "
+      "RETURNING item_uid, item_id, quantity, acquired_at",
+      {user_id, item_id, quantity, now});
+  Granted granted{.added = quantity, .slots = {}};
+  granted.slots.reserve(inserted.rows.size());
+  for (const db::Row& row : inserted.rows) {
+    granted.slots.push_back(to_slot(row));
+  }
+  // RETURNING の順は決まっていない
+  std::ranges::sort(granted.slots, {}, &Slot::item_uid);
+  return granted;
+}
+
+// 1 つの枠にまとめる。
+Granted grant_stacked(db::Transaction& transaction, std::int64_t user_id,
+                      std::int64_t item_id, std::int32_t max_stack,
+                      std::int64_t quantity, sim::Clock::TimePoint now) {
+  const db::Result found = transaction.execute(
+      "SELECT item_uid, item_id, quantity, acquired_at FROM inventories "
+      "WHERE user_id = $1 AND item_id = $2 "
+      "ORDER BY acquired_at, item_uid LIMIT 1",
+      {user_id, item_id});
+  if (found.rows.empty()) {
+    const auto added = std::min<std::int64_t>(quantity, max_stack);
+    const db::Result inserted = transaction.execute(
+        "INSERT INTO inventories (user_id, item_id, quantity, acquired_at) "
+        "VALUES ($1, $2, $3, $4) "
+        "RETURNING item_uid, item_id, quantity, acquired_at",
+        {user_id, item_id, static_cast<std::int32_t>(added), now});
+    return {.added = added, .slots = {to_slot(inserted.rows.at(0))}};
+  }
+  Slot slot = to_slot(found.rows.at(0));
+  const auto space = std::max<std::int64_t>(max_stack - slot.quantity, 0);
+  const auto added = std::min(quantity, space);
+  if (added > 0) {
+    slot.quantity += static_cast<std::int32_t>(added);
+    const db::Result updated = transaction.execute(
+        "UPDATE inventories SET quantity = $2 WHERE item_uid = $1",
+        {slot.item_uid, slot.quantity});
+    if (updated.affected_rows != 1) {
+      throw std::runtime_error("ロックの中で読んだ所持品の枠がない");
+    }
+  }
+  return {.added = added, .slots = {slot}};
+}
+
+}  // namespace
 
 nlohmann::json to_json(const Slot& slot) {
   return {{"item_uid", slot.item_uid},
@@ -100,7 +156,21 @@ void replace_slots(db::Transaction& transaction, std::int64_t user_id,
       "FROM unnest($2::bigint[], $3::int[]) "
       "WITH ORDINALITY AS slot (item_id, quantity, position) "
       "ORDER BY slot.position",
-      {user_id, to_array_text(item_ids), to_array_text(quantities), now});
+      {user_id, db::to_array_text(item_ids), db::to_array_text(quantities),
+       now});
+}
+
+Granted grant_item(db::Transaction& transaction, std::int64_t user_id,
+                   std::int64_t item_id, const master::Item& item,
+                   std::int64_t quantity, sim::Clock::TimePoint now) {
+  if (quantity < 1) {
+    throw std::invalid_argument("付与する数が 1 より小さい");
+  }
+  if (item.max_stack == 1) {
+    return grant_separately(transaction, user_id, item_id, quantity, now);
+  }
+  return grant_stacked(transaction, user_id, item_id, item.max_stack, quantity,
+                       now);
 }
 
 http::Error slot_not_found(std::int64_t item_uid) {
