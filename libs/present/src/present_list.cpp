@@ -33,7 +33,7 @@ std::variant<http::PageRequest, http::Error> parse_page(
 std::variant<http::Response, http::Error> read_page(
     db::Transaction& transaction, const auth::Authenticated& caller,
     const http::PageRequest& page) {
-  // 件数と行の間にほかのトランザクションが行を足すと、件数が 1 つずれうる
+  // 件数と行の間にほかのトランザクションが行を増減すると、件数がずれうる
   const db::Result count = transaction.execute(
       "SELECT count(*) FROM presents WHERE user_id = $1 "
       "AND received_at IS NULL AND (expires_at IS NULL OR expires_at > $2)",

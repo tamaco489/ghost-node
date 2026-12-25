@@ -222,14 +222,27 @@ TEST_F(Presents, WaitsInProportionToCount) {
                 R"("per_unit_ms":20})")
                 .status,
             200);
-  const auto elapsed = [this](std::size_t count) {
-    set_presents(repeat(coins(1), count));
+  const auto elapsed = [this](const nlohmann::json& presents, int received) {
+    set_presents(presents);
     const auto start = SteadyClock::now();
-    EXPECT_EQ(receive().at("received_count"), count);
+    EXPECT_EQ(receive().at("received_count"), received);
     return SteadyClock::now() - start;
   };
-  EXPECT_GE(elapsed(5), 100ms);
-  EXPECT_GE(elapsed(20), 400ms);
+  // 期限が切れたものは、待つ件数に入れない
+  nlohmann::json expired = coins(1);
+  expired["created_at"] = "2029-01-01T00:00:00Z";
+  expired["expires_at"] = "2029-12-31T00:00:00Z";
+  nlohmann::json presents = repeat(expired, 100);
+  for (int i = 0; i < 5; ++i) {
+    presents.push_back(coins(1));
+  }
+  const auto few = elapsed(presents, 5);
+  EXPECT_GE(few, 100ms);
+  EXPECT_LT(few, 2000ms);
+  // 1 回で受け取る 100 件の分だけ待つ
+  const auto many = elapsed(repeat(coins(1), 150), 100);
+  EXPECT_GE(many, 2000ms);
+  EXPECT_LT(many, 3000ms);
 }
 
 TEST_F(Presents, UsesDefaultDelayPerPresent) {
