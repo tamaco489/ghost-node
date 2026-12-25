@@ -9,8 +9,8 @@
 #      先に毎秒 50 件で測った応答時間から計算する
 # 2 と 3 は、予定の時刻から測る (--latency-correction あり) 場合と、送った時刻から測る (なし) 場合の
 # 2 回ずつ送る。1 は送る予定の時刻がなく、--latency-correction が無視されるので、1 回だけ送る。
-# 合格は、百分位と全体の時間が、期待値から 5% か 2ms の大きいほう以内。送った時刻から測った百分位は、
-# 測り方の違いを見るために残すだけで、判定に使わない。
+# 合格は、百分位と全体の時間が、期待値から 5% か 2ms の大きいほう以内。2 と 3 を送った時刻から測り直した
+# 百分位には、この幅を当てない。そのうち 2 の p99 だけは、2 つの測り方を見分けられたことを確かめるため、100ms 未満かを見る。
 # 次のときも合格にしない: 200 以外の応答、送信の失敗、件数の不足、/metrics の増分との違い、
 # 遅延を変えた時間のずれ、測定の前後に見つけたほかの重い処理。測定の途中だけ動いた処理は見つけられない。
 # 起動のあと 7 分ほどかかる。ほかの重い処理が動いていたら、測らずに 1 で終わる。
@@ -35,6 +35,11 @@ readonly item_route='/v1/master/items/{item_id}'
 # 期待値から外れてよい幅。割合 (%) とミリ秒の、大きいほうを使う
 readonly tolerance_percent=5
 readonly tolerance_ms=2
+# 数え落としの確認で、送った時刻から測った p99 の上限 (ミリ秒)。この値未満なら合格
+# 送った時刻からなら 10ms ほど、予定の時刻からなら 1400ms ほどになるので、その間に置き、どちらの
+# 測り方かだけを見分ける。検証の計画に上限はなく、仮の値で、測った値を見て決める。不合格を合格に
+# するために広げない
+readonly sent_p99_limit_ms=100
 # 送った件数が /metrics にそろうまで待つ上限 (秒)
 readonly count_timeout=10
 
@@ -255,6 +260,18 @@ judge() {
   echo "| $stage_name | $1 | $([ "$2" = "$3" ] && echo "$2" || echo "${2}〜$3") | ${low}〜$high | $value | $verdict |" >> "$dir/judge-table.txt"
 }
 
+# 今の測定の、送った時刻から測った p99 が、上限未満かを確かめる
+judge_sent_p99() {
+  local value verdict
+  value="$(measured_ms p99)"
+  verdict="$(awk -v value="$value" -v limit="$sent_p99_limit_ms" \
+    'BEGIN { print (value + 0 < limit + 0 ? "合格" : "不合格") }')"
+  if [ "$verdict" != 合格 ]; then
+    fail "$stage_name の p99 が、${sent_p99_limit_ms}ms 未満ではなく、予定の時刻から測った値と見分けられない: ${value}ms"
+  fi
+  echo "| $stage_name | p99 | 10 ほど | $sent_p99_limit_ms 未満 | $value | $verdict |" >> "$dir/judge-table.txt"
+}
+
 # 50〜150ms の 101 通りから一様に選ぶ。149ms 以下は 100 / 101 = 99.01% で、p99 の位置に近いので、
 # p99 は、乱数の偏りで 149ms にも 150ms にもなる
 verify_percentiles() {
@@ -347,6 +364,7 @@ verify_omission() {
   switch_latency
   finish_stage
   judge_switch
+  judge_sent_p99
 }
 
 # 接続 10 本では、1 秒に 10 ÷ L 件しか終わらない。k 番目の件は、L ÷ 10 秒ごとに終わり、1 ÷ 200 秒
@@ -453,12 +471,12 @@ write_summary() {
   echo "| --- | --- | --- | --- | --- |"
   cat "$dir/load.txt"
   printf '\n## 期待値との比較 (ms)\n\n'
-  echo "合格の範囲は、期待値から $tolerance_percent% か ${tolerance_ms}ms の大きいほう以内。\`total\` は、送り終わりまでの時間。"
+  echo "合格の範囲は、期待値から $tolerance_percent% か ${tolerance_ms}ms の大きいほう以内。\`omission-uncorrected\` の p99 だけは、測り方を見分けるための仮の上限と比べる。\`total\` は、送り終わりまでの時間。"
   echo "\`overload\` の期待値は、\`overload-base\` の p50 から計算した。"
   printf '\n| 測定 | 項目 | 期待値 | 合格の範囲 | 測った値 | 判定 |\n| --- | --- | --- | --- | --- | --- |\n'
   cat "$dir/judge-table.txt"
   printf '\n## 測ったすべての値 (ms)\n\n'
-  echo "\`corrected\` は予定の時刻から、\`uncorrected\` とほかは送った時刻から測った。\`uncorrected\` の百分位は、判定に使わない。"
+  echo "\`corrected\` は予定の時刻から、\`uncorrected\` とほかは送った時刻から測った。\`uncorrected\` の百分位は、\`omission-uncorrected\` の p99 のほかは、判定に使わない。"
   printf '\n| 測定 | p50 | p90 | p99 | p99.9 | total |\n| --- | --- | --- | --- | --- | --- |\n'
   cat "$dir/measured-table.txt"
   printf '\n## 遅延を変えた時間のずれ\n\n'
