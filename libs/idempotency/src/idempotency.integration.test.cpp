@@ -460,6 +460,7 @@ TEST_F(IdempotencyDatabaseTest, OnlyOneOfConcurrentRegistrationsProceeds) {
   }
 
   std::vector<std::unique_ptr<db::Connection>> connections;
+  connections.reserve(kThreads);
   for (std::size_t i = 0; i < kThreads; ++i) {
     connections.push_back(connect());
   }
@@ -467,6 +468,7 @@ TEST_F(IdempotencyDatabaseTest, OnlyOneOfConcurrentRegistrationsProceeds) {
   std::barrier barrier(static_cast<std::ptrdiff_t>(kThreads));
   {
     std::vector<std::jthread> threads;
+    threads.reserve(kThreads);
     for (std::size_t i = 0; i < kThreads; ++i) {
       threads.emplace_back([&, i] {
         for (std::size_t round = 0; round < kRounds; ++round) {
