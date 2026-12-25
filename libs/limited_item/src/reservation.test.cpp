@@ -12,6 +12,10 @@
 #include <variant>
 #include <vector>
 
+#include "ghost/server/endpoint_injection.hpp"
+#include "ghost/sim/injection.hpp"
+#include "ghost/sim/random.hpp"
+
 namespace ghost::limited_item {
 namespace {
 
@@ -156,13 +160,19 @@ struct HandlerResult {
 };
 
 // 処理を最後まで進める。ワーカーのあとに、もう一度待てば失敗にする。
-HandlerResult run_handler(const State& state, const std::string& id) {
+// injection を渡すと、DB の障害を掛ける。
+HandlerResult run_handler(const State& state, const std::string& id,
+                          sim::Injection* injection = nullptr) {
   Events events;
   const RecordingClock clock(events, kStart);
   FakeConnection connection(events, state);
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.headers = {{"Authorization", "Bearer user-2"}};
   exchange->parameters = {{"limited_item_id", id}};
+  if (injection != nullptr) {
+    exchange->injection =
+        std::make_shared<server::EndpointInjection>(*injection, "reservations");
+  }
   const server::Step first = reservation_handler(clock)(exchange);
   const auto& offload = std::get<server::Offload>(first.action);
   EXPECT_EQ(offload.group, server::WorkerGroup::kContention);
@@ -212,6 +222,20 @@ TEST(ReservationHandler, ChecksTokenThenIdThenItemThenConflict) {
                "limited item 1 is out of stock");
   EXPECT_EQ(out_of_stock.events,
             Events({"clock", "authenticate", "lock", "clock", "find"}));
+}
+
+TEST(ReservationHandler, FailsBeforeLockOnlyForValidRequests) {
+  sim::Random random;
+  sim::Injection injection(random, {{"reservations", {}}},
+                           {{std::string(server::kDatabaseTarget), {}}});
+  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+            sim::ChangeResult::kChanged);
+  EXPECT_EQ(run_handler({}, "0", &injection).response.status, 400);
+  EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
+  const auto failed = run_handler({}, "1", &injection);
+  EXPECT_EQ(failed.response.status, 500);
+  EXPECT_EQ(failed.events, Events({"clock", "authenticate"}));
+  EXPECT_EQ(run_handler({}, "1", &injection).response.status, 201);
 }
 
 }  // namespace

@@ -87,15 +87,18 @@ server::Handler reservation_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kContention, exchange, clock,
-        [exchange, &clock](db::Transaction& transaction,
-                           const auth::Authenticated& caller)
-            -> std::variant<Reservation, http::Error> {
+        [exchange](const auth::Authenticated& /*caller*/)
+            -> std::variant<std::int64_t, http::Error> {
           const auto id =
               http::parse_id(exchange->parameters.at("limited_item_id"));
           if (!id) {
             return http::invalid_id("limited_item_id");
           }
-          return reserve(transaction, *id, caller.user_id, clock, [&exchange] {
+          return *id;
+        },
+        [exchange, &clock](db::Transaction& transaction,
+                           const auth::Authenticated& caller, std::int64_t id) {
+          return reserve(transaction, id, caller.user_id, clock, [&exchange] {
             // 1 つの行の取り合いを再現するため、トランザクションを開いたまま、
             // ワーカーのスレッドで待つ
             std::this_thread::sleep_for(exchange->take_delay());

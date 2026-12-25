@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/guild/guild.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/limited_item/stock.hpp"
@@ -16,10 +17,12 @@ namespace {
 
 struct Targets {
   bool limited_items = false;
+  bool guilds = false;
   bool rankings = false;
   bool clock = false;
   bool random = false;
   bool latency = false;
+  bool faults = false;
 };
 
 std::variant<Targets, http::Error> parse_targets(const std::string& text) {
@@ -30,15 +33,19 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
   }
   if (!names) {
     return Targets{.limited_items = true,
+                   .guilds = true,
                    .rankings = true,
                    .clock = true,
                    .random = true,
-                   .latency = true};
+                   .latency = true,
+                   .faults = true};
   }
   Targets targets;
   for (const std::string& name : *names) {
     if (name == "limited_items") {
       targets.limited_items = true;
+    } else if (name == "guilds") {
+      targets.guilds = true;
     } else if (name == "rankings") {
       targets.rankings = true;
     } else if (name == "clock") {
@@ -47,10 +54,12 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
       targets.random = true;
     } else if (name == "latency") {
       targets.latency = true;
+    } else if (name == "faults") {
+      targets.faults = true;
     } else {
       return http::invalid_parameter(
-          R"(targets must contain only "limited_items", "rankings", )"
-          R"("clock", "random", and "latency")");
+          R"(targets must contain only "limited_items", "guilds", )"
+          R"("rankings", "clock", "random", "latency", and "faults")");
     }
   }
   return targets;
@@ -78,18 +87,24 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       if (targets.latency) {
         injection.restore_endpoints();
       }
+      if (targets.faults) {
+        injection.restore_targets();
+      }
       return http::Response{.status = 204};
     };
-    if (!targets.limited_items && !targets.rankings) {
+    if (!targets.limited_items && !targets.guilds && !targets.rankings) {
       return restore_settings();
     }
     return server::on_worker(
         server::WorkerGroup::kAdmin,
         [targets](db::Connection& connection) {
           const auto transaction = connection.begin();
-          // ロックの順は、限定アイテム、ランキングの順で固定する
+          // ロックの順は、限定アイテム、ギルド、ランキングの順で固定する
           if (targets.limited_items) {
             limited_item::restore_stocks(*transaction);
+          }
+          if (targets.guilds) {
+            guild::restore_guilds(*transaction);
           }
           if (targets.rankings) {
             ranking::restore_scores(*transaction);

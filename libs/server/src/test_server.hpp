@@ -229,10 +229,14 @@ inline sim::Injection::EndpointSpecs make_endpoint_specs(
 // 選ばれるはずの値を調べられる。
 struct TestInjection {
   explicit TestInjection(const sim::Injection::EndpointSpecs& specs = {})
-      : injection(random, specs, {}) {}
+      : injection(random, specs, {{std::string(kDatabaseTarget), {}}}) {}
 
   void change(std::string_view endpoint, const sim::EndpointChange& change) {
     EXPECT_EQ(injection.change_endpoint(endpoint, change),
+              sim::ChangeResult::kChanged);
+  }
+  void change_database(const sim::TargetChange& change) {
+    EXPECT_EQ(injection.change_target(kDatabaseTarget, change),
               sim::ChangeResult::kChanged);
   }
   sim::EndpointDecision next(std::string_view endpoint,
@@ -268,6 +272,10 @@ class RunningServer {
   // 注入の設定を変える。
   void change(std::string_view endpoint, const sim::EndpointChange& change) {
     injection_.change(endpoint, change);
+  }
+
+  void change_database(const sim::TargetChange& change) {
+    injection_.change_database(change);
   }
 
   // サーバーを止め、数えた値を返す。残っているリクエストが終わるまで待つので、

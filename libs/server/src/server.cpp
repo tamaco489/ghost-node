@@ -13,6 +13,10 @@ namespace {
 
 void require_listed(const Server::Router& router,
                     const sim::Injection& injection) {
+  if (injection.find_target(kDatabaseTarget) == nullptr) {
+    throw std::invalid_argument("DB の障害が、注入の一覧にない: " +
+                                std::string(kDatabaseTarget));
+  }
   const auto settings = injection.settings();
   for (const auto& route : router.routes()) {
     const std::string name = endpoint_name(route.method, route.pattern);
