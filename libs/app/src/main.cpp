@@ -28,6 +28,7 @@
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/notice/notices.hpp"
+#include "ghost/ranking/scores.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/sim/clock.hpp"
@@ -141,6 +142,10 @@ int main() {
              ghost::auth::token_refresh_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
+    load.add("POST", "/v1/rankings/{event_id}/scores",
+             ghost::ranking::score_handler(master.events, clock));
+    load.add("GET", "/v1/rankings/{event_id}/me",
+             ghost::ranking::my_rank_handler(master.events, clock));
     ghost::server::Server::Router admin;
     admin.add("GET", "/metrics",
               ghost::admin::metrics_handler(

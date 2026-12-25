@@ -214,7 +214,13 @@ TEST_F(ReservationScenario, LimitsDelay) {
 }
 
 TEST_F(ReservationScenario, WaitsByDefault) {
-  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
+  // ランキングのスコアは、1 万件を超える行を書くので戻さない
+  ASSERT_EQ(admin_
+                .send({.method = "POST",
+                       .path = "/admin/reset",
+                       .headers = {{"Content-Type", "application/json"}},
+                       .body = R"({"targets":["latency"]})"})
+                .status,
             204);
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(request(kUser)).status, 201);

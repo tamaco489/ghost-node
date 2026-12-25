@@ -20,14 +20,21 @@ constexpr auto kLoadEndpoints = {
     "GET /v1/users/me",
     "POST /v1/auth/token/refresh",
     "POST /v1/limited-items/{limited_item_id}/reservations",
+    "POST /v1/rankings/{event_id}/scores",
+    "GET /v1/rankings/{event_id}/me",
 };
 
 }  // namespace
 
 void ScenarioTest::SetUp() {
   HttpClient admin = admin_client();
-  const HttpResponse reset =
-      admin.send({.method = "POST", .path = "/admin/reset"});
+  // ランキングのスコアは、1 万件を超える行を書くので戻さない。
+  // 使うテストが、始めに自分で戻す
+  const HttpResponse reset = admin.send(
+      {.method = "POST",
+       .path = "/admin/reset",
+       .headers = {{"Content-Type", "application/json"}},
+       .body = R"({"targets":["limited_items","clock","random","latency"]})"});
   ASSERT_EQ(reset.status, 204) << reset.body;
   // 初期化で戻る既定値は、0 とは限らない
   for (const std::string endpoint : kLoadEndpoints) {

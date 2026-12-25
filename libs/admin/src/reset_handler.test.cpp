@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -110,6 +111,38 @@ TEST_F(ResetHandler, KeepsSettingsWhenOnlyLimitedItemsAreGiven) {
                  connection_);
   EXPECT_EQ(response.status, 204);
   EXPECT_EQ(restored(), "");
+}
+
+TEST_F(ResetHandler, RestoresRankingsInOrderAfterLimitedItems) {
+  const auto locking_index = [this](const std::string& table) {
+    for (std::size_t i = 0; i < connection_.statements.size(); ++i) {
+      const std::string& sql = connection_.statements.at(i);
+      if (sql.find("FOR UPDATE") != std::string::npos &&
+          sql.find(table) != std::string::npos) {
+        return static_cast<int>(i);
+      }
+    }
+    return -1;
+  };
+  const http::Response response = run_to_end(
+      first_step(R"({"targets":["rankings","limited_items"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  const int stocks = locking_index("limited_item_stocks");
+  const int events = locking_index("ranking_events");
+  EXPECT_GE(stocks, 0);
+  EXPECT_GT(events, stocks);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
+}
+
+TEST_F(ResetHandler, RestoresRankingsWithoutOtherSettings) {
+  const http::Response response =
+      run_to_end(first_step(R"({"targets":["rankings"]})"), connection_);
+  EXPECT_EQ(response.status, 204);
+  EXPECT_EQ(restored(), "");
+  ASSERT_GE(connection_.statements.size(), 4U);
+  EXPECT_NE(connection_.statements.front().find("ranking_events"),
+            std::string::npos);
+  EXPECT_EQ(connection_.statements.back(), "COMMIT");
 }
 
 TEST_F(ResetHandler, RestoresSettingsAfterCommit) {

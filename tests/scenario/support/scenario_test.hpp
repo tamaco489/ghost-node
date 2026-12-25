@@ -13,6 +13,8 @@ namespace ghost::scenario {
 // テストごとに、始める前に POST /admin/reset を呼び、負荷用のすべての
 // エンドポイントの遅延と、接続を切る率を 0 にする。ほかのテストが変えた設定と
 // 共有の状態は残らないので、終わりに戻さなくてよい。
+// ただしランキングのスコアは戻さない (1 万件を超える行を書くため)。使うテストが、
+// 始めに targets に rankings を指定して戻す。
 // ユーザーごとの状態は戻らない (support/users.hpp)。
 class ScenarioTest : public ::testing::Test {
  protected:
