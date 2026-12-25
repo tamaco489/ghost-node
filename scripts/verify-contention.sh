@@ -9,6 +9,7 @@
 #   3. 遅延を 10ms 増やし、1 段が 10ms 増えるかを見る
 #   4. 予約で、2 つの限定アイテムに分けたとき、GET /v1/users/me を一緒に送ったとき、在庫が 50 のときを見る
 #   5. 途中で重い処理が割り込んだ段階を、1 回だけ測り直す
+# どの段階でも、サーバーが受け付けた接続の数が、送る側の人数と同じかも見る。
 # 13 分ほどかかる。ほかの重い処理が動いていたら、測らずに 1 で終わる。合格の基準を満たさないか、
 # 送信の失敗、想定外の応答、件数の不足、割り込みのない値の不足があれば、まとめを出してから 1 で終わる。
 # 始める前と、終わったときと、途中で止めたときに、次のものを初期状態に戻す。測る前の値は残らない。
@@ -254,6 +255,24 @@ metrics_between() {
     END { printf "%d\n", count[2] - count[1] }' "$2" "$3"
 }
 
+# /metrics の 2 つのファイル $1 と $2 の差から、負荷用のポートで受け付けた接続の数を出す
+# 断った接続は含まない。どちらかのファイルに行がなければ失敗する
+accepted_between() {
+  awk '
+    FNR == 1 { file++ }
+    $1 == "ghost_node_http_connections_accepted_total" { value[file] = $2; found++ }
+    END { if (found != 2) exit 1; printf "%d\n", value[2] - value[1] }' "$1" "$2"
+}
+
+# /metrics の 2 つのファイル $1 と $2 の差から、応答を書き終える前に切れた GET /v1/users/me の件数を出す
+# 1 件も切れていないと、行がない
+aborted_probes_between() {
+  awk '
+    FNR == 1 { file++ }
+    $1 == "ghost_node_http_requests_total{method=\"GET\",endpoint=\"/v1/users/me\",status=\"499\"}" { count[file] = $2 }
+    END { printf "%d\n", count[2] - count[1] }' "$1" "$2"
+}
+
 # k6 の出力 $1 から、1 件ごとの値を取り出す。end は、応答を受け取った時刻 (ミリ秒)
 extract_requests() {
   jq --compact-output '
@@ -371,6 +390,7 @@ measure() {
   local run="$1" name="$2" mode="$3" api="$4" vus="$5" latency="$6" items="$7" stock="$8"
   local stage="$dir/$2-$1" count interval=0 min_ms window top_seconds top_pid condition short=false problem
   local server_cpu loop_cpu vm_cpu db_cpu tool_cpu mac_other mac_max mac_name metrics_count load
+  local connections expected_connections aborted_probes
   if [ "$mode" = sustained ]; then
     # 10 秒ほど続く件数。予約は 1 人 1 件なので、1000 人の 1000 件までにする
     count=$((latency == 3 ? 3000 : 10000 / latency))
@@ -424,15 +444,29 @@ measure() {
   read -r tool_cpu _ <<< "$(cpu_between "$stage.tool.before" "$stage.tool.after")"
   read -r mac_other mac_max mac_name <<< "$(mac_cpu "$stage.top")"
   metrics_count="$(metrics_between "$api" "$stage.metrics.before" "$stage.metrics.after")"
+  connections="$(accepted_between "$stage.metrics.before" "$stage.metrics.after")" || {
+    echo "/metrics に、受け付けた接続の数がない: $stage.metrics.before、$stage.metrics.after" >&2
+    exit 1
+  }
+  aborted_probes="$(aborted_probes_between "$stage.metrics.before" "$stage.metrics.after")"
+  # k6 は段階ごとに起動し直し、VU ごとに 1 本の接続を最後まで使い回す。GET を送る VU は 1 つ。
+  # 予約の記録を消す VU と、この台本の PUT は、管理用のポートに送るので、数に入らない
+  expected_connections="$vus"
+  if [ "$mode" = probe ]; then
+    expected_connections=$((vus + 1))
+  fi
   condition="$(jq --null-input --compact-output \
     --arg name "$name" --arg run "$run" --arg mode "$mode" --arg api "$api" --argjson vus "$vus" \
     --argjson count "$count" --argjson latency "$latency" --argjson items "$items" --argjson stock "$stock" \
     --argjson short "$short" --argjson server "$server_cpu" --argjson loop "$loop_cpu" --argjson db "$db_cpu" \
     --argjson tool "$tool_cpu" --argjson vm "$vm_cpu" --argjson mac "$mac_other" --argjson mac_max "$mac_max" \
     --argjson vm_limit "$busy_vm_percent" --argjson process_limit "$busy_process_percent" \
-    --argjson mac_limit "$busy_mac_percent" --argjson metrics_count "$metrics_count" --arg load "$load" '
+    --argjson mac_limit "$busy_mac_percent" --argjson metrics_count "$metrics_count" --arg load "$load" \
+    --argjson connections "$connections" --argjson expected_connections "$expected_connections" \
+    --argjson aborted_probes "$aborted_probes" '
     ([$vm - $server - $db - $tool, 0] | max) as $other
     | {$name, $run, $mode, $api, $vus, $count, $latency, $items, $stock, $short, $metrics_count, $load,
+        $connections, $expected_connections, $aborted_probes,
         cpu: {$server, $loop, $db, $tool, $other, $mac},
         disturbed: ($other >= $vm_limit or $mac >= $mac_limit or $mac_max >= $process_limit)}')"
   summarize "$stage.requests.jsonl" "$condition" > "$stage.json"
@@ -453,6 +487,16 @@ measure() {
   done <<< "$(jq --raw-output '.timing[]' "$stage.json")"
   if [ "$metrics_count" != "$(jq 'if .mode == "sustained" then .count else .vus * .count end' "$stage.json")" ]; then
     fail "$name ($run): /metrics の件数の差 $metrics_count 件が、送るはずの件数と違う"
+  fi
+  # 使い回す接続が応答の前に切れると、k6 (Go の net/http) は、つなぎ直して送り直し、成功 1 件に数える
+  # ことがある。このとき k6 の値では接続を張った時間が 0 のままなので、サーバーが受け付けた数で見つける
+  # DOC: https://github.com/golang/go/blob/go1.27.3/src/net/http/transport.go
+  # DOC: https://github.com/grafana/k6/blob/v2.4.0/lib/netext/httpext/tracer.go
+  if [ "$connections" -ne "$expected_connections" ]; then
+    fail "$name ($run): サーバーが受け付けた接続が $connections 本 ($expected_connections 本のはず)"
+  fi
+  if [ "$aborted_probes" -ne 0 ]; then
+    fail "$name ($run): 応答を書き終える前に切れた GET /v1/users/me (499) が $aborted_probes 件"
   fi
   if [ "$(jq .disturbed "$stage.json")" = true ]; then
     echo "$name の途中で、重い処理が割り込んだ (CPU が最大のプロセス: $mac_name $mac_max%)" >&2
@@ -632,13 +676,13 @@ write_summary() {
         | "| \($name) | \($row.vus) | \($row.latency) | \(if $row.items > 1 then "-" else compared($v.width; $row.latency + $hold.width_d) end) | \(compared($v.step; $step / $row.items)) | \(compared($v.mean; ($n + 1) / 2 * $step)) | \(compared($v.mean_from_first; ($n + 1) / 2 * $step)) | \(compared($v.max; $n * $step)) | \(compared($v.makespan; $n * $step)) | \(compared($v.rps; 1000 / $step * $row.items)) |"
       end' "$dir/rows.jsonl"
   printf '\n## 測ったすべての段階\n\n'
-  echo "\`retry\` は、割り込まれた段階の測り直し。1 段の範囲は、最初の送信から最後の応答まで ÷ N の、いちばん小さい回と大きい回。送る時刻のばらつきは、最初に送った人と最後に送った人の差。"
-  printf '\n| 段階 | 回 | 1 段の範囲 (ms) | 送る時刻のばらつき (ms) | /metrics の件数 | load average | CPU: サーバー | PostgreSQL | 道具 | Docker のほか | Mac のほか | 問題 | 割り込み |\n'
-  echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+  echo "\`retry\` は、割り込まれた段階の測り直し。1 段の範囲は、最初の送信から最後の応答まで ÷ N の、いちばん小さい回と大きい回。送る時刻のばらつきは、最初に送った人と最後に送った人の差。接続は、負荷用のポートで受け付けた数で、かっこの中は、送る側の人数 (GET を送る 1 人を含む)。GET の 499 は、応答を書き終える前に切れた GET /v1/users/me の件数。どちらも判定に使う。"
+  printf '\n| 段階 | 回 | 1 段の範囲 (ms) | 送る時刻のばらつき (ms) | /metrics の件数 | 接続 (本) | GET の 499 | load average | CPU: サーバー | PostgreSQL | 道具 | Docker のほか | Mac のほか | 問題 | 割り込み |\n'
+  echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
   query '.[]
     | (if .values.step_min == null then "-" else "\(.values.step_min | ms)〜\(.values.step_max | ms)" end) as $range
     | (if .values.spread == null then "-" else .values.spread | ms end) as $spread
-    | "| \(.name) | \(.run) | \($range) | \($spread) | \(.metrics_count) | \(.load) | \(.cpu.server)% | \(.cpu.db)% | \(.cpu.tool)% | \(.cpu.other | ms)% | \(.cpu.mac)% | \(.problems + .timing | length) | \(if .disturbed then "あり" else "なし" end) |"
+    | "| \(.name) | \(.run) | \($range) | \($spread) | \(.metrics_count) | \(.connections) (\(.expected_connections)) | \(.aborted_probes) | \(.load) | \(.cpu.server)% | \(.cpu.db)% | \(.cpu.tool)% | \(.cpu.other | ms)% | \(.cpu.mac)% | \(.problems + .timing | length) | \(if .disturbed then "あり" else "なし" end) |"
   ' "$dir/rows.jsonl"
   cat << END
 
