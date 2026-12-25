@@ -11,6 +11,10 @@
 #include <variant>
 #include <vector>
 
+#include "ghost/server/endpoint_injection.hpp"
+#include "ghost/sim/injection.hpp"
+#include "ghost/sim/random.hpp"
+
 namespace ghost::friends {
 namespace {
 
@@ -100,24 +104,33 @@ struct HandlerResult {
   Events events;
 };
 
-// user-1 から body を送り、処理を最後まで進める。
-HandlerResult run_handler(const State& state, const std::string& body) {
+// user-1 から body を送り、処理を最後まで進める。injection を渡すと、DB の
+// 障害を掛ける。
+HandlerResult run_handler(const State& state, const std::string& body,
+                          sim::Injection* injection = nullptr) {
   const FixedClock clock;
   FakeConnection connection(state);
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.headers = {{"Authorization", "Bearer user-1"}};
   exchange->request.body = body;
-  const server::Step first = friend_request_handler(clock)(exchange);
-  const auto& offload = std::get<server::Offload>(first.action);
-  EXPECT_EQ(offload.group, server::WorkerGroup::kGeneral);
-  server::Step last = offload.work(connection)();
-  const auto* wait = std::get_if<server::Wait>(&last.action);
-  const bool waited = wait != nullptr;
-  if (waited) {
-    server::Step after_wait = wait->next();
-    last = std::move(after_wait);
+  if (injection != nullptr) {
+    exchange->injection = std::make_shared<server::EndpointInjection>(
+        *injection, "friend_requests");
   }
-  return {.response = std::get<http::Response>(last.action),
+  server::Step step = friend_request_handler(clock)(exchange);
+  bool waited = false;
+  while (!std::holds_alternative<http::Response>(step.action)) {
+    if (const auto* offload = std::get_if<server::Offload>(&step.action)) {
+      EXPECT_EQ(offload->group, server::WorkerGroup::kGeneral);
+      server::Step next = offload->work(connection)();
+      step = std::move(next);
+    } else {
+      waited = true;
+      server::Step next = std::get<server::Wait>(step.action).next();
+      step = std::move(next);
+    }
+  }
+  return {.response = std::get<http::Response>(step.action),
           .waited = waited,
           .events = std::move(connection.events)};
 }
@@ -208,6 +221,33 @@ TEST(FriendRequestHandler, ChecksTokenBeforeBody) {
     EXPECT_EQ(result.response.status, 401);
     EXPECT_EQ(result.events, Events({"authenticate"}));
   }
+}
+
+// DB の障害は、本文を確かめたあと、相手の行をロックする前に引くか
+TEST(FriendRequestHandler, FailsBeforeLockOnlyForValidRequests) {
+  sim::Random random;
+  sim::Injection injection(random, {{"friend_requests", {}}},
+                           {{std::string(server::kDatabaseTarget), {}}});
+  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+            sim::ChangeResult::kChanged);
+  EXPECT_EQ(
+      run_handler({}, R"({"target_user_id":1})", &injection).response.status,
+      400);
+  EXPECT_EQ(run_handler({.token_expires_at = kNow}, kBody, &injection)
+                .response.status,
+            401);
+  EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
+  const auto failed = run_handler({}, kBody, &injection);
+  EXPECT_EQ(failed.response.status, 500);
+  EXPECT_EQ(nlohmann::json::parse(failed.response.body)["error"]["code"],
+            "internal_error");
+  EXPECT_EQ(failed.events, Events({"authenticate"}));
+  EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 0);
+  const auto succeeded = run_handler({}, kBody, &injection);
+  EXPECT_EQ(succeeded.response.status, 201);
+  EXPECT_EQ(succeeded.events,
+            Events({"authenticate", "lock", "find friend", "find request",
+                    "count", "insert", "commit"}));
 }
 
 }  // namespace
