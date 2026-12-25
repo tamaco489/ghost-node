@@ -4,11 +4,12 @@
 # 失敗したら PostgreSQL のログを出す。終わったら、成功でも失敗でも、ここで作ったコンテナと
 # ネットワークだけを消す。
 # justfile の test-db から呼ぶ。
-# 使い方: scripts/test-db.sh <プリセット>
+# モジュールを渡すと、それを使う結合テストだけを動かす。
+# 使い方: scripts/test-db.sh <プリセット> ["<モジュール> ..."]
 set -euo pipefail
 
-if [ "$#" -ne 1 ]; then
-  echo "使い方: scripts/test-db.sh <プリセット>" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "使い方: scripts/test-db.sh <プリセット> [\"<モジュール> ...\"]" >&2
   exit 1
 fi
 
@@ -102,4 +103,4 @@ scripts/toolchain-run.sh --network "$name" \
   --env GHOST_TEST_DB_PASSWORD \
   --env GHOST_TEST_DB_NAME \
   --env GHOST_TEST_SCHEMA_DB_NAME \
-  scripts/test-integration.sh "$1"
+  scripts/test-integration.sh "$1" "${2:-}"

@@ -689,6 +689,64 @@ TEST(Server, Returns500WhenQueueIsFull) {
   EXPECT_EQ(running.receive().status, 200);
 }
 
+TEST(Server, ContinuesAdmittedRequestWhenQueueIsFull) {
+  Gate first_step;
+  Gate busy;
+  std::binary_semaphore queueing{0};
+  std::binary_semaphore continuing{0};
+  Server::Router load;
+  load.add("GET", "/two-steps", [&](const ExchangePtr&) {
+    return on_worker(
+        WorkerGroup::kContention,
+        [&first_step](db::Connection&) {
+          first_step.pass();
+          return 0;
+        },
+        [&continuing](int) -> Step {
+          continuing.release();
+          return on_worker(
+              WorkerGroup::kGeneral,
+              [](db::Connection&) { return std::string("both"); }, text);
+        });
+  });
+  load.add("GET", "/busy", wait_at(busy));
+  load.add("GET", "/queued", [&queueing](const ExchangePtr&) {
+    queueing.release();
+    return on_worker(
+        WorkerGroup::kGeneral,
+        [](db::Connection&) { return std::string("queued"); }, text);
+  });
+  auto options = make_options();
+  options.general_workers.max_queue = 1;
+  RunningServer server(std::move(load), {}, options);
+  const GateOpener first_step_opener(first_step);
+  const GateOpener busy_opener(busy);
+
+  Client two_steps(server->load_port());
+  two_steps.send(request("GET", "/two-steps"));
+  ASSERT_TRUE(first_step.wait_entered());
+  Client running(server->load_port());
+  running.send(request("GET", "/busy"));
+  ASSERT_TRUE(busy.wait_entered());
+  // キューに入るのは queueing のすぐあとで、同じループのスレッドで行う 2 つ目の
+  // 処理の投入より先になる
+  Client queued(server->load_port());
+  queued.send(request("GET", "/queued"));
+  ASSERT_TRUE(queueing.try_acquire_for(kGuard));
+
+  first_step.open();
+  ASSERT_TRUE(continuing.try_acquire_for(kGuard));
+  // 投入は continuing のすぐあとに、同じループのスレッドで行う。ほかの応答が
+  // 返れば、投入は終わっている
+  Client other(server->load_port());
+  other.send(request("GET", "/missing"));
+  EXPECT_EQ(other.receive().status, 404);
+  busy.open();
+  EXPECT_EQ(two_steps.receive().body, "both");
+  EXPECT_EQ(running.receive().status, 200);
+  EXPECT_EQ(queued.receive().body, "queued");
+}
+
 // ログを読むため、壊れるまで std::cerr を差し替える。サーバーより先に作る。
 class CapturedLog {
  public:

@@ -1,0 +1,19 @@
+# 手元だけで使う、検証用のレシピ。justfile が読み込む。
+# ここだけを変えた PR では、CI の重いジョブが動かない。CI が呼ぶレシピは justfile に書く
+# DOC: https://just.systems/man/en/imports.html
+
+# サーバーをビルドして起動し、管理 API で設定した遅延が外から測っても設定どおりに出るかを確かめる (先に just db-load all でデータを入れておく。5 分から 8 分かかり、測る間はほかの重い処理を動かさない)
+verify-latency:
+    scripts/heavy.sh just _verify-latency
+
+# verify-latency の中身。起動と測定の間にほかの処理が入ると、別のサーバーを測るので、1 つのロックで包む
+_verify-latency: _server-up
+    scripts/verify-latency.sh
+
+# サーバーをビルドして起動し、ランキングの上位の一覧の遅延が、速い応答と遅い応答の二山に分かれるかを確かめる (先に just db-load all でデータを入れておく。3 分半ほどかかり、測る間はほかの重い処理を動かさない)
+verify-ranking-latency:
+    scripts/heavy.sh just _verify-ranking-latency
+
+# verify-ranking-latency の中身。1 つのロックで包む理由は _verify-latency と同じ
+_verify-ranking-latency: _server-up
+    scripts/verify-ranking-latency.sh

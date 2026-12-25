@@ -9,7 +9,7 @@
 # DB は変えない。スコアが初期の値と違うときは、測らずに 1 で終わる。
 # 生の値とまとめ (summary.md) は tmp/logs/verify-ranking-latency/<日時>/ に残す。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを測る。
-# justfile の verify-ranking-latency から呼ぶ。
+# verify.just の verify-ranking-latency から呼ぶ。
 # 使い方: scripts/verify-ranking-latency.sh
 set -euo pipefail
 
