@@ -134,12 +134,12 @@ class RankingScenario : public ScenarioTest {
     return put(admin_, "/admin/faults", body.dump()).status;
   }
 
-  // 達成した日時 (ミリ秒)
-  std::int64_t achieved_at(std::int64_t user_id) {
+  // 達成した日時が time と一致するか。達成した日時は、応答に出ない
+  bool is_achieved_at(std::int64_t user_id, const std::string& time) {
     return database_.integer(
-        "SELECT (extract(epoch FROM achieved_at) * 1000)::bigint "
-        "FROM ranking_scores WHERE event_id = 1 AND user_id = " +
-        std::to_string(user_id));
+               "SELECT count(*) FROM ranking_scores WHERE event_id = 1 "
+               "AND achieved_at = '" +
+               time + "' AND user_id = " + std::to_string(user_id)) == 1;
   }
 
   std::int64_t participants() {
@@ -198,7 +198,7 @@ TEST_F(RankingScenario, KeepsScoreAndTimeUnlessHigher) {
   HttpClient client = load_client();
   ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
   ASSERT_EQ(client.send(score_request(kUser, 500)).status, 200);
-  const std::int64_t achieved = achieved_at(kUser);
+  EXPECT_TRUE(is_achieved_at(kUser, "2030-01-02T03:04:05.678Z"));
   ASSERT_EQ(put_clock("2030-01-02T03:04:09.000Z"), 200);
   for (const std::int64_t score : {500, 400, 0}) {
     SCOPED_TRACE(score);
@@ -208,10 +208,10 @@ TEST_F(RankingScenario, KeepsScoreAndTimeUnlessHigher) {
               nlohmann::json(
                   {{"event_id", 1}, {"best_score", 500}, {"updated", false}}));
     EXPECT_EQ(best_score(kUser), 500);
-    EXPECT_EQ(achieved_at(kUser), achieved);
+    EXPECT_TRUE(is_achieved_at(kUser, "2030-01-02T03:04:05.678Z"));
   }
   EXPECT_EQ(client.send(score_request(kUser, 501)).json()["updated"], true);
-  EXPECT_GT(achieved_at(kUser), achieved);
+  EXPECT_TRUE(is_achieved_at(kUser, "2030-01-02T03:04:09.000Z"));
 }
 
 TEST_F(RankingScenario, RanksEarlierAchievementFirstThenSmallerUserId) {
@@ -278,6 +278,23 @@ TEST_F(RankingScenario, RejectsInvalidRequests) {
     EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, id)), 409,
                          "event_not_active"));
   }
+}
+
+// 期間は db/master/events.csv の値。kUpcoming は 2099 年に始まり、kEnded は
+// 2000 年に終わる。
+TEST_F(RankingScenario, AcceptsScoreOnlyFromStartUntilEnd) {
+  HttpClient client = load_client();
+  ASSERT_EQ(put_clock("2098-12-31T23:59:59Z"), 200);
+  EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kUpcoming)), 409,
+                       "event_not_active"));
+  ASSERT_EQ(put_clock("2099-01-01T00:00:00Z"), 200);
+  EXPECT_EQ(client.send(score_request(kUser, 1, kUpcoming)).status, 200);
+
+  ASSERT_EQ(put_clock("2000-12-31T23:59:58Z"), 200);
+  EXPECT_EQ(client.send(score_request(kUser, 1, kEnded)).status, 200);
+  ASSERT_EQ(put_clock("2000-12-31T23:59:59Z"), 200);
+  EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kEnded)), 409,
+                       "event_not_active"));
 }
 
 TEST_F(RankingScenario, LimitsDelay) {
