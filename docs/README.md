@@ -54,15 +54,13 @@ The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for ad
 
 On macOS, heavy commands such as builds, tests, and data loading run one at a time. If one is already running, even in another working copy, the next command shows what it is and waits for it to finish before starting.
 
-On macOS, `just verify-connections` checks that connection reuse, disconnects, the connection limit (4096 on the load port), and the idle timeout (120 seconds with nothing sent) work as designed, and that the connection counts in `GET /metrics` match. It takes about two and a half minutes. The client runs in a container, so you do not need to install any tools. The latency settings return to their initial state at the end. The results are kept in `tmp/logs/verify-connections/`. During the check, do not run other heavy work or connect to the load port from elsewhere.
-
 ## Documentation
 
-| Document                                 | Contents                                                 |
-| ---------------------------------------- | -------------------------------------------------------- |
-| [Running the server](./usage/running.md) | Startup details, environment variables, loading the data |
-| [Load API](./api/load.md)                | Load endpoints and example requests                      |
-| [Administration API](./api/admin.md)     | Administration endpoints, settings, example requests     |
+| Document                                 | Contents                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------ |
+| [Running the server](./usage/running.md) | Startup details, environment variables, loading the data, checking connections |
+| [Load API](./api/load.md)                | Load endpoints and example requests                                            |
+| [Administration API](./api/admin.md)     | Administration endpoints, settings, example requests                           |
 
 ## Asking Claude
 

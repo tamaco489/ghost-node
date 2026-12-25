@@ -65,7 +65,7 @@ read_uptime() {
 
 # 負荷用のポートに 1 本つなぎ、その番号を fd に入れる
 connect() {
-  exec {fd}<> "/dev/tcp/$server/$load_port"
+  exec {fd}<> "/dev/tcp/$address/$load_port"
 }
 
 disconnect() {
@@ -148,11 +148,11 @@ wait_closed() {
 
 # 管理 API に、メソッド $1、パス $2、本文 $3 を送り、ステータスが 200 かを確かめる
 admin() {
-  local admin_fd
-  exec {admin_fd}<> "/dev/tcp/$server/$admin_port"
-  send "$admin_fd" "$1 $2 HTTP/1.1"$'\r\n'"Host: $server"$'\r\n'"Connection: close"$'\r\n'"Content-Length: ${#3}"$'\r\n\r\n'"$3"
-  read_response "$admin_fd"
-  exec {admin_fd}>&-
+  # {名前} で開くと、多くの接続を開いている間は 1024 以上の番号になり、read -t が bash ごと落ちる
+  exec 3<> "/dev/tcp/$address/$admin_port"
+  send 3 "$1 $2 HTTP/1.1"$'\r\n'"Host: $server"$'\r\n'"Connection: close"$'\r\n'"Content-Length: ${#3}"$'\r\n\r\n'"$3"
+  read_response 3
+  exec 3>&-
   if [ "$status" != 200 ]; then
     echo "$1 $2 $3 の応答が 200 ではない: $status $body" >&2
     exit 1
@@ -198,9 +198,20 @@ wait_metric() {
   done
 }
 
+# $1 (確認の名前) の接続 $2 が閉じるまで待ち、時刻 $3 からの時間を確かめる
+watch_close() {
+  wait_closed "$2" "$((idle_seconds + 10))"
+  read_uptime
+  check "アイドル: $1" 閉じた "$closed"
+  # 期限はサーバーが数え始めるので、ここで測る時間は、必ず期限より長い。下の幅は、時刻の刻みの分
+  check_range "アイドル: $1が閉じるまで" \
+    "$((idle_seconds * 100 - 2))" "$((idle_seconds * 100 + 100))" "$((uptime - $3))" 100 " 秒"
+}
+
 # 何も送らない接続と、1 件だけ送った接続が閉じるまでの時間を確かめる。ほかの確認と並べて動かす
+# サーバーは、応答を返すと期限を数え直す。順に待つと、2 本目が早く閉じても気付けないので、同時に待つ
 watch_idle() {
-  local silent used silent_start used_start
+  local silent used silent_start used_start silent_watch used_watch result=0
   read_uptime
   silent_start="$uptime"
   connect
@@ -213,17 +224,13 @@ watch_idle() {
   send "$used" "$request"
   read_response "$used"
   check "アイドル: 1 件だけ送った接続の応答" 200 "$status"
-  # 期限はサーバーが数え始めるので、ここで測る時間は、必ず期限より長い。下の幅は、時刻の刻みの分
-  wait_closed "$silent" "$((idle_seconds + 10))"
-  read_uptime
-  check "アイドル: 何も送らない接続" 閉じた "$closed"
-  check_range "アイドル: 何も送らない接続が閉じるまで" \
-    "$((idle_seconds * 100 - 2))" "$((idle_seconds * 100 + 100))" "$((uptime - silent_start))" 100 " 秒"
-  wait_closed "$used" 10
-  read_uptime
-  check "アイドル: 1 件だけ送った接続" 閉じた "$closed"
-  check_range "アイドル: 1 件だけ送った接続が閉じるまで" \
-    "$((idle_seconds * 100 - 2))" "$((idle_seconds * 100 + 100))" "$((uptime - used_start))" 100 " 秒"
+  watch_close "何も送らない接続" "$silent" "$silent_start" &
+  silent_watch=$!
+  watch_close "1 件だけ送った接続" "$used" "$used_start" &
+  used_watch=$!
+  wait "$silent_watch" || result=$?
+  wait "$used_watch" || result=$?
+  return "$result"
 }
 
 check_reuse() {
@@ -271,6 +278,7 @@ check_cut() {
   local before i fds=()
   progress "50 本を開いて閉じる ($1)"
   wait_metric open "$idle_connections" 5
+  check "$1: 始める前の数 (アイドルの確認の分)" "$idle_connections" "$open"
   before="$open"
   for ((i = 0; i < 50; i++)); do
     connect
@@ -320,6 +328,7 @@ check_limit() {
   local before_open before_accepted before_rejected count i closed_count=0 fds=()
   progress "合わせて $total_connections 本を開く"
   wait_metric open "$idle_connections" 5
+  check "上限: 始める前の数 (アイドルの確認の分)" "$idle_connections" "$open"
   before_open="$open"
   before_accepted="$accepted"
   before_rejected="$rejected"
@@ -335,7 +344,10 @@ check_limit() {
   check "上限: 累計の増加 (断った分は含まない)" "$((max_connections - before_open))" "$((accepted - before_accepted))"
   # 1 本ずつ順に開いたので、断られるのは最後の分になる
   for fd in "${fds[@]:max_connections - before_open}"; do
-    wait_closed "$fd" 5
+    # read -t は select を使い、1024 以上の番号では bash ごと落ちるので、小さい番号に写して読む
+    exec 4<&"$fd"
+    wait_closed 4 5
+    exec 4<&-
     [ "$closed" != 閉じた ] || closed_count=$((closed_count + 1))
   done
   check "上限: 断られて閉じた接続" "$((total_connections - max_connections))" "$closed_count"
@@ -399,7 +411,7 @@ check_list() {
 }
 
 check_pipeline() {
-  local both kind
+  local both kind start
   progress "2 件を一度に書き込む"
   # 1 件目だけを遅らせ、先にできた 2 件目が追い越さないかを見る
   set_latency /v1/master/version "$pipeline_delay_ms"
@@ -409,11 +421,16 @@ check_pipeline() {
   both+="$request"
   connect
   open_writer "$fd" "${#both}"
+  read_now
+  start="$now"
   send "$writer" "$both"
   read_response "$fd"
   kind=違う本文
   [[ "$body" != *'"version":'* ]] || kind=version
   check "続けて送る: 1 件目の応答" "200 version" "$status $kind"
+  # 遅延が効いていないと、2 件目が追い越す誤りがあっても、順番が合う
+  check_range "続けて送る: 1 件目の応答が始まるまで" \
+    "$((pipeline_delay_ms * 1000))" "$(((pipeline_delay_ms + 1000) * 1000))" "$((first_at - start))" 1000 "ms"
   read_response "$fd"
   kind=違う本文
   [[ "$body" != '{"status":"ok"}' ]] || kind=health
@@ -448,12 +465,18 @@ check_errors() {
 }
 
 main() {
-  local endpoint idle
+  local endpoint idle addresses
   if [ "$#" -ne 1 ]; then
     echo "使い方: scripts/verify-connections-client.sh <サーバーのホスト名>" >&2
     exit 1
   fi
   server="$1"
+  # 接続のたびに名前を引くと、その時間と失敗が、確認に混ざる
+  addresses="$(getent ahostsv4 "$server")" || {
+    echo "$server の IP アドレスが分からない" >&2
+    exit 1
+  }
+  address="${addresses%%[[:space:]]*}"
   # 相手が閉じた接続に書いても、止まらずに失敗として扱う
   trap '' PIPE
 

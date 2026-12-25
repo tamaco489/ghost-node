@@ -120,10 +120,6 @@ server-image:
 server-check:
     scripts/heavy.sh scripts/server-check.sh
 
-# サーバーをビルドして起動し、接続の使い回し、切断、上限、期限の動きと /metrics の接続の数を確かめる (先に just db-load all でデータを入れておく。2 分半ほどかかり、その間はほかの重い処理を動かさず、負荷用のポートにつながない)
-verify-connections: server-up
-    scripts/verify-connections.sh
-
 # サーバーを止めて、コンテナを消す
 server-down:
     docker compose down server

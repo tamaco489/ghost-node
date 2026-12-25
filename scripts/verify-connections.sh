@@ -10,10 +10,12 @@
 #   5. 120 秒何も送らない接続が閉じること。1〜4 と並べて待つ
 # 2 分半ほどかかる。始める前にほかの重い処理を見つけたら、確かめずに 1 で終わる。終わりに
 # 見つけたら、合格にせず、1 で終わる。負荷用のポートにほかの接続があるときも、1 で終わる。
+# ただし、just から呼ぶと、先に just _server-up が動く。サーバーを作り直すときは、ほかの接続も、
+# 変えてあった設定も、この確認の前に消える。使っている人を守れるのは、直接呼ぶときと、作り直しがないとき。
 # 遅延の設定は、始める前と、終わったときと、途中で止めたときに、初期状態に戻す。
 # DB は変えない。結果とまとめ (summary.md) は tmp/logs/verify-connections/<日時>/ に残す。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを確かめる。
-# justfile の verify-connections から呼ぶ。
+# verify.just の verify-connections から呼ぶ。
 # 使い方: scripts/verify-connections.sh
 set -euo pipefail
 
@@ -121,28 +123,67 @@ require_no_connections() {
   fi
 }
 
+# 送る側のコンテナを消す。なくても失敗にしない。残っていないかは、require_client_removed で見る
+# docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+# プロセスのグループを分け、届かせない
 remove_client() {
-  docker rm --force "$client_name" > /dev/null 2>&1 || true
+  set -m
+  docker rm --force "$client_name" > "$dir/remove.log" 2>&1 < /dev/null &
+  set +m
+  wait "$!" || true
+}
+
+# 送る側のコンテナが残っているか、残っていないことを確かめられなければ、名前を出して 1 を返す
+require_client_removed() {
+  local list_status=0
+  set -m
+  docker ps --all --filter "name=^/?$client_name\$" --format '{{.Names}}' > "$dir/left.txt" 2>> "$dir/remove.log" < /dev/null &
+  set +m
+  wait "$!" || list_status=$?
+  if [ "$list_status" -ne 0 ] || [ -s "$dir/left.txt" ]; then
+    show "送る側のコンテナが残っているかもしれない。docker rm --force $client_name で消す (記録: $dir/remove.log)" >&2
+    return 1
+  fi
+}
+
+# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
+# bash に残り、次に書くファイルに混ざるため
+show() {
+  (echo "$1" 2> /dev/null) || true
 }
 
 cleanup() {
-  local status=$?
+  local status=$? deadline
   # 片付けの途中で止められると、遅延の設定とコンテナが残る
-  trap '' INT TERM
+  # 出力を tee に渡していると、Ctrl-C で tee も終わり、画面に出すだけで SIGPIPE が届くので、これも無視する
+  trap '' INT TERM PIPE
+  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  echo -n > /dev/null
+  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
+    status=1
+  fi
   # 送る側が動いていると、戻したあとに、また遅延を変えることがある
   remove_client
   if [ -n "$client" ]; then
     # コンテナを作る途中だと、1 回目の削除は空振りする。docker run が終わるまで繰り返す
+    deadline=$((SECONDS + 30))
     while kill -0 "$client" 2> /dev/null; do
       remove_client
+      if [ "$SECONDS" -ge "$deadline" ]; then
+        kill -KILL "$client" 2> /dev/null || true
+      fi
       sleep 0.2
     done
     wait "$client" 2> /dev/null || true
     remove_client
   fi
+  require_client_removed || {
+    [ "$status" -ne 0 ] || status=1
+  }
   # サブシェルで動かし、失敗しても終了コードを選べるようにする
   (reset_latency) || {
-    echo "遅延の設定を初期状態に戻せない。just server-up などで、サーバーを起動し直す" >&2
+    show "遅延の設定を初期状態に戻せない。just server-up などで、サーバーを起動し直す" >&2
     [ "$status" -ne 0 ] || status=1
   }
   exit "$status"
@@ -167,6 +208,7 @@ main() {
   network="$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$server" | head -n 1)"
   client_name="ghost-node-connections-$$"
   client=""
+  finished=false
 
   sample_load 始める前
   if [ -n "$busy" ]; then
@@ -184,11 +226,14 @@ main() {
   reset_latency
 
   # 前で動かすと、終わるまで trap が動かない
+  # プロセスのグループを分け、Ctrl-C を直接届かせない。止めるのは cleanup が行う
   # nofile: 接続 1 本ごとにファイル記述子を 1 つ使う。4100 本より大きくする
+  set -m
   docker run --rm --init --name "$client_name" --network "$network" --ulimit nofile=8192:8192 \
     --mount "type=bind,source=$PWD/scripts/verify-connections-client.sh,target=/client.sh,readonly" \
-    --entrypoint bash "$server_image" /client.sh server > "$dir/client.txt" &
+    --entrypoint bash "$server_image" /client.sh server > "$dir/client.txt" < /dev/null &
   client=$!
+  set +m
   wait "$client" || client_status=$?
   client=""
 
@@ -213,6 +258,7 @@ main() {
   cat "$dir/summary.md"
   echo
   echo "記録: $dir"
+  finished=true
   if [ "$passed" = false ]; then
     exit 1
   fi
