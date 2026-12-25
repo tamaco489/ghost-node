@@ -87,29 +87,37 @@ struct DonationRequest {
 
 std::variant<Guild, http::Error> read_guild(db::Transaction& transaction,
                                             std::int64_t id) {
-  const db::Result guilds = transaction.execute(
-      "SELECT name, capacity, member_count, shared_coins FROM guilds "
-      "WHERE id = $1",
+  // READ COMMITTED では、文ごとに見える時点が変わる。ギルドの行とメンバーを
+  // 別の文で読むと、間に加入が確定したとき、member_count とメンバーの数が
+  // ずれる。1 つの文なら 1 つの時点で読め、行もロックしない。
+  // LATERAL で先にメンバーを 100 人に絞ってから、名前を結ぶ
+  // DOC: https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED
+  const db::Result result = transaction.execute(
+      "SELECT g.name, g.capacity, g.member_count, g.shared_coins, "
+      "m.user_id, u.name, m.joined_at FROM guilds AS g "
+      "LEFT JOIN LATERAL (SELECT user_id, joined_at FROM guild_members "
+      "WHERE guild_id = g.id ORDER BY joined_at, user_id LIMIT 100) AS m "
+      "ON true LEFT JOIN users AS u ON u.id = m.user_id "
+      "WHERE g.id = $1 ORDER BY m.joined_at, m.user_id",
       {id});
-  if (guilds.rows.empty()) {
+  if (result.rows.empty()) {
     return not_found(id);
   }
-  const db::Row& row = guilds.rows.at(0);
+  const db::Row& first = result.rows.at(0);
   Guild guild{.id = id,
-              .name = row.at(0).get<std::string>(),
-              .capacity = row.at(1).get<std::int32_t>(),
-              .member_count = row.at(2).get<std::int32_t>(),
-              .shared_coins = row.at(3).get<std::int64_t>(),
+              .name = first.at(0).get<std::string>(),
+              .capacity = first.at(1).get<std::int32_t>(),
+              .member_count = first.at(2).get<std::int32_t>(),
+              .shared_coins = first.at(3).get<std::int64_t>(),
               .members = {}};
-  const db::Result members = transaction.execute(
-      "SELECT m.user_id, u.name, m.joined_at FROM guild_members AS m "
-      "JOIN users AS u ON u.id = m.user_id WHERE m.guild_id = $1 "
-      "ORDER BY m.joined_at, m.user_id LIMIT 100",
-      {id});
-  for (const db::Row& member : members.rows) {
-    guild.members.push_back({.user_id = member.at(0).get<std::int64_t>(),
-                             .name = member.at(1).get<std::string>(),
-                             .joined_at = to_time_point(member.at(2))});
+  for (const db::Row& row : result.rows) {
+    // メンバーがいないギルドは、メンバーの列が NULL の 1 行になる
+    if (row.at(4).is_null()) {
+      continue;
+    }
+    guild.members.push_back({.user_id = row.at(4).get<std::int64_t>(),
+                             .name = row.at(5).get<std::string>(),
+                             .joined_at = to_time_point(row.at(6))});
   }
   return guild;
 }
