@@ -264,6 +264,23 @@ TEST_F(RankingScenario, RejectsInvalidRequests) {
   }
 }
 
+// 期間は db/master/events.csv の値。kUpcoming は 2099 年に始まり、kEnded は
+// 2000 年に終わる。
+TEST_F(RankingScenario, AcceptsScoreOnlyFromStartUntilEnd) {
+  HttpClient client = load_client();
+  ASSERT_EQ(put_clock("2098-12-31T23:59:59Z"), 200);
+  EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kUpcoming)), 409,
+                       "event_not_active"));
+  ASSERT_EQ(put_clock("2099-01-01T00:00:00Z"), 200);
+  EXPECT_EQ(client.send(score_request(kUser, 1, kUpcoming)).status, 200);
+
+  ASSERT_EQ(put_clock("2000-12-31T23:59:58Z"), 200);
+  EXPECT_EQ(client.send(score_request(kUser, 1, kEnded)).status, 200);
+  ASSERT_EQ(put_clock("2000-12-31T23:59:59Z"), 200);
+  EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kEnded)), 409,
+                       "event_not_active"));
+}
+
 TEST_F(RankingScenario, LimitsDelay) {
   EXPECT_EQ(put_latency(kScoreEndpoint, 0, 201), 400);
   EXPECT_EQ(put_latency(kScoreEndpoint, 0, 200), 200);
