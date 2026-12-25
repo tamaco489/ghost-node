@@ -13,9 +13,12 @@ ghost_add_scenario_test(
   support/metrics.cpp
   support/scenario_test.cpp
   admin_settings.test.cpp
+  admin_state.test.cpp
+  admin_tokens.test.cpp
   error_response.test.cpp
   events.test.cpp
   faults.test.cpp
+  guilds.test.cpp
   health.test.cpp
   histories.test.cpp
   inventory.test.cpp
@@ -28,8 +31,6 @@ ghost_add_scenario_test(
   token_refresh.test.cpp
   users_me.test.cpp
   wallet_stamina.test.cpp
-  admin_state.test.cpp
-  admin_tokens.test.cpp
   LIBS
   CURL::libcurl
   PostgreSQL::PostgreSQL

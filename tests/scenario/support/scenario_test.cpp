@@ -26,6 +26,8 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/auth/token/refresh",
     "GET /v1/limited-items/{limited_item_id}",
     "POST /v1/limited-items/{limited_item_id}/reservations",
+    "GET /v1/guilds/{guild_id}",
+    "POST /v1/guilds/{guild_id}/join",
 };
 
 // 遅延が件数に比例するもの。ほかのエンドポイントに per_unit_ms を送ると、400 に

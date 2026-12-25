@@ -11,6 +11,8 @@ namespace ghost::admin {
 // すべて) を初期状態に戻す。
 //
 // - limited_items: 限定アイテムの現在の値と、予約と購入の記録
+// - guilds: ギルドのメンバーを消し、人数と共有のコインを初期値に戻す。定員は
+//   戻さない
 // - clock: clock を実時間に戻す
 // - random: random を既定のシードの初めからにする
 // - latency: injection のすべてのエンドポイントを既定値に戻す
