@@ -156,21 +156,21 @@ TEST_F(Presents, DisappearsFromListAtExpiration) {
 TEST_F(Presents, ReceivesOnlyBeforeExpiration) {
   ASSERT_EQ(put(admin_, "/admin/latency",
                 R"({"endpoint":"POST /v1/presents/receive-all",)"
-                R"("min_ms":0,"max_ms":0,"per_unit_ms":2000})")
+                R"("min_ms":0,"max_ms":0,"per_unit_ms":1000})")
                 .status,
             200);
   nlohmann::json present = coins(1);
   present["expires_at"] = "2030-01-02T00:00:00Z";
 
-  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 1)));
+  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 2)));
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59Z"));
   auto start = SteadyClock::now();
   const nlohmann::json before = receive();
   EXPECT_GE(SteadyClock::now() - start, 2000ms);
-  EXPECT_EQ(before.at("received_count"), 1);
+  EXPECT_EQ(before.at("received_count"), 2);
 
   // 受け取ったものは消えるので、入れ直す
-  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 1)));
+  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 2)));
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T00:00:00Z"));
   start = SteadyClock::now();
   const nlohmann::json expired = receive();
