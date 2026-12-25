@@ -177,7 +177,7 @@ check_start_failure() {
     if [ "$exit_code" = 0 ]; then
       fail "$2サーバーの終了コードが 0 になった"
     fi
-    if ! grep '^サーバーを始められない: .' <<< "$log" | grep --quiet --fixed-strings -- "$3"; then
+    if ! grep --quiet --fixed-strings -- "$3" < <(grep '^サーバーを始められない: .' <<< "$log"); then
       fail "$2サーバーが、始められない理由を出さない: $3"
     fi
   fi
