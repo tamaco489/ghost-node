@@ -24,11 +24,11 @@ test-unit-tsan:
 test-db:
     scripts/test-db.sh asan
 
-# 使い捨ての PostgreSQL とサーバーを起動し、シナリオテストを ASan と UBSan 付きで動かす
+# 使い捨ての PostgreSQL にデータを入れてサーバーを起動し、シナリオテストを ASan と UBSan 付きで動かす (手元の Go も使う)
 test-scenario:
     scripts/test-scenario.sh asan
 
-# 使い捨ての PostgreSQL とサーバーを起動し、シナリオテストを TSan 付きで動かす
+# 使い捨ての PostgreSQL にデータを入れてサーバーを起動し、シナリオテストを TSan 付きで動かす (手元の Go も使う)
 test-scenario-tsan:
     scripts/test-scenario.sh tsan
 

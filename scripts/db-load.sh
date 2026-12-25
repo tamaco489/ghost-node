@@ -2,7 +2,8 @@
 # 投入用の SQL を生成し、テーブルを作り直して、PostgreSQL にデータを入れる。
 # SQL の誤りなどで失敗したときは、DB を変えない。最後の VACUUM だけが失敗したときは、データは入っている。
 # Ctrl-C などで途中で止めたときは、コンテナの中の psql が動き続け、確定することがある。もう一度流せばよい。
-# justfile の db-load から呼ぶ。
+# justfile の db-load と、scripts/test-scenario.sh から呼ぶ。
+# 投入先は、環境変数 COMPOSE_PROJECT_NAME、COMPOSE_FILE、COMPOSE_ENV_FILES で変わる。渡さなければ、手元の DB になる。
 # 使い方: scripts/db-load.sh <master|users|all>
 #   master  マスターと、共有の表を作り直す。ユーザーの表は変えない
 #   users   ユーザーと、共有の表を作り直す。マスターの表は変えない
