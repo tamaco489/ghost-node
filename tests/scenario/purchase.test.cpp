@@ -30,6 +30,8 @@ const std::string kEndpoint =
 constexpr std::int64_t kUser = kPurchaseUsers.first;
 constexpr std::int64_t kPoorUser = kUser + 1;
 constexpr std::int64_t kUnreservedUser = kUser + 2;
+// 先の日時の履歴が残るので、最新の履歴を読むテストのユーザーと分ける
+constexpr std::int64_t kPeriodUser = kUser + 3;
 
 // 限定アイテム 1 の価格と、売るアイテム
 constexpr std::int64_t kPrice = 3000;
@@ -119,6 +121,13 @@ class PurchaseScenario : public ScenarioTest {
     ASSERT_EQ(response.status, 200) << response.body;
   }
 
+  void set_clock(const std::string& now) {
+    ASSERT_EQ(put(admin_, "/admin/clock",
+                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
+                  .status,
+              200);
+  }
+
   void reserve(std::int64_t user_id) {
     const HttpResponse response =
         load_.send(post_request(user_id, "/v1/limited-items/1/reservations"));
@@ -192,6 +201,12 @@ TEST_F(PurchaseScenario, BuysReservedItem) {
   EXPECT_EQ(item.at("my_status"), "purchased");
   EXPECT_EQ(item.at("sold_count"), 1);
   EXPECT_EQ(item.at("reserved_count"), 1);
+  EXPECT_EQ(
+      database_.integer("SELECT count(*) FROM limited_item_reservations WHERE "
+                        "purchased_at = '2030-01-02T03:04:05.678Z' AND "
+                        "limited_item_id = 1 AND user_id = " +
+                        std::to_string(kUser)),
+      1);
   const nlohmann::json history =
       get(kUser, "/v1/users/me/histories?page_size=1").at("data").at(0);
   EXPECT_EQ(history.at("type"), "limited_item_purchase");
@@ -226,6 +241,33 @@ TEST_F(PurchaseScenario, RejectsInvalidRequest) {
   EXPECT_TRUE(is_error(load_.send(purchase_request(kPoorUser)), 422,
                        "insufficient_gems"));
   EXPECT_EQ(sold_count(), 0);
+}
+
+// 期間は db/master/limited_items.csv の値。3 は 2099 年に始まり、4 は 2000
+// 年に終わる。
+TEST_F(PurchaseScenario, SellsOnlyFromStartUntilEnd) {
+  ASSERT_NO_FATAL_FAILURE(
+      prepare_user(kPeriodUser, {{"paid_gems", kInitialGems}}));
+  const auto reserve_item = [this](const std::string& id) {
+    return load_
+        .send(post_request(kPeriodUser,
+                           "/v1/limited-items/" + id + "/reservations"))
+        .status;
+  };
+  ASSERT_NO_FATAL_FAILURE(set_clock("2098-12-31T23:59:59Z"));
+  EXPECT_TRUE(is_error(load_.send(purchase_request(kPeriodUser, "3")), 409,
+                       "not_on_sale"));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2099-01-01T00:00:00Z"));
+  ASSERT_EQ(reserve_item("3"), 201);
+  EXPECT_EQ(load_.send(purchase_request(kPeriodUser, "3")).status, 200);
+
+  ASSERT_NO_FATAL_FAILURE(set_clock("2000-12-31T23:59:58Z"));
+  ASSERT_EQ(reserve_item("4"), 201);
+  EXPECT_EQ(load_.send(purchase_request(kPeriodUser, "4")).status, 200);
+  // 期間は、購入済みかどうかより先に確かめる
+  ASSERT_NO_FATAL_FAILURE(set_clock("2000-12-31T23:59:59Z"));
+  EXPECT_TRUE(is_error(load_.send(purchase_request(kPeriodUser, "4")), 409,
+                       "not_on_sale"));
 }
 
 TEST_F(PurchaseScenario, LimitsDelay) {
@@ -323,6 +365,19 @@ TEST_F(PurchaseScenario, ReplaysResponseWithoutWaitingForLock) {
 
   EXPECT_EQ(sold_count(), 1);
   EXPECT_EQ(paid_gems({.first = kUser, .last = kUser}), kInitialGems - kPrice);
+}
+
+// 24 時間が過ぎると前回の応答を返さず、購入済みとして断る。
+TEST_F(PurchaseScenario, ForgetsKeyAfter24Hours) {
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T00:00:00Z"));
+  ASSERT_NO_FATAL_FAILURE(reserve(kUser));
+  const HttpRequest purchase = with_key(purchase_request(kUser), "day");
+  const HttpResponse first = load_.send(purchase);
+  ASSERT_EQ(first.status, 200) << first.body;
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T23:59:59Z"));
+  EXPECT_EQ(load_.send(purchase).body, first.body);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-02T00:00:00Z"));
+  EXPECT_TRUE(is_error(load_.send(purchase), 409, "already_purchased"));
 }
 
 TEST_F(PurchaseScenario, BuysOnceForConcurrentRequestsWithSameKey) {

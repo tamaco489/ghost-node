@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/scenario_test.hpp"
@@ -55,11 +56,15 @@ class Synthesis : public ScenarioTest {
   // 時刻を止め、その時刻では切れない期限を付ける
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
+    ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
+    change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"}});
+  }
+
+  void set_clock(const std::string& now) {
     ASSERT_EQ(put(admin_, "/admin/clock",
-                  R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})")
+                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
                   .status,
               200);
-    change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"}});
   }
 
   void change_user(const nlohmann::json& change) {
@@ -137,6 +142,7 @@ class Synthesis : public ScenarioTest {
 
   HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
+  Database database_;
 };
 
 TEST_F(Synthesis, SameSeedGivesSameResults) {
@@ -197,6 +203,28 @@ TEST_F(Synthesis, SameSeedGivesSameResults) {
                               : "レシピ 1 の合成に失敗した");
   }
   EXPECT_EQ(summaries(20), expected);
+}
+
+// ほかのテストは最新の履歴を読むので、それより前の日時にする。
+TEST_F(Synthesis, RecordsTimeOfSynthesis) {
+  const auto histories_at_synthesis = [this] {
+    return database_.integer(
+        "SELECT count(*) FROM histories WHERE type = 'synthesis' AND "
+        "created_at = '2029-12-31T03:04:05.678Z' AND user_id = " +
+        std::to_string(kUser));
+  };
+  const std::int64_t before = histories_at_synthesis();
+  ASSERT_NO_FATAL_FAILURE(set_clock("2029-12-31T03:04:05.678Z"));
+  ASSERT_NO_FATAL_FAILURE(give({.stones = 210, .coins = 105'000}));
+  ASSERT_NO_FATAL_FAILURE(reseed(7));
+  synthesize(single_request());
+  EXPECT_EQ(histories_at_synthesis(), before + 1);
+  const nlohmann::json body = synthesize(bulk_request(20));
+  EXPECT_EQ(histories_at_synthesis(), before + 21);
+  EXPECT_FALSE(body.at("items").empty());
+  for (const auto& item : body.at("items")) {
+    EXPECT_EQ(item.at("acquired_at"), "2029-12-31T03:04:05.678Z") << item;
+  }
 }
 
 TEST_F(Synthesis, ChangesNothingWhenShort) {

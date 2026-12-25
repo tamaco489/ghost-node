@@ -137,6 +137,12 @@ class RaidScenario : public ScenarioTest {
         .status;
   }
 
+  int put_clock(const std::string& now) {
+    return put(admin_, "/admin/clock",
+               nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
+        .status;
+  }
+
   HttpResponse put_hp(std::int64_t max_hp, std::int64_t current_hp,
                       const std::string& raid_id = "1") {
     return put(admin_, "/admin/raids/" + raid_id,
@@ -190,6 +196,7 @@ TEST_F(RaidScenario, RejectsInvalidStateRequest) {
 TEST_F(RaidScenario, AttacksAndRecordsDamage) {
   ASSERT_EQ(put_hp(1000, 1000).status, 200);
   ASSERT_EQ(put_hp(2000, 2000, "2").status, 200);
+  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
   HttpClient client = load_client();
   const HttpResponse attacked = client.send(attack_request(kUser, 300));
   ASSERT_EQ(attacked.status, 200) << attacked.body;
@@ -199,6 +206,7 @@ TEST_F(RaidScenario, AttacksAndRecordsDamage) {
                                              {"defeated", false}}));
   EXPECT_EQ(database_.integer("SELECT count(*) FROM raid_attacks WHERE "
                               "raid_id = 1 AND damage_dealt = 300 AND "
+                              "attacked_at = '2030-01-02T03:04:05.678Z' AND "
                               "user_id = " +
                               std::to_string(kUser)),
             1);
@@ -212,6 +220,7 @@ TEST_F(RaidScenario, AttacksAndRecordsDamage) {
 
 TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
   ASSERT_EQ(put_hp(1000, 150).status, 200);
+  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
   HttpClient client = load_client();
   const HttpResponse last = client.send(attack_request(kUser, 100'000));
   ASSERT_EQ(last.status, 200) << last.body;
@@ -223,7 +232,7 @@ TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
       client.send(authorized("GET", "/v1/raids/1", kUser)).json();
   EXPECT_EQ(state.at("status"), "defeated");
   EXPECT_EQ(state.at("defeated_by_user_id"), kUser);
-  EXPECT_TRUE(state.at("defeated_at").is_string());
+  EXPECT_EQ(state.at("defeated_at"), "2030-01-02T03:04:05.678Z");
 
   EXPECT_TRUE(
       is_error(client.send(attack_request(kUser, 1)), 409, "raid_defeated"));
@@ -262,10 +271,11 @@ TEST_F(RaidScenario, RejectsInvalidAdminRequest) {
 TEST_F(RaidScenario, SetsHpThroughAdmin) {
   ASSERT_EQ(put_hp(1000, 1000).status, 200);
   ASSERT_EQ(load_client().send(attack_request(kUser, 1000)).status, 200);
+  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
   const HttpResponse zero = put_hp(2000, 0);
   ASSERT_EQ(zero.status, 200) << zero.body;
   EXPECT_EQ(zero.json().at("status"), "defeated");
-  EXPECT_TRUE(zero.json().at("defeated_at").is_string());
+  EXPECT_EQ(zero.json().at("defeated_at"), "2030-01-02T03:04:05.678Z");
   EXPECT_TRUE(zero.json().at("defeated_by_user_id").is_null());
   EXPECT_EQ(total_damage(), 0);
 

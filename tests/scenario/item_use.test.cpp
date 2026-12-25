@@ -90,10 +90,7 @@ class ItemUse : public ScenarioTest {
   // 時刻を止め、その時刻では切れない期限を、使うユーザーに付ける
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})")
-                  .status,
-              200);
+    ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
     for (const std::int64_t user_id : {kUser, kOther}) {
       change_user(user_id,
                   {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
@@ -101,6 +98,13 @@ class ItemUse : public ScenarioTest {
                    {"stamina",
                     {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}});
     }
+  }
+
+  void set_clock(const std::string& now) {
+    ASSERT_EQ(put(admin_, "/admin/clock",
+                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
+                  .status,
+              200);
   }
 
   nlohmann::json change_user(std::int64_t user_id,
@@ -176,6 +180,26 @@ TEST_F(ItemUse, UsesItemUntilSlotDisappears) {
   EXPECT_EQ(stamina(), 120);
   EXPECT_TRUE(
       is_error(load_.send(use_request(item_uid, 1)), 404, "item_not_found"));
+}
+
+// 使ったあとに上限を超えると、超えてからは回復しない。使う前に回復を計算しないと、
+// 1 少なくなる。
+TEST_F(ItemUse, AddsToStaminaRecoveredUntilUse) {
+  const nlohmann::json stamina_change = {
+      {"stamina", {{"current", 95}, {"updated_at", "2030-01-01T00:00:00Z"}}}};
+  const auto item_uid = give(kPotion, 2);
+
+  change_user(kUser, stamina_change);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:04:59Z"));
+  const HttpResponse before = load_.send(use_request(item_uid, 1));
+  ASSERT_EQ(before.status, 200) << before.body;
+  EXPECT_EQ(before.json().at("stamina").at("current"), 105);
+
+  change_user(kUser, stamina_change);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:05:00Z"));
+  const HttpResponse recovered = load_.send(use_request(item_uid, 1));
+  ASSERT_EQ(recovered.status, 200) << recovered.body;
+  EXPECT_EQ(recovered.json().at("stamina").at("current"), 106);
 }
 
 TEST_F(ItemUse, DiscardsSlot) {

@@ -144,6 +144,12 @@ class ReservationScenario : public ScenarioTest {
         .status;
   }
 
+  int put_clock(const std::string& now) {
+    return put(admin_, "/admin/clock",
+               nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
+        .status;
+  }
+
   int put_item(const std::string& body) {
     return put(admin_, "/admin/limited-items/1", body).status;
   }
@@ -206,6 +212,21 @@ TEST_F(ReservationScenario, RejectsInvalidRequest) {
   EXPECT_TRUE(is_error(out_of_stock, 409, "out_of_stock"));
   EXPECT_EQ(out_of_stock.json()["error"]["message"],
             "limited item 1 is out of stock");
+}
+
+// 期間は db/master/limited_items.csv の値。3 は 2099 年に始まり、4 は 2000
+// 年に終わる。
+TEST_F(ReservationScenario, AcceptsOnlyFromStartUntilEnd) {
+  HttpClient client = load_client();
+  ASSERT_EQ(put_clock("2098-12-31T23:59:59Z"), 200);
+  EXPECT_TRUE(is_error(client.send(request(kUser, "3")), 409, "not_on_sale"));
+  ASSERT_EQ(put_clock("2099-01-01T00:00:00Z"), 200);
+  EXPECT_EQ(client.send(request(kUser, "3")).status, 201);
+
+  ASSERT_EQ(put_clock("2000-12-31T23:59:58Z"), 200);
+  EXPECT_EQ(client.send(request(kUser, "4")).status, 201);
+  ASSERT_EQ(put_clock("2000-12-31T23:59:59Z"), 200);
+  EXPECT_TRUE(is_error(client.send(request(kUser, "4")), 409, "not_on_sale"));
 }
 
 TEST_F(ReservationScenario, LimitsDelay) {

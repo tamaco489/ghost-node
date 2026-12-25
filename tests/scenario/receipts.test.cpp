@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/metrics.hpp"
@@ -65,6 +66,7 @@ class Receipts : public ScenarioTest {
 
   HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
+  Database database_;
 };
 
 TEST_F(Receipts, GrantsOnceUntilReset) {
@@ -90,6 +92,22 @@ TEST_F(Receipts, GrantsOnceUntilReset) {
             204);
   EXPECT_EQ(load_.send(request).status, 200);
   EXPECT_EQ(paid_gems(), 2405);
+}
+
+TEST_F(Receipts, RecordsTimeOfVerification) {
+  ASSERT_EQ(put(admin_, "/admin/clock",
+                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
+                .status,
+            200);
+  const HttpResponse response = load_.send(verify_request("gems_120:time"));
+  ASSERT_EQ(response.status, 200) << response.body;
+  // 検証した日時は、応答に出ない
+  EXPECT_EQ(database_.integer("SELECT count(*) FROM receipts WHERE "
+                              "receipt = 'gems_120:time' AND "
+                              "verified_at = '2030-01-02T03:04:05.678Z' AND "
+                              "user_id = " +
+                              std::to_string(kUser)),
+            1);
 }
 
 TEST_F(Receipts, RejectsInvalidRequest) {
