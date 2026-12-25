@@ -428,7 +428,12 @@ cleanup_project() {
 
   # 途中で止めても、障害の設定はサーバーと一緒に消える
   # --rmi local: compose.yaml に名前のないイメージ (このプロジェクトのサーバー) だけを消す
-  docker compose down --volumes --rmi local --timeout 0 > "$dir/down.log" 2>&1 || down_status=$?
+  # docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+  # プロセスのグループを分け、届かせない
+  set -m
+  docker compose down --volumes --rmi local --timeout 0 > "$dir/down.log" 2>&1 < /dev/null &
+  set +m
+  wait "$!" || down_status=$?
   cat "$dir/down.log" >&2 2> /dev/null || true
   if [ "$down_status" -ne 0 ]; then
     show "片付けに失敗した。$project で始まる名前のコンテナ、ボリューム、イメージが残っているかもしれない" >&2
