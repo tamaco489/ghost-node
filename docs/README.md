@@ -135,10 +135,6 @@ Only `database` affects the server now. The other three have settings and respon
 
 `presents` works the same way: it replaces all presents of the user, including received ones. Each element needs `reward`, with `type` (`item`, `free_gems`, or `coins`), `item_id` (`null` unless `type` is `item`), and `quantity` (1 to 10^9, or up to 100 for an item whose `max_stack` is 1). `message`, `created_at` (now if omitted), and `expires_at` (no expiry if omitted) are optional. The response has only the presents not received yet, including expired ones.
 
-`inventory` deletes everything the user has and leaves only what is listed; `[]` leaves nothing. Each element has `item_id` and `quantity`, and `quantity` is from 1 to the `max_stack` of the item. An item whose `max_stack` is 2 or more can be listed only once. Anything else returns 400, and an `item_id` that is not in the master data returns 422 (`unknown_reference`).
-
-`presents` works the same way: it replaces all presents of the user, including received ones. Each element needs `reward`, with `type` (`item`, `free_gems`, or `coins`), `item_id` (`null` unless `type` is `item`), and `quantity` (1 to 10^9, or up to 100 for an item whose `max_stack` is 1). `message`, `created_at` (now if omitted), and `expires_at` (no expiry if omitted) are optional. The response has only the presents not received yet, including expired ones.
-
 `stamina` needs both `current` and `updated_at`, the time from which recovery is calculated. The `stamina` in the response is the stored value. `GET /v1/users/me/stamina` returns the value with the recovery up to now.
 
 `/admin/state` lists `faults` and `latencies` in ascending order of `target` and `endpoint`. `fail_next` in `faults` is the remaining count. Reading does not decrease it or advance the random numbers, so the results of the same seed stay the same.
@@ -164,7 +160,7 @@ curl -X POST http://127.0.0.1:19090/admin/reset
 curl -X POST -d '{"refresh_token":"refresh-123"}' http://127.0.0.1:18080/v1/auth/token/refresh
 ```
 
-`POST /v1/limited-items/{limited_item_id}/reservations` makes every user compete for a single stock row. The injected delay is spent while holding the lock on that row, so reservations of the same limited item run one at a time, and responses slow down in proportion to the number waiting. This delay defaults to 10 milliseconds, and its maximum is 200 milliseconds. Other load endpoints do not wait for this lock. Neither does `GET /v1/limited-items/{limited_item_id}` for the same item; it returns the values as of the reservations committed so far.
+`POST /v1/limited-items/{limited_item_id}/reservations` makes every user compete for a single stock row. The injected delay is spent while holding the lock on that row, so reservations and purchases of the same limited item together run one at a time, and responses slow down in proportion to the number waiting. This delay defaults to 10 milliseconds, and its maximum is 200 milliseconds. No load endpoints other than the reservation and purchase of the same limited item wait for this lock. Neither does `GET /v1/limited-items/{limited_item_id}` for the same item; it returns the values as of the reservations committed so far.
 
 ```sh
 curl -X POST -H 'Authorization: Bearer user-123' http://127.0.0.1:18080/v1/limited-items/1/reservations

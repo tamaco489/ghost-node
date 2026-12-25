@@ -252,11 +252,13 @@ TEST_F(PurchaseScenario, WaitsInLockEvenWhenRejected) {
   ASSERT_NO_FATAL_FAILURE(reserve(kPoorUser));
   ASSERT_EQ(load_.send(purchase_request(kUser)).status, 200);
   ASSERT_EQ(put_latency(100, 100), 200);
-  // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
+  // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる。
+  // キーの有無で通る処理が違うので、両方を混ぜる
   const auto start = SteadyClock::now();
   EXPECT_EQ(
-      send_together({purchase_request(kUser), purchase_request(kPoorUser),
-                     purchase_request(kUnreservedUser)}),
+      send_together({purchase_request(kUser),
+                     with_key(purchase_request(kPoorUser), "a"),
+                     with_key(purchase_request(kUnreservedUser), "b")}),
       (std::vector<std::string>{"409 already_purchased",
                                 "422 insufficient_gems", "409 not_reserved"}));
   EXPECT_GE(SteadyClock::now() - start, 300ms);

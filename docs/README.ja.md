@@ -135,10 +135,6 @@ just down         # 両方を止める (データは残る)
 
 `presents` も同じように、そのユーザーのプレゼントを、受け取ったものも含めてすべて置き換えます。要素の `reward` は必須で、`type` (`item`、`free_gems`、`coins`)、`item_id` (`item` のほかは `null`)、`quantity` (1〜10^9。`max_stack` が 1 のアイテムは 100 まで) を書きます。省けるのは `message`、`created_at` (省くと今の時刻)、`expires_at` (省くと期限なし) です。応答には、期限が切れたものも含めて、まだ受け取っていないものだけが入ります。
 
-`inventory` を書くと、そのユーザーの所持品をすべて消し、書いたものだけにします。`[]` で空になります。要素は `item_id` と `quantity` で、`quantity` は 1 からアイテムの `max_stack` までです。`max_stack` が 2 以上のアイテムは 1 回だけ書けます。外れると 400、マスターにない `item_id` には 422 (`unknown_reference`) を返します。
-
-`presents` も同じように、そのユーザーのプレゼントを、受け取ったものも含めてすべて置き換えます。要素の `reward` は必須で、`type` (`item`、`free_gems`、`coins`)、`item_id` (`item` のほかは `null`)、`quantity` (1〜10^9。`max_stack` が 1 のアイテムは 100 まで) を書きます。省けるのは `message`、`created_at` (省くと今の時刻)、`expires_at` (省くと期限なし) です。応答には、期限が切れたものも含めて、まだ受け取っていないものだけが入ります。
-
 `stamina` には、`current` と、回復の計算の起点の `updated_at` の両方が要ります。応答の `stamina` は、保存した値です。今までの回復を計算した値は、`GET /v1/users/me/stamina` で見られます。
 
 `/admin/state` は、`faults` を `target` の昇順に、`latencies` を `endpoint` の昇順に並べます。`faults` の `fail_next` は残りの回数です。読んでも残りの回数は減らず、乱数の列も進まないので、同じシードの結果は変わりません。
@@ -164,7 +160,7 @@ curl -X POST http://127.0.0.1:19090/admin/reset
 curl -X POST -d '{"refresh_token":"refresh-123"}' http://127.0.0.1:18080/v1/auth/token/refresh
 ```
 
-`POST /v1/limited-items/{limited_item_id}/reservations` は、全員が 1 つの在庫の行を取り合う競合を作ります。在庫の行をロックしたまま、注入した遅延を待つので、同じ限定アイテムの予約は 1 件ずつ進み、応答は待っている件数に比例して遅くなります。この遅延の既定は 10 ミリ秒で、上限は 200 ミリ秒です。待っている間も、ほかの負荷用のエンドポイントは、このロックを待ちません。同じ限定アイテムを読む `GET /v1/limited-items/{limited_item_id}` も待たず、確定した予約までの値を返します。
+`POST /v1/limited-items/{limited_item_id}/reservations` は、全員が 1 つの在庫の行を取り合う競合を作ります。在庫の行をロックしたまま、注入した遅延を待つので、同じ限定アイテムの予約と購入は、合わせて 1 件ずつ進み、応答は待っている件数に比例して遅くなります。この遅延の既定は 10 ミリ秒で、上限は 200 ミリ秒です。同じ限定アイテムの予約と購入のほかに、このロックを待つ負荷用のエンドポイントはありません。同じ限定アイテムを読む `GET /v1/limited-items/{limited_item_id}` も待たず、確定した予約までの値を返します。
 
 ```sh
 curl -X POST -H 'Authorization: Bearer user-123' http://127.0.0.1:18080/v1/limited-items/1/reservations

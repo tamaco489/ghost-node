@@ -57,8 +57,8 @@ std::string sqlstate_of(db::Connection& connection, const std::string& sql) {
 
 class PurchaseDatabaseTest : public LimitedItemDatabaseTest {
  protected:
-  // kUser と kOther に、有償 250、無償 5、コイン 7 を持たせる。限定アイテム 1
-  // の 価格は 100
+  // kUser と kOther に、有償 250、無償 5、コイン 7 を持たせる。
+  // 限定アイテム 1 の価格は 100
   void SetUp() override {
     LimitedItemDatabaseTest::SetUp();
     run("TRUNCATE users, wallets, inventories, histories, idempotency_keys",
