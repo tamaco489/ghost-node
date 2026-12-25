@@ -378,7 +378,8 @@ TEST_F(SynthesizeDatabaseTest, ChangesNothingWhenShort) {
 
   // 422 では乱数を引かない
   sim::Random untouched;
-  EXPECT_EQ(random_.fraction("synthesis"), untouched.fraction("synthesis"));
+  EXPECT_EQ(random_.fraction(sim::kDrawStream),
+            untouched.fraction(sim::kDrawStream));
 }
 
 TEST_F(SynthesizeDatabaseTest, SameSeedGivesSameResults) {

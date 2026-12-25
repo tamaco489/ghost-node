@@ -12,8 +12,6 @@ namespace {
 
 constexpr std::int64_t kMaxCount = 20;
 constexpr double kBasisPointsPerUnit = 10000.0;
-// 乱数の列の名前
-constexpr std::string_view kRandomStream = "synthesis";
 
 }  // namespace
 
@@ -58,7 +56,7 @@ std::optional<http::Error> find_shortage(const master::Recipe& recipe,
 }
 
 bool draw_success(const master::Recipe& recipe, sim::Random& random) {
-  return random.chance(kRandomStream,
+  return random.chance(sim::kDrawStream,
                        static_cast<double>(recipe.success_rate_basis_points) /
                            kBasisPointsPerUnit);
 }
