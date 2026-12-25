@@ -16,6 +16,7 @@ ghost_add_scenario_test(
   error_response.test.cpp
   events.test.cpp
   health.test.cpp
+  limited_item.test.cpp
   master_item.test.cpp
   master_lists.test.cpp
   metrics.test.cpp

@@ -18,6 +18,7 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"GET /v1/events", {}},
       {"GET /v1/users/me", {}},
       {"POST /v1/auth/token/refresh", {}},
+      {"GET /v1/limited-items/{limited_item_id}", {}},
       // 在庫の行をロックしたまま待つ。16 本のワーカーが 1 つの行に並んでも、
       // ロックを待つ上限 (lock_timeout) の 5 秒に収まる長さまでにする
       {"POST /v1/limited-items/{limited_item_id}/reservations",
