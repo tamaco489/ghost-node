@@ -4,6 +4,6 @@ target_link_libraries(
   PUBLIC ghost::db ghost::http ghost::server ghost::sim
   PRIVATE ghost::auth)
 
-ghost_add_unit_test(raid SOURCES src/attack.test.cpp)
+ghost_add_unit_test(raid SOURCES src/attack.test.cpp src/state.test.cpp)
 
 ghost_add_integration_test(raid SOURCES src/raid.integration.test.cpp)

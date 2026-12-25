@@ -10,6 +10,9 @@
 #include <vector>
 
 #include "ghost/raid/raid.hpp"
+#include "ghost/server/endpoint_injection.hpp"
+#include "ghost/sim/injection.hpp"
+#include "ghost/sim/random.hpp"
 
 namespace ghost::raid {
 namespace {
@@ -156,9 +159,14 @@ struct HandlerOutcome {
   Events events;
 };
 
-// 処理を最後まで進める。
+constexpr const char* kAttackEndpoint = "POST /v1/raids/{raid_id}/attacks";
+
+// 処理を最後まで進める。injection を渡すと、DB の障害を掛ける。
+// id と body を取り違えると、400 が返って検査が落ちるので、型を分けない
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 HandlerOutcome run_handler(const State& state, const std::string& id,
-                           const std::string& body) {
+                           const std::string& body,
+                           sim::Injection* injection = nullptr) {
   Events events;
   const RecordingClock clock(events);
   FakeConnection connection(events, state);
@@ -166,6 +174,10 @@ HandlerOutcome run_handler(const State& state, const std::string& id,
   exchange->request.headers = {{"Authorization", "Bearer user-2"}};
   exchange->request.body = body;
   exchange->parameters = {{"raid_id", id}};
+  if (injection != nullptr) {
+    exchange->injection = std::make_shared<server::EndpointInjection>(
+        *injection, kAttackEndpoint);
+  }
   const server::Step first = attack_handler(clock)(exchange);
   const auto& offload = std::get<server::Offload>(first.action);
   EXPECT_EQ(offload.group, server::WorkerGroup::kContention);
@@ -223,6 +235,25 @@ TEST(AttackHandler, ChecksTokenThenIdThenBodyThenRaid) {
   EXPECT_EQ(defeated.response.status, 409);
   EXPECT_EQ(nlohmann::json::parse(defeated.response.body)["error"]["code"],
             "raid_defeated");
+}
+
+TEST(AttackHandler, FailsBeforeLockOnlyForValidRequests) {
+  sim::Random random;
+  sim::Injection injection(random, {{kAttackEndpoint, {}}},
+                           {{std::string(server::kDatabaseTarget), {}}});
+  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+            sim::ChangeResult::kChanged);
+  EXPECT_EQ(run_handler({}, "0", R"({"damage":1})", &injection).response.status,
+            400);
+  EXPECT_EQ(run_handler({}, "1", R"({"damage":0})", &injection).response.status,
+            400);
+  EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
+  const auto failed = run_handler({}, "1", R"({"damage":1})", &injection);
+  EXPECT_EQ(failed.response.status, 500);
+  EXPECT_EQ(failed.events, Events({"clock", "authenticate"}));
+  EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 0);
+  EXPECT_EQ(run_handler({}, "1", R"({"damage":1})", &injection).response.status,
+            200);
 }
 
 }  // namespace
