@@ -301,6 +301,30 @@ TEST_F(ReservationScenario, DoesNotBlockOtherEndpoints) {
   EXPECT_EQ(pending.wait_counts(), Counts({{"201", kContentionWorkers + 4}}));
 }
 
+// 予約が、行のロックを持って注入した遅延を待っている間に、読み取りが終わるか。
+// ロックを待つ読み取りは、先に並んだ予約の分だけ進んだ数を返す
+TEST_F(ReservationScenario, DoesNotBlockReadingItem) {
+  ASSERT_EQ(put_latency(200, 200), 200);
+  constexpr int kReservations = 10;
+  constexpr int kWaiting = 5;
+  ConcurrentReservations pending(concurrent_users(kReservations));
+  ASSERT_TRUE(wait_until([this] {
+    return database_.integer(
+               "SELECT count(*) FROM pg_stat_activity "
+               "WHERE wait_event_type = 'Lock'") >= kWaiting;
+  }));
+
+  const auto before = reserved_count();
+  HttpRequest read = request(kUser);
+  read.method = "GET";
+  read.path = "/v1/limited-items/1";
+  const HttpResponse response = load_client().send(read);
+  EXPECT_FALSE(pending.done());
+  ASSERT_EQ(response.status, 200) << response.body;
+  EXPECT_LT(response.json()["reserved_count"], before + kWaiting);
+  EXPECT_EQ(pending.wait_counts(), Counts({{"201", kReservations}}));
+}
+
 TEST_F(ReservationScenario, KeepsCountsEqualWhenResetDuringLoad) {
   ASSERT_EQ(put_latency(1, 2), 200);
   ConcurrentReservations pending(all_concurrent_users());
