@@ -2,7 +2,7 @@
 
 [English](./running.md) | [日本語](./running.ja.md)
 
-How the server starts up, how to load the data, and how to check the delays, the way connections behave, and the metrics.
+How the server starts up, how to load the data, and how to check the delays, the way connections behave, the metrics, and the expected values.
 
 ## Startup and connections
 
@@ -64,7 +64,7 @@ The check takes about two and a half minutes. The client runs in a container, so
 
 ## Checking the metrics
 
-On macOS, `just verify-metrics` checks that the request counts, durations, and injected fault counts in `GET /metrics` match the requests that were sent. Load the data first, as described above. It starts PostgreSQL and the server, sends requests for about 2 minutes, and fails if any count differs by even one. Containers that were not running before it started are removed when it ends. A server that was already running is kept, but it is recreated from the image of the current working tree, and its clock, random, latency, and fault settings return to their initial state. The check fails if the user with ID 1 is in a room, so delete the rooms first with `rooms` in `/admin/reset` or with `just db-load` (either one deletes all rooms). oha runs in a container, so you do not need to install it. The results are kept in `tmp/logs/verify-metrics/`. During the check, do not run other heavy work or send other requests to the server.
+On macOS, `just verify-metrics` checks that the request counts, durations, and injected fault counts in `GET /metrics` match the requests that were sent. Load the data first, as described above. It starts PostgreSQL and the server, sends requests for about 2 minutes, and fails if any count differs by even one. Containers that were not running before it started are removed when it ends. A server that was already running is kept, but if the source or other inputs have changed, it is recreated from the image of the current working tree. Even if it is not recreated, its clock, random, latency, and fault settings return to their initial state. The check fails if the user with ID 1 is in a room, so delete the rooms first with `rooms` in `/admin/reset` or with `just db-load` (either one deletes all rooms). oha runs in a container, so you do not need to install it. The results are kept in `tmp/logs/verify-metrics/`. During the check, do not run other heavy work or send other requests to the server.
 
 ## Comparing with the expected values
 
@@ -78,4 +78,4 @@ On macOS, `just verify-expected-values` checks that the values measured by a loa
 
 The expected values of the last two cases are for latency measured from the time each request was scheduled (`--latency-correction` in oha). Without that option, the time spent waiting for a free connection does not appear in the results. To show the difference, these two cases are also measured without it. The only percentile from those extra runs that affects the result is the p99 of the coordinated omission case, which must be under 100 ms. This limit is provisional and only tells the two ways of measuring apart. The check fails if that p99 is 100 ms or more, if any other value is off by more than 5% or 2 ms, whichever is larger, if there is any response other than 200 or any failed request, or if the counts differ from the increase in `GET /metrics`. It also fails if the timing of the latency change was off, or if other heavy work was found before or after a measurement. In those cases, measure again.
 
-Containers that were not running before it started are removed when it ends. A server that was already running is kept, but it is recreated from the image of the current working tree, and its clock, random, latency, and fault settings return to their initial state. The results are kept in `tmp/logs/verify-expected-values/`. During the check, do not run other heavy work or send other requests to the server.
+Containers that were not running before it started are removed when it ends. A server that was already running is kept, but if the source or other inputs have changed, it is recreated from the image of the current working tree. Even if it is not recreated, its clock, random, latency, and fault settings return to their initial state. The results are kept in `tmp/logs/verify-expected-values/`. During the check, do not run other heavy work or send other requests to the server.
