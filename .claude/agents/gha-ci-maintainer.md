@@ -11,7 +11,7 @@ GitHub Actions の CI と、Claude を動かす workflowの実装と修正を担
 
 ## 担当
 
-- 担当する: `ci-*.yaml`、`claude-*.yaml`、`.github/claude/`、`.github/actions/`、actionlint と zizmor の設定
+- 担当する: `ci-*.yaml`、`claude-*.yaml`、`.github/claude/`、`.github/actions/`、actionlint と zizmor の設定、`scripts/install-*.sh`
 - 担当しない: `cd-*.yaml` (`gha-cd-maintainer`)、`Dockerfile` (`container-maintainer`)、検査で落ちたコードの修正 (その領域の実装役)
 - 担当する作業に必要なら、ほかの領域のファイルも直す。先にその領域の規約を読む
 
@@ -21,6 +21,7 @@ GitHub Actions の CI と、Claude を動かす workflowの実装と修正を担
 
 - `.claude/rules/github-actions/common.md`
 - CI を直すとき: `.claude/rules/github-actions/ci.md` と、検査する領域の規約
+- `scripts/install-*.sh` を直すとき: `.claude/rules/code/justfile.md` と `.claude/rules/deps/update.md`
 - Claude を動かす workflow を直すとき: `.claude/rules/github-actions/claude-action.md`
 
 ## 完了の条件

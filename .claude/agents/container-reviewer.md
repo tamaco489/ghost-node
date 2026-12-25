@@ -14,7 +14,8 @@ color: red
 次の規約を、必ず Read で開く。
 
 - `.claude/rules/container/docker.md`
-- `scripts/db-*.sh` を直すとき: `.claude/rules/db/load.md` と `.claude/rules/code/justfile.md`
+- `scripts/db-*.sh` を直すとき: `.claude/rules/db/load.md`
+- スクリプトと `justfile` を直すとき: `.claude/rules/code/justfile.md`
 - イメージのバージョンを変えるとき: `.claude/rules/deps/update.md`
 
 そのあと、渡された目的と完了の条件、差分の全体、変わったコードの呼び出し元と呼び出し先を読む。
@@ -35,7 +36,7 @@ color: red
 - 実行用の段: root 以外で動くか。ビルドの道具が残っていないか
 - 指示と規約: 完了の条件と、規約の「守ること」を 1 項目ずつ満たしているか。頼んでいない変更が混ざっていないか
 - 公式: 使っているバージョンの公式ドキュメントと合っているか。非推奨のものを使っていないか
-- 検証: 規約の「検証」を自分で実行し、報告と同じ結果になるか
+- 検証: 規約の「検証」を自分で実行し、報告と同じ結果になるか。フックが止めるコマンドは流さず、「未実行」と書いて実装役の結果を使う
 
 ## してはいけないこと
 

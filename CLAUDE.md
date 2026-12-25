@@ -7,20 +7,20 @@
 
 ## 前提
 
-| 項目         | 内容                                                                                         |
-| ------------ | -------------------------------------------------------------------------------------------- |
-| 言語         | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) だけは Go                          |
-| ビルド       | CMake + Ninja。コンパイラーは Clang                                                          |
-| ライブラリ   | JSON は nlohmann/json、DB の接続は libpq                                                     |
-| 依存の入れ方 | libpq と libcurl は OS のパッケージ、残りは CMake の FetchContent                            |
-| 通信         | HTTP/1.1 の REST と JSON                                                                     |
-| DB           | PostgreSQL 18.7                                                                              |
-| 動かす環境   | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                         |
-| テスト       | GoogleTest。HTTP のクライアントは libcurl                                                    |
-| 検査         | C++ は clang-format と clang-tidy、Go は golangci-lint、ワークフローは actionlint と zizmor  |
-| CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile をビルドして使う。action は lockfile で固定する |
-| ポート       | 負荷用 18080、管理用 19090                                                                   |
-| コマンド     | `justfile` にまとめる                                                                        |
+| 項目         | 内容                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| 言語         | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) だけは Go                                                     |
+| ビルド       | CMake + Ninja。コンパイラーは Clang                                                                                     |
+| ライブラリ   | JSON は nlohmann/json、DB の接続は libpq                                                                                |
+| 依存の入れ方 | libpq と libcurl は OS のパッケージ、残りは CMake の FetchContent                                                       |
+| 通信         | HTTP/1.1 の REST と JSON                                                                                                |
+| DB           | PostgreSQL 18.7                                                                                                         |
+| 動かす環境   | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                                                    |
+| テスト       | GoogleTest。HTTP のクライアントは libcurl                                                                               |
+| 検査         | C++ は clang-format と clang-tidy、Go は golangci-lint、ワークフローは actionlint と zizmor                             |
+| CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile をビルドして使う。Go は `setup-go` で入れる。action は lockfile で固定する |
+| ポート       | 負荷用 18080、管理用 19090                                                                                              |
+| コマンド     | `justfile` にまとめる                                                                                                   |
 
 **この表にない技術は、まだ決まっていない。** 勝手に選ばず、ユーザーに確かめる。決まったらこの表を更新する。
 
@@ -31,33 +31,33 @@
 - 「常に」の規約は、毎回読み込まれる
 - それ以外は `paths` に合うファイルを Read で開いたときに読み込まれる。新しいファイルを作る前や、シェルで編集する前は、対象の規約を Read で開く
 
-| ファイル                                        | 内容                                                        | 読み込まれるとき                                                                                              |
-| ----------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `.claude/rules/common/working.md`               | 作業の範囲、承認、検証、報告                                | 常に                                                                                                          |
-| `.claude/rules/common/subagents.md`             | エージェントの使い分けと、レビューの流れ                    | 常に                                                                                                          |
-| `.claude/rules/common/writing.md`               | 日本語の書き方とファイルの書式                              | 常に                                                                                                          |
-| `.claude/rules/code/comments.md`                | コードのコメントの書き方 (出典の `DOC:`)                    | 常に                                                                                                          |
-| `.claude/rules/code/justfile.md`                | justfile とシェルの書き方                                   | 常に                                                                                                          |
-| `.claude/rules/github/labels.md`                | ラベルの一覧                                                | 常に                                                                                                          |
-| `.claude/rules/cpp/common.md`                   | C++ の寿命、資源、並行処理、時刻と乱数、エラー              | `libs/`、`tests/`                                                                                             |
-| `.claude/rules/cpp/network.md`                  | ソケット、イベントループ、HTTP                              | `libs/`                                                                                                       |
-| `.claude/rules/cpp/postgresql.md`               | サーバーからの SQL、トランザクション、接続、時刻の渡し方    | `libs/`、`db/schema/`                                                                                         |
-| `.claude/rules/cpp/test.md`                     | GoogleTest、libcurl、サニタイザー                           | `tests/`、`libs/` の `*.test.cpp`                                                                             |
-| `.claude/rules/go/sqlgen.md`                    | SQL を生成するツール                                        | `tools/sqlgen/`                                                                                               |
-| `.claude/rules/db/schema.md`                    | テーブル、制約、索引の定義                                  | `db/schema/`                                                                                                  |
-| `.claude/rules/db/load.md`                      | psql での作り直しとデータの投入                             | `db/`、`scripts/db-*.sh`                                                                                      |
-| `.claude/rules/container/docker.md`             | Dockerfile、`.dockerignore`、Compose、PostgreSQL のコンテナ | `Dockerfile`、`.dockerignore`、`compose.yaml`                                                                 |
-| `.claude/rules/github-actions/common.md`        | 権限、action の固定、外から来る値                           | `.github/workflows/`、`.github/actions/`                                                                      |
-| `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`                                                                                                   |
-| `.claude/rules/github-actions/cd.md`            | 配るときの権限と順番                                        | `cd-*.yaml`                                                                                                   |
-| `.claude/rules/github-actions/claude-action.md` | Claude を動かす workflow の起動、許可、トークン             | `claude-*.yaml`、`.github/claude/`                                                                            |
-| `.claude/rules/deps/update.md`                  | 依存のバージョンの上げ方と、そろえる場所                    | `go.mod`、`.tool-versions`、`Dockerfile`、`compose.yaml`、`cmake/`、`actions.lock`、`scripts/install-just.sh` |
-| `.claude/rules/claude/general.md`               | `CLAUDE.md`、権限、フック                                   | `CLAUDE.md`、`.claude/settings.json`、`.claude/hooks/`                                                        |
-| `.claude/rules/claude/rules.md`                 | 規約の書き方                                                | `.claude/rules/`                                                                                              |
-| `.claude/rules/claude/agents.md`                | エージェントの書き方とレビューの流れ                        | `.claude/agents/`                                                                                             |
-| `.claude/rules/claude/skills.md`                | スキルの書き方                                              | `.claude/skills/`                                                                                             |
-| `.claude/rules/claude/retrospective.md`         | スキルの振り返り                                            | `.claude/skills/`                                                                                             |
-| `.claude/rules/docs/writing.md`                 | README と `docs/` の書き方                                  | `docs/`、README                                                                                               |
+| ファイル                                        | 内容                                                        | 読み込まれるとき                                                                                                     |
+| ----------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `.claude/rules/common/working.md`               | 作業の範囲、承認、検証、報告                                | 常に                                                                                                                 |
+| `.claude/rules/common/subagents.md`             | エージェントの使い分けと、レビューの流れ                    | 常に                                                                                                                 |
+| `.claude/rules/common/writing.md`               | 日本語の書き方とファイルの書式                              | 常に                                                                                                                 |
+| `.claude/rules/code/comments.md`                | コードのコメントの書き方 (出典の `DOC:`)                    | 常に                                                                                                                 |
+| `.claude/rules/code/justfile.md`                | justfile とシェルの書き方                                   | 常に                                                                                                                 |
+| `.claude/rules/github/labels.md`                | ラベルの一覧                                                | 常に                                                                                                                 |
+| `.claude/rules/cpp/common.md`                   | C++ の寿命、資源、並行処理、時刻と乱数、エラー              | `libs/`、`tests/`、CMake の設定、`.clang-tidy`、`.clang-format`                                                      |
+| `.claude/rules/cpp/network.md`                  | ソケット、イベントループ、HTTP                              | `libs/`                                                                                                              |
+| `.claude/rules/cpp/postgresql.md`               | サーバーからの SQL、トランザクション、接続、時刻の渡し方    | `libs/`、`db/schema/`                                                                                                |
+| `.claude/rules/cpp/test.md`                     | GoogleTest、libcurl、サニタイザー                           | `tests/`、`libs/` の `*.test.cpp`、`scripts/test-*.sh`、`cmake/GhostUnitTest.cmake`                                  |
+| `.claude/rules/go/sqlgen.md`                    | SQL を生成するツール                                        | `tools/sqlgen/`、`db/master/`、`.golangci.yaml`                                                                      |
+| `.claude/rules/db/schema.md`                    | テーブル、制約、索引の定義                                  | `db/schema/`                                                                                                         |
+| `.claude/rules/db/load.md`                      | psql での作り直しとデータの投入                             | `db/`、`scripts/db-*.sh`                                                                                             |
+| `.claude/rules/container/docker.md`             | Dockerfile、`.dockerignore`、Compose、PostgreSQL のコンテナ | `Dockerfile`、`.dockerignore`、`compose.yaml` (`tests/scenario/` のものも)                                           |
+| `.claude/rules/github-actions/common.md`        | 権限、action の固定、外から来る値                           | `.github/workflows/`、`.github/actions/`、`.github/actionlint.yaml`                                                  |
+| `.claude/rules/github-actions/ci.md`            | CI の環境、テスト、キャッシュ                               | `ci-*.yaml`                                                                                                          |
+| `.claude/rules/github-actions/cd.md`            | 配るときの権限と順番                                        | `cd-*.yaml`                                                                                                          |
+| `.claude/rules/github-actions/claude-action.md` | Claude を動かす workflow の起動、許可、トークン             | `claude-*.yaml`、`.github/claude/`                                                                                   |
+| `.claude/rules/deps/update.md`                  | 依存のバージョンの上げ方と、そろえる場所                    | `go.mod`、`go.sum`、`.tool-versions`、`Dockerfile`、`compose.yaml`、`cmake/`、`actions.lock`、`scripts/install-*.sh` |
+| `.claude/rules/claude/general.md`               | `CLAUDE.md`、権限、フック                                   | `CLAUDE.md`、`.mcp.json`、`.claude/settings*.json`、`.claude/gh-flow.json`、`.claude/hooks/`                         |
+| `.claude/rules/claude/rules.md`                 | 規約の書き方                                                | `.claude/rules/`                                                                                                     |
+| `.claude/rules/claude/agents.md`                | エージェントの書き方とレビューの流れ                        | `.claude/agents/`、`.claude/hooks/reviewer*`                                                                         |
+| `.claude/rules/claude/skills.md`                | スキルの書き方                                              | `.claude/skills/`                                                                                                    |
+| `.claude/rules/claude/retrospective.md`         | スキルの振り返り                                            | `.claude/skills/`                                                                                                    |
+| `.claude/rules/docs/writing.md`                 | README と `docs/` の書き方                                  | `docs/`、README                                                                                                      |
 
 `docs/` は規約ではなく現状の説明を持つ。**構成や前提を変えたら一緒に更新する。** 英語 (`.md`) と日本語 (`.ja.md`) の両方をそろえる。
 

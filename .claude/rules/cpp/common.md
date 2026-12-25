@@ -2,6 +2,9 @@
 paths:
   - "libs/**/*"
   - "tests/**/*.{cpp,cc,h,hpp}"
+  - "**/CMakeLists.txt"
+  - "CMakePresets.json"
+  - "cmake/**/*"
   - ".clang-tidy"
   - ".clang-format"
 ---
@@ -10,7 +13,7 @@ paths:
 
 ## 対象
 
-- すべての C++ のコード
+- すべての C++ のコードと、CMake の設定
 - ソケットと HTTP は `.claude/rules/cpp/network.md`、DB は `.claude/rules/cpp/postgresql.md`、テストは `.claude/rules/cpp/test.md` も読む
 
 ## 特性
@@ -104,7 +107,7 @@ paths:
 - 警告は `-Wall -Wextra` に、少なくとも `-Wshadow`、`-Wconversion`、`-Wsign-conversion`、`-Wnon-virtual-dtor` を足す
 - clang-tidy は `bugprone-*`、`concurrency-*`、`performance-*` から始める
 - 指摘を抑えるときは `NOLINTNEXTLINE(<チェック名>)` のように名前を書き、理由を付ける
-- サニタイザーの決まりは `.claude/rules/cpp/test.md` にある
+- `libs/`、`tests/`、CMake の設定を変えたら、`.claude/rules/cpp/test.md` の「検証」も実行する。サニタイザーの決まりもそこにある
 
 ## 公式ドキュメント
 
