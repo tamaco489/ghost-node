@@ -153,6 +153,9 @@ TEST(UserHandler, RejectsInvalidQuestInProgress) {
 }
 
 TEST(UserHandler, RejectsInvalidLimitedItems) {
+  const std::string repeated = R"([{"limited_item_id":1,"status":"none"},)"
+                               R"({"limited_item_id":2,"status":"none"},)"
+                               R"({"limited_item_id":1,"status":"none"}])";
   for (const std::string& value : std::vector<std::string>{
            "null",
            "{}",
@@ -162,9 +165,7 @@ TEST(UserHandler, RejectsInvalidLimitedItems) {
            R"([{"limited_item_id":1,"status":null}])",
            R"([{"limited_item_id":1,"status":"Reserved"}])",
            R"([{"limited_item_id":1,"status":"none","x":1}])",
-           R"([{"limited_item_id":1,"status":"none"},)"
-           R"({"limited_item_id":2,"status":"none"},)"
-           R"({"limited_item_id":1,"status":"none"}])",
+           repeated,
        }) {
     SCOPED_TRACE(value);
     expect_rejected("1", std::format(R"({{"limited_items":{}}})", value));
