@@ -25,7 +25,7 @@ COMMENT ON COLUMN items.id IS 'アイテムの番号';
 COMMENT ON COLUMN items.name IS '名前';
 COMMENT ON COLUMN items.category IS '種類 (weapon / armor / material / consumable)';
 COMMENT ON COLUMN items.rarity IS 'レアリティ (1〜5)';
-COMMENT ON COLUMN items.max_stack IS '1 人が持てる数の上限';
+COMMENT ON COLUMN items.max_stack IS '1 つの枠に重ねて持てる数';
 COMMENT ON COLUMN items.stamina_recovery IS 'スタミナの回復量。NULL は consumable 以外で、回復に使えないことを表す';
 
 DROP TABLE IF EXISTS quests;

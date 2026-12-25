@@ -28,7 +28,7 @@ export GHOST_TEST_DB_HOST=db
 export GHOST_TEST_DB_USER="$POSTGRES_USER"
 export GHOST_TEST_DB_PASSWORD="$POSTGRES_PASSWORD"
 export GHOST_TEST_DB_NAME="$POSTGRES_DB"
-# db/schema/ の定義を流す DB。libs/db のテストは同じ名前の表を作るので、DB を分ける
+# db/schema/ の定義を流す DB。自分で表を作るテストとぶつからないように、DB を分ける
 export GHOST_TEST_SCHEMA_DB_NAME=ghost_node_schema
 
 cleanup() {
