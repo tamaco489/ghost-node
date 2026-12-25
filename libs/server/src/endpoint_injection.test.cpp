@@ -2,9 +2,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "ghost/server/handler.hpp"
 #include "ghost/sim/injection.hpp"
@@ -16,6 +19,7 @@ namespace {
 using std::chrono::milliseconds;
 
 const std::string kEndpoint = "GET /items/{id}";
+const std::string kExternal = "external";
 
 // 同じシードと設定で 2 つ作り、片方で、選ばれるはずの値を調べる。
 struct Source {
@@ -29,7 +33,12 @@ struct Source {
                      .unit_delay_limit = sim::kMaxDelay}}},
                   {{std::string(kDatabaseTarget),
                     {.defaults = {.max_delay = milliseconds{1000},
-                                  .error_rate = 0.5}}}}) {}
+                                  .error_rate = 0.5}}},
+                   {kExternal,
+                    {.defaults = {.max_delay = milliseconds{1000},
+                                  .error_rate = 0.3,
+                                  .timeout_rate = 0.3},
+                     .timeout = milliseconds{2000}}}}) {}
 
   sim::EndpointDecision next(std::int64_t units = 0) {
     return injection.decide_endpoint(*injection.settings(), kEndpoint, units);
@@ -37,6 +46,10 @@ struct Source {
 
   sim::CallDecision next_database() {
     return injection.decide_call(*injection.settings(), kDatabaseTarget);
+  }
+
+  sim::CallDecision next_external() {
+    return injection.decide_call(*injection.settings(), kExternal);
   }
 
   sim::Random random{1};
@@ -101,6 +114,68 @@ TEST(EndpointInjection, DrawsDatabaseFaultOnlyWhenTaken) {
   }
   EXPECT_GT(errors, 0);
   EXPECT_LT(errors, kRequests / 2);
+}
+
+TEST(EndpointInjection, DrawsEachTargetOnceAndRemembersFailures) {
+  Source source;
+  Source expected;
+  std::vector<FailedCall> failures;
+  for (int i = 0; i < kRequests; ++i) {
+    SCOPED_TRACE(i);
+    EndpointInjection request(source.injection, kEndpoint);
+    const auto external = expected.next_external();
+    const auto taken = request.take_call(kExternal);
+    EXPECT_EQ(taken.delay, external.delay);
+    EXPECT_EQ(taken.result, external.result);
+    EXPECT_THROW(static_cast<void>(request.take_call(kExternal)),
+                 std::logic_error);
+    // 別の呼び出し先は、別に引ける
+    const auto database = expected.next_database();
+    EXPECT_EQ(request.take_database_fault().result, database.result);
+    EXPECT_THROW(static_cast<void>(request.take_call(kDatabaseTarget)),
+                 std::logic_error);
+
+    std::vector<FailedCall> expected_failures;
+    for (const auto& [target, decision] :
+         {std::pair{kExternal, external},
+          std::pair{std::string(kDatabaseTarget), database}}) {
+      if (decision.result != sim::CallResult::kSuccess) {
+        expected_failures.push_back({target, decision.result});
+      }
+    }
+    EXPECT_EQ(request.failed_calls(), expected_failures);
+    EXPECT_EQ(request.has_database_error(),
+              database.result == sim::CallResult::kError);
+    failures.insert(failures.end(), expected_failures.begin(),
+                    expected_failures.end());
+  }
+  // 失敗とタイムアウトの両方を見ている
+  EXPECT_TRUE(std::ranges::any_of(failures, [](const FailedCall& failed) {
+    return failed.result == sim::CallResult::kTimeout;
+  }));
+  EXPECT_TRUE(std::ranges::any_of(failures, [](const FailedCall& failed) {
+    return failed.target == kExternal &&
+           failed.result == sim::CallResult::kError;
+  }));
+}
+
+TEST(EndpointInjection, RejectsUnknownTargetWithoutRemembering) {
+  Source source;
+  EndpointInjection request(source.injection, kEndpoint);
+  EXPECT_THROW(static_cast<void>(request.take_call("unknown")),
+               std::invalid_argument);
+  EXPECT_THROW(static_cast<void>(request.take_call("unknown")),
+               std::invalid_argument);
+  EXPECT_TRUE(request.failed_calls().empty());
+}
+
+TEST(EndpointInjection, ReturnsSuccessWithoutInjection) {
+  const Exchange exchange;
+  for (int i = 0; i < 2; ++i) {
+    const auto decision = exchange.take_call(kExternal);
+    EXPECT_EQ(decision.result, sim::CallResult::kSuccess);
+    EXPECT_EQ(decision.delay, milliseconds::zero());
+  }
 }
 
 TEST(EndpointInjection, KeepsSettingsReceivedAtStart) {

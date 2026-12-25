@@ -3,6 +3,7 @@
 #include <chrono>
 #include <string>
 
+#include "ghost/room/room.hpp"
 #include "ghost/server/handler.hpp"
 
 namespace ghost::app {
@@ -78,6 +79,14 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"GET /v1/rankings/{event_id}/me",
        {.defaults = {.min_delay = milliseconds{20},
                      .max_delay = milliseconds{50}}}},
+      // 割り当ての遅延は、呼び出し先の room_allocator で待つ
+      {"POST /v1/rooms", {}},
+      {"GET /v1/rooms/{room_id}", {}},
+      // ルームの行をロックしたまま待つ。予約と同じ上限にする
+      {"POST /v1/rooms/{room_id}/join",
+       {.defaults = {.min_delay = milliseconds{5},
+                     .max_delay = milliseconds{5}},
+        .delay_limit = milliseconds{200}}},
   };
 }
 
@@ -94,7 +103,8 @@ sim::Injection::TargetSpecs target_specs() {
        {.defaults = {.min_delay = milliseconds{300},
                      .max_delay = milliseconds{1500},
                      .error_rate = 0.01}}},
-      {"room_allocator",
+      // ルームの割り当て。トランザクションの外で、ループのタイマーで待つ
+      {std::string(room::kAllocatorTarget),
        {.defaults = {.min_delay = milliseconds{100},
                      .max_delay = milliseconds{500}}}},
       {std::string(server::kDatabaseTarget), {}},
