@@ -26,6 +26,8 @@ class FaultHandler : public ::testing::Test {
   }
 
   // 400 を返し、設定と残りの回数が変わらないかを確かめる
+  // 取り違えると、文章が合わずに失敗する
+  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   void expect_error(const std::string& body, const std::string& message) const {
     SCOPED_TRACE(body);
     const auto before = injection_.settings();

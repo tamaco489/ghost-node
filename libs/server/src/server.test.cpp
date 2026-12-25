@@ -1183,6 +1183,8 @@ TEST(ServerMetrics, CountsRequestsAnsweredWhileStopping) {
 }
 
 // 注入した失敗の件数。数えていなければ 0 を返す。
+// 取り違えると 0 になり、件数を確かめるテストが失敗する
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 int fault_count(const std::string& metrics, const std::string& target,
                 const std::string& kind) {
   const std::string name = "\nghost_node_fault_injections_total{target=\"" +
