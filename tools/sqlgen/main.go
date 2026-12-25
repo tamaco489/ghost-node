@@ -1,4 +1,4 @@
-// sqlgen は、DB に投入する SQL を生成する。マスターは CSV から、ユーザーは固定のシードの乱数から作る。
+// sqlgen は、DB に投入する SQL を生成する。マスターと、レイドとギルドの初期値は CSV から、ユーザーは固定のシードの乱数から作る。
 // 直下から go -C tools/sqlgen run . で動かす。
 package main
 

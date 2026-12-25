@@ -2,15 +2,12 @@ package main
 
 import (
 	"fmt"
-	"io"
 	"math/rand/v2"
-	"path/filepath"
+	"slices"
 	"time"
 )
 
 const (
-	usersFileName = "users.sql"
-
 	userCount = 50000
 	// 1 からこの番号までは、テストと検証に使う。トークンの期限を切らさない
 	lastReservedUserID = 1000
@@ -27,6 +24,7 @@ const (
 
 // 実行した日によって振る舞いが変わらないように、日時はすべて固定の値にする。
 var (
+	// ユーザーに関わるすべての出来事の日時は、この範囲から選ぶ
 	createdFrom  = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	createdUntil = time.Date(2026, 11, 30, 23, 59, 59, 0, time.UTC)
 
@@ -35,24 +33,15 @@ var (
 	validAt   = time.Date(2099, 12, 31, 23, 59, 59, 0, time.UTC)
 )
 
-// usersTable は、CSV を読まずに生成する表。列の順番は db/schema/users.sql と同じにする。
-var usersTable = table{
-	name: tableUsers,
-	columns: []column{
-		{name: colID},
-		{name: colName},
-		{name: colLevel},
-		{name: colCreatedAt},
-		{name: colAccessTokenExpiresAt},
-		{name: colRefreshTokenExpiresAt},
-	},
-	key: []string{colID},
-}
-
-func usersOutput(outputDir string) output {
-	return output{
-		path:  filepath.Join(outputDir, usersFileName),
-		write: func(w io.Writer) error { return writeUsers(w, generateUsers()) },
+func usersTable() userTable {
+	return userTable{
+		table: table{
+			name:    tableUsers,
+			columns: columnsOf(colID, colName, colLevel, colCreatedAt, colAccessTokenExpiresAt, colRefreshTokenExpiresAt),
+			key:     []string{colID},
+		},
+		identity: colID,
+		rows:     slices.Values(generateUsers()),
 	}
 }
 
@@ -78,7 +67,7 @@ func generateUsers() []row {
 			colID:                    id,
 			colName:                  fmt.Sprintf("player%05d", id),
 			colLevel:                 randomLevel(levels, lowLevel[id]),
-			colCreatedAt:             time.Unix(randomBetween(createdAts, createdFrom.Unix(), createdUntil.Unix()), 0),
+			colCreatedAt:             randomPastTime(createdAts),
 			colAccessTokenExpiresAt:  tokenExpiresAt(accessExpired[id]),
 			colRefreshTokenExpiresAt: tokenExpiresAt(refreshExpired[id]),
 		}})
@@ -98,16 +87,4 @@ func tokenExpiresAt(expired bool) time.Time {
 		return expiredAt
 	}
 	return validAt
-}
-
-func writeUsers(w io.Writer, rows []row) error {
-	if _, err := io.WriteString(w, "-- tools/sqlgen が生成したファイル。直接編集しない。\n"); err != nil {
-		return err
-	}
-	if err := writeInserts(w, usersTable, rows); err != nil {
-		return err
-	}
-	// 番号を指定して入れても、自動で振る番号は進まない。次に足す行が重複しないように進める
-	_, err := fmt.Fprintf(w, "\nSELECT setval(pg_get_serial_sequence('%s', '%s'), %d);\n", tableUsers, colID, userCount)
-	return err
 }

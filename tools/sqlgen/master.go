@@ -10,25 +10,28 @@ import (
 
 const masterFileName = "master.sql"
 
-// masterOutput は、masterDir の CSV を検査し、outputDir の master.sql に書く内容を返す。
+// readMaster は、masterDir の CSV を検査し、その行と、マスターのバージョンを返す。
 // 1 つでも誤りがあれば、すべての誤りを返す。
-func masterOutput(masterDir, outputDir string) (output, error) {
+func readMaster(masterDir string) (dataset, string, error) {
 	sources, errs := readSources(masterDir)
-	data, loadErrs := loadMaster(sources)
-	if err := errors.Join(append(errs, loadErrs...)...); err != nil {
-		return output{}, err
+	data, parseErrs := parseSources(sources)
+	if err := errors.Join(append(errs, parseErrs...)...); err != nil {
+		return nil, "", err
 	}
-	version := masterVersion(sources)
+	return data, masterVersion(sources), nil
+}
+
+func masterOutput(data dataset, version, outputDir string) output {
 	return output{
 		path:  filepath.Join(outputDir, masterFileName),
 		write: func(w io.Writer) error { return writeMaster(w, data, version) },
-	}, nil
+	}
 }
 
-func loadMaster(sources []source) (dataset, []error) {
+func parseSources(sources []source) (dataset, []error) {
 	data := dataset{}
 	var errs []error
-	for _, t := range masterTables {
+	for _, t := range sourceTables {
 		i := slices.IndexFunc(sources, func(s source) bool { return s.name == t.fileName() })
 		if i < 0 {
 			continue
