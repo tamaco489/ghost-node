@@ -8,6 +8,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -15,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
 
 namespace ghost::auth {
@@ -106,9 +108,9 @@ class AuthDatabaseTest : public ::testing::Test {
   }
 
   std::variant<RefreshedToken, http::Error> refresh_and_commit(
-      const std::string& token, TimePoint now) {
+      std::int64_t user_id, TimePoint now) {
     const auto transaction = connection_->begin();
-    auto result = refresh(*transaction, token, now);
+    auto result = refresh(*transaction, user_id, now);
     transaction->commit();
     return result;
   }
@@ -192,7 +194,7 @@ TEST_F(AuthDatabaseTest, RejectsUnknownUser) {
   insert_user(1, kFar, kFar);
   EXPECT_EQ(error_code(authenticate_with("Bearer user-2", kNow)),
             "unauthorized");
-  EXPECT_EQ(error_code(refresh_and_commit("refresh-2", kNow)), "unauthorized");
+  EXPECT_EQ(error_code(refresh_and_commit(2, kNow)), "unauthorized");
 }
 
 TEST_F(AuthDatabaseTest, AccessTokenExpiresAtExactTime) {
@@ -213,7 +215,7 @@ TEST_F(AuthDatabaseTest, RefreshedTokenExpiresAfterExactly24Hours) {
     insert_user(1, before, kFar);
     insert_user(2, before, kFar);
 
-    const auto result = refresh_and_commit("refresh-1", kNow);
+    const auto result = refresh_and_commit(1, kNow);
     ASSERT_EQ(error_code(result), "");
     const auto& token = std::get<RefreshedToken>(result);
     EXPECT_EQ(token.access_token, "user-1");
@@ -234,16 +236,42 @@ TEST_F(AuthDatabaseTest, RefreshedTokenExpiresAfterExactly24Hours) {
   }
 }
 
+// 処理を最後まで進め、応答の期限が、確定した期限と同じかを確かめる
+TEST_F(AuthDatabaseTest, HandlerReturnsCommittedExpiration) {
+  class FixedClock final : public sim::Clock {
+   public:
+    [[nodiscard]] TimePoint now() const override { return kNow; }
+  };
+  insert_user(1, kNow, kFar);
+  const FixedClock clock;
+  auto exchange = std::make_shared<server::Exchange>();
+  exchange->request.body = R"({"refresh_token":"refresh-1"})";
+
+  const server::Step first = token_refresh_handler(clock)(exchange);
+  const server::Step second =
+      std::get<server::Offload>(first.action).work(*connection_)();
+  // 遅延を待つ前に、確定している
+  const Expirations committed = expirations(1);
+  EXPECT_TRUE(committed.access == kNow + 24h);
+  EXPECT_TRUE(committed.refresh == kFar);
+
+  const server::Step last = std::get<server::Wait>(second.action).next();
+  const auto& response = std::get<http::Response>(last.action);
+  EXPECT_EQ(response.status, 200);
+  EXPECT_EQ(nlohmann::json::parse(response.body),
+            nlohmann::json({{"access_token", "user-1"},
+                            {"expires_at", "2026-01-03T03:04:05.678Z"}}));
+}
+
 TEST_F(AuthDatabaseTest, ExpiredRefreshTokenKeepsAccessToken) {
   const TimePoint access = kNow + 1h;
   insert_user(1, access, kNow);
 
-  EXPECT_EQ(error_code(refresh_and_commit("refresh-1", kNow)),
-            "refresh_token_expired");
+  EXPECT_EQ(error_code(refresh_and_commit(1, kNow)), "refresh_token_expired");
   EXPECT_TRUE(expirations(1).access == access);
   EXPECT_TRUE(expirations(1).refresh == kNow);
 
-  EXPECT_EQ(error_code(refresh_and_commit("refresh-1", kNow - 1ms)), "");
+  EXPECT_EQ(error_code(refresh_and_commit(1, kNow - 1ms)), "");
   EXPECT_TRUE(expirations(1).access == kNow - 1ms + 24h);
 }
 
@@ -251,7 +279,7 @@ TEST_F(AuthDatabaseTest, RefreshIsUndoneWithoutCommit) {
   insert_user(1, kNow, kFar);
   {
     const auto transaction = connection_->begin();
-    EXPECT_EQ(error_code(refresh(*transaction, "refresh-1", kNow)), "");
+    EXPECT_EQ(error_code(refresh(*transaction, 1, kNow)), "");
   }
   EXPECT_TRUE(expirations(1).access == kNow);
 }
@@ -266,7 +294,7 @@ TEST_F(AuthDatabaseTest, RefreshUsesExpirationChangedWhileWaiting) {
   std::string code;
   EXPECT_TRUE(blocks_until(
       [&](db::Transaction& transaction) {
-        code = error_code(refresh(transaction, "refresh-1", kNow));
+        code = error_code(refresh(transaction, 1, kNow));
       },
       [&] { holder->commit(); }));
 
