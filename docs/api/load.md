@@ -64,7 +64,7 @@ The body of an error response has the form `{"error":{"code":"...","message":"..
 | 413    | `body_too_large`             | The body is larger than 1 MiB                                                                                                                                                               |
 | 414    | `uri_too_long`               | The request line and headers together exceed 16 KiB, and the request line alone exceeds 8 KiB                                                                                               |
 | 431    | `headers_too_large`          | The request line and headers together exceed 16 KiB, and the request line is 8 KiB or less                                                                                                  |
-| 500    | `internal_error`             | The request failed for an unexpected reason, such as a PostgreSQL failure                                                                                                                   |
+| 500    | `internal_error`             | The request failed, for example because of a PostgreSQL failure (including one injected with `/admin/faults`)                                                                               |
 | 501    | `method_not_implemented`     | The method is not a standard one. Returned before 404, even if the path does not exist                                                                                                      |
 | 505    | `http_version_not_supported` | The version is not HTTP/1.1                                                                                                                                                                 |
 

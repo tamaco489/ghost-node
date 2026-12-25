@@ -64,7 +64,7 @@
 | 413        | `body_too_large`             | 本文が 1 MiB を超える                                                                                                                                    |
 | 414        | `uri_too_long`               | リクエスト行とヘッダーの合計が 16 KiB を超え、リクエスト行だけで 8 KiB を超える                                                                          |
 | 431        | `headers_too_large`          | リクエスト行とヘッダーの合計が 16 KiB を超え、リクエスト行は 8 KiB 以下                                                                                  |
-| 500        | `internal_error`             | PostgreSQL の失敗など、想定外の理由で処理に失敗した                                                                                                      |
+| 500        | `internal_error`             | PostgreSQL の失敗 (`/admin/faults` で注入したものを含む) などで、処理に失敗した                                                                          |
 | 501        | `method_not_implemented`     | 標準でないメソッド。パスがなくても、404 より先に返す                                                                                                     |
 | 505        | `http_version_not_supported` | HTTP/1.1 でない                                                                                                                                          |
 
