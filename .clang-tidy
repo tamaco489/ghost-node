@@ -1,7 +1,22 @@
+# clang-analyzer-* は、全体の時間が 3 倍以上になるので足さない
 Checks: >-
   -*,
   bugprone-*,
   concurrency-*,
-  performance-*
+  performance-*,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-special-member-functions,
+  modernize-make-shared,
+  modernize-make-unique
 WarningsAsErrors: "*"
 HeaderFilterRegex: "/(libs|tests)/"
+CheckOptions:
+  # 使わない関数。「関数の名前の正規表現,代わりに使うもの,理由」を ; で区切る。名前には template の引数も付く
+  # DOC: https://releases.llvm.org/21.1.0/tools/clang/tools/extra/docs/clang-tidy/checks/bugprone/unsafe-functions.html
+  bugprone-unsafe-functions.CustomFunctions: >-
+    ^::std::j?thread::detach$,std::jthread のデストラクター,止めて待てなくなる;
+    ^::std::chrono::(_V2::)?system_clock::now$,引数で受け取る時刻,時刻を固定できなくなる;
+    ^::std::random_device::operator\(\)$,引数で受け取る乱数,同じ列を再現できなくなる;
+    ^::std::[a-z_]+_distribution.*::operator\(\)$,sim の範囲への変換,標準ライブラリで結果が変わりうる;
+    ^::(std::)?ato(i|l|ll|f)$,std::from_chars,誤りを見つけられない

@@ -110,7 +110,7 @@ func Test1行で分かる条件の誤り(t *testing.T) {
 		},
 		"login_bonus_rewards の day が 8": {
 			edits: []edit{{"login_bonus_rewards.csv", "7,free_gems", "8,free_gems"}},
-			want:  []string{"login_bonus_rewards.csv:4:day: 1〜7 ではない: 8"},
+			want:  []string{"login_bonus_rewards.csv:8:day: 1〜7 ではない: 8"},
 		},
 		"login_bonus_rewards の reward_type が知らない値": {
 			edits: []edit{{"login_bonus_rewards.csv", "coins", "paid_gems"}},
