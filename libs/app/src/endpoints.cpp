@@ -35,6 +35,10 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"POST /v1/presents/receive-all",
        {.defaults = {.delay_per_unit = milliseconds{5}},
         .unit_delay_limit = sim::kMaxDelay}},
+      // その日の初回だけ待つ
+      {"POST /v1/login-bonus",
+       {.defaults = {.min_delay = milliseconds{80},
+                     .max_delay = milliseconds{80}}}},
       {"GET /v1/users/me/quests", {}},
       {"POST /v1/quests/{quest_id}/start", {}},
       {"POST /v1/quests/{quest_id}/finish",

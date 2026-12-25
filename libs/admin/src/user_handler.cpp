@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -19,11 +20,13 @@
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "ghost/login_bonus/state.hpp"
 #include "ghost/present/presents.hpp"
 #include "ghost/quest/progress.hpp"
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "ghost/wallet/balance.hpp"
+#include "login_bonus_change.hpp"
 #include "present_change.hpp"
 #include "quest_change.hpp"
 
@@ -47,6 +50,7 @@ struct UserChange {
   std::optional<std::vector<inventory::NewSlot>> inventory;
   // 空なら、プレゼントをすべて消す
   std::optional<std::vector<present::NewPresent>> presents;
+  std::optional<LoginBonusChange> bonus;
   std::optional<QuestChange> quest_in_progress;
   // 本文に書かれた、マスターにないもの (例: item 9999)
   std::optional<std::string> unknown_reference;
@@ -61,6 +65,7 @@ struct UserState {
   user::StoredStamina stamina;
   std::vector<inventory::Slot> inventory;
   std::vector<present::Present> presents;
+  login_bonus::State bonus;
   std::optional<quest::Progress> quest_in_progress;
 };
 
@@ -155,6 +160,7 @@ std::variant<UserChange, http::Error> parse_change(
                          .quantity = static_cast<std::int32_t>(quantity)});
       });
   const auto present_inputs = read_presents(body);
+  const auto bonus_input = read_login_bonus(body);
   const auto quest_input = read_quest(body);
   if (auto error = body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
@@ -165,6 +171,10 @@ std::variant<UserChange, http::Error> parse_change(
   auto presents = to_new_presents(
       present_inputs.value_or(std::vector<PresentInput>()), items);
   if (auto* error = std::get_if<http::Error>(&presents)) {
+    return std::move(*error);
+  }
+  auto bonus = to_login_bonus_change(bonus_input);
+  if (auto* error = std::get_if<http::Error>(&bonus)) {
     return std::move(*error);
   }
   auto quest_in_progress = to_quest_change(quest_input);
@@ -193,6 +203,7 @@ std::variant<UserChange, http::Error> parse_change(
                     .stamina = std::nullopt,
                     .inventory = std::nullopt,
                     .presents = std::nullopt,
+                    .bonus = std::get<0>(bonus),
                     .quest_in_progress = std::get<0>(quest_in_progress),
                     .unknown_reference = std::nullopt};
   if (const auto& updated_at = std::get<0>(stamina_time)) {
@@ -216,6 +227,16 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
         .status = 404,
         .code = "user_not_found",
         .message = "user " + std::to_string(user_id) + " was not found"};
+  }
+  std::optional<login_bonus::State> bonus;
+  if (change.bonus) {
+    // 書かなかった項目は今の値で補うので、DB を読んでから確かめる
+    auto changed = change_login_bonus(
+        login_bonus::read_state(transaction, user_id), *change.bonus);
+    if (auto* error = std::get_if<http::Error>(&changed)) {
+      return std::move(*error);
+    }
+    bonus = std::get<login_bonus::State>(changed);
   }
   if (change.unknown_reference) {
     return http::Error{
@@ -244,6 +265,9 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
     present::replace_presents(transaction, user_id, *change.presents,
                               clock.now());
   }
+  if (bonus) {
+    login_bonus::write_state(transaction, user_id, *bonus);
+  }
   if (change.quest_in_progress) {
     quest::replace_progress(transaction, user_id,
                             change.quest_in_progress->progress);
@@ -261,6 +285,7 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
       .stamina = user::read_stamina(transaction, user_id),
       .inventory = inventory::read_slots(transaction, user_id),
       .presents = present::read_unreceived(transaction, user_id),
+      .bonus = login_bonus::read_state(transaction, user_id),
       .quest_in_progress = quest::read_progress(transaction, user_id)};
 }
 
@@ -277,6 +302,10 @@ http::Response to_response(const UserState& state) {
   for (const present::Present& present : state.presents) {
     presents.push_back(present::to_json(present));
   }
+  nlohmann::json last_date = nullptr;
+  if (state.bonus.last_date) {
+    last_date = std::format("{:%Y-%m-%d}", *state.bonus.last_date);
+  }
   nlohmann::json quest_in_progress = nullptr;
   if (state.quest_in_progress) {
     quest_in_progress = quest::to_json(*state.quest_in_progress);
@@ -292,6 +321,8 @@ http::Response to_response(const UserState& state) {
          {"updated_at", sim::to_utc_text(state.stamina.updated_at)}}},
        {"inventory", std::move(slots)},
        {"presents", std::move(presents)},
+       {"last_login_bonus_date", std::move(last_date)},
+       {"login_bonus_consecutive_days", state.bonus.consecutive_days},
        {"quest_in_progress", std::move(quest_in_progress)}});
 }
 

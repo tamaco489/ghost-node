@@ -33,8 +33,10 @@
 #include "ghost/item_use/use_item.hpp"
 #include "ghost/limited_item/reservation.hpp"
 #include "ghost/limited_item/status.hpp"
+#include "ghost/login_bonus/receive.hpp"
 #include "ghost/master/events.hpp"
 #include "ghost/master/items.hpp"
+#include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/master/quests.hpp"
 #include "ghost/master/version.hpp"
 #include "ghost/metrics/metrics.hpp"
@@ -108,6 +110,7 @@ struct Master {
   ghost::master::Items items;
   ghost::master::Quests quests;
   ghost::master::Events events;
+  ghost::master::LoginBonusRewards login_bonus_rewards;
   ghost::notice::Notices notices;
   ghost::shop::Products products;
 };
@@ -119,12 +122,14 @@ Master load_master(const ghost::db::ConnectionOptions& database) {
   ghost::master::Items items(*connection);
   ghost::master::Quests quests(*connection);
   ghost::master::Events events(*connection);
+  ghost::master::LoginBonusRewards login_bonus_rewards(*connection);
   ghost::notice::Notices notices(*connection);
   ghost::shop::Products products(*connection);
   return {.version = std::move(version),
           .items = std::move(items),
           .quests = std::move(quests),
           .events = std::move(events),
+          .login_bonus_rewards = std::move(login_bonus_rewards),
           .notices = std::move(notices),
           .products = std::move(products)};
 }
@@ -182,6 +187,9 @@ int main() {
              ghost::present::present_list_handler(clock));
     load.add("POST", "/v1/presents/receive-all",
              ghost::present::receive_all_handler(master.items, clock));
+    load.add(
+        "POST", "/v1/login-bonus",
+        ghost::login_bonus::receive_handler(master.login_bonus_rewards, clock));
     load.add("GET", "/v1/users/me/quests",
              ghost::quest::progress_list_handler(clock));
     load.add("POST", "/v1/quests/{quest_id}/start",

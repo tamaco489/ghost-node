@@ -107,6 +107,10 @@ JsonBody::JsonBody(std::string_view text) {
   object_ = std::move(value);
 }
 
+bool JsonBody::contains(std::string_view name) const {
+  return object_.contains(name);
+}
+
 std::int64_t JsonBody::required_integer(std::string_view name, std::int64_t min,
                                         std::int64_t max) {
   const auto value = optional_integer(name, min, max);

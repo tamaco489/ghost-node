@@ -26,6 +26,7 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/items/{item_uid}/use",
     "GET /v1/users/me/presents",
     "POST /v1/presents/receive-all",
+    "POST /v1/login-bonus",
     "GET /v1/users/me/quests",
     "POST /v1/quests/{quest_id}/start",
     "POST /v1/quests/{quest_id}/finish",

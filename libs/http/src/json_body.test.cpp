@@ -297,6 +297,15 @@ TEST(JsonBodyTest, ReadsNullableFields) {
   EXPECT_EQ(error_message(not_string), "s must be a string");
 }
 
+TEST(JsonBodyTest, ContainsNullButDoesNotRead) {
+  JsonBody body(R"({"s":null})");
+  EXPECT_TRUE(body.contains("s"));
+  EXPECT_FALSE(body.contains("missing"));
+  EXPECT_EQ(error_message(body, UnknownFields::kReject),
+            R"(unexpected field "s" in request body)");
+  EXPECT_FALSE(JsonBody("[]").contains("s"));
+}
+
 TEST(JsonBodyTest, RequiresObject) {
   const auto error_of = [](std::string_view text) {
     JsonBody body(text);

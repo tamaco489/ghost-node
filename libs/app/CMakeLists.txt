@@ -7,6 +7,7 @@ target_link_libraries(ghost_app PRIVATE ghost::admin ghost::auth ghost::db
                                         ghost::history ghost::http
                                         ghost::idempotency ghost::inventory
                                         ghost::item_use ghost::limited_item
+                                        ghost::login_bonus
                                         ghost::master ghost::metrics
                                         ghost::notice ghost::present ghost::quest
                                         ghost::raid ghost::ranking ghost::room
