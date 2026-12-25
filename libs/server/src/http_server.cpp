@@ -9,6 +9,7 @@
 #include <utility>
 #include <variant>
 
+#include "endpoint_injection.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
 
@@ -21,6 +22,8 @@ using Clock = std::chrono::steady_clock;
 constexpr int kClosedBeforeSent = 499;
 // ルートに合わなかったリクエストを数えるときの endpoint
 constexpr std::string_view kUnmatched = "unmatched";
+// 注入した切断を数えるときの target
+constexpr std::string_view kConnectionTarget = "connection";
 
 http::Response internal_error() {
   return http::error_response({.status = 500,
@@ -40,15 +43,20 @@ void log_connection_failure(std::string_view reason) {
 
 }  // namespace
 
+std::string endpoint_name(std::string_view method, std::string_view pattern) {
+  return std::string(method).append(" ").append(pattern);
+}
+
 HttpServer::HttpServer(net::EventLoop& loop, WorkerGroups& workers,
                        const net::TcpServerOptions& options,
                        Server::Router router, std::function<void()> on_drained,
-                       metrics::Metrics* metrics)
+                       metrics::Metrics* metrics, sim::Injection* injection)
     : loop_(loop),
       workers_(workers),
       router_(std::move(router)),
       on_drained_(std::move(on_drained)),
       metrics_(metrics),
+      injection_(injection),
       tcp_(loop, options, *this) {}
 
 metrics::ConnectionCounts HttpServer::connections() const {
@@ -137,6 +145,11 @@ void HttpServer::start(net::ConnectionId id, http::Request request,
   if (auto* found = std::get_if<router::RouteMatch<Handler>>(&matched)) {
     exchange->pattern = std::move(found->pattern);
     exchange->parameters = std::move(found->parameters);
+    if (injection_ != nullptr) {
+      exchange->injection = std::make_shared<EndpointInjection>(
+          *injection_,
+          endpoint_name(exchange->request.method, exchange->pattern));
+    }
     first = [handler = found->handler, exchange] {
       return (*handler)(exchange);
     };
@@ -217,8 +230,39 @@ void HttpServer::offload(const InFlight& in_flight, Offload offload) {
 
 void HttpServer::complete(const InFlight& in_flight, http::Response response) {
   --in_flight_;
-  send_response(in_flight, std::move(response));
+  if (is_reset(in_flight)) {
+    reset(in_flight);
+  } else {
+    send_response(in_flight, std::move(response));
+  }
   notify_if_drained();
+}
+
+bool HttpServer::is_reset(const InFlight& in_flight) {
+  const Exchange& exchange = *in_flight.exchange;
+  try {
+    return exchange.injection && exchange.injection->is_reset();
+  } catch (const std::exception& error) {
+    // メモリーの不足。ここから例外を出すとループが止まるので、応答を返す
+    log_failure(exchange, error.what());
+    return false;
+  }
+}
+
+void HttpServer::reset(const InFlight& in_flight) {
+  // 相手が先に切っていても数える。件数を「送った件数 × 率」で計算できる
+  // ようにするため
+  if (metrics_ != nullptr) {
+    try {
+      metrics_->count_fault(kConnectionTarget, metrics::FaultKind::kReset);
+    } catch (const std::exception& error) {
+      // メモリーの不足。数えられなくても、接続の処理は続ける
+      log_failure(*in_flight.exchange, error.what());
+    }
+  }
+  count(in_flight, kClosedBeforeSent, Clock::now());
+  // 続けて届いていたリクエストも、一緒に捨てる
+  close(in_flight.connection);
 }
 
 void HttpServer::send_response(const InFlight& in_flight,

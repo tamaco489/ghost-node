@@ -19,6 +19,8 @@
 
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/server/server.hpp"
+#include "ghost/sim/injection.hpp"
+#include "ghost/sim/random.hpp"
 #include "test_connection.hpp"
 
 // 単体テストと結合テストで使う、テストの中で動かすサーバーと、その相手側。
@@ -212,13 +214,45 @@ inline ServerOptions make_options() {
   return options;
 }
 
+// router のすべてのルートの一覧。既定では何も注入せず、どの項目も変えられる。
+inline sim::Injection::EndpointSpecs make_endpoint_specs(
+    const Server::Router& router) {
+  sim::Injection::EndpointSpecs specs;
+  for (const auto& route : router.routes()) {
+    specs[route.method + " " + route.pattern] = {.unit_delay_limit =
+                                                     sim::kMaxDelay};
+  }
+  return specs;
+}
+
+// シードを固定した乱数と、それを使う注入。同じ一覧で 2 つ作ると、もう片方で、
+// 選ばれるはずの値を調べられる。
+struct TestInjection {
+  explicit TestInjection(const sim::Injection::EndpointSpecs& specs = {})
+      : injection(random, specs, {}) {}
+
+  void change(std::string_view endpoint, const sim::EndpointChange& change) {
+    EXPECT_EQ(injection.change_endpoint(endpoint, change),
+              sim::ChangeResult::kChanged);
+  }
+  sim::EndpointDecision next(std::string_view endpoint,
+                             std::int64_t units = 0) {
+    return injection.decide_endpoint(*injection.settings(), endpoint, units);
+  }
+
+  sim::Random random{1};
+  sim::Injection injection;
+};
+
 // 別のスレッドでサーバーを動かし、壊れるときに止める。
 class RunningServer {
  public:
   explicit RunningServer(Server::Router load = {}, Server::Router admin = {},
                          const ServerOptions& options = make_options(),
                          const Server::Connect& connect = fake_connect)
-      : server_(options, std::move(load), std::move(admin), metrics_, connect),
+      : injection_(make_endpoint_specs(load)),
+        server_(options, std::move(load), std::move(admin), metrics_,
+                injection_.injection, connect),
         thread_([this] { server_.run(); }) {}
   ~RunningServer() { stop(); }
 
@@ -230,6 +264,11 @@ class RunningServer {
   Server& operator*() { return server_; }
   Server* operator->() { return &server_; }
   const Server* operator->() const { return &server_; }
+
+  // 注入の設定を変える。
+  void change(std::string_view endpoint, const sim::EndpointChange& change) {
+    injection_.change(endpoint, change);
+  }
 
   // サーバーを止め、数えた値を返す。残っているリクエストが終わるまで待つので、
   // 数え終わっていないものはない。
@@ -263,6 +302,7 @@ class RunningServer {
 
  private:
   metrics::Metrics metrics_;
+  TestInjection injection_;
   Server server_;
   std::jthread thread_;
 };

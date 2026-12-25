@@ -1,6 +1,8 @@
-# 配線だけの main と、ほかの部品を使わない health を置く。単体テストからは
-# リンクできないので、テストするロジックは、ほかのモジュールに置いてリンクする
-ghost_add_executable(app LEVEL 8 SOURCES src/health.cpp src/main.cpp)
+# 配線だけの main、エンドポイントの一覧と、ほかの部品を使わない health を置く。
+# 単体テストからはリンクできないので、テストするロジックは、ほかのモジュールに置いてリンクする
+ghost_add_executable(app LEVEL 8 SOURCES src/endpoints.cpp src/health.cpp
+                                         src/main.cpp)
 target_link_libraries(ghost_app PRIVATE ghost::admin ghost::db ghost::http
-                                        ghost::metrics ghost::server)
+                                        ghost::metrics ghost::server
+                                        ghost::sim)
 set_target_properties(ghost_app PROPERTIES OUTPUT_NAME ghost-node)

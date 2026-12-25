@@ -9,11 +9,14 @@
 #include <thread>
 #include <utility>
 
+#include "endpoints.hpp"
 #include "ghost/admin/metrics_handler.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/db/environment.hpp"
 #include "ghost/metrics/metrics.hpp"
 #include "ghost/server/server.hpp"
+#include "ghost/sim/injection.hpp"
+#include "ghost/sim/random.hpp"
 #include "health.hpp"
 
 namespace {
@@ -68,6 +71,8 @@ int main() {
           return std::getenv(name);
         });
     ghost::metrics::Metrics metrics;
+    ghost::sim::Random random;
+    ghost::sim::Injection injection(random, ghost::app::endpoint_specs(), {});
     // 管理用の処理が接続の数を読むので、ルートより先に置き場所を作る。
     // 処理が動くのは run の中だけなので、そのときには必ず入っている
     std::optional<ghost::server::Server> server;
@@ -82,7 +87,7 @@ int main() {
     // DB の接続をすべて開き終えるまで戻らない。その間に届いた止めるシグナルは、
     // 開き終えてから効く
     server.emplace(ghost::server::ServerOptions{}, std::move(load),
-                   std::move(admin), metrics,
+                   std::move(admin), metrics, injection,
                    [&database] { return ghost::db::connect(database); });
     const int code = run_until_signal(*server, signals);
     if (server->has_running_work()) {

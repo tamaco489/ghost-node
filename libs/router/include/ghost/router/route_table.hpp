@@ -34,11 +34,20 @@ class RouteTable {
     PathParameters parameters;
   };
 
+  // 登録したメソッドと、パスの形
+  struct RouteName {
+    std::string method;
+    std::string pattern;
+  };
+
   // 投げる例外は Router::add と同じ。投げたときは、何も登録しない。
   void add(std::string_view method, std::string_view pattern);
 
   [[nodiscard]] std::variant<Match, RouteError> match(
       const http::Request& request) const;
+
+  // 登録した順の、すべてのルート。
+  [[nodiscard]] std::vector<RouteName> routes() const;
 
  private:
   // パスの形を `/` で分けた 1 つ。変数なら、text は名前になる
