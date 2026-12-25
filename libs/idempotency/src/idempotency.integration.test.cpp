@@ -497,7 +497,7 @@ TEST_F(IdempotencyDatabaseTest, OnlyOneOfConcurrentRegistrationsProceeds) {
 }
 
 // 認証と登録を 1 つのトランザクションにし、応答を返すまで進める
-// ヘッダーに書いた使い方のとおりに組み合わせる
+// 障害は、引く代わりに引数で決める。遅延は待たない
 TEST_F(IdempotencyDatabaseTest, WorksWithAuthenticatedPrecheck) {
   class FixedClock final : public sim::Clock {
    public:
