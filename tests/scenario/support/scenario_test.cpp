@@ -30,11 +30,15 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/synthesis/bulk",
     "POST /v1/gacha/{gacha_id}/draws",
     "POST /v1/login-bonus",
+    "GET /v1/users/me/quests",
+    "POST /v1/quests/{quest_id}/start",
+    "POST /v1/quests/{quest_id}/finish",
     "GET /v1/users/me/wallet",
     "GET /v1/users/me/stamina",
     "POST /v1/auth/token/refresh",
     "GET /v1/limited-items/{limited_item_id}",
     "POST /v1/limited-items/{limited_item_id}/reservations",
+    "POST /v1/limited-items/{limited_item_id}/purchases",
     "GET /v1/guilds/{guild_id}",
     "POST /v1/guilds/{guild_id}/join",
     "POST /v1/guilds/{guild_id}/donations",
@@ -47,6 +51,7 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/rooms",
     "GET /v1/rooms/{room_id}",
     "POST /v1/rooms/{room_id}/join",
+    "POST /v1/shop/paid-currency/purchases",
     "POST /v1/shop/receipts/verify",
 };
 

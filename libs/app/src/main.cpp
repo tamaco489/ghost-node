@@ -32,6 +32,7 @@
 #include "ghost/inventory/discard.hpp"
 #include "ghost/inventory/inventory_list.hpp"
 #include "ghost/item_use/use_item.hpp"
+#include "ghost/limited_item/purchase.hpp"
 #include "ghost/limited_item/reservation.hpp"
 #include "ghost/limited_item/status.hpp"
 #include "ghost/login_bonus/receive.hpp"
@@ -46,12 +47,16 @@
 #include "ghost/notice/notices.hpp"
 #include "ghost/present/present_list.hpp"
 #include "ghost/present/receive_all.hpp"
+#include "ghost/quest/finish.hpp"
+#include "ghost/quest/progress_list.hpp"
+#include "ghost/quest/start.hpp"
 #include "ghost/raid/raid.hpp"
 #include "ghost/ranking/scores.hpp"
 #include "ghost/ranking/top.hpp"
 #include "ghost/ranking/top_cache.hpp"
 #include "ghost/room/room.hpp"
 #include "ghost/server/server.hpp"
+#include "ghost/shop/paid_currency_handler.hpp"
 #include "ghost/shop/products.hpp"
 #include "ghost/shop/receipt_handler.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
@@ -206,6 +211,13 @@ int main() {
     load.add(
         "POST", "/v1/login-bonus",
         ghost::login_bonus::receive_handler(master.login_bonus_rewards, clock));
+    load.add("GET", "/v1/users/me/quests",
+             ghost::quest::progress_list_handler(clock));
+    load.add("POST", "/v1/quests/{quest_id}/start",
+             ghost::quest::start_handler(master.quests, clock));
+    load.add("POST", "/v1/quests/{quest_id}/finish",
+             ghost::quest::finish_handler(master.quests, master.items, clock,
+                                          random));
     load.add("GET", "/v1/users/me/wallet",
              ghost::wallet::balance_handler(clock));
     load.add("GET", "/v1/users/me/stamina",
@@ -216,6 +228,8 @@ int main() {
              ghost::limited_item::status_handler(clock));
     load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
              ghost::limited_item::reservation_handler(clock));
+    load.add("POST", "/v1/limited-items/{limited_item_id}/purchases",
+             ghost::limited_item::purchase_handler(master.items, clock));
     load.add("GET", "/v1/guilds/{guild_id}",
              ghost::guild::guild_handler(clock));
     load.add("POST", "/v1/guilds/{guild_id}/join",
@@ -237,6 +251,8 @@ int main() {
     load.add("GET", "/v1/rooms/{room_id}", ghost::room::room_handler(clock));
     load.add("POST", "/v1/rooms/{room_id}/join",
              ghost::room::join_handler(clock));
+    load.add("POST", "/v1/shop/paid-currency/purchases",
+             ghost::shop::paid_currency_handler(master.products, clock));
     load.add("POST", "/v1/shop/receipts/verify",
              ghost::shop::receipt_handler(master.products, clock));
     ghost::server::Server::Router admin;
@@ -253,7 +269,7 @@ int main() {
     admin.add("PUT", "/admin/raids/{raid_id}",
               ghost::admin::change_raid(clock));
     admin.add("PUT", "/admin/users/{user_id}",
-              ghost::admin::user_handler(master.items, clock));
+              ghost::admin::user_handler(master.items, master.quests, clock));
     admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
     admin.add("GET", "/admin/state",
               ghost::admin::settings_handler(clock, random, injection));

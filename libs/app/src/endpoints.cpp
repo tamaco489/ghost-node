@@ -50,6 +50,11 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"POST /v1/login-bonus",
        {.defaults = {.min_delay = milliseconds{80},
                      .max_delay = milliseconds{80}}}},
+      {"GET /v1/users/me/quests", {}},
+      {"POST /v1/quests/{quest_id}/start", {}},
+      {"POST /v1/quests/{quest_id}/finish",
+       {.defaults = {.min_delay = milliseconds{10},
+                     .max_delay = milliseconds{30}}}},
       {"GET /v1/users/me/wallet", {}},
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},
@@ -59,6 +64,11 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"POST /v1/limited-items/{limited_item_id}/reservations",
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
+        .delay_limit = milliseconds{200}}},
+      // 在庫の行をロックしたまま待つ。上限の理由は予約と同じ
+      {"POST /v1/limited-items/{limited_item_id}/purchases",
+       {.defaults = {.min_delay = milliseconds{20},
+                     .max_delay = milliseconds{20}},
         .delay_limit = milliseconds{200}}},
       {"GET /v1/guilds/{guild_id}", {}},
       // ギルドの行をロックしたまま待つ。予約と同じ上限にする
@@ -99,6 +109,8 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
         .delay_limit = milliseconds{200}}},
+      // 決済代行の応答の時間は、target_specs の payment で決める
+      {"POST /v1/shop/paid-currency/purchases", {}},
       // ストアの応答の時間は、target_specs の store で決める
       {"POST /v1/shop/receipts/verify", {}},
   };

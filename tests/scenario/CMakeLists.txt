@@ -32,7 +32,10 @@ ghost_add_scenario_test(
   master_lists.test.cpp
   metrics.test.cpp
   notices.test.cpp
+  paid_currency.test.cpp
   presents.test.cpp
+  purchase.test.cpp
+  quests.test.cpp
   raid.test.cpp
   ranking.test.cpp
   receipts.test.cpp
