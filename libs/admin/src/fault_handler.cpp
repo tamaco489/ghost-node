@@ -10,6 +10,7 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
+#include "settings_json.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -84,15 +85,8 @@ http::Response change_faults(sim::Injection& injection,
         "the sum of error_rate and timeout_rate must be at most 1"));
   }
 
-  const auto settings = injection.settings();
-  const sim::TargetSettings& current = settings->targets.at(name);
-  return http::json_response(200, {{"target", name},
-                                   {"latency_ms",
-                                    {{"min", current.min_delay.count()},
-                                     {"max", current.max_delay.count()}}},
-                                   {"error_rate", current.error_rate},
-                                   {"timeout_rate", current.timeout_rate},
-                                   {"fail_next", injection.fail_next(name)}});
+  return http::json_response(
+      200, fault_json(injection, *injection.settings(), name));
 }
 
 }  // namespace

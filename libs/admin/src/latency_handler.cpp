@@ -9,6 +9,7 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
+#include "settings_json.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -73,17 +74,8 @@ server::Step change_latency(sim::Injection& injection,
     throw std::logic_error("確かめたはずの遅延の設定が断られた");
   }
 
-  const auto settings = injection.settings();
-  const sim::EndpointSettings& current = settings->endpoints.at(endpoint);
-  nlohmann::json state = {{"endpoint", endpoint},
-                          {"min_ms", current.min_delay.count()},
-                          {"max_ms", current.max_delay.count()},
-                          {"per_unit_ms", nullptr},
-                          {"reset_rate", current.reset_rate}};
-  if (spec->unit_delay_limit) {
-    state["per_unit_ms"] = current.delay_per_unit.count();
-  }
-  return http::json_response(200, state);
+  return http::json_response(
+      200, latency_json(injection, *injection.settings(), endpoint));
 }
 
 }  // namespace

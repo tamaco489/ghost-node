@@ -30,6 +30,8 @@ struct EndpointSettings {
   std::chrono::milliseconds delay_per_unit{0};
   // 応答を書かずに接続を閉じる率
   double reset_rate = 0.0;
+
+  bool operator==(const EndpointSettings&) const = default;
 };
 
 // 呼び出し先の設定。率は 0〜1 で、2 つの合計も 1 まで。
