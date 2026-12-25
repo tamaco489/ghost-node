@@ -34,6 +34,13 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"POST /v1/presents/receive-all",
        {.defaults = {.delay_per_unit = milliseconds{5}},
         .unit_delay_limit = sim::kMaxDelay}},
+      {"POST /v1/synthesis",
+       {.defaults = {.min_delay = milliseconds{50},
+                     .max_delay = milliseconds{150}}}},
+      // 合成する回数に比例させる
+      {"POST /v1/synthesis/bulk",
+       {.defaults = {.delay_per_unit = milliseconds{30}},
+        .unit_delay_limit = sim::kMaxDelay}},
       {"GET /v1/users/me/wallet", {}},
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},

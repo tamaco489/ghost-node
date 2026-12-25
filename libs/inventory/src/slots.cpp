@@ -12,6 +12,15 @@
 namespace ghost::inventory {
 namespace {
 
+std::vector<Slot> to_slots(const db::Result& result) {
+  std::vector<Slot> slots;
+  slots.reserve(result.rows.size());
+  for (const db::Row& row : result.rows) {
+    slots.push_back(to_slot(row));
+  }
+  return slots;
+}
+
 // 1 個ずつ別の枠を作る。
 Granted grant_separately(db::Transaction& transaction, std::int64_t user_id,
                          std::int64_t item_id, std::int64_t quantity,
@@ -87,12 +96,7 @@ std::vector<Slot> read_slots(db::Transaction& transaction,
       "SELECT item_uid, item_id, quantity, acquired_at FROM inventories "
       "WHERE user_id = $1 ORDER BY item_id, item_uid",
       {user_id});
-  std::vector<Slot> slots;
-  slots.reserve(result.rows.size());
-  for (const db::Row& row : result.rows) {
-    slots.push_back(to_slot(row));
-  }
-  return slots;
+  return to_slots(result);
 }
 
 std::optional<Slot> find_slot(db::Transaction& transaction,
@@ -125,6 +129,42 @@ std::int32_t take_from_slot(db::Transaction& transaction, const Slot& slot,
     throw std::runtime_error("ロックの中で読んだ所持品の枠がない");
   }
   return remaining;
+}
+
+std::vector<Slot> read_oldest_slots(db::Transaction& transaction,
+                                    std::int64_t user_id,
+                                    std::int64_t item_id) {
+  const db::Result result = transaction.execute(
+      "SELECT item_uid, item_id, quantity, acquired_at FROM inventories "
+      "WHERE user_id = $1 AND item_id = $2 ORDER BY acquired_at, item_uid",
+      {user_id, item_id});
+  return to_slots(result);
+}
+
+void take_from_slots(db::Transaction& transaction,
+                     const std::vector<Slot>& slots, std::int64_t quantity) {
+  if (quantity < 1 || quantity > total_quantity(slots)) {
+    throw std::invalid_argument(
+        "枠から減らす数が、1 から枠の数の合計までにない");
+  }
+  std::int64_t rest = quantity;
+  for (const Slot& slot : slots) {
+    if (rest == 0) {
+      break;
+    }
+    const auto taken =
+        static_cast<std::int32_t>(std::min<std::int64_t>(rest, slot.quantity));
+    take_from_slot(transaction, slot, taken);
+    rest -= taken;
+  }
+}
+
+std::int64_t total_quantity(const std::vector<Slot>& slots) {
+  std::int64_t total = 0;
+  for (const Slot& slot : slots) {
+    total += slot.quantity;
+  }
+  return total;
 }
 
 bool delete_slot(db::Transaction& transaction, std::int64_t user_id,

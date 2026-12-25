@@ -9,5 +9,6 @@ target_link_libraries(ghost_app PRIVATE ghost::admin ghost::auth ghost::db
                                         ghost::limited_item
                                         ghost::master ghost::metrics
                                         ghost::notice ghost::present ghost::server ghost::sim
+                                        ghost::synthesis
                                         ghost::user ghost::wallet)
 set_target_properties(ghost_app PROPERTIES OUTPUT_NAME ghost-node)

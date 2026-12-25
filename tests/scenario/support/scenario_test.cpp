@@ -25,6 +25,8 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/items/{item_uid}/use",
     "GET /v1/users/me/presents",
     "POST /v1/presents/receive-all",
+    "POST /v1/synthesis",
+    "POST /v1/synthesis/bulk",
     "GET /v1/users/me/wallet",
     "GET /v1/users/me/stamina",
     "POST /v1/auth/token/refresh",
@@ -41,6 +43,7 @@ constexpr auto kLoadEndpoints = {
 constexpr auto kProportionalEndpoints = {
     "GET /v1/users/me/histories",
     "POST /v1/presents/receive-all",
+    "POST /v1/synthesis/bulk",
 };
 
 // PUT /admin/faults の、すべての対象
