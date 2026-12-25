@@ -1,6 +1,8 @@
 package main
 
-// table は、DB の表の形と、マスターならその CSV の形と、1 つの表の中で確かめる条件。
+import "slices"
+
+// table は、DB の表の形と、CSV から読む表 (マスターと共有の表) ならその CSV の形と、1 つの表の中で確かめる条件。
 type table struct {
 	name       string
 	columns    []column
@@ -32,6 +34,18 @@ func (t table) columnNames() []string {
 	}
 	return names
 }
+
+// columnsOf は、CSV から読まない表の列を、名前だけで作る。
+func columnsOf(names ...string) []column {
+	columns := make([]column, 0, len(names))
+	for _, name := range names {
+		columns = append(columns, column{name: name})
+	}
+	return columns
+}
+
+// sourceTables は、CSV から読むすべての表。
+var sourceTables = slices.Concat(masterTables, sharedTables)
 
 // masterTables は、マスターのすべての表。列の順番と条件は db/schema/master.sql と同じにする。
 // 出力もこの順番になる。
@@ -215,7 +229,7 @@ var masterTables = []table{
 		},
 		key: []string{colID},
 		checks: []check{
-			oneOf(colType, "ranking", "raid", "limited_sale"),
+			oneOf(colType, eventRanking, eventRaid, eventLimitedSale),
 			after(colEndsAt, colStartsAt),
 		},
 	},

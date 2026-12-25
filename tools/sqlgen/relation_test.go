@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func Test参照先がない(t *testing.T) {
 	runInvalidCases(t, map[string]invalidCase{
@@ -91,4 +94,15 @@ func Test複数の表で分かる条件の誤り(t *testing.T) {
 			},
 		},
 	})
+}
+
+// 今の共有の表に参照はないので、参照のある定義に差し替えて確かめる。
+func Test共有の表の参照先も確かめる(t *testing.T) {
+	original := sourceTables
+	t.Cleanup(func() { sourceTables = original })
+	sourceTables = slices.Clone(original)
+	i := slices.IndexFunc(sourceTables, func(t table) bool { return t.name == tableRaids })
+	sourceTables[i].references = []reference{{column: colID, target: tableQuests}}
+
+	assertRejected(t, testMasterDir, []string{"raids.csv:2:id: quests に id が 2 の行がない"})
 }

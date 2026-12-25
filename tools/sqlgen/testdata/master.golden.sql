@@ -53,4 +53,4 @@ INSERT INTO events (id, name, type, starts_at, ends_at) VALUES
   (2, '影の襲来', 'raid', '2000-01-01T00:00:00Z', '2099-12-31T23:59:59Z'),
   (3, '販売会', 'limited_sale', '2000-01-01T00:00:00Z', '2099-12-31T23:59:59Z');
 
-INSERT INTO master_meta (version, loaded_at) VALUES ('82598b2c8d4f', :'loaded_at');
+INSERT INTO master_meta (version, loaded_at) VALUES ('f7aad63f9a4c', :'loaded_at');

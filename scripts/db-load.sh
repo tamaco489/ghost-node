@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # 投入用の SQL を生成し、テーブルを作り直して、PostgreSQL にデータを入れる。
-# SQL の誤りなどで失敗したときは、DB を変えない。最後の VACUUM だけが失敗したときは、データは入っている。
+# SQL の誤りや、ユーザーの表とマスターの食い違いで失敗したときは、DB を変えない。最後の VACUUM だけが失敗したときは、データは入っている。
 # Ctrl-C などで途中で止めたときは、コンテナの中の psql が動き続け、確定することがある。もう一度流せばよい。
 # justfile の db-load と、scripts/test-scenario.sh から呼ぶ。
 # 投入先は、環境変数 COMPOSE_PROJECT_NAME、COMPOSE_FILE、COMPOSE_ENV_FILES で変わる。渡さなければ、手元の DB になる。
 # 使い方: scripts/db-load.sh <master|users|all>
-#   master  マスターと、共有の表を作り直す。ユーザーの表は変えない
+#   master  マスターと、共有の表を作り直す。ユーザーの表は変えない。加入やスコアなどは、初期状態に戻る
 #   users   ユーザーと、共有の表を作り直す。マスターの表は変えない
 #   all     すべての表を作り直す。最初の投入で使う
 set -euo pipefail
@@ -22,17 +22,17 @@ target="$1"
 case "$target" in
   master)
     schemas=(schema/master.sql schema/shared.sql)
-    data=(generated/master.sql)
+    data=(generated/master.sql generated/shared.sql)
     other=schema/users.sql
     ;;
   users)
     schemas=(schema/shared.sql schema/users.sql)
-    data=(generated/users.sql)
+    data=(generated/shared.sql generated/users.sql)
     other=schema/master.sql
     ;;
   all)
     schemas=(schema/master.sql schema/shared.sql schema/users.sql)
-    data=(generated/master.sql generated/users.sql)
+    data=(generated/master.sql generated/shared.sql generated/users.sql)
     other=
     ;;
   *)
@@ -61,6 +61,50 @@ require_server_stopped() {
         ;;
     esac
   done <<<"$servers"
+}
+
+# ユーザーの表が指すマスターの ID がすべてあり、所持品の数量と枠の数がマスターに合うかを数え、外れたら失敗する SQL を出す
+# 外部キーを張らないので、片方だけを作り直したときの食い違いは、ここでしか見つからない
+# ranking_initial_scores は、写しで作る ranking_events と比べる。種類が ranking でないイベントも見つけるため
+check_user_tables_sql() {
+  cat <<'SQL'
+DO $$
+DECLARE
+  problems text;
+BEGIN
+  SELECT string_agg(format('%s: %s 件 (例: %s)', problem, bad_count, example_id), E'\n' ORDER BY problem)
+  INTO problems
+  FROM (
+    SELECT 'inventories の item_id が items にない' AS problem, count(*) AS bad_count, min(t.item_id) AS example_id
+      FROM inventories AS t WHERE NOT EXISTS (SELECT FROM items AS m WHERE m.id = t.item_id)
+    UNION ALL
+    SELECT 'inventories の quantity が items の max_stack を超える', count(*), min(t.item_id)
+      FROM inventories AS t JOIN items AS m ON m.id = t.item_id WHERE t.quantity > m.max_stack
+    UNION ALL
+    SELECT 'inventories に、重ねられるアイテムの枠が 1 人に 2 つ以上ある', count(*), min(t.item_id)
+      FROM (
+        SELECT i.item_id FROM inventories AS i JOIN items AS m ON m.id = i.item_id
+        WHERE m.max_stack > 1 GROUP BY i.user_id, i.item_id HAVING count(*) > 1
+      ) AS t
+    UNION ALL
+    SELECT 'presents の item_id が items にない', count(*), min(t.item_id)
+      FROM presents AS t
+      WHERE t.item_id IS NOT NULL AND NOT EXISTS (SELECT FROM items AS m WHERE m.id = t.item_id)
+    UNION ALL
+    SELECT 'quest_progress の quest_id が quests にない', count(*), min(t.quest_id)
+      FROM quest_progress AS t WHERE NOT EXISTS (SELECT FROM quests AS m WHERE m.id = t.quest_id)
+    UNION ALL
+    SELECT 'ranking_initial_scores の event_id が ranking_events にない', count(*), min(t.event_id)
+      FROM ranking_initial_scores AS t
+      WHERE NOT EXISTS (SELECT FROM ranking_events AS m WHERE m.event_id = t.event_id)
+  ) AS checks
+  WHERE bad_count > 0;
+  IF problems IS NOT NULL THEN
+    RAISE EXCEPTION E'ユーザーの表がマスターと合わない (例は、指しているマスターの ID)\n%', problems;
+  END IF;
+END
+$$
+SQL
 }
 
 # 1. サーバーが止まっていて、DB に接続できることを確かめる
@@ -122,7 +166,7 @@ if [ -n "$other" ]; then
   fi
 fi
 
-# 4. 定義、データ、在庫の写しを、1 つのトランザクションで流す。続きの番号は、生成した SQL が合わせる
+# 4. 定義、データ、共有の表への写し、ユーザーの表の検査を、1 つのトランザクションで流す。続きの番号は、生成した SQL が合わせる
 load=(-c "SET LOCAL lock_timeout = '5s'" -c 'SET LOCAL client_min_messages = warning')
 for file in "${files[@]}"; do
   load+=(-f "/sql/$file")
@@ -130,13 +174,20 @@ done
 load+=(-c 'INSERT INTO limited_item_stocks
   (limited_item_id, stock_total, price_paid_gems, sale_starts_at, sale_ends_at, reserved_count, sold_count)
   SELECT id, stock_total, price_paid_gems, sale_starts_at, sale_ends_at, 0, 0 FROM limited_items ORDER BY id')
+load+=(-c "INSERT INTO ranking_events (event_id) SELECT id FROM events WHERE type = 'ranking' ORDER BY id")
+load+=(-c 'INSERT INTO ranking_scores (event_id, user_id, best_score, achieved_at)
+  SELECT event_id, user_id, best_score, achieved_at FROM ranking_initial_scores ORDER BY event_id, user_id')
+load+=(-c "$(check_user_tables_sql)")
 
 # 生成と照合の間に、サーバーが起動しているかもしれない
 require_server_stopped
 "${psql[@]}" --single-transaction --output=/dev/null \
   -v loaded_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${load[@]}" </dev/null || {
   status=$?
-  echo "投入に失敗した。SQL の誤りなら、すべて取り消されている。接続が切れたときは、確定していることがある" >&2
+  echo "投入に失敗した。SQL の誤りか、マスターとの食い違いなら、すべて取り消されている。接続が切れたときは、確定していることがある" >&2
+  if [ "$target" != all ]; then
+    echo "「ユーザーの表がマスターと合わない」と出たら、just db-load all ですべての表を作り直す (ユーザーの状態は初期状態に戻る)。戻したくなければ、db/master/ の CSV を直す" >&2
+  fi
   echo "原因を直して、もう一度 just db-load $target を実行する" >&2
   exit "$status"
 }

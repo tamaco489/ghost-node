@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +19,10 @@ func TestWriteUsers(t *testing.T) {
 			rows = append(rows, r)
 		}
 	}
+	users := usersTable()
+	users.rows = slices.Values(rows)
 	var b strings.Builder
-	if err := writeUsers(&b, rows); err != nil {
+	if err := writeUserTables(&b, []userTable{users}); err != nil {
 		t.Fatal(err)
 	}
 	assertGolden(t, "testdata/users.golden.sql", b.String())
