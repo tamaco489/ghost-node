@@ -258,12 +258,14 @@ TEST_F(GachaScenario, WaitsOnlyForDrawAndShortage) {
   EXPECT_GE(elapsed(draw_request(10), "200"), 1000ms);
   EXPECT_GE(elapsed(draw_request(1), "422 insufficient_gems"), 1000ms);
 
-  EXPECT_LT(elapsed(draw_request(10, "wait"), "200"), 1000ms);
+  // 待たないことを見る。混んだ環境で遅れても、待った場合と見分けられる幅にする
+  ASSERT_EQ(put_latency(3000), 200);
+  EXPECT_LT(elapsed(draw_request(10, "wait"), "200"), 2000ms);
   EXPECT_LT(elapsed(draw_request(1, "wait"), "422 idempotency_key_mismatch"),
-            1000ms);
-  EXPECT_LT(elapsed(draw_request(2), "400 invalid_parameter"), 1000ms);
+            2000ms);
+  EXPECT_LT(elapsed(draw_request(2), "400 invalid_parameter"), 2000ms);
   EXPECT_LT(elapsed(draw_request(1, std::nullopt, "3"), "404 gacha_not_found"),
-            1000ms);
+            2000ms);
 }
 
 TEST_F(GachaScenario, DelaysDoNotAddUpForSameUser) {
