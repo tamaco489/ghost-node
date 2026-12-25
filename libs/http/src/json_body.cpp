@@ -140,6 +140,15 @@ std::optional<std::int64_t> JsonBody::optional_integer(std::string_view name,
   return std::nullopt;
 }
 
+std::optional<std::int64_t> JsonBody::required_nullable_integer(
+    std::string_view name, std::int64_t min, std::int64_t max) {
+  const auto* value = find(name);
+  if (value != nullptr && value->is_null()) {
+    return std::nullopt;
+  }
+  return required_integer(name, min, max);
+}
+
 std::optional<double> JsonBody::optional_number(std::string_view name,
                                                 double min, double max) {
   const auto* value = find(name);
@@ -178,6 +187,15 @@ std::optional<std::string> JsonBody::optional_string(std::string_view name) {
   return value->get<std::string>();
 }
 
+std::optional<std::string> JsonBody::optional_nullable_string(
+    std::string_view name) {
+  const auto* value = find(name);
+  if (value != nullptr && value->is_null()) {
+    return std::nullopt;
+  }
+  return optional_string(name);
+}
+
 std::optional<std::vector<std::string>> JsonBody::optional_strings(
     std::string_view name) {
   const auto* value = find(name);
@@ -209,20 +227,53 @@ std::optional<bool> JsonBody::optional_boolean(std::string_view name) {
 void JsonBody::optional_object(std::string_view name,
                                UnknownFields unknown_fields,
                                const std::function<void(JsonBody&)>& read) {
-  const auto* value = find(name);
-  if (value == nullptr) {
+  if (const auto* value = find(name)) {
+    read_object(std::string(name), *value, unknown_fields, read);
+  }
+}
+
+void JsonBody::required_object(std::string_view name,
+                               UnknownFields unknown_fields,
+                               const std::function<void(JsonBody&)>& read) {
+  if (find(name) == nullptr) {
+    fail(std::format("{} is required", name));
     return;
   }
-  if (!value->is_object()) {
-    fail(std::format("{} must be an object", name));
+  optional_object(name, unknown_fields, read);
+}
+
+bool JsonBody::optional_objects(std::string_view name,
+                                UnknownFields unknown_fields,
+                                const std::function<void(JsonBody&)>& read) {
+  const auto* value = find(name);
+  if (value == nullptr) {
+    return false;
+  }
+  if (!value->is_array()) {
+    fail(std::format("{} must be an array of objects", name));
+    return true;
+  }
+  for (std::size_t i = 0; i < value->size(); ++i) {
+    read_object(std::format("{}[{}]", name, i), value->at(i), unknown_fields,
+                read);
+  }
+  return true;
+}
+
+void JsonBody::read_object(const std::string& label,
+                           const nlohmann::json& value,
+                           UnknownFields unknown_fields,
+                           const std::function<void(JsonBody&)>& read) {
+  if (!value.is_object()) {
+    fail(std::format("{} must be an object", label));
     return;
   }
   // 重なった項目、深さ、値の数は、外側を読むときに、中まで調べてある
   JsonBody fields;
-  fields.object_ = *value;
+  fields.object_ = value;
   read(fields);
   if (const auto error = fields.finish(unknown_fields)) {
-    fail(std::format("{}: {}", name, error->message));
+    fail(std::format("{}: {}", label, error->message));
   }
 }
 

@@ -28,6 +28,13 @@ sim::Injection::EndpointSpecs endpoint_specs() {
                      .delay_per_unit = milliseconds{2}},
         .unit_delay_limit = milliseconds{500}}},
       {"GET /v1/users/me/inventory", {}},
+      {"DELETE /v1/users/me/inventory/{item_uid}", {}},
+      {"POST /v1/items/{item_uid}/use", {}},
+      {"GET /v1/users/me/presents", {}},
+      // 受け取る件数に比例させる
+      {"POST /v1/presents/receive-all",
+       {.defaults = {.delay_per_unit = milliseconds{5}},
+        .unit_delay_limit = sim::kMaxDelay}},
       {"GET /v1/users/me/wallet", {}},
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},
@@ -77,6 +84,8 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
         .delay_limit = milliseconds{200}}},
+      // ストアの応答の時間は、target_specs の store で決める
+      {"POST /v1/shop/receipts/verify", {}},
   };
 }
 
