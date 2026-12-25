@@ -33,6 +33,9 @@ class ResetHandler : public ::testing::Test {
     EXPECT_EQ(injection_.change_endpoint("GET /a",
                                          {.max_delay = 9ms, .reset_rate = 1.0}),
               sim::ChangeResult::kChanged);
+    EXPECT_EQ(injection_.change_target(
+                  "b", {.max_delay = 9ms, .error_rate = 1.0, .fail_next = 2}),
+              sim::ChangeResult::kChanged);
   }
 
   server::Step first_step(const std::string& body) const {
@@ -56,6 +59,11 @@ class ResetHandler : public ::testing::Test {
         endpoint.reset_rate == 0.0) {
       names += "latency ";
     }
+    const auto& target = settings->targets.at("b");
+    if (target.min_delay == 4ms && target.max_delay == 5ms &&
+        target.error_rate == 0.5 && injection_.fail_next("b") == 0) {
+      names += "faults ";
+    }
     return names;
   }
 
@@ -68,7 +76,9 @@ class ResetHandler : public ::testing::Test {
   sim::Injection injection_{
       random_,
       {{"GET /a", {.defaults = {.min_delay = 2ms, .max_delay = 3ms}}}},
-      {}};
+      {{"b",
+        {.defaults = {
+             .min_delay = 4ms, .max_delay = 5ms, .error_rate = 0.5}}}}};
   const server::Handler handler_ = reset_handler(clock_, random_, injection_);
 };
 
@@ -80,6 +90,7 @@ TEST_F(ResetHandler, RestoresOnlyGivenSettingsWithoutDatabase) {
   for (const auto& [targets, expected] :
        {Case{"[]", ""}, Case{R"(["clock"])", "clock "},
         Case{R"(["random"])", "random "}, Case{R"(["latency"])", "latency "},
+        Case{R"(["faults"])", "faults "},
         Case{R"(["latency","clock","latency"])", "clock latency "}}) {
     SCOPED_TRACE(targets);
     SetUp();
@@ -98,7 +109,7 @@ TEST_F(ResetHandler, RestoresEverythingByDefault) {
     SetUp();
     const http::Response response = run_to_end(first_step(body), connection_);
     EXPECT_EQ(response.status, 204);
-    EXPECT_EQ(restored(), "clock random latency ");
+    EXPECT_EQ(restored(), "clock random latency faults ");
     ASSERT_FALSE(connection_.statements.empty());
     EXPECT_EQ(connection_.statements.back(), "COMMIT");
   }
@@ -118,7 +129,7 @@ TEST_F(ResetHandler, RestoresSettingsAfterCommit) {
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
   EXPECT_EQ(restored(), "");
   static_cast<void>(next());
-  EXPECT_EQ(restored(), "clock random latency ");
+  EXPECT_EQ(restored(), "clock random latency faults ");
 }
 
 TEST_F(ResetHandler, RestoresNothingWhenDatabaseFails) {
@@ -133,10 +144,11 @@ TEST_F(ResetHandler, RejectsInvalidBodyWithoutChange) {
   for (const std::string body :
        {" ", "[]", R"({"targets":null})", R"({"targets":"clock"})",
         R"({"targets":[1]})", R"({"target":["clock"]})",
-        R"({"targets":["clock","random","latency","limited_items","none"]})",
-        R"({"targets":["Clock"]})", R"({"targets":[""]})",
-        // まだ作っていない対象
-        R"({"targets":["clock","faults"]})", R"({"targets":["raids"]})"}) {
+        R"({"targets":["clock","random","latency","faults","none"]})",
+        R"({"targets":["limited_items","none"]})", R"({"targets":["Clock"]})",
+        R"({"targets":[""]})",
+        // 対象にない名前
+        R"({"targets":["clock","fault"]})", R"({"targets":["raids"]})"}) {
     SCOPED_TRACE(body);
     const http::Response response = send_body(handler_, body);
     EXPECT_EQ(response.status, 400);

@@ -193,6 +193,43 @@ TEST(JsonBodyTest, RejectsDuplicateFieldsAnywhere) {
             "");
 }
 
+TEST(JsonBodyTest, ReadsNestedObject) {
+  JsonBody body(R"({"o":{"a":1},"e":{}})");
+  auto object = body.optional_object("o");
+  ASSERT_TRUE(object);
+  EXPECT_EQ(object->required_integer("a", 0, 9), 1);
+  EXPECT_EQ(object->finish(UnknownFields::kReject), std::nullopt);
+  EXPECT_TRUE(body.optional_object("e"));
+  EXPECT_FALSE(body.optional_object("none"));
+  EXPECT_EQ(body.finish(UnknownFields::kReject), std::nullopt);
+}
+
+TEST(JsonBodyTest, NamesFieldsOfNestedObjectInMessages) {
+  JsonBody body(R"({"o":{"a":10,"b":1}})");
+  auto wrong = body.optional_object("o");
+  ASSERT_TRUE(wrong);
+  static_cast<void>(wrong->required_integer("a", 0, 9));
+  EXPECT_EQ(error_message(*wrong), "o.a must be an integer from 0 to 9");
+  auto missing = body.optional_object("o");
+  ASSERT_TRUE(missing);
+  static_cast<void>(missing->required_integer("c", 0, 9));
+  EXPECT_EQ(error_message(*missing), "o.c is required");
+  auto unknown = body.optional_object("o");
+  ASSERT_TRUE(unknown);
+  static_cast<void>(unknown->required_integer("a", 0, 99));
+  EXPECT_EQ(error_message(*unknown, UnknownFields::kReject),
+            R"(unexpected field "o.b" in request body)");
+}
+
+TEST(JsonBodyTest, RejectsValuesThatAreNotObject) {
+  for (const std::string_view value : {"null", "0", R"("a")", "[]", "true"}) {
+    SCOPED_TRACE(value);
+    JsonBody body(R"({"v":)" + std::string(value) + "}");
+    EXPECT_FALSE(body.optional_object("v"));
+    EXPECT_EQ(error_message(body), "v must be an object");
+  }
+}
+
 TEST(JsonBodyTest, KeepsFirstError) {
   JsonBody body(R"({"a":"x","c":1})");
   static_cast<void>(body.required_integer("a", 0, 1));

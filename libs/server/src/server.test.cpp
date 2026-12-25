@@ -1182,14 +1182,19 @@ TEST(ServerMetrics, CountsRequestsAnsweredWhileStopping) {
                     {labels("GET", "/", 200), 1}}));
 }
 
-// 注入した切断の件数。数えていなければ 0 を返す。
-int reset_count(const std::string& metrics) {
-  constexpr std::string_view kName =
-      "\nghost_node_fault_injections_total{target=\"connection\","
-      "kind=\"reset\"} ";
-  const auto at = metrics.find(kName);
+// 注入した失敗の件数。数えていなければ 0 を返す。
+int fault_count(const std::string& metrics, const std::string& target,
+                const std::string& kind) {
+  const std::string name = "\nghost_node_fault_injections_total{target=\"" +
+                           target + "\",kind=\"" + kind + "\"} ";
+  const auto at = metrics.find(name);
   return at == std::string::npos ? 0
-                                 : std::stoi(metrics.substr(at + kName.size()));
+                                 : std::stoi(metrics.substr(at + name.size()));
+}
+
+// 注入した切断の件数。
+int reset_count(const std::string& metrics) {
+  return fault_count(metrics, "connection", "reset");
 }
 
 // 選ばれた遅延をループのタイマーで待ち、その長さを返す。
@@ -1599,6 +1604,57 @@ TEST(ServerInjection, UsesSettingsFromStartOfRequest) {
   EXPECT_EQ(client.receive().body, "0");
   client.send(request("GET", "/"));
   EXPECT_TRUE(client.is_closed_by_peer());
+}
+
+TEST(ServerInjection, CountsDatabaseErrorsOfRequestsThatTakeThem) {
+  Server::Router load;
+  load.add("GET", "/", [](const ExchangePtr& exchange) {
+    return on_worker(
+        WorkerGroup::kGeneral,
+        [exchange](db::Connection&) {
+          return exchange->take_database_fault().result ==
+                 sim::CallResult::kSuccess;
+        },
+        [](bool success) {
+          return http::Response{.status = success ? 200 : 500};
+        });
+  });
+  load.add("GET", "/without-database", respond_with("ok"));
+  RunningServer server(std::move(load));
+  server.change_database({.fail_next = 3});
+  Client client(server->load_port());
+  for (const auto& [path, status] :
+       {std::pair{"/", 500}, std::pair{"/without-database", 200},
+        std::pair{"/", 500}}) {
+    client.send(request("GET", path));
+    EXPECT_EQ(client.receive().status, status);
+  }
+  // 応答が切断に変わっても、失敗を数える
+  server.change("GET /", {.reset_rate = 1.0});
+  client.send(request("GET", "/"));
+  EXPECT_TRUE(client.is_closed_by_peer());
+
+  server.change("GET /", {.reset_rate = 0.0});
+  Client last(server->load_port());
+  last.send(request("GET", "/"));
+  EXPECT_EQ(last.receive().status, 200);
+  const auto metrics = server.stop_and_read_metrics();
+  EXPECT_EQ(fault_count(metrics, "database", "error"), 3);
+  EXPECT_EQ(reset_count(metrics), 1);
+}
+
+TEST(ServerInjection, RejectsListWithoutDatabase) {
+  metrics::Metrics metrics;
+  sim::Random random;
+  sim::Injection injection(random, {}, {});
+  int opened = 0;
+  EXPECT_THROW(Server(make_options(), {}, {}, metrics, injection,
+                      [&opened] {
+                        ++opened;
+                        return fake_connect();
+                      }),
+               std::invalid_argument);
+  EXPECT_EQ(opened, 0);
 }
 
 TEST(ServerInjection, RejectsLoadRouteMissingFromList) {
