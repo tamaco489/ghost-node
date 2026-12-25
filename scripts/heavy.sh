@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 重いコマンドを、Mac 全体で同時に 1 本だけ動かす。先の 1 本があれば、終わるまで待つ。
 # lockf がない環境 (CI の Linux) では、ロックを取らずにそのまま動かす。
-# justfile の、ビルド、テスト、SQL の生成と投入、サーバーの起動、測定のレシピから呼ぶ。
+# justfile と verify.just の、ビルド、テスト、静的解析、SQL の生成と投入、サーバーの起動、測定のレシピから呼ぶ。
 # 使い方: scripts/heavy.sh <コマンド> [引数 ...]
 set -euo pipefail
 

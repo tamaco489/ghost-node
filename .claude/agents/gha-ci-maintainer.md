@@ -7,7 +7,7 @@ color: green
 
 # gha-ci-maintainer
 
-GitHub Actions の CI と、Claude を動かす workflowの実装と修正を担当する。進め方は `.claude/rules/common/working.md` に従う。
+GitHub Actions の CI と、Claude を動かす workflow の実装と修正を担当する。進め方は `.claude/rules/common/working.md` に従う。
 
 ## 担当
 

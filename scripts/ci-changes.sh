@@ -2,7 +2,8 @@
 # PR で変えたファイルから、CI のどのジョブとテストを動かすかを選び、$GITHUB_OUTPUT に書く。
 # 選んだものと、テストをすべて動かす原因のファイルを、実行の概要 ($GITHUB_STEP_SUMMARY) に出す。
 # PR 以外のイベントと、差分を PR の変更とみなせないときは、すべてを動かす。
-# .github/workflows/ の ci-cpp.yaml、ci-go.yaml、ci-lint.yaml から呼ぶ。手元では使わない。
+# .github/workflows/ の ci-cpp.yaml、ci-go.yaml、ci-lint.yaml から呼ぶ。
+# scripts/ci-changes-test.sh と scripts/ci-replay.sh も、選び方を確かめるために呼ぶ。
 # 選び方を変えたら、scripts/ci-changes-test.sh の期待の表も直す。
 # 使い方: scripts/ci-changes.sh
 set -euo pipefail
