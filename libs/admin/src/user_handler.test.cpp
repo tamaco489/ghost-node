@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -120,6 +121,26 @@ TEST(UserHandler, RejectsInvalidPresents) {
   }
 }
 
+TEST(UserHandler, RejectsInvalidLoginBonus) {
+  for (const std::string& body : std::vector<std::string>{
+           R"({"last_login_bonus_date":20260101})",
+           R"({"last_login_bonus_date":""})",
+           R"({"last_login_bonus_date":"2026-1-1"})",
+           R"({"last_login_bonus_date":"2026-02-29"})",
+           R"({"last_login_bonus_date":"2026-01-01 "})",
+           R"({"last_login_bonus_date":"2026-01-01T00:00:00Z"})",
+           R"({"last_login_bonus_date":"1969-12-31"})",
+           R"({"last_login_bonus_date":"9000-01-01"})",
+           R"({"login_bonus_consecutive_days":null})",
+           R"({"login_bonus_consecutive_days":-1})",
+           R"({"login_bonus_consecutive_days":1.0})",
+           R"({"login_bonus_consecutive_days":1000000001})",
+       }) {
+    SCOPED_TRACE(body);
+    expect_rejected("1", body);
+  }
+}
+
 TEST(UserHandler, LocksUserBeforeChange) {
   FakeConnection connection([](const std::string& sql) {
     const db::Timestamp time = std::chrono::sys_days{std::chrono::year{2026} /
@@ -130,6 +151,10 @@ TEST(UserHandler, LocksUserBeforeChange) {
     }
     if (sql.find("FROM staminas") != std::string::npos) {
       return db::Result{.rows = {{std::int32_t{1}, time}}};
+    }
+    if (sql.find("FROM login_bonuses") != std::string::npos) {
+      return db::Result{
+          .rows = {{std::optional<std::int32_t>(), std::int32_t{0}}}};
     }
     if (sql.find("FROM inventories") != std::string::npos ||
         sql.find("FROM presents") != std::string::npos) {
@@ -144,12 +169,12 @@ TEST(UserHandler, LocksUserBeforeChange) {
                       R"("updated_at":"2026-01-01T00:00:00Z"}})"),
       connection);
   EXPECT_EQ(changed.status, 200);
-  ASSERT_EQ(connection.statements.size(), 10U);
+  ASSERT_EQ(connection.statements.size(), 11U);
   EXPECT_TRUE(connection.statements.at(0).ends_with("FOR UPDATE"));
   EXPECT_TRUE(connection.statements.at(1).starts_with("UPDATE users"));
   EXPECT_TRUE(connection.statements.at(2).starts_with("UPDATE wallets"));
   EXPECT_TRUE(connection.statements.at(3).starts_with("UPDATE staminas"));
-  EXPECT_EQ(connection.statements.at(9), "COMMIT");
+  EXPECT_EQ(connection.statements.at(10), "COMMIT");
 
   // 変える項目がなければ、書き込まない
   connection.statements.clear();
