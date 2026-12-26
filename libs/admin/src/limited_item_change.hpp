@@ -7,7 +7,7 @@
 
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
-#include "ghost/limited_item/user_item.hpp"
+#include "ghost/limited_item/user_status.hpp"
 
 namespace ghost::admin {
 
@@ -25,7 +25,7 @@ struct LimitedItemInput {
 
 // 状態と重複を確かめ、変えたあとの状態にする。誤りがあれば、400 の
 // invalid_parameter を返す。限定アイテムがあるかは、DB を読むまで分からない。
-[[nodiscard]] std::variant<std::vector<limited_item::UserItem>, http::Error>
+[[nodiscard]] std::variant<std::vector<limited_item::UserStatus>, http::Error>
 to_user_items(const std::vector<LimitedItemInput>& inputs);
 
 }  // namespace ghost::admin

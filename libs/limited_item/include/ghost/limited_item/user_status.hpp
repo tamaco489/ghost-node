@@ -16,20 +16,20 @@ namespace ghost::limited_item {
 // 使う。どの関数も、渡されたトランザクションの中で SQL を流すだけで、
 // 確定しない。DB の失敗では ghost::db::Error を、そのまま投げる。
 
-enum class UserItemStatus : std::uint8_t { kNone, kReserved, kPurchased };
+enum class ReservationStatus : std::uint8_t { kNone, kReserved, kPurchased };
 
 // 限定アイテム 1 つと、ユーザーの状態。
-struct UserItem {
+struct UserStatus {
   std::int64_t limited_item_id;
-  UserItemStatus status;
+  ReservationStatus status;
 };
 
 // none、reserved、purchased のどれかを読む。ほかの文字列なら nullopt を返す。
-[[nodiscard]] std::optional<UserItemStatus> parse_user_item_status(
+[[nodiscard]] std::optional<ReservationStatus> parse_reservation_status(
     std::string_view text);
 
 // 応答の本文にする。
-[[nodiscard]] nlohmann::json to_json(const UserItem& item);
+[[nodiscard]] nlohmann::json to_json(const UserStatus& item);
 
 // items の在庫の行を、番号の小さい順にロックし、トランザクションが終わるまで
 // 持つ。ない限定アイテムがあれば、そこで止め、その番号を返す。すべてあれば
@@ -38,7 +38,7 @@ struct UserItem {
 // 購入と同じ順にして、デッドロックを防ぐため、ユーザーの行をロックする前に
 // 呼ぶ。
 [[nodiscard]] std::optional<std::int64_t> lock_stocks(
-    db::Transaction& transaction, std::vector<UserItem> items);
+    db::Transaction& transaction, std::vector<UserStatus> items);
 
 // user_id のユーザーの状態を items に変え、予約数と販売数を合わせる。items に
 // ない限定アイテムは変えない。ジェムと所持品も変えない。販売期間は確かめない。
@@ -49,12 +49,12 @@ struct UserItem {
 //
 // 先に lock_stocks で、items のすべての在庫の行をロックしてから呼ぶ。
 // items には、同じ限定アイテムを 2 回入れない。
-[[nodiscard]] std::optional<http::Error> change_user_items(
+[[nodiscard]] std::optional<http::Error> change_user_statuses(
     db::Transaction& transaction, std::int64_t user_id,
-    const std::vector<UserItem>& items, sim::Clock::TimePoint now);
+    const std::vector<UserStatus>& items, sim::Clock::TimePoint now);
 
 // user_id のユーザーが予約したか購入した限定アイテムを、番号の小さい順に返す。
-[[nodiscard]] std::vector<UserItem> read_user_items(
+[[nodiscard]] std::vector<UserStatus> read_user_statuses(
     db::Transaction& transaction, std::int64_t user_id);
 
 }  // namespace ghost::limited_item

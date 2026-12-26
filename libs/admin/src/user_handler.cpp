@@ -20,7 +20,7 @@
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
-#include "ghost/limited_item/user_item.hpp"
+#include "ghost/limited_item/user_status.hpp"
 #include "ghost/login_bonus/state.hpp"
 #include "ghost/present/presents.hpp"
 #include "ghost/quest/progress.hpp"
@@ -55,7 +55,7 @@ struct UserChange {
   std::optional<LoginBonusChange> bonus;
   std::optional<QuestChange> quest_in_progress;
   // ここにない限定アイテムは変えない
-  std::vector<limited_item::UserItem> limited_items;
+  std::vector<limited_item::UserStatus> limited_items;
   // 本文に書かれた、マスターにないもの (例: item 9999)
   std::optional<std::string> unknown_reference;
 };
@@ -72,7 +72,7 @@ struct UserState {
   login_bonus::State bonus;
   std::optional<quest::Progress> quest_in_progress;
   // 予約済みか購入済みのものだけ
-  std::vector<limited_item::UserItem> limited_items;
+  std::vector<limited_item::UserStatus> limited_items;
 };
 
 using UserResult = std::variant<UserState, http::Error>;
@@ -263,7 +263,7 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
                        .code = "unknown_reference",
                        .message = *unknown_reference + " does not exist"};
   }
-  if (auto error = limited_item::change_user_items(
+  if (auto error = limited_item::change_user_statuses(
           transaction, user_id, change.limited_items, clock.now())) {
     return *std::move(error);
   }
@@ -310,7 +310,7 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
       .presents = present::read_unreceived(transaction, user_id),
       .bonus = login_bonus::read_state(transaction, user_id),
       .quest_in_progress = quest::read_progress(transaction, user_id),
-      .limited_items = limited_item::read_user_items(transaction, user_id)};
+      .limited_items = limited_item::read_user_statuses(transaction, user_id)};
 }
 
 std::string to_text(db::Timestamp time) {
@@ -335,7 +335,7 @@ http::Response to_response(const UserState& state) {
     quest_in_progress = quest::to_json(*state.quest_in_progress);
   }
   nlohmann::json limited_items = nlohmann::json::array();
-  for (const limited_item::UserItem& item : state.limited_items) {
+  for (const limited_item::UserStatus& item : state.limited_items) {
     limited_items.push_back(limited_item::to_json(item));
   }
   return http::json_response(
