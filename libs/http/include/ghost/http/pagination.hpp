@@ -22,22 +22,23 @@ struct PageRequest {
   std::int64_t page = 1;
   // 1 以上、PageLimits::max_page_size 以下
   std::int64_t page_size = 1;
-  // (page - 1) * page_size。64 ビットの整数を超えるときは、空 (DB に送らず、
-  // 空の data を返す)
+  // (page - 1) * page_size。
+  // 64 ビットの整数を超えるときは、空 (DB に送らず、空の data を返す)
   std::optional<std::int64_t> offset = 0;
 };
 
 // クエリの page と page_size を読む。
 //
 // - 指定がなければ、page は 1、page_size は limits.default_page_size
-// - 数字だけの値を読む。空、符号、数字以外、64 ビットの整数を超える値、範囲の
-//   外は 400 の invalid_parameter にする
+// - 数字だけの値を読む。
+//   空、符号、数字以外、64 ビットの整数を超える値、範囲の外は、
+//   400 の invalid_parameter にする
 // - 同じ引数の重複は、parse_query が 400 にする
 [[nodiscard]] std::variant<PageRequest, Error> parse_page_request(
     const QueryParameters& parameters, const PageLimits& limits);
 
+// 次の形の本文を作る。data は配列で渡す。
 // {"data":[...],"pagination":{"page":...,"page_size":...,"total_count":...}}
-// の本文を作る。data は配列で渡す。
 [[nodiscard]] nlohmann::json make_page_body(nlohmann::json data,
                                             const PageRequest& request,
                                             std::int64_t total_count);

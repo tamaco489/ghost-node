@@ -13,9 +13,9 @@ class Version {
  public:
   // master_meta の 1 行を読む。戻ったあとは、connection を使わない。
   //
-  // 表がないときと 1 行もないときは、データの入れ方を案内する
-  // std::runtime_error を投げる。ほかの DB の失敗では ghost::db::Error を
-  // そのまま投げる。
+  // 表がないときと 1 行もないときは、
+  // データの入れ方を案内する std::runtime_error を投げる。
+  // ほかの DB の失敗では ghost::db::Error をそのまま投げる。
   explicit Version(db::Connection& connection);
 
   // マスターのバージョン (12 文字)
