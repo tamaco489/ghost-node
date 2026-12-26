@@ -32,4 +32,4 @@ target_link_libraries(
           ghost::synthesis
           ghost::user
           ghost::wallet)
-set_target_properties(ghost_app PROPERTIES OUTPUT_NAME ghost-node)
+set_property(TARGET ghost_app PROPERTY OUTPUT_NAME ghost-node)
