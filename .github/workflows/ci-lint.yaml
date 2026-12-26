@@ -1,9 +1,15 @@
 name: ci-lint
 
-# シェルのファイル、workflow、YAML の静的解析と、API の定義の形式、キーの重複、サーバーの登録との一致の検査をする
-#   - 道具のバージョンとハッシュは、scripts/install-lint-tools.sh に書く。API の定義の検査のものは scripts/api-check.sh と scripts/api-check-requirements.txt に、yamllint は scripts/yaml-lint.sh と scripts/yaml-lint-requirements.txt に書く
-#   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
-#   - PR では、変えたファイルを読まない検査のジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
+# シェルのファイル、workflow、YAML の静的解析をする。
+# API の定義の形式、キーの重複、サーバーの登録との一致も検査する
+#   - 道具のバージョンとハッシュは、scripts/ の次のファイルに書く
+#     - API の定義の検査: api-check.sh と api-check-requirements.txt
+#     - yamllint: yaml-lint.sh と yaml-lint-requirements.txt
+#     - ほかの道具: install-lint-tools.sh
+#   - paths を付けない。
+#     必須のチェックにすると、飛ばされたときに待ちのまま残るため
+#   - PR では、変えたファイルを読まない検査のジョブを if で飛ばす。
+#     飛ばしたジョブは、必須のチェックでは成功の扱いになる
 #   - 選ぶジョブが失敗したときは、検査のジョブを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
@@ -14,7 +20,8 @@ on:
 permissions:
   contents: read
 
-# 古い実行を取り消すのは PR だけ。main で取り消すと、どのコミットで壊れたか分からなくなる
+# 古い実行を取り消すのは PR だけ。
+# main で取り消すと、どのコミットで壊れたか分からなくなる
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -23,7 +30,8 @@ defaults:
   run:
     shell: bash
 
-# ジョブの name は、必須のチェックの名前になる。ほかの workflow のジョブと同じ名前にしない
+# ジョブの name は、必須のチェックの名前になる。
+# ほかの workflow のジョブと同じ名前にしない
 jobs:
   changes:
     name: Select lint jobs
@@ -73,7 +81,8 @@ jobs:
       - name: Run zizmor
         run: just workflow-audit
 
-      # タグの中身が変わっていないかを GitHub の API で調べるので、読み取りだけのトークンが要る
+      # タグの中身が変わっていないかを GitHub の API で調べる。
+      # そのために、読み取りだけのトークンが要る
       - name: Verify the action lockfile
         env:
           GH_TOKEN: ${{ github.token }}

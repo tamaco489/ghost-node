@@ -1,5 +1,7 @@
-# OpenAPI の定義をブラウザーで読むための Swagger UI。justfile の api-docs-up と api-docs-down から使う。
-# サーバーは CORS のヘッダーを返さず、画面から送っても応答を読めないので、送信のボタンを出さない
+# OpenAPI の定義をブラウザーで読むための Swagger UI。
+# justfile の api-docs-up と api-docs-down から使う。
+# 送信のボタンを出さない。
+# サーバーは CORS のヘッダーを返さず、画面から送っても応答を読めないため
 name: ghost-node-api-docs
 
 services:
