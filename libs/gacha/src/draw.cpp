@@ -12,11 +12,20 @@
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
+#include "ghost/db/connection.hpp"
 #include "ghost/history/history_entry.hpp"
+#include "ghost/http/error.hpp"
 #include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/idempotency/idempotency.hpp"
+#include "ghost/inventory/slots.hpp"
+#include "ghost/master/gachas.hpp"
+#include "ghost/master/items.hpp"
+#include "ghost/server/handler.hpp"
+#include "ghost/sim/clock.hpp"
+#include "ghost/sim/random.hpp"
+#include "ghost/wallet/balance.hpp"
 #include "rules.hpp"
 
 namespace ghost::gacha {
@@ -142,15 +151,16 @@ Outcome run(db::Connection& connection,
 }
 
 // user_id のユーザーのジェムを使って、gacha を count 回引く。
-// 出たアイテムの付与と、履歴の書き込みまで行う。渡されたトランザクションの
-// 中で SQL を流すだけで、確定しない。count は 1 か 10 にする。
+// 出たアイテムの付与と、履歴の書き込みまで行う。
+// 渡されたトランザクションの中で SQL を流すだけで、確定しない。
+// count は 1 か 10 にする。
 //
 // ジェムは無償のものから使い、足りない分だけ有償のものを使う。
 //
-// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。clock は、
-// ロックを取ったあとに 1 回だけ読み、付与と履歴の日時にする。開催期間は
-// 確かめないので、呼ぶ側が先に確かめる。random は、ジェムが足りるときだけ、
-// 列 sim::kDrawStream から count 回引く。
+// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。
+// clock は、ロックを取ったあとに 1 回だけ読み、付与と履歴の日時にする。
+// 開催期間は確かめないので、呼ぶ側が先に確かめる。
+// random は、ジェムが足りるときだけ、列 sim::kDrawStream から count 回引く。
 //
 // 次のときは、何も変えずに Error を返す。上から順に確かめる。
 // - ユーザーがいない: 401 の unauthorized
