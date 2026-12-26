@@ -22,19 +22,19 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 
 ## Technologies
 
-| Item             | Details                                                                                        |
-| ---------------- | ---------------------------------------------------------------------------------------------- |
-| Language         | C++20 (Go for the data-to-SQL tool, Python for API definition checks)                          |
-| Build            | CMake, Ninja, Clang, ccache                                                                    |
-| Libraries        | nlohmann/json, libpq                                                                           |
-| Protocol         | REST over HTTP/1.1 with JSON                                                                   |
-| Database         | PostgreSQL 18                                                                                  |
-| Environment      | Linux containers (run through Docker Compose, including on macOS)                              |
-| Testing          | GoogleTest, libcurl                                                                            |
-| Linting          | clang-format, clang-tidy, clang-query, golangci-lint, shellcheck, actionlint, zizmor, yamllint |
-| Load measurement | oha, k6                                                                                        |
-| API definition   | OpenAPI, openapi-spec-validator, Schemathesis, Swagger UI                                      |
-| CI               | GitHub Actions                                                                                 |
+| Item             | Details                                                                           |
+| ---------------- | --------------------------------------------------------------------------------- |
+| Language         | C++20 (Go for the data-to-SQL tool, Python for API definition checks)             |
+| Build            | CMake, Ninja, Clang, ccache                                                       |
+| Libraries        | nlohmann/json, libpq                                                              |
+| Protocol         | REST over HTTP/1.1 with JSON                                                      |
+| Database         | PostgreSQL 18                                                                     |
+| Environment      | Linux containers (run through Docker Compose, including on macOS)                 |
+| Testing          | GoogleTest, libcurl                                                               |
+| Linting          | clang-format, clang-tidy, golangci-lint, shellcheck, actionlint, zizmor, yamllint |
+| Load measurement | oha, k6                                                                           |
+| API definition   | OpenAPI, openapi-spec-validator, Schemathesis, Swagger UI                         |
+| CI               | GitHub Actions                                                                    |
 
 ## Usage
 

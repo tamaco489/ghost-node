@@ -29,7 +29,7 @@ test-api endpoint="":
 fmt:
     scripts/toolchain-run.sh scripts/format.sh fix
 
-# C++ のコードを clang-tidy と clang-query で検査する
+# C++ のコードを clang-tidy で検査する
 tidy:
     scripts/heavy.sh scripts/toolchain-run.sh scripts/tidy.sh
 

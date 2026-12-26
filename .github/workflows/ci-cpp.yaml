@@ -90,10 +90,69 @@ jobs:
       - name: Compare the selection with the expected table
         run: just ci-changes-test
 
-  lint:
-    name: Format and static analysis
+  # 静的解析のうち、1 回だけ動かせばよいもの
+  format:
+    name: Format and static analysis self-test
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.cpp != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      # 道具のイメージのキーに週を入れる。
+      # apt のパッケージが古いまま残らないようにするため
+      - name: Get the current week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
+
+      - name: Restore the toolchain image
+        id: toolchain
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/toolchain-image.tar
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}-${{ hashFiles('Dockerfile') }}
+
+      - name: Load the toolchain image
+        if: steps.toolchain.outputs.cache-hit == 'true'
+        run: scripts/ci-toolchain-image.sh load
+
+      - name: Check formatting
+        run: just fmt-check
+
+      # .clang-tidy の CustomChecks は、引数を付け忘れると、動かないまま成功する。
+      # 誤りを書いたファイルが失敗することを、毎回確かめる
+      - name: Check that the static analysis catches known mistakes
+        run: just verify-range-for
+
+      # 保存するのは、このジョブだけにする。ほかのジョブは読むだけ
+      - name: Export the toolchain image
+        if: github.event_name == 'push' && steps.toolchain.outputs.cache-hit != 'true'
+        run: scripts/ci-toolchain-image.sh save
+
+      - name: Save the toolchain image
+        if: github.event_name == 'push' && steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/toolchain-image.tar
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+
+  # .cpp を組に分けて並列に検査する。
+  # 組の数は job-total から決まるので、shard を増やすだけで分け直される
+  tidy:
+    name: Static analysis (${{ matrix.shard }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cpp != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -124,23 +183,33 @@ jobs:
         if: steps.toolchain.outputs.cache-hit == 'true'
         run: scripts/ci-toolchain-image.sh load
 
-      - name: Check formatting
-        run: just fmt-check
-
       - name: Run clang-tidy
-        run: just tidy-pr
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: just tidy-pr "$SHARD"
 
-      # 保存するのは、このジョブだけにする。ほかのジョブは読むだけ
-      - name: Export the toolchain image
-        if: github.event_name == 'push' && steps.toolchain.outputs.cache-hit != 'true'
-        run: scripts/ci-toolchain-image.sh save
-
-      - name: Save the toolchain image
-        if: github.event_name == 'push' && steps.toolchain.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: ${{ runner.temp }}/toolchain-image.tar
-          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+  # format と tidy の結果をまとめる。必須のチェックは、このジョブの名前で見る。
+  # 飛ばすのは、C++ の書式と静的解析が要らない PR だけ。
+  # always() がないと、format か tidy が失敗したときに飛ばされ、
+  # 必須のチェックでは成功の扱いになる。
+  # !cancelled() では、実行を取り消したときに、同じことが起きる
+  # DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds
+  lint:
+    name: Format and static analysis
+    needs: [changes, format, tidy]
+    if: ${{ always() && needs.changes.outputs.cpp != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      # 飛ばされた skipped も失敗にする
+      - name: Require every job to succeed
+        env:
+          FORMAT: ${{ needs.format.result }}
+          TIDY: ${{ needs.tidy.result }}
+        run: |
+          echo "format: $FORMAT, tidy: $TIDY"
+          test "$FORMAT" = success
+          test "$TIDY" = success
 
   test-asan:
     name: Unit tests (ASan + UBSan)

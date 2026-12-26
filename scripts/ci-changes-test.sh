@@ -7,6 +7,7 @@
 # scripts/ と .github/workflows/ のファイルには、それだけを変える行が要る。
 # なければ失敗にする。
 # PR の CI が呼ぶレシピが justfile にあることも確かめる。
+# local.just と verify.just に、設定がないことも確かめる。
 # justfile の ci-changes-test から呼ぶ。
 # 使い方: scripts/ci-changes-test.sh
 set -euo pipefail
@@ -31,7 +32,7 @@ export GITHUB_OUTPUT="$work/output" GITHUB_STEP_SUMMARY="$work/summary"
 git init --quiet
 mkdir -p scripts tests/scenario/support
 cp "$source_dir"/scripts/ci-{changes,tidy,lib}.sh scripts/
-# clang-tidy と clang-query は動かさず、渡されたファイルだけを見る
+# clang-tidy は動かさず、渡されたファイルだけを見る
 # shellcheck disable=SC2016 # $@ は、書き出したスクリプトが展開する
 printf '#!/usr/bin/env bash\nshift\necho "tidy: ${*:-すべて}"\n' > scripts/toolchain-run.sh
 chmod +x scripts/toolchain-run.sh
@@ -54,6 +55,9 @@ while IFS= read -r path; do
   mkdir -p "$(dirname "$path")"
   touch "$path"
 done <<< "$listed"
+# 消す行だけが使う、仮のファイル。
+# 今あるファイルを使うと、それを本当に消したときに、行が合わなくなる
+touch scripts/{tidy-gone,verify-gone}.sh scripts/verify-gone.js .github/workflows/claude-gone.yaml
 
 # ヘッダー $1 を作り、残りのファイルに「#include "$2"」を足す
 add_header() {
@@ -141,7 +145,7 @@ read_tidied() {
 # 今の HEAD で 2 つのスクリプトを動かし、期待と比べる。
 # $1: 名前
 # $2: 動くジョブとテスト
-# $3: clang-tidy と clang-query が検査するファイル
+# $3: clang-tidy が検査するファイル
 compare() {
   local status=0
   : > "$GITHUB_OUTPUT"
@@ -214,7 +218,7 @@ scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/
 # 期待の表。次の順に書く。
 #   名前
 #   動くジョブとテスト
-#   clang-tidy と clang-query が検査するファイル
+#   clang-tidy が検査するファイル
 #   変えるファイル
 
 # 機能の PR
@@ -321,7 +325,6 @@ check "Dockerfile" "cpp unit=all integration=all tsan=all image server_check" "�
 check ".dockerignore" "image server_check" "なし" .dockerignore
 check ".clang-tidy" "cpp yaml" "すべて" .clang-tidy
 check ".clang-format" "cpp yaml" "なし" .clang-format
-check ".clang-query" "cpp" "すべて" .clang-query
 
 # レシピ、スクリプト、workflow
 check "検証用のスクリプトと機能" "cpp unit=friend integration=friend image lint" "libs/friend/src/friend.cpp" \
@@ -334,7 +337,8 @@ check "レシピを justfile から移す" "$every" "すべて" justfile local.j
 check "k6 の台本 (決済のタイムアウト)" "" "なし" scripts/verify-payment-timeout.js
 check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
 check "k6 の台本 (競合)" "" "なし" scripts/verify-contention.js
-check "clang-query の条件を確かめるコード" "" "なし" scripts/verify-range-for.cpp
+check "範囲 for の寿命の検査を確かめるコード" "cpp" "なし" scripts/verify-range-for.cpp
+check "範囲 for の寿命の検査を確かめるスクリプト" "cpp lint" "なし" scripts/verify-range-for.sh
 check "justfile" "$every" "すべて" justfile
 
 check "ジョブを選ぶスクリプト" "ci lint" "なし" scripts/ci-changes.sh
@@ -348,7 +352,8 @@ check "道具のコンテナ" "cpp unit=all integration=all tsan=all lint" "す�
 check "ビルド" "unit=all integration=all tsan=all lint" "なし" scripts/build.sh
 check "重い処理のロック" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて" scripts/heavy.sh
 check "静的解析" "cpp lint" "すべて" scripts/tidy.sh
-check "clang-query の検査" "cpp lint" "すべて" scripts/tidy-query.sh
+check "静的解析の組の分け方" "cpp lint" "すべて" scripts/tidy-run.sh
+check "clang-tidy の引数" "cpp lint" "すべて" scripts/tidy-clang.sh
 check "書式" "cpp lint" "なし" scripts/format.sh
 
 check "テストの選び方" "unit=all integration=all tsan=all lint" "なし" scripts/test-labeled.sh
@@ -397,10 +402,10 @@ check "足したスクリプト" "$every_but_yaml" "すべて" scripts/new.sh
 check "足した workflow" "ci lint yaml" "なし" .github/workflows/claude-new.yaml
 
 # 消したファイルは、表に行が残っていないかを ci のジョブで確かめる
-check "スクリプトを消す" "cpp ci lint" "なし" -scripts/format.sh
-check "シェルではないスクリプトを消す" "ci" "なし" -scripts/verify-contention.js
-check "workflow を消す" "ci lint yaml" "なし" -.github/workflows/claude-mention.yaml
-check "検証用のシェルを消す" "lint" "なし" -scripts/verify-latency.sh
+check "スクリプトを消す" "cpp ci lint" "すべて" -scripts/tidy-gone.sh
+check "シェルではないスクリプトを消す" "ci" "なし" -scripts/verify-gone.js
+check "workflow を消す" "ci lint yaml" "なし" -.github/workflows/claude-gone.yaml
+check "検証用のシェルを消す" "lint" "なし" -scripts/verify-gone.sh
 
 # 表に行がないファイルを見つける。
 # 検証用のシェルは、上の 1 つで代表する。
@@ -446,6 +451,23 @@ if ! grep --quiet --line-regexp --fixed-strings -- '- すべてのテスト: `a?
   cat "$GITHUB_STEP_SUMMARY" >&2
 fi
 
+# 組を渡しても、選び方は変わらず、組だけが scripts/tidy.sh に渡る。
+# $1: 名前、$2: scripts/tidy.sh に渡る引数
+check_shard() {
+  local output
+  output="$(scripts/ci-tidy.sh 2/3)"
+  total=$((total + 1))
+  if [ "${output##*tidy: }" != "$2" ]; then
+    failed=$((failed + 1))
+    printf 'NG: %s\n  期待: %s\n  結果: %s\n' "$1" "$2" "${output##*tidy: }" >&2
+  fi
+}
+check_shard "すべてを検査する PR の組" "--shard 2/3"
+git update-ref --no-deref HEAD "$base"
+git read-tree --reset -u "$base"
+echo "// x" >> libs/friend/src/friend.cpp
+commit_pull_request
+check_shard "一部だけを検査する PR の組" "--shard 2/3 libs/friend/src/friend.cpp"
 git update-ref --no-deref HEAD "$base"
 git read-tree --reset -u "$base"
 
@@ -474,7 +496,7 @@ git update-ref --no-deref HEAD "$base"
 git read-tree --reset -u "$base"
 
 # PR とみなせないとき
-printf 'x\n' > $'a`\n# b<img>'
+printf 'x\n' > new.txt
 commit_pull_request
 compare "PR のマージコミット" "cpp unit=all integration=all tsan=all image server_check go lint api" "すべて"
 GITHUB_EVENT_NAME=push compare "main への push" "$every" "すべて"
@@ -482,6 +504,7 @@ git update-ref --no-deref HEAD "$base"
 compare "マージコミットではない" "$every" "すべて"
 
 # workflow $1 の、PR でも動くステップが呼ぶレシピを、1 行に 1 つ出す。
+# justfile を渡すと、レシピの本体から just で呼ぶものを出す。
 # main への push だけで動くと分かるジョブとステップは除く。
 # 条件を読み取れないものは、PR でも動くとみなす
 list_pull_request_recipes() {
@@ -507,6 +530,7 @@ list_pull_request_recipes() {
 }
 
 # PR の CI が呼ぶレシピは、ほかの .just に依存せずに、justfile にあること。
+# justfile のレシピが、本体から just で呼ぶものも同じ。
 # local.just と verify.just だけの変更では、それを呼ぶジョブが動かないため
 grep -v '^import ' "$source_dir/justfile" > "$work/pull-request.just"
 recipes=""
@@ -515,20 +539,30 @@ while IFS= read -r path; do
     recipes="$recipes$(list_pull_request_recipes "$source_dir/$path")"$'\n'
   fi
 done < <(grep '^\.github/workflows/.*\.ya\{0,1\}ml$' <<< "$listed")
-count=0
-for recipe in $recipes; do
-  count=$((count + 1))
-  total=$((total + 1))
-  if ! just --justfile "$work/pull-request.just" --show "$recipe" > "$work/log" 2>&1; then
-    failed=$((failed + 1))
-    echo "NG: PR の CI が呼ぶ $recipe が、justfile だけでは動かない" >&2
-    cat "$work/log" >&2
-  fi
-done
-if [ "$count" -eq 0 ]; then
+if [ -z "${recipes//$'\n'/}" ]; then
   failed=$((failed + 1))
   echo "NG: PR の CI が呼ぶレシピを、workflow から読み取れない" >&2
 fi
+recipes="$recipes$(list_pull_request_recipes "$work/pull-request.just")"
+for recipe in $recipes; do
+  total=$((total + 1))
+  if ! just --justfile "$work/pull-request.just" --show "$recipe" > "$work/log" 2>&1; then
+    failed=$((failed + 1))
+    echo "NG: PR の CI か justfile のレシピが呼ぶ $recipe が、justfile だけでは動かない" >&2
+    cat "$work/log" >&2
+  fi
+done
+
+# 読み込んだファイルの設定は、すべてのレシピに効く。
+# PR の CI が呼ぶレシピの動きも変わるので、justfile にだけ書く
+for name in local.just verify.just; do
+  total=$((total + 1))
+  if grep -E '^(set|export|unexport)[[:space:]]' "$source_dir/$name" > "$work/log"; then
+    failed=$((failed + 1))
+    echo "NG: $name に設定がある。justfile に書く" >&2
+    cat "$work/log" >&2
+  fi
+done
 
 if [ "$failed" -ne 0 ]; then
   echo "$total 件のうち $failed 件が、期待と違う" >&2

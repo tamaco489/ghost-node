@@ -9,7 +9,9 @@
   - `justfile`: PR の CI が呼ぶもの
   - `verify.just`: 検証用のもの (`verify-*`)。手動でだけ動く workflow が呼ぶものも、ここに置く
   - `local.just`: 残りすべて。手元だけで使うものと、`main` への push で動く CI だけが呼ぶもの
-- 手元だけで使っていたレシピを PR の CI から呼ぶときは、`justfile` に移す。`justfile` のレシピは、ほかの 2 つのレシピに依存させない。`just ci-changes-test` が確かめる
+- 手元だけで使っていたレシピを PR の CI から呼ぶときは、`justfile` に移す。`justfile` のレシピは、ほかの 2 つのレシピに依存させず、本体からも `just <名前>` で呼ばない
+- `set` と `export` は `justfile` にだけ書く。読み込んだファイルに書いても、すべてのレシピに効くため
+- この 2 つは、`just ci-changes-test` が確かめる
 - レシピの直前に、何をするかを 1 行のコメントで書く (`just` の一覧に表示される)
 
 ## シェルのファイルの書き方
