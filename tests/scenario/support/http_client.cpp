@@ -28,12 +28,12 @@ void set_option(CURL* handle, CURLoption option, Value value) {
 }
 
 // 閉じるときに RST を送り、こちら側に TIME_WAIT を残さない。
-// 接続はテストの側から閉じる。
+// 多くはテストの側から閉じる。
 // TIME_WAIT が残ると、送信元のポートが足りなくなる。
 // DOC: https://curl.se/libcurl/c/CURLOPT_SOCKOPTFUNCTION.html
 // DOC: https://man7.org/linux/man-pages/man7/socket.7.html
 int abort_on_close(void* /*data*/, curl_socket_t socket,
-                   curlsocktype /*purpose*/) {
+                   curlsocktype /*purpose*/) noexcept {
   const linger option{.l_onoff = 1, .l_linger = 0};
   if (setsockopt(socket, SOL_SOCKET, SO_LINGER, &option, sizeof(option)) != 0) {
     return CURL_SOCKOPT_ERROR;
