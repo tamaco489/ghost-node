@@ -118,7 +118,7 @@ func checkLoginBonusDays(d schema.Dataset) []error {
 	var errs []error
 	for day := int64(schema.LoginBonusFirstDay); day <= schema.LoginBonusLastDay; day++ {
 		if !found[day] {
-			errs = append(errs, fmt.Errorf("%s.csv: %s が %d の行がない", schema.TableLoginBonusRewards, schema.ColDay, day))
+			errs = append(errs, fmt.Errorf("%s: %s が %d の行がない", schema.FileName(schema.TableLoginBonusRewards), schema.ColDay, day))
 		}
 	}
 	return errs

@@ -3,8 +3,19 @@ package source
 import (
 	"testing"
 
+	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/schema"
 	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/testutil"
 )
+
+func Test引用符の中の空行は値として読む(t *testing.T) {
+	data, _, err := Read(testutil.CopyMaster(t, testutil.Edit{File: "quests.csv", Old: "はじまりの森", New: "\"\n森\n\n奥\n\""}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := data[schema.TableQuests][0].Text(schema.ColName), "\n森\n\n奥\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
 
 func TestCSVの形の誤り(t *testing.T) {
 	testutil.RunInvalidCases(t, readError, map[string]testutil.InvalidCase{
@@ -55,6 +66,10 @@ func TestCSVの形の誤り(t *testing.T) {
 		"改行を含む値より後の行番号": {
 			Edits: []testutil.Edit{{File: "items.csv", Old: "20,水薬", New: "20,"}},
 			Want:  []string{"items.csv:7:name: 空欄にできない"},
+		},
+		"日時に時差がない": {
+			Edits: []testutil.Edit{{File: "notices.csv", Old: "2026-01-01T00:00:00Z", New: "2026-01-01T00:00:00"}},
+			Want:  []string{`notices.csv:2:published_at: 時差付きの RFC 3339 の日時 (小数は 6 桁まで) ではない: "2026-01-01T00:00:00"`},
 		},
 		"複数のファイルの誤りをまとめて返す": {
 			Edits: []testutil.Edit{

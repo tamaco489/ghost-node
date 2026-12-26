@@ -26,11 +26,7 @@ func TestFriendshipsは両方向の行がそろう(t *testing.T) {
 func TestFriendshipsの人数(t *testing.T) {
 	counts := countByUser(t, friendshipsTable())
 	assertFixedCounts(t, counts, 1, 1, 50)
-	distribution := map[int64]int{}
-	for _, n := range counts[2:] {
-		distribution[int64(n)]++
-	}
-	assertUniform(t, distribution, 0, 20)
+	assertUniform(t, countDistribution(counts, 1, 1), 0, 20)
 }
 
 func TestFriendshipsはテストに使う人どうしにない(t *testing.T) {

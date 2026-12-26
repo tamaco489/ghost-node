@@ -1,3 +1,4 @@
+// Package random は、固定のシードの乱数を持つ。
 package random
 
 import (
@@ -6,63 +7,17 @@ import (
 )
 
 // 乱数のシード。変えると、生成するデータがすべて変わる。
-const randomSeed = 20260101
+const seed = 20260101
 
 // Stream は、乱数の列の番号。値を決める項目ごとに 1 つ使う。
 // 列を分けるので、項目を足しても、ほかの項目の値は変わらない。使った番号を、別の項目に使い回さない。
 type Stream uint64
 
-const (
-	StreamUserLowLevel  Stream = 1 // レベルの低い半分に入る人
-	StreamUserLevel     Stream = 2
-	StreamUserCreatedAt Stream = 3
-	StreamUserExpired   Stream = 4 // トークンの期限が切れている人
-
-	StreamWalletNoPaidGems Stream = 5 // 有償ジェムが 0 の人
-	StreamWalletPaidGems   Stream = 6
-	StreamWalletFreeGems   Stream = 7
-	StreamWalletCoins      Stream = 8
-
-	StreamStaminaOver      Stream = 9 // スタミナが最大を超えている人
-	StreamStaminaCurrent   Stream = 10
-	StreamStaminaUpdatedAt Stream = 11
-
-	StreamInventoryCount      Stream = 12
-	StreamInventoryItem       Stream = 13
-	StreamInventoryQuantity   Stream = 14
-	StreamInventoryAcquiredAt Stream = 15
-
-	StreamPresentCount     Stream = 16
-	StreamPresentReward    Stream = 17
-	StreamPresentItem      Stream = 18
-	StreamPresentQuantity  Stream = 19
-	StreamPresentMessage   Stream = 20
-	StreamPresentCreatedAt Stream = 21
-	StreamPresentExpiresAt Stream = 22
-
-	StreamQuestProgressUser      Stream = 23 // 進行中のクエストを持つ人
-	StreamQuestProgressQuest     Stream = 24
-	StreamQuestProgressStartedAt Stream = 25
-
-	StreamHistoryCount     Stream = 26
-	StreamHistoryType      Stream = 27
-	StreamHistorySummary   Stream = 28
-	StreamHistoryCreatedAt Stream = 29
-
-	StreamFriendCount Stream = 30
-	StreamFriendFixed Stream = 31 // フレンドの数を決めた人の相手
-	StreamFriendPair  Stream = 32
-
-	StreamRankingUser       Stream = 33 // ランキングの初期の参加者
-	StreamRankingScore      Stream = 34
-	StreamRankingAchievedAt Stream = 35
-)
-
 // New は、s の列を最初から返す。
 //
 // DOC: https://pkg.go.dev/math/rand/v2#PCG
 func New(s Stream) *rand.Rand {
-	return rand.New(rand.NewPCG(randomSeed, uint64(s)))
+	return rand.New(rand.NewPCG(seed, uint64(s)))
 }
 
 // Between は、low 以上 high 以下の整数を一様に選ぶ。

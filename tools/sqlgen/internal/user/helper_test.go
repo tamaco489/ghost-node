@@ -41,6 +41,35 @@ func countByUser(t *testing.T, u userTable) []int {
 	return counts
 }
 
+// band は、low 以上 high 以下を 10 個の帯に分けた、value の帯の番号を返す。範囲の外なら -1 を返す。
+func band(value, low, high int64) int64 {
+	if value < low || value > high {
+		return -1
+	}
+	return (value - low) * 10 / (high - low + 1)
+}
+
+// maxStacks は、テスト用のアイテムの max_stack を、id で引けるように返す。
+func maxStacks(t *testing.T) map[int64]int64 {
+	t.Helper()
+	stacks := map[int64]int64{}
+	for _, r := range testData(t)[schema.TableItems] {
+		stacks[r.Integer(schema.ColID)] = r.Integer(schema.ColMaxStack)
+	}
+	return stacks
+}
+
+// countDistribution は、countByUser の結果を、行の数ごとの人数にする。fixedLow から fixedHigh までの人は除く。
+func countDistribution(counts []int, fixedLow, fixedHigh int) map[int64]int {
+	distribution := map[int64]int{}
+	for id := 1; id < len(counts); id++ {
+		if id < fixedLow || id > fixedHigh {
+			distribution[int64(counts[id])]++
+		}
+	}
+	return distribution
+}
+
 // assertUniform は、low から high までの値がすべて出て、どれも平均の 3/4〜5/4 の回数に入ることを確かめる。
 func assertUniform(t *testing.T, counts map[int64]int, low, high int64) {
 	t.Helper()
@@ -66,7 +95,7 @@ func assertPastTimes(t *testing.T, u userTable, column string) {
 	until := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	months := map[int64]int{}
 	for r := range u.rows {
-		at, _ := r.Values[column].(time.Time)
+		at := r.Time(column)
 		if at.Before(from) || !at.Before(until) {
 			t.Fatalf("%s が範囲の外にある: %v", column, r.Values)
 		}

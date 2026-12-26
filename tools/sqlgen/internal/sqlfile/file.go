@@ -1,3 +1,4 @@
+// Package sqlfile は、値を引用して INSERT の文を作り、ファイルを置き換える。
 package sqlfile
 
 import (
@@ -9,8 +10,8 @@ import (
 	"path/filepath"
 )
 
-// Output は、書き出すファイル。
-type Output struct {
+// File は、書き出すファイル。
+type File struct {
 	Path  string
 	Write func(io.Writer) error
 }
@@ -21,7 +22,7 @@ type Output struct {
 //
 // 名前を変えるところは、まとめて元に戻せない。1 つ目を置き換えたあとに 2 つ目が失敗すると、
 // 1 つ目は新しく、2 つ目は前のまま残る。どちらも途中で切れてはいない。同じ入力で生成し直せば、そろう。
-func ReplaceFiles(outputs []Output) error {
+func ReplaceFiles(outputs []File) error {
 	temps := make([]string, 0, len(outputs))
 	for _, o := range outputs {
 		temp, err := writeTemp(o)
@@ -39,7 +40,7 @@ func ReplaceFiles(outputs []Output) error {
 }
 
 // writeTemp は、o と同じディレクトリの一時ファイルに書き、その場所を返す。失敗したら、一時ファイルを消す。
-func writeTemp(o Output) (string, error) {
+func writeTemp(o File) (string, error) {
 	dir := filepath.Dir(o.Path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("出力先のディレクトリを作れない: %w", err)

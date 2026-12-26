@@ -71,8 +71,8 @@ func (s sharedOutputTable) rows(data schema.Dataset) []schema.Row {
 }
 
 // SharedOutput は、共有の表の SQL のファイルを返す。
-func SharedOutput(data schema.Dataset, outputDir string) sqlfile.Output {
-	return sqlfile.Output{
+func SharedOutput(data schema.Dataset, outputDir string) sqlfile.File {
+	return sqlfile.File{
 		Path:  filepath.Join(outputDir, SharedFileName),
 		Write: func(w io.Writer) error { return writeShared(w, data) },
 	}
