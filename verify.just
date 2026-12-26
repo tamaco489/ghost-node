@@ -1,5 +1,5 @@
 # 検証用のレシピ。justfile が読み込む。手元と、手動で動かす workflow (ci-same-seed.yaml) が使う。
-# ここだけを変えた PR では、CI の重いジョブが動かない。PR と main への push で動く CI が呼ぶレシピは justfile に書く
+# ここだけを変えた PR では、CI の重いジョブが動かない。PR の CI が呼ぶレシピは justfile に、main の CI だけが呼ぶレシピは local.just に書く
 # DOC: https://just.systems/man/en/imports.html
 
 # サーバーをビルドして起動し、管理 API で設定した遅延が外から測っても設定どおりに出るかを確かめる (先に just db-load all でデータを入れておく。5 分から 8 分かかり、測る間はほかの重い処理を動かさない)

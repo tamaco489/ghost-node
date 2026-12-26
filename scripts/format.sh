@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # libs/ と tests/ の C++ のコードを整形する。
 # check のときは、確かめるだけで直さない。
-# justfile の fmt と fmt-check から、ビルドの道具が入ったコンテナの中で呼ぶ。
+# local.just の fmt と、justfile の fmt-check から、ビルドの道具が入ったコンテナの中で呼ぶ。
 # 使い方: scripts/format.sh <fix|check>
 set -euo pipefail
 

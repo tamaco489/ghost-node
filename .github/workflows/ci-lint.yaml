@@ -11,6 +11,7 @@ name: ci-lint
 #     必須のチェックにすると、飛ばされたときに待ちのまま残るため
 #   - PR では、変えたファイルを読まない検査のジョブを if で飛ばす。
 #     飛ばしたジョブは、必須のチェックでは成功の扱いになる
+#   - 文書だけの push では、main でも同じように飛ばす
 #   - 選ぶジョブが失敗したときは、検査のジョブを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
@@ -52,6 +53,9 @@ jobs:
 
       - name: Select jobs
         id: select
+        env:
+          # push のときだけ使う
+          PUSH_BEFORE: ${{ github.event.before }}
         run: scripts/ci-changes.sh
 
   lint:

@@ -6,6 +6,7 @@
 # ジョブ、レシピ、スクリプト、共有のファイルを足したら、下の表にも 1 行足す。
 # scripts/ と .github/workflows/ のファイルには、それだけを変える行が要る。
 # なければ失敗にする。
+# PR の CI が呼ぶレシピが justfile にあることも確かめる。
 # justfile の ci-changes-test から呼ぶ。
 # 使い方: scripts/ci-changes-test.sh
 set -euo pipefail
@@ -326,14 +327,18 @@ check ".clang-query" "cpp" "すべて" .clang-query
 check "検証用のスクリプトと機能" "cpp unit=friend integration=friend image lint" "libs/friend/src/friend.cpp" \
   scripts/verify-new.sh libs/friend/src/friend.cpp
 check "検証用のレシピ" "ci" "なし" verify.just
+check "PR の CI が呼ばないレシピ" "ci" "なし" local.just
+check "PR の CI が呼ばないレシピと機能" "cpp unit=friend integration=friend image ci" "libs/friend/src/friend.cpp" \
+  local.just libs/friend/src/friend.cpp
+check "レシピを justfile から移す" "$every" "すべて" justfile local.just
 check "k6 の台本 (決済のタイムアウト)" "" "なし" scripts/verify-payment-timeout.js
 check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
 check "k6 の台本 (競合)" "" "なし" scripts/verify-contention.js
 check "clang-query の条件を確かめるコード" "" "なし" scripts/verify-range-for.cpp
 check "justfile" "$every" "すべて" justfile
 
-check "ジョブを選ぶスクリプト" "$every" "すべて" scripts/ci-changes.sh
-check "共通の関数" "$every" "すべて" scripts/ci-lib.sh
+check "ジョブを選ぶスクリプト" "ci lint" "なし" scripts/ci-changes.sh
+check "共通の関数" "cpp ci lint" "すべて" scripts/ci-lib.sh
 check "期待の表" "ci lint" "なし" scripts/ci-changes-test.sh
 check "当てはめのスクリプト" "ci lint" "なし" scripts/ci-replay.sh
 check "PR の静的解析" "cpp ci lint" "すべて" scripts/ci-tidy.sh
@@ -391,6 +396,12 @@ check "PR のひな形" "" "なし" .github/PULL_REQUEST_TEMPLATE/a.txt
 check "足したスクリプト" "$every_but_yaml" "すべて" scripts/new.sh
 check "足した workflow" "ci lint yaml" "なし" .github/workflows/claude-new.yaml
 
+# 消したファイルは、表に行が残っていないかを ci のジョブで確かめる
+check "スクリプトを消す" "cpp ci lint" "なし" -scripts/format.sh
+check "シェルではないスクリプトを消す" "ci" "なし" -scripts/verify-contention.js
+check "workflow を消す" "ci lint yaml" "なし" -.github/workflows/claude-mention.yaml
+check "検証用のシェルを消す" "lint" "なし" -scripts/verify-latency.sh
+
 # 表に行がないファイルを見つける。
 # 検証用のシェルは、上の 1 つで代表する。
 # k6 の台本 (verify-*.js) などは 1 本ずつ書く
@@ -435,11 +446,89 @@ if ! grep --quiet --line-regexp --fixed-strings -- '- すべてのテスト: `a?
   cat "$GITHUB_STEP_SUMMARY" >&2
 fi
 
+git update-ref --no-deref HEAD "$base"
+git read-tree --reset -u "$base"
+
+# main への push。
+# 静的解析のジョブが動くときは、すべての .cpp を検査する
+export PUSH_BEFORE="$base"
+GITHUB_EVENT_NAME=push check "文書だけの push" "" "すべて" \
+  docs/README.md docs/api/load.md .claude/rules/cpp/test.md CLAUDE.md
+GITHUB_EVENT_NAME=push check "ほかの検査が読む文書の push" "lint yaml" "すべて" \
+  docs/README.md .claude/hooks/reviewer-readonly.py .github/ISSUE_TEMPLATE/config.yml
+GITHUB_EVENT_NAME=push check "API の定義だけの push" "$every" "すべて" docs/api/load.openapi.yaml
+GITHUB_EVENT_NAME=push check "文書と機能の push" "$every" "すべて" docs/README.md libs/friend/src/friend.cpp
+GITHUB_EVENT_NAME=push check "文書とレシピの push" "$every" "すべて" docs/README.md local.just
+GITHUB_EVENT_NAME=push check "変えたファイルがない push" "$every" "すべて"
+GITHUB_EVENT_NAME=workflow_dispatch check "ほかのイベント" "$every" "すべて" docs/README.md
+
+# 前の push との差分を確かめられない push
+GITHUB_EVENT_NAME=push PUSH_BEFORE="${base//?/0}" check "前の push が、親と違う" "$every" "すべて" docs/README.md
+GITHUB_EVENT_NAME=push PUSH_BEFORE="" check "前の push が分からない" "$every" "すべて" docs/README.md
+GITHUB_EVENT_NAME=push PUSH_BEFORE='HEAD^1' check "前の push の形が違う" "$every" "すべて" docs/README.md
+echo x > new.md
+git add new.md
+git update-ref --no-deref HEAD "$(git commit-tree -p "$base" -m push "$(git write-tree)")"
+GITHUB_EVENT_NAME=push compare "マージコミットではない push" "$every" "すべて"
+git update-ref --no-deref HEAD "$base"
+git read-tree --reset -u "$base"
+
 # PR とみなせないとき
+printf 'x\n' > $'a`\n# b<img>'
+commit_pull_request
 compare "PR のマージコミット" "cpp unit=all integration=all tsan=all image server_check go lint api" "すべて"
 GITHUB_EVENT_NAME=push compare "main への push" "$every" "すべて"
 git update-ref --no-deref HEAD "$base"
 compare "マージコミットではない" "$every" "すべて"
+
+# workflow $1 の、PR でも動くステップが呼ぶレシピを、1 行に 1 つ出す。
+# main への push だけで動くと分かるジョブとステップは除く。
+# 条件を読み取れないものは、PR でも動くとみなす
+list_pull_request_recipes() {
+  awk '
+    function push_only(line) {
+      return index(line, "github.event_name == \047push\047") && !index(line, "||")
+    }
+    /^  [^ #]/ { job = 0; step = 0 }
+    /^    if:/ { job = push_only($0) }
+    /^      - / { step = 0 }
+    /^        if:/ { step = push_only($0) }
+    {
+      line = $0
+      sub(/(^| )#.*/, "", line)
+      while (!job && !step && match(line, /(^|[^a-z0-9_.-])just [a-z_][a-z0-9_-]*/)) {
+        recipe = substr(line, RSTART, RLENGTH)
+        sub(/.*just /, "", recipe)
+        print recipe
+        line = substr(line, RSTART + RLENGTH)
+      }
+    }
+  ' "$1"
+}
+
+# PR の CI が呼ぶレシピは、ほかの .just に依存せずに、justfile にあること。
+# local.just と verify.just だけの変更では、それを呼ぶジョブが動かないため
+grep -v '^import ' "$source_dir/justfile" > "$work/pull-request.just"
+recipes=""
+while IFS= read -r path; do
+  if grep --quiet '^  pull_request:' "$source_dir/$path"; then
+    recipes="$recipes$(list_pull_request_recipes "$source_dir/$path")"$'\n'
+  fi
+done < <(grep '^\.github/workflows/.*\.ya\{0,1\}ml$' <<< "$listed")
+count=0
+for recipe in $recipes; do
+  count=$((count + 1))
+  total=$((total + 1))
+  if ! just --justfile "$work/pull-request.just" --show "$recipe" > "$work/log" 2>&1; then
+    failed=$((failed + 1))
+    echo "NG: PR の CI が呼ぶ $recipe が、justfile だけでは動かない" >&2
+    cat "$work/log" >&2
+  fi
+done
+if [ "$count" -eq 0 ]; then
+  failed=$((failed + 1))
+  echo "NG: PR の CI が呼ぶレシピを、workflow から読み取れない" >&2
+fi
 
 if [ "$failed" -ne 0 ]; then
   echo "$total 件のうち $failed 件が、期待と違う" >&2

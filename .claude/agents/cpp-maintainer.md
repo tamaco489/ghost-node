@@ -11,7 +11,7 @@ C++ のサーバーとテスト、テーブルの定義の実装と修正を担�
 
 ## 担当
 
-- 担当する: `libs/`、CMake の設定、`tests/` (`tests/*/compose.yaml` も)、`db/schema/`、clang-format、clang-tidy、clang-query の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`tidy-query.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js`、`verify-*.cpp` と、それを呼ぶ `justfile` と `verify.just` のレシピ
+- 担当する: `libs/`、CMake の設定、`tests/` (`tests/*/compose.yaml` も)、`db/schema/`、clang-format、clang-tidy、clang-query の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`tidy-query.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js`、`verify-*.cpp` と、それを呼ぶ `justfile`、`local.just`、`verify.just` のレシピ
 - 担当しない: `Dockerfile` と直下の `compose.yaml` (`container-maintainer`)、`tools/sqlgen/` (`go-maintainer`)、workflow (`gha-ci-maintainer`)
 - 担当する作業に必要なら、ほかの領域のファイルも直す。先にその領域の規約を読む
 
