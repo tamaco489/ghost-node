@@ -3,11 +3,11 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <utility>
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "progress_change.hpp"
 #include "request.hpp"
@@ -81,11 +81,8 @@ server::Handler start_handler(const master::Quests& quests,
           return DelayedResult{
               start_quest(transaction, caller.user_id, *quest, clock)};
         },
-        [exchange](DelayedResult delayed) {
-          return server::Wait{.delay = exchange->take_delay(),
-                              .next = [delayed = std::move(delayed)] {
-                                return to_response(delayed);
-                              }};
+        [exchange](const DelayedResult& delayed) {
+          return server::respond_after_delay(exchange, to_response(delayed));
         });
   };
 }
