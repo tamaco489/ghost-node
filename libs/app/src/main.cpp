@@ -161,7 +161,7 @@ ghost::server::Server::Router load_routes(
   load.add("GET", "/v1/users/me/histories",
            ghost::history::history_list_handler(clock));
   load.add("GET", "/v1/users/me/inventory",
-           ghost::inventory::inventory_list_handler(clock, master.items));
+           ghost::inventory::inventory_list_handler(master.items, clock));
   load.add("DELETE", "/v1/users/me/inventory/{item_uid}",
            ghost::inventory::discard_handler(clock));
   load.add("POST", "/v1/items/{item_uid}/use",

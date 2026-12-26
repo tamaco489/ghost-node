@@ -1,6 +1,8 @@
 #include "support/scenario_test.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
@@ -66,6 +68,19 @@ constexpr auto kProportionalEndpoints = {
 
 }  // namespace
 
+nlohmann::json default_faults() {
+  return nlohmann::json::parse(R"([
+    {"target":"database","latency_ms":{"min":0,"max":0},
+     "error_rate":0,"timeout_rate":0,"fail_next":0},
+    {"target":"payment","latency_ms":{"min":200,"max":800},
+     "error_rate":0.02,"timeout_rate":0.005,"fail_next":0},
+    {"target":"room_allocator","latency_ms":{"min":100,"max":500},
+     "error_rate":0,"timeout_rate":0,"fail_next":0},
+    {"target":"store","latency_ms":{"min":300,"max":1500},
+     "error_rate":0.01,"timeout_rate":0,"fail_next":0}
+  ])");
+}
+
 void ScenarioTest::SetUp() {
   HttpClient admin = admin_client();
   // ランキングのスコアは、1 万件を超える行を書くので戻さない。
@@ -115,6 +130,42 @@ void ScenarioTest::reset_state(const std::vector<std::string>& targets) {
        .headers = {{"Content-Type", "application/json"}},
        .body = nlohmann::json({{"targets", targets}}).dump()});
   ASSERT_EQ(reset.status, 204) << reset.body;
+}
+
+void ScenarioTest::set_clock(const std::string& now) {
+  const HttpResponse response =
+      put(admin_, "/admin/clock",
+          nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump());
+  ASSERT_EQ(response.status, 200) << response.body;
+}
+
+void ScenarioTest::set_latency(const std::string& endpoint,
+                               std::chrono::milliseconds min_delay,
+                               std::chrono::milliseconds max_delay) {
+  const HttpResponse response =
+      put(admin_, "/admin/latency",
+          nlohmann::json({{"endpoint", endpoint},
+                          {"min_ms", min_delay.count()},
+                          {"max_ms", max_delay.count()}})
+              .dump());
+  ASSERT_EQ(response.status, 200) << response.body;
+}
+
+void ScenarioTest::fail_next_database() {
+  const HttpResponse response =
+      put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})");
+  ASSERT_EQ(response.status, 200) << response.body;
+}
+
+void ScenarioTest::change_user(std::int64_t user_id,
+                               const nlohmann::json& change,
+                               nlohmann::json* changed) {
+  const HttpResponse response =
+      put(admin_, "/admin/users/" + std::to_string(user_id), change.dump());
+  ASSERT_EQ(response.status, 200) << response.body;
+  if (changed != nullptr) {
+    *changed = response.json();
+  }
 }
 
 }  // namespace ghost::scenario

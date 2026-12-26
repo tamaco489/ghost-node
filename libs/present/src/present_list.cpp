@@ -13,6 +13,7 @@
 #include "ghost/http/pagination.hpp"
 #include "ghost/http/query.hpp"
 #include "ghost/present/presents.hpp"
+#include "ghost/server/respond.hpp"
 #include "present_row.hpp"
 
 namespace ghost::present {
@@ -69,9 +70,7 @@ server::Handler present_list_handler(const sim::Clock& clock) {
         },
         read_page,
         [exchange](http::Response response) {
-          return server::Wait{
-              .delay = exchange->take_delay(),
-              .next = [response = std::move(response)] { return response; }};
+          return server::respond_after_delay(exchange, std::move(response));
         });
   };
 }

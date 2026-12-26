@@ -2,10 +2,8 @@
 
 #include <chrono>
 #include <cstdint>
-#include <functional>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "support/concurrent_requests.hpp"
@@ -13,8 +11,10 @@
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/metrics.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
+#include "support/wait_until.hpp"
 
 namespace ghost::scenario {
 namespace {
@@ -33,28 +33,12 @@ constexpr auto kDatabaseErrors =
 constexpr int kGeneralWorkers = 16;
 
 HttpRequest profile_request() {
-  return {
-      .path = "/v1/users/me",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(kUser)}}};
+  return authorized_request(kUser, "GET", "/v1/users/me");
 }
 
 HttpRequest reservation_request(const std::string& item_id) {
-  return {.method = "POST",
-          .path = "/v1/limited-items/" + item_id + "/reservations",
-          .headers = {{"Authorization",
-                       "Bearer user-" + std::to_string(kChangedUser)}}};
-}
-
-// done が true を返すまで待つ。期限までに返さなければ false を返す。
-bool wait_until(const std::function<bool()>& done) {
-  const auto deadline = SteadyClock::now() + 20s;
-  while (!done()) {
-    if (SteadyClock::now() >= deadline) {
-      return false;
-    }
-    std::this_thread::sleep_for(1ms);
-  }
-  return true;
+  return authorized_request(kChangedUser, "POST",
+                            "/v1/limited-items/" + item_id + "/reservations");
 }
 
 class Faults : public ScenarioTest {
@@ -86,7 +70,6 @@ class Faults : public ScenarioTest {
     return failures;
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
 };
 
@@ -232,32 +215,11 @@ TEST_F(Faults, ResetRestoresDefaults) {
         R"({"target":"database","error_rate":1,"fail_next":1})"}) {
     ASSERT_EQ(put(admin_, "/admin/faults", body).status, 200);
   }
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .body = R"({"targets":["faults"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"faults"}));
 
-  const auto state = [](const std::string& target, int min_ms, int max_ms,
-                        double error_rate, double timeout_rate) {
-    return nlohmann::json({{"target", target},
-                           {"latency_ms", {{"min", min_ms}, {"max", max_ms}}},
-                           {"error_rate", error_rate},
-                           {"timeout_rate", timeout_rate},
-                           {"fail_next", 0}});
-  };
-  for (const auto& expected : {state("payment", 200, 800, 0.02, 0.005),
-                               state("store", 300, 1500, 0.01, 0),
-                               state("room_allocator", 100, 500, 0, 0),
-                               state("database", 0, 0, 0, 0)}) {
-    SCOPED_TRACE(expected["target"]);
-    const HttpResponse response =
-        put(admin_, "/admin/faults",
-            nlohmann::json({{"target", expected["target"]}}).dump());
-    EXPECT_EQ(response.status, 200);
-    EXPECT_EQ(response.json(), expected);
-  }
+  const HttpResponse state = admin_.get("/admin/state");
+  ASSERT_EQ(state.status, 200) << state.body;
+  EXPECT_EQ(state.json().at("faults"), default_faults());
   EXPECT_EQ(send_profiles(3), std::vector<bool>(3, false));
 }
 

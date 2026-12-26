@@ -9,6 +9,7 @@
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -26,9 +27,7 @@ class Inventory : public ScenarioTest {
   HttpResponse send(const std::string& query,
                     std::int64_t user_id = kManyInventoriesUser) {
     return load_.send(
-        {.path = "/v1/users/me/inventory" + query,
-         .headers = {
-             {"Authorization", "Bearer user-" + std::to_string(user_id)}}});
+        authorized_request(user_id, "GET", "/v1/users/me/inventory" + query));
   }
 
   // 全ページを順に読み、枠を返った順に並べる。
@@ -82,14 +81,10 @@ TEST_F(Inventory, RejectsUnauthenticatedRequestFirst) {
       is_error(send("?category=other", kExpiredUser), 401, "token_expired"));
 }
 
-TEST_F(Inventory, DelaysOnlySuccess) {
+TEST_F(Inventory, WaitsOnlyForSuccess) {
   constexpr std::chrono::milliseconds kDelay{2000};
-  HttpClient admin = admin_client();
-  ASSERT_EQ(put(admin, "/admin/latency",
-                R"({"endpoint":"GET /v1/users/me/inventory",)"
-                R"("min_ms":2000,"max_ms":2000})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_latency("GET /v1/users/me/inventory",
+                                      std::chrono::milliseconds{2000}));
   const auto start = steady_clock::now();
   EXPECT_EQ(send("?category=other").status, 400);
   EXPECT_EQ(send("", kExpiredUser).status, 401);

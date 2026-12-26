@@ -10,6 +10,7 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/quest/progress.hpp"
+#include "ghost/server/respond.hpp"
 
 namespace ghost::quest {
 namespace {
@@ -33,9 +34,7 @@ server::Handler progress_list_handler(const sim::Clock& clock) {
           return read_progress(transaction, caller.user_id);
         },
         [exchange](const std::optional<Progress>& progress) {
-          return server::Wait{
-              .delay = exchange->take_delay(),
-              .next = [progress] { return to_response(progress); }};
+          return server::respond_after_delay(exchange, to_response(progress));
         });
   };
 }

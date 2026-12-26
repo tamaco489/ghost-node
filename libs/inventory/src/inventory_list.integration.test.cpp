@@ -86,7 +86,7 @@ class InventoryListDatabaseTest : public ::testing::Test {
     exchange->request.query = query;
     exchange->request.headers = {
         {"Authorization", "Bearer user-" + std::to_string(user_id)}};
-    const server::Step first = inventory_list_handler(clock_, items_)(exchange);
+    const server::Step first = inventory_list_handler(items_, clock_)(exchange);
     const server::Step wait =
         std::get<server::Offload>(first.action).work(*connection_)();
     const server::Step last = std::get<server::Wait>(wait.action).next();

@@ -22,9 +22,9 @@ master::QuestDrop drop(std::int64_t item_id, std::int32_t probability,
 
 // 比べられる形にする。
 std::vector<std::tuple<std::int64_t, std::int32_t>> draw(
-    sim::Random& random, const std::vector<master::QuestDrop>& drops) {
+    const std::vector<master::QuestDrop>& drops, sim::Random& random) {
   std::vector<std::tuple<std::int64_t, std::int32_t>> result;
-  const auto items = draw_items(random, drops);
+  const auto items = draw_items(drops, random);
   result.reserve(items.size());
   for (const DrawnItem& item : items) {
     result.emplace_back(item.item_id, item.quantity);
@@ -39,9 +39,9 @@ TEST(QuestDraw, FollowsCertainProbabilities) {
   const std::vector<std::tuple<std::int64_t, std::int32_t>> expected = {{2, 1},
                                                                         {4, 1}};
   for (int i = 0; i < kTimes; ++i) {
-    ASSERT_EQ(draw(random, drops), expected) << i;
+    ASSERT_EQ(draw(drops, random), expected) << i;
   }
-  EXPECT_TRUE(draw(random, {}).empty());
+  EXPECT_TRUE(draw({}, random).empty());
 }
 
 TEST(QuestDraw, DrawsAtGivenRateAndUniformQuantity) {
@@ -53,7 +53,7 @@ TEST(QuestDraw, DrawsAtGivenRateAndUniformQuantity) {
        .max_quantity = 4}};
   std::map<std::int32_t, int> counts;
   for (int i = 0; i < kTimes; ++i) {
-    for (const auto& [item_id, quantity] : draw(random, drops)) {
+    for (const auto& [item_id, quantity] : draw(drops, random)) {
       ++counts[quantity];
     }
   }
@@ -73,7 +73,7 @@ TEST(QuestDraw, RepeatsWithSameSeed) {
     std::vector<std::vector<std::tuple<std::int64_t, std::int32_t>>> results;
     results.reserve(20);
     for (int i = 0; i < 20; ++i) {
-      results.push_back(draw(random, drops));
+      results.push_back(draw(drops, random));
     }
     return results;
   };
@@ -93,8 +93,8 @@ TEST(QuestDraw, MissDoesNotShiftLaterResults) {
   sim::Random hitting(3);
   for (int i = 0; i < 20; ++i) {
     SCOPED_TRACE(i);
-    const auto missed = draw(missing, miss);
-    const auto both = draw(hitting, hit);
+    const auto missed = draw(miss, missing);
+    const auto both = draw(hit, hitting);
     ASSERT_EQ(missed.size(), 1U);
     ASSERT_EQ(both.size(), 2U);
     EXPECT_EQ(missed.at(0), both.at(1));

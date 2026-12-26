@@ -1,7 +1,8 @@
 #include "ghost/user/stamina_store.hpp"
 
-#include <chrono>
 #include <stdexcept>
+
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::user {
 
@@ -12,9 +13,9 @@ StoredStamina read_stamina(db::Transaction& transaction, std::int64_t user_id) {
     throw std::runtime_error("ユーザーのスタミナの行が staminas にない");
   }
   const db::Row& row = result.rows.at(0);
-  return {.current = row.at(0).get<std::int32_t>(),
-          .updated_at = std::chrono::floor<std::chrono::milliseconds>(
-              row.at(1).get<db::Timestamp>())};
+  return {
+      .current = row.at(0).get<std::int32_t>(),
+      .updated_at = sim::floor_to_milliseconds(row.at(1).get<db::Timestamp>())};
 }
 
 void write_stamina(db::Transaction& transaction, std::int64_t user_id,

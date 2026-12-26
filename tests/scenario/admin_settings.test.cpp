@@ -47,8 +47,8 @@ class AdminSettings : public ScenarioTest {
         .dump();
   }
 
-  void set_latency(const std::string& endpoint, int delay_ms,
-                   double reset_rate) {
+  void change_latency_and_check(const std::string& endpoint, int delay_ms,
+                                double reset_rate) {
     const HttpResponse response = put(
         admin_, "/admin/latency", latency_body(endpoint, delay_ms, reset_rate));
     ASSERT_EQ(response.status, 200) << response.body;
@@ -66,25 +66,11 @@ class AdminSettings : public ScenarioTest {
     EXPECT_EQ(response.header("content-type"), "application/json");
     return response.json();
   }
-
-  HttpClient admin_ = admin_client();
 };
 
-// PUT /admin/faults の、全対象の既定値。target の昇順
-const nlohmann::json kDefaultFaults = nlohmann::json::parse(R"([
-  {"target":"database","latency_ms":{"min":0,"max":0},
-   "error_rate":0,"timeout_rate":0,"fail_next":0},
-  {"target":"payment","latency_ms":{"min":200,"max":800},
-   "error_rate":0.02,"timeout_rate":0.005,"fail_next":0},
-  {"target":"room_allocator","latency_ms":{"min":100,"max":500},
-   "error_rate":0,"timeout_rate":0,"fail_next":0},
-  {"target":"store","latency_ms":{"min":300,"max":1500},
-   "error_rate":0.01,"timeout_rate":0,"fail_next":0}
-])");
-
-TEST_F(AdminSettings, DelaysOnlySuccessOfConfiguredEndpoint) {
+TEST_F(AdminSettings, WaitsOnlyForSuccessOfConfiguredEndpoint) {
   constexpr milliseconds kDelay{1000};
-  ASSERT_NO_FATAL_FAILURE(set_latency(kItem, 1000, 0));
+  ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kItem, 1000, 0));
   HttpClient load = load_client();
 
   const Timed found = timed_get(load, kItemPath);
@@ -102,13 +88,37 @@ TEST_F(AdminSettings, DelaysOnlySuccessOfConfiguredEndpoint) {
   EXPECT_LT(health.elapsed, kDelay);
 }
 
-TEST_F(AdminSettings, DelaysHealth) {
+TEST_F(AdminSettings, WaitsForInjectedDelayOnHealth) {
   constexpr milliseconds kDelay{300};
-  ASSERT_NO_FATAL_FAILURE(set_latency(kHealth, 300, 0));
+  ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kHealth, 300, 0));
   HttpClient load = load_client();
   const Timed health = timed_get(load, "/v1/health");
   EXPECT_EQ(health.status, 200);
   EXPECT_GE(health.elapsed, kDelay);
+}
+
+// 遅延に上限があるエンドポイント。上限は、どれも 200 ミリ秒
+TEST_F(AdminSettings, LimitsDelayOfEndpoints) {
+  const auto status = [this](const std::string& endpoint, int max_ms) {
+    return put(admin_, "/admin/latency",
+               nlohmann::json(
+                   {{"endpoint", endpoint}, {"min_ms", 0}, {"max_ms", max_ms}})
+                   .dump())
+        .status;
+  };
+  for (const std::string endpoint : {
+           "POST /v1/guilds/{guild_id}/join",
+           "POST /v1/guilds/{guild_id}/donations",
+           "POST /v1/raids/{raid_id}/attacks",
+           "POST /v1/rankings/{event_id}/scores",
+           "POST /v1/rooms/{room_id}/join",
+           "POST /v1/limited-items/{limited_item_id}/reservations",
+           "POST /v1/limited-items/{limited_item_id}/purchases",
+       }) {
+    SCOPED_TRACE(endpoint);
+    EXPECT_EQ(status(endpoint, 201), 400);
+    EXPECT_EQ(status(endpoint, 200), 200);
+  }
 }
 
 TEST_F(AdminSettings, ResetsConnectionAndCountsIt) {
@@ -117,7 +127,7 @@ TEST_F(AdminSettings, ResetsConnectionAndCountsIt) {
   constexpr auto kResets =
       R"(ghost_node_fault_injections_total{target="connection",kind="reset"})";
   constexpr int kRequests = 3;
-  ASSERT_NO_FATAL_FAILURE(set_latency(kHealth, 0, 1));
+  ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kHealth, 0, 1));
 
   const MetricsSnapshot before(admin_);
   for (int i = 0; i < kRequests; ++i) {
@@ -131,7 +141,7 @@ TEST_F(AdminSettings, ResetsConnectionAndCountsIt) {
 }
 
 TEST_F(AdminSettings, RepeatsResultsOfSameSeed) {
-  ASSERT_NO_FATAL_FAILURE(set_latency(kHealth, 0, 0.5));
+  ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kHealth, 0, 0.5));
   // 32 件の、どれが切れたかを返す
   const auto resets = [this](int seed) {
     EXPECT_EQ(
@@ -187,7 +197,7 @@ TEST_F(AdminSettings, ChangesClock) {
 }
 
 TEST_F(AdminSettings, RejectsInvalidBodiesWithoutChange) {
-  ASSERT_NO_FATAL_FAILURE(set_latency(kItem, 5, 0));
+  ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kItem, 5, 0));
   ASSERT_EQ(put(admin_, "/admin/clock",
                 R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})")
                 .status,
@@ -266,7 +276,7 @@ TEST_F(AdminSettings, StateReturnsDefaultsAfterReset) {
   const nlohmann::json after = state();
   EXPECT_EQ(after["clock"]["mode"], "real");
   EXPECT_EQ(after["seed"], 42);
-  EXPECT_EQ(after["faults"], kDefaultFaults);
+  EXPECT_EQ(after["faults"], default_faults());
   EXPECT_EQ(after["latencies"], nlohmann::json::array());
 }
 
@@ -311,7 +321,7 @@ TEST_F(AdminSettings, StateReturnsValuesSetByAdminEndpoints) {
       put(admin_, "/admin/latency", latency_body(kHealth, 5, 0.5));
   ASSERT_EQ(latency.status, 200);
 
-  nlohmann::json expected_faults = kDefaultFaults;
+  nlohmann::json expected_faults = default_faults();
   expected_faults[1] = faults.json();
   EXPECT_EQ(
       state(),
@@ -325,7 +335,7 @@ TEST_F(AdminSettings, ReadingStateKeepsFailNextAndRandomStreams) {
   ASSERT_EQ(put(admin_, "/admin/faults", R"({"target":"store","fail_next":3})")
                 .status,
             200);
-  ASSERT_NO_FATAL_FAILURE(set_latency(kHealth, 0, 0.5));
+  ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kHealth, 0, 0.5));
   // 32 件の、どれが切れたかを返す。始める前に、reads の回数だけ状態を読む
   const auto resets = [this](int reads) {
     EXPECT_EQ(put(admin_, "/admin/random", R"({"seed":7})").status, 204);

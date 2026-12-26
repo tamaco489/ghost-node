@@ -9,8 +9,8 @@
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "ghost/server/respond.hpp"
 
 namespace ghost::inventory {
 namespace {
@@ -46,23 +46,15 @@ server::Handler discard_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange](const auth::Authenticated& /*caller*/)
-            -> std::variant<std::int64_t, http::Error> {
-          const auto item_uid =
-              http::parse_id(exchange->parameters.at("item_uid"));
-          if (!item_uid) {
-            return http::invalid_id("item_uid");
-          }
-          return *item_uid;
+        [exchange](const auth::Authenticated& /*caller*/) {
+          return server::parse_path_id(*exchange, "item_uid");
         },
         [](db::Transaction& transaction, const auth::Authenticated& caller,
            std::int64_t item_uid) {
           return discard(transaction, caller.user_id, item_uid);
         },
         [exchange](http::Response response) {
-          return server::Wait{
-              .delay = exchange->take_delay(),
-              .next = [response = std::move(response)] { return response; }};
+          return server::respond_after_delay(exchange, std::move(response));
         });
   };
 }

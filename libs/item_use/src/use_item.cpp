@@ -8,10 +8,10 @@
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/user/stamina_store.hpp"
 
 namespace ghost::item_use {
@@ -31,16 +31,16 @@ struct DelayedResult {
 
 std::variant<Request, http::Error> parse_request(
     const server::Exchange& exchange) {
-  const auto item_uid = http::parse_id(exchange.parameters.at("item_uid"));
-  if (!item_uid) {
-    return http::invalid_id("item_uid");
+  auto item_uid = server::parse_path_id(exchange, "item_uid");
+  if (auto* error = std::get_if<http::Error>(&item_uid)) {
+    return std::move(*error);
   }
   http::JsonBody body(exchange.request.body);
   const auto quantity = body.required_integer("quantity", 1, kMaxQuantity);
   if (auto error = body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
-  return Request{.item_uid = *item_uid,
+  return Request{.item_uid = std::get<std::int64_t>(item_uid),
                  .quantity = static_cast<std::int32_t>(quantity)};
 }
 
@@ -130,11 +130,8 @@ server::Handler use_item_handler(const master::Items& items,
                                         request.item_uid, request.quantity,
                                         clock)};
         },
-        [exchange](DelayedResult delayed) {
-          return server::Wait{.delay = exchange->take_delay(),
-                              .next = [delayed = std::move(delayed)] {
-                                return to_response(delayed);
-                              }};
+        [exchange](const DelayedResult& delayed) {
+          return server::respond_after_delay(exchange, to_response(delayed));
         });
   };
 }
