@@ -217,7 +217,7 @@ TEST_F(LoginBonusDatabaseTest, AddsOnePresentWhenSentTogether) {
   // 待ち始めた接続は、ロックを外すまで待ち続ける。
   // なので、1 本ずつ確かめても、最後には全部が同時に待っている
   for (const std::int32_t pid : pids) {
-    EXPECT_TRUE(wait_until_blocked(pid));
+    ASSERT_TRUE(wait_until_blocked(pid));
   }
   locked->commit();
 
