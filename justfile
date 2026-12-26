@@ -68,6 +68,10 @@ go-test:
 go-mod-check:
     go -C tools/sqlgen mod tidy -diff
 
+# API の定義 (docs/api/*.openapi.yaml) の形式と、キーの重複を検査する
+api-check:
+    scripts/api-check.sh
+
 # シェルのファイルを shellcheck で検査する (まだコミットしていないファイルも含む)
 shell-lint:
     shellcheck $(git ls-files --cached --others --exclude-standard '*.sh')

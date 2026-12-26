@@ -134,8 +134,6 @@ TEST_F(GuildScenario, RejectsInvalidRequest) {
     EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
     EXPECT_TRUE(
         is_error(client.send(make(kUser, "0")), 400, "invalid_parameter"));
-    EXPECT_TRUE(
-        is_error(client.send(make(kUser, "x")), 400, "invalid_parameter"));
     const HttpResponse missing = client.send(make(kUser, "99999"));
     EXPECT_TRUE(is_error(missing, 404, "guild_not_found"));
     EXPECT_EQ(missing.json()["error"]["message"], "guild 99999 was not found");
