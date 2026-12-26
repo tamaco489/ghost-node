@@ -35,8 +35,6 @@ class FakeConnection final : public db::Connection {
   // 認証を除いた SQL の数
   int reads = 0;
   bool committed = false;
-  // 絞り込みに渡された、アイテムの ID の配列
-  std::string item_ids;
 
  private:
   class FakeTransaction final : public db::Transaction {
@@ -45,12 +43,9 @@ class FakeConnection final : public db::Connection {
         : connection_(connection) {}
 
     db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& params) override {
+                       const std::vector<db::Value>& /*params*/) override {
       if (sql.find("access_token_expires_at") != std::string::npos) {
         return {.rows = {{kNow + std::chrono::milliseconds{1}}}};
-      }
-      if (sql.find("ANY") != std::string::npos) {
-        connection_.item_ids = params.at(1).get<std::string>();
       }
       ++connection_.reads;
       if (sql.find("count(*)") != std::string::npos) {
