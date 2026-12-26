@@ -74,11 +74,11 @@ class RequestParser {
   // Request の応答を書き終えたら、新しい受信を待たずに残りを渡す。
   // 次のリクエストが、もう届いていることがあるため。
   //
-  // エラーのあとは、渡された分を捨てて、同じエラーを返し続ける。keep_alive が
-  // false のリクエストのあとは、渡された分を捨てて、NeedMore を返し続ける。
+  // エラーのあとは、渡された分を捨てて、同じエラーを返し続ける。
+  // keep_alive が false のリクエストのあとも捨てて、NeedMore を返し続ける。
   //
-  // メモリーの不足などで例外を投げたあとは、区切りが分からない。この解析器を
-  // 使わず、接続を閉じる。
+  // メモリーの不足などで例外を投げたあとは、区切りが分からない。
+  // この解析器を使わず、接続を閉じる。
   [[nodiscard]] ParseOutput parse(std::string_view bytes);
 
   // リクエストの途中か。1 バイト以上使ってから、Request を返すまで true。
@@ -98,6 +98,10 @@ class RequestParser {
   // 使った分を bytes の先頭から除きながら、ヘッダーを 1 行ずつ読む。
   // 続きが要るときは false を返す。
   bool read_head(std::string_view& bytes);
+  // 上限までに空行がないときの失敗。原因がリクエスト行なら 414、ほかは 431。
+  void fail_too_large_head();
+  // 改行まで含む 1 行を読む。line は partial_line_ を指すことがある。
+  void parse_line(std::string_view line);
   void parse_request_line(std::string_view line);
   void parse_header_line(std::string_view line);
   void finish_head();

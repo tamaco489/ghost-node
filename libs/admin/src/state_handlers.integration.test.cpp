@@ -383,6 +383,7 @@ TEST_F(StateHandlersDatabaseTest, RejectsLoginBonusDateWithoutDays) {
   expect_error(put_user("2", R"({"wallet":{"coins":9},)"
                              R"("login_bonus_consecutive_days":0})"),
                400, "invalid_parameter");
+  EXPECT_EQ(json_of(put_user("2", "{}")), other);
 }
 
 TEST_F(StateHandlersDatabaseTest, ReplacesQuestInProgressOfOnlyThatUser) {

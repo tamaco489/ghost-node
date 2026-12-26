@@ -12,11 +12,12 @@
 
 namespace ghost::inventory {
 
-// 所持品の枠の読み書き。どの関数も、渡されたトランザクションの中で SQL を
-// 流すだけで、確定しない。DB の失敗では ghost::db::Error を、そのまま投げる。
+// 所持品の枠の読み書き。
+// どの関数も、渡されたトランザクションの中で SQL を流すだけで、確定しない。
+// DB の失敗では ghost::db::Error を、そのまま投げる。
 //
-// 枠の行はロックしない。先に auth::lock_user で、持ち主の行をロックしてから
-// 呼ぶ。
+// 枠の行はロックしない。
+// 先に auth::lock_user で、持ち主の行をロックしてから呼ぶ。
 // 枠がないときと、ほかのユーザーの枠のときは、区別せずに、ないものとして扱う。
 
 // 所持品の枠。
@@ -40,22 +41,25 @@ struct Slot {
                                             std::int64_t user_id,
                                             std::int64_t item_uid);
 
-// find_slot で読んだ枠から quantity 個を減らし、残りの数を返す。0 になった枠は
-// 消す。quantity が 1 より小さいか、枠の数より大きければ
-// std::invalid_argument、枠の行がなければ std::runtime_error を投げる。
+// find_slot で読んだ枠から quantity 個を減らし、残りの数を返す。
+// 0 になった枠は消す。
+// 次のときは std::invalid_argument を投げる。
+// quantity が 1 より小さい、または枠の数より大きい。
+// 枠の行がなければ std::runtime_error を投げる。
 std::int32_t take_from_slot(db::Transaction& transaction, const Slot& slot,
                             std::int32_t quantity);
 
-// user_id のユーザーの、item_id のアイテムの枠を、古い順 (acquired_at、item_uid
-// の昇順) に読む。
+// user_id のユーザーの、item_id のアイテムの枠を読む。
+// 古い順 (acquired_at、item_uid の昇順) に並べる。
 [[nodiscard]] std::vector<Slot> read_oldest_slots(db::Transaction& transaction,
                                                   std::int64_t user_id,
                                                   std::int64_t item_id);
 
-// read_oldest_slots で読んだ枠の先頭から、合わせて quantity 個を減らす。0 に
-// なった枠は消す。quantity が 1 より小さいか、枠の数の合計より大きければ、
-// 何も変えずに std::invalid_argument、枠の行がなければ std::runtime_error を
-// 投げる。
+// read_oldest_slots で読んだ枠の先頭から、合わせて quantity 個を減らす。
+// 0 になった枠は消す。
+// 次のときは、何も変えずに std::invalid_argument を投げる。
+// quantity が 1 より小さい、または枠の数の合計より大きい。
+// 枠の行がなければ std::runtime_error を投げる。
 void take_from_slots(db::Transaction& transaction,
                      const std::vector<Slot>& slots, std::int64_t quantity);
 
@@ -69,8 +73,9 @@ struct NewSlot {
   std::int32_t quantity;
 };
 
-// user_id のユーザーの枠をすべて消し、slots の順に作り直す。acquired_at は now
-// にする。アイテムがあるか、数が正しいかは、呼ぶ側が先に確かめる。
+// user_id のユーザーの枠をすべて消し、slots の順に作り直す。
+// acquired_at は now にする。
+// アイテムがあるか、数が正しいかは、呼ぶ側が先に確かめる。
 void replace_slots(db::Transaction& transaction, std::int64_t user_id,
                    const std::vector<NewSlot>& slots,
                    sim::Clock::TimePoint now);
@@ -79,17 +84,18 @@ void replace_slots(db::Transaction& transaction, std::int64_t user_id,
 struct Granted {
   // 実際に加えた数。max_stack を超えて切り捨てた分は含まない
   std::int64_t added;
-  // 付与したアイテムの、付与したあとの枠。max_stack が 1 なら、加えた枠だけを
-  // item_uid の昇順に並べる。2 以上なら、ユーザーの持つ 1 つの枠で、1 つも
-  // 加えられなかったときも入れる
+  // 付与したアイテムの、付与したあとの枠。
+  // max_stack が 1 なら、加えた枠だけを item_uid の昇順に並べる。
+  // 2 以上なら、ユーザーの持つ 1 つの枠を入れる。
+  // 1 つも加えられなかったときも入れる
   std::vector<Slot> slots;
 };
 
 // user_id のユーザーに、item_id のアイテムを quantity 個付与する。
 //
-// max_stack が 1 のアイテムは、1 個ずつ別の枠を作る。多くの行を書くので、
-// quantity の上限は呼ぶ側が決める。2 以上のアイテムは 1 つの枠にまとめ、
-// max_stack を超える分を切り捨てる。
+// max_stack が 1 のアイテムは、1 個ずつ別の枠を作る。
+// 多くの行を書くので、quantity の上限は呼ぶ側が決める。
+// 2 以上のアイテムは 1 つの枠にまとめ、max_stack を超える分を切り捨てる。
 // 新しい枠の acquired_at は now にする。すでにある枠の acquired_at は変えない。
 //
 // quantity が 1 より小さければ std::invalid_argument を投げる。
@@ -99,8 +105,8 @@ struct Granted {
                                  std::int64_t quantity,
                                  sim::Clock::TimePoint now);
 
-// 枠がないときの、404 の item_not_found。ほかのユーザーの枠かは、分からない
-// ようにする。
+// 枠がないときの、404 の item_not_found。
+// ほかのユーザーの枠かは、分からないようにする。
 [[nodiscard]] http::Error slot_not_found(std::int64_t item_uid);
 
 }  // namespace ghost::inventory

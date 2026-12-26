@@ -32,10 +32,11 @@ struct State {
 // 下の関数は、渡されたトランザクションの中で SQL を流すだけで、確定しない。
 // DB の失敗では ghost::db::Error を、そのまま投げる。
 // ログインボーナスの行がなければ、データが壊れている。
-// そのときは std::runtime_error を投げる。
+// その場合は std::runtime_error を投げる。
 
 // 行をロックしない。
-// 読んだ値をもとに変えるなら、先に auth::lock_user で行をロックする。
+// 読んだ値をもとに変えるときは、先にユーザーの行をロックする。
+// ロックは auth::lock_user で取る。
 [[nodiscard]] State read_state(db::Transaction& transaction,
                                std::int64_t user_id);
 

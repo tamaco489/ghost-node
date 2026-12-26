@@ -1,9 +1,7 @@
 #include "ghost/http/request_parser.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cstdint>
-#include <system_error>
 #include <utility>
 
 #include "syntax.hpp"
@@ -11,80 +9,101 @@
 namespace ghost::http {
 namespace {
 
-// カンマ区切りの要素を順に渡す。空の要素は読み飛ばす。
-// DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.1
-template <typename Function>
-void for_each_element(std::string_view list, Function function) {
-  while (!list.empty()) {
-    const auto comma = std::min(list.find(','), list.size());
-    const auto element = trim_whitespace(list.substr(0, comma));
-    if (!element.empty()) {
-      function(element);
-    }
-    list.remove_prefix(std::min(comma + 1, list.size()));
+// ヘッダーとの合計が上限を超えたとき、これより長いリクエスト行を原因とみなす
+constexpr std::size_t kLongRequestLineSize = kMaxHeadSize / 2;
+
+// 本文の区切りと接続の扱いを決めるヘッダーから、読み取った値。
+struct FramingHeaders {
+  bool has_host = false;
+  std::optional<std::uint64_t> content_length;
+  bool has_transfer_encoding = false;
+  int chunked_count = 0;
+  bool ends_with_chunked = false;
+  bool wants_close = false;
+  bool wants_continue = false;
+};
+
+bool read_host(std::string_view value, FramingHeaders& framing) {
+  if (framing.has_host || !is_host(value)) {
+    return false;
   }
+  framing.has_host = true;
+  return true;
 }
 
-// HTTP-version は DIGIT "." DIGIT で、大文字だけ。
-// DOC: https://www.rfc-editor.org/rfc/rfc9112.html#section-2.3
-bool is_http_version(std::string_view text) {
-  return text.size() == 8 && text.starts_with("HTTP/") && is_digit(text[5]) &&
-         text[6] == '.' && is_digit(text[7]);
+// 同じ値の重複は受ける。
+bool read_content_length(std::string_view value, FramingHeaders& framing) {
+  const auto length = parse_digits<std::uint64_t>(value);
+  if (!length ||
+      (framing.content_length && *framing.content_length != *length)) {
+    return false;
+  }
+  framing.content_length = length;
+  return true;
 }
 
-// 空白、制御文字、ASCII の外、フラグメントを断る。
-bool is_target(std::string_view text) {
-  return !text.empty() && std::ranges::all_of(text, [](char c) {
-    return c > 0x20 && c < 0x7f && c != '#';
+void read_transfer_encoding(std::string_view value, FramingHeaders& framing) {
+  framing.has_transfer_encoding = true;
+  for_each_element(value, [&framing](std::string_view coding) {
+    framing.ends_with_chunked = equals_ignore_case(coding, "chunked");
+    framing.chunked_count += framing.ends_with_chunked ? 1 : 0;
   });
 }
 
-bool is_host_char(char c) {
-  constexpr std::string_view kSymbols = "-._~!$&'()*+,;=%";
-  return is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-         kSymbols.find(c) != std::string_view::npos;
-}
-
-// uri-host [ ":" port ] の形か。ホスト名は空でもよい。
-// DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-7.2
-bool is_host(std::string_view text) {
-  std::string_view port;
-  if (text.starts_with('[')) {
-    const auto end = text.find(']');
-    if (end == std::string_view::npos || end == 1) {
-      return false;
-    }
-    const auto address = text.substr(1, end - 1);
-    if (!std::ranges::all_of(
-            address, [](char c) { return c == ':' || is_host_char(c); })) {
-      return false;
-    }
-    port = text.substr(end + 1);
-  } else {
-    const auto colon = std::min(text.find(':'), text.size());
-    if (!std::ranges::all_of(text.substr(0, colon), is_host_char)) {
-      return false;
-    }
-    port = text.substr(colon);
+// ヘッダー 1 つを読み、framing に足す。ほかのヘッダーは読み飛ばす。
+// 値の形が正しくないときと、重複を受けないときは、false を返す。
+bool read_framing_header(const Header& header, FramingHeaders& framing) {
+  const auto& [name, value] = header;
+  if (equals_ignore_case(name, "Host")) {
+    return read_host(value, framing);
   }
-  return port.empty() ||
-         (port.front() == ':' && std::ranges::all_of(port.substr(1), is_digit));
-}
-
-// 数字だけで、桁があふれない値だけを返す。
-std::optional<std::uint64_t> parse_content_length(std::string_view text) {
-  std::uint64_t value = 0;
-  const char* const begin = text.data();
-  const char* const end = begin + text.size();
-  const auto [parsed_end, error] = std::from_chars(begin, end, value);
-  if (error != std::errc{} || parsed_end != end) {
-    return std::nullopt;
+  if (equals_ignore_case(name, "Content-Length")) {
+    return read_content_length(value, framing);
   }
-  return value;
+  if (equals_ignore_case(name, "Transfer-Encoding")) {
+    read_transfer_encoding(value, framing);
+    return true;
+  }
+  if (equals_ignore_case(name, "Connection")) {
+    for_each_element(value, [&framing](std::string_view option) {
+      if (equals_ignore_case(option, "close")) {
+        framing.wants_close = true;
+      }
+    });
+    return true;
+  }
+  if (equals_ignore_case(name, "Expect")) {
+    // ほかの期待は無視する。417 を返すかは任意と決められている
+    // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-10.1.1
+    for_each_element(value, [&framing](std::string_view expectation) {
+      if (equals_ignore_case(expectation, "100-continue")) {
+        framing.wants_continue = true;
+      }
+    });
+  }
+  return true;
 }
 
-// ヘッダーとの合計が上限を超えたとき、これより長いリクエスト行を原因とみなす
-constexpr std::size_t kLongRequestLineSize = kMaxHeadSize / 2;
+// すべてのヘッダーを読んだあとに、リクエストを断る理由を返す。
+// 断らないなら nullopt を返す。
+std::optional<ParseError> find_framing_error(const FramingHeaders& framing) {
+  if (!framing.has_host ||
+      (framing.has_transfer_encoding && framing.content_length)) {
+    return ParseError{400, "bad_request"};
+  }
+  if (framing.has_transfer_encoding) {
+    // chunked は最後に 1 回だけ付けられる
+    // DOC: https://www.rfc-editor.org/rfc/rfc9112.html#section-6.1
+    if (!framing.ends_with_chunked || framing.chunked_count != 1) {
+      return ParseError{400, "bad_request"};
+    }
+    return ParseError{411, "length_required"};
+  }
+  if (framing.content_length.value_or(0) > kMaxBodySize) {
+    return ParseError{413, "body_too_large"};
+  }
+  return std::nullopt;
+}
 
 }  // namespace
 
@@ -147,13 +166,7 @@ bool RequestParser::read_head(std::string_view& bytes) {
         bytes.remove_prefix(unread.size());
         return false;
       }
-      // 上限までに空行がない
-      if (state_ == State::kRequestLine ||
-          request_line_size_ > kLongRequestLineSize) {
-        fail(414, "uri_too_long");
-      } else {
-        fail(431, "headers_too_large");
-      }
+      fail_too_large_head();
       return true;
     }
 
@@ -164,30 +177,41 @@ bool RequestParser::read_head(std::string_view& bytes) {
       line = partial_line_;
     }
     head_size_ += line.size();
-    // LF だけの改行は断る。前段と行の区切りが食い違うと、リクエストの区切りも
-    // ずれる
-    // DOC: https://www.rfc-editor.org/rfc/rfc9112.html#section-2.2
-    if (!line.ends_with("\r\n")) {
-      fail(400, "bad_request");
-      return true;
-    }
-    line.remove_suffix(2);
-    if (state_ == State::kHeaders) {
-      if (line.empty()) {
-        finish_head();
-      } else {
-        parse_header_line(line);
-      }
-    } else if (line.empty() && !skipped_empty_line_) {
-      skipped_empty_line_ = true;
-      head_size_ = 0;
-    } else {
-      request_line_size_ = head_size_;
-      parse_request_line(line);
-    }
+    parse_line(line);
     partial_line_.clear();
   }
   return true;
+}
+
+void RequestParser::fail_too_large_head() {
+  if (state_ == State::kRequestLine ||
+      request_line_size_ > kLongRequestLineSize) {
+    return fail(414, "uri_too_long");
+  }
+  fail(431, "headers_too_large");
+}
+
+void RequestParser::parse_line(std::string_view line) {
+  // LF だけの改行は断る。
+  // 前段と行の区切りが食い違うと、リクエストの区切りもずれる。
+  // DOC: https://www.rfc-editor.org/rfc/rfc9112.html#section-2.2
+  if (!line.ends_with("\r\n")) {
+    return fail(400, "bad_request");
+  }
+  line.remove_suffix(2);
+  if (state_ == State::kHeaders && line.empty()) {
+    return finish_head();
+  }
+  if (state_ == State::kHeaders) {
+    return parse_header_line(line);
+  }
+  if (line.empty() && !skipped_empty_line_) {
+    skipped_empty_line_ = true;
+    head_size_ = 0;
+    return;
+  }
+  request_line_size_ = head_size_;
+  parse_request_line(line);
 }
 
 void RequestParser::parse_request_line(std::string_view line) {
@@ -225,14 +249,15 @@ void RequestParser::parse_request_line(std::string_view line) {
   }
 
   const auto path_end = std::min(target.find('?'), target.size());
-  const auto path = target.substr(0, path_end);
+  auto path = target.substr(0, path_end);
   if (is_absolute && path.empty()) {
-    request_.path = "/";
-  } else if (path.starts_with('/') || (method == "OPTIONS" && target == "*")) {
-    request_.path = path;
-  } else {
+    path = "/";
+  }
+  const bool is_asterisk = method == "OPTIONS" && target == "*";
+  if (!path.starts_with('/') && !is_asterisk) {
     return fail(400, "bad_request");
   }
+  request_.path = path;
   if (path_end < target.size()) {
     request_.query = target.substr(path_end + 1);
   }
@@ -255,65 +280,19 @@ void RequestParser::parse_header_line(std::string_view line) {
 }
 
 void RequestParser::finish_head() {
-  bool has_host = false;
-  bool has_transfer_encoding = false;
-  int chunked_count = 0;
-  bool ends_with_chunked = false;
-  bool wants_continue = false;
-  std::optional<std::uint64_t> content_length;
-
-  for (const auto& [name, value] : request_.headers) {
-    if (equals_ignore_case(name, "Host")) {
-      if (has_host || !is_host(value)) {
-        return fail(400, "bad_request");
-      }
-      has_host = true;
-    } else if (equals_ignore_case(name, "Content-Length")) {
-      const auto length = parse_content_length(value);
-      if (!length || (content_length && *content_length != *length)) {
-        return fail(400, "bad_request");
-      }
-      content_length = length;
-    } else if (equals_ignore_case(name, "Transfer-Encoding")) {
-      has_transfer_encoding = true;
-      for_each_element(value, [&](std::string_view coding) {
-        ends_with_chunked = equals_ignore_case(coding, "chunked");
-        chunked_count += ends_with_chunked ? 1 : 0;
-      });
-    } else if (equals_ignore_case(name, "Connection")) {
-      for_each_element(value, [&](std::string_view option) {
-        if (equals_ignore_case(option, "close")) {
-          request_.keep_alive = false;
-        }
-      });
-    } else if (equals_ignore_case(name, "Expect")) {
-      // ほかの期待は無視する。417 を返すかは任意と決められている
-      // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-10.1.1
-      for_each_element(value, [&](std::string_view expectation) {
-        if (equals_ignore_case(expectation, "100-continue")) {
-          wants_continue = true;
-        }
-      });
-    }
-  }
-
-  if (!has_host || (has_transfer_encoding && content_length)) {
-    return fail(400, "bad_request");
-  }
-  if (has_transfer_encoding) {
-    // chunked は最後に 1 回だけ付けられる
-    // DOC: https://www.rfc-editor.org/rfc/rfc9112.html#section-6.1
-    if (!ends_with_chunked || chunked_count != 1) {
+  FramingHeaders framing;
+  for (const auto& header : request_.headers) {
+    if (!read_framing_header(header, framing)) {
       return fail(400, "bad_request");
     }
-    return fail(411, "length_required");
   }
-  const auto length = content_length.value_or(0);
-  if (length > kMaxBodySize) {
-    return fail(413, "body_too_large");
+  if (const auto error = find_framing_error(framing)) {
+    return fail(error->status, error->code);
   }
-  content_length_ = static_cast<std::size_t>(length);
-  expects_continue_ = wants_continue && content_length_ > 0;
+  request_.keep_alive = !framing.wants_close;
+  content_length_ =
+      static_cast<std::size_t>(framing.content_length.value_or(0));
+  expects_continue_ = framing.wants_continue && content_length_ > 0;
   state_ = State::kBody;
 }
 
