@@ -31,8 +31,9 @@ struct PortRequest {
   HttpRequest request;
 };
 
-// 1 件の結果。応答を受け取れなければ、response の status は 0 で、failure に
-// 理由が入る。
+// 1 件の結果。
+// 応答を受け取れなければ、response の status は 0 で、failure に理由が入る。
+// 使い回した接続がつなぎ直したときは、応答があっても failure が入る。
 struct SendResult {
   HttpResponse response;
   std::string failure;

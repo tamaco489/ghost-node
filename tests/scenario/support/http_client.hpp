@@ -56,7 +56,7 @@ class TransportError : public std::runtime_error {
 };
 
 // 1 つのポートに HTTP のリクエストを送る。接続は、続けて送る間は使い回す。
-// 1 つのオブジェクトを複数のスレッドで使わない。スレッドごとに作れば安全。
+// 1 つのオブジェクトを複数のスレッドで同時に使わない。スレッドごとに作れば安全。
 class HttpClient {
  public:
   HttpClient(std::string_view host, std::string_view port);
