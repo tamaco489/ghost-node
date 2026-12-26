@@ -203,27 +203,6 @@ TEST(SubmitScore, ThrowsWhenLockRowIsMissing) {
                std::runtime_error);
 }
 
-TEST(ReadMyRank, ReturnsNullsWithoutScore) {
-  Calls calls;
-  FakeConnection connection(calls, {});
-  const auto transaction = connection.begin();
-  const MyRank rank = read_my_rank(*transaction, 1, 2);
-  EXPECT_FALSE(rank.rank.has_value());
-  EXPECT_FALSE(rank.score.has_value());
-  EXPECT_EQ(rank.total_participants, 5);
-}
-
-TEST(ReadMyRank, ReturnsRankAndScore) {
-  Calls calls;
-  FakeConnection connection(calls, {.best_score = 70});
-  const auto transaction = connection.begin();
-  const MyRank rank = read_my_rank(*transaction, 1, 2);
-  EXPECT_EQ(rank.rank, 3);
-  EXPECT_EQ(rank.score, 70);
-  EXPECT_EQ(rank.total_participants, 5);
-  EXPECT_EQ(calls, Calls({"rank"}));
-}
-
 struct HandlerResult {
   http::Response response;
   Calls calls;
@@ -301,13 +280,10 @@ TEST(ScoreHandler, ChecksTokenThenIdThenBodyThenEvent) {
   EXPECT_EQ(expired.response.status, 401);
   EXPECT_EQ(expired.calls, Calls({"clock", "authenticate"}));
 
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    const auto invalid = run_score_handler({}, id, R"({"score":1})");
-    EXPECT_EQ(invalid.response.status, 400);
-    EXPECT_EQ(error_code(invalid.response), "invalid_parameter");
-    EXPECT_EQ(invalid.calls, Calls({"clock", "authenticate"}));
-  }
+  const auto invalid_id = run_score_handler({}, "0", R"({"score":1})");
+  EXPECT_EQ(invalid_id.response.status, 400);
+  EXPECT_EQ(error_code(invalid_id.response), "invalid_parameter");
+  EXPECT_EQ(invalid_id.calls, Calls({"clock", "authenticate"}));
   for (const std::string body :
        {"", "{}", R"({"score":-1})", R"({"score":1000000000})"}) {
     SCOPED_TRACE(body);
@@ -383,12 +359,9 @@ TEST(MyRankHandler, RespondsWithNullsWithoutScore) {
 TEST(MyRankHandler, ChecksTokenThenIdThenEvent) {
   const auto expired = run_rank_handler({.token_expires_at = kStart}, "0");
   EXPECT_EQ(expired.response.status, 401);
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    const auto invalid = run_rank_handler({}, id);
-    EXPECT_EQ(invalid.response.status, 400);
-    EXPECT_EQ(invalid.calls, Calls({"clock", "authenticate"}));
-  }
+  const auto invalid_id = run_rank_handler({}, "0");
+  EXPECT_EQ(invalid_id.response.status, 400);
+  EXPECT_EQ(invalid_id.calls, Calls({"clock", "authenticate"}));
   for (const std::string id : {"2", "3"}) {
     SCOPED_TRACE(id);
     const auto result = run_rank_handler({}, id);

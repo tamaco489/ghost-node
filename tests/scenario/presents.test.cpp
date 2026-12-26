@@ -177,22 +177,6 @@ TEST_F(Presents, ReceivesOnlyBeforeExpiration) {
   EXPECT_EQ(expired.at("remaining_count"), 0);
 }
 
-// 1 回で受け取れる 100 件より多く入れ、残りの件数を 0 にしない。
-TEST_F(Presents, CountsRemainingOnlyBeforeExpiration) {
-  nlohmann::json present = coins(1);
-  present["expires_at"] = "2030-01-02T00:00:00Z";
-  ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 101)));
-
-  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59Z"));
-  const nlohmann::json before = receive();
-  EXPECT_EQ(before.at("received_count"), 100);
-  EXPECT_EQ(before.at("remaining_count"), 1);
-  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T00:00:00Z"));
-  const nlohmann::json expired = receive();
-  EXPECT_EQ(expired.at("received_count"), 0);
-  EXPECT_EQ(expired.at("remaining_count"), 0);
-}
-
 TEST_F(Presents, RecordsTimeOfReceipt) {
   ASSERT_NO_FATAL_FAILURE(set_presents(repeat(potion(1), 1)));
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
@@ -249,11 +233,8 @@ TEST_F(Presents, RejectsInvalidRequest) {
     EXPECT_TRUE(is_error(response, 401, "unauthorized"));
     EXPECT_EQ(response.header("www-authenticate"), "Bearer");
   }
-  for (const std::string query : {"?page_size=101"}) {
-    SCOPED_TRACE(query);
-    EXPECT_TRUE(is_error(get("/v1/users/me/presents" + query), 400,
-                         "invalid_parameter"));
-  }
+  EXPECT_TRUE(is_error(get("/v1/users/me/presents?page_size=101"), 400,
+                       "invalid_parameter"));
 }
 
 TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {

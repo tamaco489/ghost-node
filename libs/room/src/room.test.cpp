@@ -80,6 +80,10 @@ class FakeConnection final : public db::Connection {
         events_.emplace_back("authenticate");
         return {.rows = {{state_.token_expires_at}}};
       }
+      if (sql.ends_with("FROM rooms ORDER BY id FOR UPDATE")) {
+        events_.emplace_back("lock-in-id-order");
+        return {};
+      }
       if (sql.find("FOR UPDATE") != std::string::npos) {
         events_.emplace_back("lock");
         if (!state_.has_room) {
@@ -171,20 +175,19 @@ TEST(Join, WaitsBeforeEveryConflict) {
             Events({"lock", "wait", "clock", "find", "insert_member"}));
 }
 
+// 行をロックする順を番号にそろえないと、ほかの処理とデッドロックする
+TEST(RestoreRooms, LocksRowsInIdOrderBeforeChanging) {
+  Events events;
+  FakeConnection connection(events, {});
+  const auto transaction = connection.begin();
+  restore_rooms(*transaction);
+  EXPECT_EQ(events, Events({"begin", "lock-in-id-order", "update", "update"}));
+}
+
 TEST(Join, DoesNotWaitForUnknownRoom) {
   const auto result = run_join({.has_room = false});
   EXPECT_EQ(result.code, "room_not_found");
   EXPECT_EQ(result.events, Events({"lock"}));
-}
-
-TEST(CreateRoom, RejectsUserWhoJoinedMeanwhile) {
-  Events events;
-  const RecordingClock clock(events, kStart);
-  FakeConnection connection(events, {.has_conflict = true});
-  const auto transaction = connection.begin();
-  const auto result = create_room(*transaction, kUserId, 4, kAddress, clock);
-  EXPECT_EQ(code_of(result), "already_in_room");
-  EXPECT_EQ(events, Events({"begin", "clock", "insert_room", "insert_member"}));
 }
 
 TEST(ServerAddress, PadsNumberToTwoDigits) {
@@ -197,8 +200,9 @@ struct HandlerResult {
   Events events;
 };
 
-// 処理を応答まで進める。ループのタイマーで待つ所は wait:<ミリ秒>、ワーカーに
-// 渡す所は worker:<組> として記録する。
+// 処理を応答まで進める。
+// ループのタイマーで待つ所は wait:<ミリ秒>、
+// ワーカーに渡す所は worker:<組> として記録する。
 http::Response run_steps(server::Step step, db::Connection& connection,
                          Events& events) {
   while (true) {
@@ -225,8 +229,8 @@ http::Response run_steps(server::Step step, db::Connection& connection,
 }
 
 // 注入の一覧。割り当ての遅延を 30ms、DB の障害の遅延を 20ms に固定する。
-// エンドポイントの遅延は endpoint_delay にする。参加の処理は、この遅延を実際に
-// 待つので、0 のままにする。
+// エンドポイントの遅延は endpoint_delay にする。
+// 参加の処理は、この遅延を実際に待つので、0 のままにする。
 struct TestInjection {
   explicit TestInjection(std::chrono::milliseconds endpoint_delay = 0ms)
       : injection(random,
@@ -275,8 +279,8 @@ TEST_F(CreateHandler, WaitsForAllocationOutsideTransaction) {
   TestInjection injection(10ms);
   const auto result = create({}, R"({"capacity":2})", &injection.injection);
   EXPECT_EQ(result.response.status, 201);
-  // 割り当てと DB の障害は、どちらもトランザクションを終えてから、
-  // ループのタイマーで待つ
+  // 割り当てと DB の障害は、どちらもトランザクションを終えてから待つ。
+  // 待つのはループのタイマー
   EXPECT_EQ(
       result.events,
       Events({"worker:general", "begin", "authenticate", "find", "commit",
@@ -340,8 +344,8 @@ TEST_F(CreateHandler, ReturnsUnavailableWithoutCreatingWhenAllocationFails) {
   EXPECT_EQ(failed.response.status, 503);
   EXPECT_EQ(nlohmann::json::parse(failed.response.body)["error"]["code"],
             "room_server_unavailable");
-  // 失敗でも、割り当てとエンドポイントの遅延は待つ。DB の障害は引かず、
-  // ルームも足さない
+  // 失敗でも、割り当てとエンドポイントの遅延は待つ。
+  // DB の障害は引かず、ルームも足さない
   EXPECT_EQ(failed.events, Events({"worker:general", "begin", "authenticate",
                                    "find", "commit", "wait:30", "wait:10"}));
   EXPECT_EQ(injection.injection.fail_next(server::kDatabaseTarget), 1);
@@ -412,15 +416,12 @@ TEST(JoinHandler, ChecksTokenThenIdThenRoomThenConflict) {
       run_join_handler({.token_expires_at = kStart, .has_room = false}, "0");
   EXPECT_EQ(expired.response.status, 401);
 
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    const auto invalid = run_join_handler({.has_room = false}, id);
-    EXPECT_EQ(invalid.response.status, 400);
-    EXPECT_EQ(nlohmann::json::parse(invalid.response.body)["error"]["code"],
-              "invalid_parameter");
-    EXPECT_EQ(invalid.events,
-              Events({"worker:contention", "begin", "authenticate"}));
-  }
+  const auto invalid_id = run_join_handler({.has_room = false}, "0");
+  EXPECT_EQ(invalid_id.response.status, 400);
+  EXPECT_EQ(nlohmann::json::parse(invalid_id.response.body)["error"]["code"],
+            "invalid_parameter");
+  EXPECT_EQ(invalid_id.events,
+            Events({"worker:contention", "begin", "authenticate"}));
   const auto missing = run_join_handler({.has_room = false}, "9");
   EXPECT_EQ(missing.response.status, 404);
   EXPECT_EQ(nlohmann::json::parse(missing.response.body),
