@@ -26,12 +26,12 @@ namespace {
 using std::chrono::milliseconds;
 
 // ラベルごとの、時間の合計。
-std::map<std::string, std::chrono::duration<double>> duration_sums(
-  const std::string& metrics
-) {
+using DurationSums = std::map<std::string, std::chrono::duration<double>>;
+
+DurationSums duration_sums(const std::string& metrics) {
   constexpr std::string_view kName =
     "\nghost_node_http_request_duration_seconds_sum{";
-  std::map<std::string, std::chrono::duration<double>> sums;
+  DurationSums sums;
   for (std::size_t at = metrics.find(kName); at != std::string::npos;
        at = metrics.find(kName, at + 1)) {
     const std::size_t begin = at + kName.size();
@@ -375,8 +375,7 @@ TEST(ServerMetrics, MeasuresFromFirstByteToLastByte) {
                                {labels("GET", "/delay", 200), 2}
                              })
   );
-  const std::map<std::string, std::chrono::duration<double>> sums =
-    duration_sums(metrics);
+  const DurationSums sums = duration_sums(metrics);
   EXPECT_GE(sums.at(labels("GET", "/large", 200)), unread);
   EXPECT_GE(sums.at(labels("POST", "/body", 200)), unsent);
   EXPECT_GE(sums.at(labels("GET", "/delay", 200)), 2 * kDelay);
@@ -395,8 +394,7 @@ TEST(ServerMetrics, StartsNextRequestAfterPreviousResponse) {
   EXPECT_EQ(client.receive().status, 200);
   EXPECT_EQ(client.receive().status, 200);
 
-  const std::map<std::string, std::chrono::duration<double>> sums =
-    duration_sums(server.stop_and_read_metrics());
+  const DurationSums sums = duration_sums(server.stop_and_read_metrics());
   EXPECT_GE(sums.at(labels("GET", "/slow", 200)), kDelay);
   EXPECT_LT(sums.at(labels("GET", "/fast", 200)), kDelay);
 }

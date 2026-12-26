@@ -168,8 +168,7 @@ TEST_F(Gacha, SameSeedGivesSameItems) {
         .status,
       204
     );
-    std::vector<std::pair<std::int64_t, int>> items =
-      items_of(load_.send(draw_request(10)));
+    Items items = items_of(load_.send(draw_request(10)));
     for (const std::pair<std::int64_t, int>& item :
          items_of(load_.send(draw_request(1)))) {
       items.push_back(item);

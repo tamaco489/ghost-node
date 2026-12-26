@@ -678,7 +678,7 @@ TEST(RequestParserTest, ReportsExpectContinueBeforeBody) {
     const ParseOutput expect = parser.parse(head + body);
     EXPECT_EQ(expect.consumed, head.size());
     ASSERT_TRUE(std::holds_alternative<ExpectContinue>(expect.result));
-    const auto& request = std::get<ExpectContinue>(expect.result).head;
+    const Request& request = std::get<ExpectContinue>(expect.result).head;
     EXPECT_EQ(request.method, "POST");
     EXPECT_EQ(request.path, "/");
     EXPECT_NE(request.find_header("Content-Length"), nullptr);
