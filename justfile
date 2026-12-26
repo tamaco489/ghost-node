@@ -1,19 +1,12 @@
+# PR の CI が呼ばないレシピ
+import 'local.just'
+
 # PR と main への push で動く CI が呼ばない、検証用のレシピ
 import 'verify.just'
 
 # レシピの一覧を表示する
 default:
     @just --list
-
-# PostgreSQL、サーバーの順に起動する (最初に just db-load all でデータを入れておく)
-up: server-up
-
-# サーバー、PostgreSQL の順に止める (データは残る)
-down: server-down db-down
-
-# サーバーとテストをビルドする (サニタイザーなし。"auth friend" のように渡すと、そのモジュールと依存だけで、テストは含まない)
-build modules="":
-    scripts/heavy.sh scripts/toolchain-run.sh scripts/build.sh release --modules {{ quote(modules) }}
 
 # 単体テストを ASan と UBSan 付きで動かす ("auth friend" のように渡すと、それを使うテストだけ)
 test-unit modules="":
@@ -27,18 +20,6 @@ test-unit-tsan modules="":
 test-db modules="":
     scripts/heavy.sh scripts/test-db.sh asan {{ quote(modules) }}
 
-# 使い捨ての PostgreSQL にデータを入れてサーバーを起動し、シナリオテストを ASan と UBSan 付きで動かす (手元の Go も使う)
-test-scenario:
-    scripts/heavy.sh scripts/test-scenario.sh asan
-
-# 使い捨ての PostgreSQL にデータを入れてサーバーを起動し、シナリオテストを TSan 付きで動かす (手元の Go も使う)
-test-scenario-tsan:
-    scripts/heavy.sh scripts/test-scenario.sh tsan
-
-# 使い捨ての PostgreSQL とサーバーを起動し、応答が API の定義と合うかを Schemathesis で確かめる。引数で 1 つに絞れる (例: just test-api "POST /v1/rooms"。手元の Go も使う)
-test-api endpoint="":
-    scripts/heavy.sh scripts/test-api.sh {{ quote(endpoint) }}
-
 # CI のジョブとテストの選び方を、期待の表と比べる
 ci-changes-test:
     scripts/ci-changes-test.sh
@@ -47,17 +28,9 @@ ci-changes-test:
 hooks-test:
     python3 .claude/hooks/reviewer_readonly_test.py
 
-# C++ のコードを整形する
-fmt:
-    scripts/toolchain-run.sh scripts/format.sh fix
-
 # C++ のコードが整形済みかを確かめる
 fmt-check:
     scripts/toolchain-run.sh scripts/format.sh check
-
-# C++ のコードを clang-tidy で検査する
-tidy:
-    scripts/heavy.sh scripts/toolchain-run.sh scripts/tidy.sh
 
 # PR で変えた .cpp と、変えたヘッダーのモジュールの .cpp を静的解析する (判定できないときは、すべて。"1/3" のように渡すと、3 つに分けた 1 つ目だけ)
 tidy-pr shard="":
@@ -84,14 +57,6 @@ go-mod-check:
 api-check:
     scripts/api-check.sh
 
-# API の定義を読む Swagger UI を起動する (http://127.0.0.1:18081)
-api-docs-up:
-    docker compose --file docs/api/compose.yaml up --wait
-
-# Swagger UI を止めて、コンテナを消す
-api-docs-down:
-    docker compose --file docs/api/compose.yaml down
-
 # YAML を yamllint で検査する (書式は見ない。まだコミットしていないファイルも含む)
 yaml-lint:
     scripts/yaml-lint.sh
@@ -112,10 +77,6 @@ workflow-audit:
 actions-lock-check:
     gh actions-lock --verify
 
-# マスター、共有の表、ユーザー 5 万人の、投入用の SQL を生成する (手元の Go で動く)
-db-gen:
-    scripts/heavy.sh scripts/db-gen.sh
-
 # マスター、共有の表、ユーザーの SQL を 2 回生成し、出力が同じになるかを確かめる
 db-gen-check:
     scripts/heavy.sh scripts/db-gen-check.sh
@@ -132,22 +93,6 @@ db-up:
 db-logs:
     docker compose logs --no-color db
 
-# PostgreSQL を止めて、コンテナを消す (データは残る)
-db-down:
-    docker compose down db
-
-# 起動している PostgreSQL に psql で接続する
-db-psql:
-    docker compose exec db psql --no-psqlrc -h 127.0.0.1 -U ghost_node -d ghost_node
-
-# サーバーをビルドして起動し、接続できるまで待つ (PostgreSQL も、動いていなければ起動する)
-server-up:
-    scripts/heavy.sh just _server-up
-
-# server-up の中身。PostgreSQL の起動も、同じロックの中で行う
-_server-up: db-up
-    docker compose up --build --wait server
-
 # サーバーのログを表示する
 server-logs:
     docker compose logs --no-color server
@@ -159,7 +104,3 @@ server-image:
 # サーバーをビルドして起動し、応答と、止めたときの終了コードを確かめる (先に just db-load all でデータを入れておく。動いているサーバーは止まる。DB のデータは変えない)
 server-check:
     scripts/heavy.sh scripts/server-check.sh
-
-# サーバーを止めて、コンテナを消す
-server-down:
-    docker compose down server

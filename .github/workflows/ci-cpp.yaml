@@ -13,10 +13,11 @@ name: ci-cpp
 #   - PR では、変えたファイルを読まないジョブを if で飛ばす。
 #     飛ばしたジョブは、必須のチェックでは成功の扱いになる
 #   - PR のテストは、変えたモジュールと、それに依存するモジュールだけにする
+#   - 文書だけの push では、main でも、文書を読まないジョブを飛ばす
 #   - 選んだものと、すべてを動かす原因は、Select C++ jobs の概要に出る
 #   - シナリオテストと Release のビルドは、main だけで動かす。
 #     API の定義とサーバーの照合も、main だけで動かす
-#   - 選ぶジョブが失敗したときは、PR で動かすすべてのジョブとテストを動かす
+#   - 選ぶジョブが失敗したときは、そのイベントで動かすすべてのジョブとテストを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
   pull_request:
@@ -64,6 +65,9 @@ jobs:
 
       - name: Select jobs
         id: select
+        env:
+          # push のときだけ使う
+          PUSH_BEFORE: ${{ github.event.before }}
         run: scripts/ci-changes.sh
 
   # 選び方の確認は別のジョブにする。
@@ -351,7 +355,9 @@ jobs:
 
   build:
     name: Release build
-    if: github.event_name == 'push'
+    # 文書だけの push では飛ばす
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.changes.outputs.cpp != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:

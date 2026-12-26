@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# PR で変えたファイルから、CI のどのジョブとテストを動かすかを選ぶ。
+# 変えたファイルから、CI のどのジョブとテストを動かすかを選ぶ。
 # 結果は $GITHUB_OUTPUT に書く。
 # 実行の概要 ($GITHUB_STEP_SUMMARY) には、次の 2 つを出す。
 #   選んだもの
 #   テストをすべて動かす原因のファイル
-# PR 以外のイベントでは、すべてを動かす。
-# 差分を PR の変更とみなせないときも、すべてを動かす。
+# main への push では、文書だけを変えたときに、文書を読む検査だけを動かす。
+# ほかのファイルも変えた push と、ほかのイベントでは、すべてを動かす。
+# 差分を PR や push の変更とみなせないときも、すべてを動かす。
+# push では、前の push のコミットを環境変数 PUSH_BEFORE で渡す。
 # .github/workflows/ の ci-cpp.yaml、ci-go.yaml、ci-lint.yaml から呼ぶ。
 # 選び方を確かめるために、次のスクリプトも呼ぶ。
 #   scripts/ci-changes-test.sh
@@ -93,7 +95,8 @@ select_tests() {
     tests/api/* | scripts/test-api.sh) return 0 ;;
     # 道具のイメージとテストが読まない
     .clang-format | .clang-tidy | .dockerignore) return 0 ;;
-    scripts/format.sh | scripts/tidy.sh | scripts/tidy-*.sh | scripts/ci-tidy.sh) return 0 ;;
+    scripts/format.sh | scripts/tidy.sh | scripts/tidy-*.sh) return 0 ;;
+    scripts/ci-tidy.sh | scripts/ci-lib.sh) return 0 ;;
     scripts/server-check.sh) return 0 ;;
     # DB につなぐテストだけが読む
     db/schema/* | compose.yaml | scripts/test-db.sh)
@@ -152,11 +155,10 @@ select_for() {
 
   # 選び方と、justfile を読めるかの確認
   case "$1" in
-    # verify.just には、CI が呼ばないレシピだけを置く。
-    # ここでの CI は、PR と main への push で動くもの。
+    # local.just と verify.just には、PR の CI が呼ばないレシピだけを置く。
     # ci-same-seed.yaml は、手動でだけ動く
-    scripts/ci-changes-test.sh | scripts/ci-replay.sh | verify.just | \
-      .github/workflows/ci-lint.yaml | .github/workflows/ci-same-seed.yaml)
+    scripts/ci-changes.sh | scripts/ci-changes-test.sh | scripts/ci-replay.sh | \
+      local.just | verify.just | .github/workflows/ci-lint.yaml | .github/workflows/ci-same-seed.yaml)
       ci=true
       return 0
       ;;
@@ -170,7 +172,7 @@ select_for() {
     .clang-format | .clang-tidy | Dockerfile | .dockerignore | compose.yaml) ;;
     .github/workflows/ci-cpp.yaml) ;;
     scripts/toolchain-run.sh | scripts/build.sh | scripts/format.sh | scripts/tidy.sh) ;;
-    scripts/tidy-*.sh | scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh) ;;
+    scripts/tidy-*.sh | scripts/ci-tidy.sh | scripts/ci-lib.sh | scripts/ci-toolchain-image.sh) ;;
     scripts/db-load.sh | scripts/db-up.sh | scripts/server-check.sh | scripts/test-*.sh) ;;
     *) go=true ;;
   esac
@@ -194,7 +196,7 @@ select_for() {
     libs/test_support/*) ;;
     scripts/format.sh | scripts/tidy.sh | scripts/tidy-*.sh | scripts/build.sh) ;;
     scripts/toolchain-run.sh) ;;
-    scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh | scripts/test-*.sh) ;;
+    scripts/ci-tidy.sh | scripts/ci-lib.sh | scripts/ci-toolchain-image.sh | scripts/test-*.sh) ;;
     tools/sqlgen/*_test.go | tools/sqlgen/testdata/* | tools/sqlgen/internal/*/testdata/*) ;;
     tools/sqlgen/internal/testutil/*) ;;
     # イメージのビルドだけが読む
@@ -220,7 +222,7 @@ select_shell_lint() {
   case "$1" in
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
-    Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js | scripts/verify-*.cpp) ;;
+    Dockerfile | .dockerignore | compose.yaml | local.just | verify.just | scripts/verify-*.js | scripts/verify-*.cpp) ;;
     scripts/api-check-*.py | scripts/api-check-requirements.txt) ;;
     .yamllint.yaml | scripts/yaml-lint-requirements.txt) ;;
     *) lint=true ;;
@@ -243,13 +245,14 @@ select_api() {
   case "$1" in
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
-    Dockerfile | .dockerignore | compose.yaml | verify.just) ;;
+    Dockerfile | .dockerignore | compose.yaml | local.just | verify.just) ;;
     .github/actionlint.yaml | .github/workflows/claude-*.yaml) ;;
     .github/workflows/ci-cpp.yaml | .github/workflows/ci-go.yaml | .github/workflows/ci-same-seed.yaml) ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/db-*.sh | scripts/test-*.sh) ;;
     scripts/build.sh | scripts/format.sh | scripts/tidy.sh | scripts/toolchain-run.sh) ;;
     scripts/tidy-*.sh | scripts/heavy.sh | scripts/server-check.sh) ;;
-    scripts/ci-changes-test.sh | scripts/ci-replay.sh | scripts/ci-tidy.sh) ;;
+    scripts/ci-changes.sh | scripts/ci-lib.sh | scripts/ci-changes-test.sh) ;;
+    scripts/ci-replay.sh | scripts/ci-tidy.sh) ;;
     scripts/ci-toolchain-image.sh | scripts/install-golangci-lint.sh | scripts/install-lint-tools.sh) ;;
     .yamllint.yaml | scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) ;;
     *) api=true ;;
@@ -265,12 +268,20 @@ select_yaml() {
     # .yamllint.yaml と workflow も当たる
     *.yaml | *.yml | *.clang-format | *.clang-tidy) yaml=true ;;
     scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) yaml=true ;;
-    scripts/ci-changes.sh | scripts/ci-lib.sh | scripts/install-just.sh | justfile) yaml=true ;;
+    scripts/install-just.sh | justfile) yaml=true ;;
   esac
 }
 
+# 変えたファイルの一覧を、一時ファイル changed_file に書く。
+# パイプや <() で読むと、git diff が失敗しても 0 件に見える
+write_changes() {
+  changed_file="$(mktemp)"
+  trap 'rm -f "$changed_file"' EXIT
+  write_changed_files "$changed_file"
+}
+
 select_from_diff() {
-  local path added count=0
+  local path edited count=0
 
   # HEAD がないときは、ここで失敗にする
   git rev-parse --quiet --verify 'HEAD^{commit}' > /dev/null
@@ -279,11 +290,7 @@ select_from_diff() {
     return 0
   fi
 
-  # ファイルに書いてから読む。
-  # パイプや <() で読むと、git diff が失敗しても 0 件に見える
-  changed_file="$(mktemp)"
-  trap 'rm -f "$changed_file"' EXIT
-  write_changed_files "$changed_file"
+  write_changes
 
   echo "変えたファイル:"
   while IFS= read -r -d '' path; do
@@ -294,12 +301,51 @@ select_from_diff() {
   done < "$changed_file"
 
   # 足したスクリプトと workflow の行が、期待の表にあるかを確かめる。
+  # 消したものは、行が残っていないかを確かめる。
   # main に入る前に見つけるため
-  added="$(git diff --name-only --no-renames --diff-filter=A 'HEAD^1' HEAD -- \
+  edited="$(git diff --name-only --no-renames --diff-filter=AD 'HEAD^1' HEAD -- \
     scripts .github/workflows ':(exclude)scripts/verify-*.sh')"
-  if [ -n "$added" ]; then
+  if [ -n "$edited" ]; then
     ci=true
   fi
+
+  if [ "$count" -eq 0 ]; then
+    select_all "変えたファイルが 0 件"
+  fi
+}
+
+# main への push で、変えたファイルがすべて文書なら、それを読む検査だけを選ぶ。
+# push の差分は、マージコミットと 1 つ目の親の差分で調べる。
+# 親が前の push のコミットと違えば、ほかの変更も含むので、すべてを選ぶ
+select_from_push() {
+  local path parent count=0
+
+  if [[ ! "${PUSH_BEFORE:-}" =~ ^[0-9a-f]{40}$ ]]; then
+    select_all "前の push のコミットが分からない"
+    return 0
+  fi
+  if ! git rev-parse --quiet --verify 'HEAD^2' > /dev/null; then
+    select_all "HEAD がマージコミットではない"
+    return 0
+  fi
+  parent="$(git rev-parse --verify 'HEAD^1')"
+  if [ "$parent" != "$PUSH_BEFORE" ]; then
+    select_all "マージコミットの親が、前の push のコミットではない"
+    return 0
+  fi
+
+  write_changes
+
+  while IFS= read -r -d '' path; do
+    count=$((count + 1))
+    set_printable "$path"
+    # API の定義は docs/ にあるが、main だけで動くサーバーとの照合が読む
+    if [[ "$path" == docs/api/*.openapi.yaml ]] || ! is_document "$path"; then
+      select_all "文書ではないファイルを変えた push: \`$printable\`"
+      return 0
+    fi
+    select_for "$path"
+  done < "$changed_file"
 
   if [ "$count" -eq 0 ]; then
     select_all "変えたファイルが 0 件"
@@ -337,11 +383,11 @@ set_target_modules() {
 }
 
 select_jobs() {
-  if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-    select_all "イベントが pull_request ではない"
-    return 0
-  fi
-  select_from_diff
+  case "$GITHUB_EVENT_NAME" in
+    pull_request) select_from_diff ;;
+    push) select_from_push ;;
+    *) select_all "イベントが pull_request でも push でもない" ;;
+  esac
 }
 
 select_jobs
