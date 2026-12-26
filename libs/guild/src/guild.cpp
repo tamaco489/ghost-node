@@ -76,16 +76,16 @@ std::variant<Guild, http::Error> read_guild(db::Transaction& transaction,
   // ギルドの行とメンバーを別の文で読むと、
   // 間に加入が確定したとき、member_count とメンバーの数がずれる。
   // 1 つの文なら 1 つの時点で読め、行もロックしない。
-  // LATERAL で先にメンバーを 100 人に絞ってから、名前を結ぶ
+  // LATERAL で先にメンバーを上限の人数に絞ってから、名前を結ぶ
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED
   const db::Result result = transaction.execute(
       "SELECT g.name, g.capacity, g.member_count, g.shared_coins, "
       "m.user_id, u.name, m.joined_at FROM guilds AS g "
       "LEFT JOIN LATERAL (SELECT user_id, joined_at FROM guild_members "
-      "WHERE guild_id = g.id ORDER BY joined_at, user_id LIMIT 100) AS m "
+      "WHERE guild_id = g.id ORDER BY joined_at, user_id LIMIT $2) AS m "
       "ON true LEFT JOIN users AS u ON u.id = m.user_id "
       "WHERE g.id = $1 ORDER BY m.joined_at, m.user_id",
-      {id});
+      {id, kMaxListedMembers});
   if (result.rows.empty()) {
     return not_found(id);
   }
