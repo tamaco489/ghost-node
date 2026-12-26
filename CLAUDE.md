@@ -9,7 +9,7 @@
 
 | 項目         | 内容                                                                                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 言語         | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) だけは Go                                                                                                 |
+| 言語         | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) は Go、API の定義を検査するスクリプトは Python 3.14 系                                                    |
 | ビルド       | CMake + Ninja。コンパイラーは Clang。コンパイルの結果は ccache で再利用する                                                                                         |
 | ライブラリ   | JSON は nlohmann/json、DB の接続は libpq                                                                                                                            |
 | 依存の入れ方 | libpq と libcurl は OS のパッケージ、残りは CMake の FetchContent                                                                                                   |
@@ -19,6 +19,7 @@
 | テスト       | GoogleTest。HTTP のクライアントは libcurl                                                                                                                           |
 | 検査         | C++ は clang-format と clang-tidy、Go は golangci-lint、シェルは shellcheck、ワークフローは actionlint と zizmor                                                    |
 | 負荷の測定   | 負荷の測定の道具は oha 1.17.0 と k6 2.4.0。どちらもコンテナで動かす                                                                                                 |
+| API の定義   | OpenAPI 3.1.2 を手で書く。形式の検査 (PR) は openapi-spec-validator 0.9.0、サーバーとの照合 (`main`) は Schemathesis 4.36.5、表示は Swagger UI 5.36.0 (コンテナ)    |
 | CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile のイメージを使う。Go は `setup-go` で入れる。ccache とイメージは `actions/cache` に残す。action は lockfile で固定する |
 | ポート       | 負荷用 18080、管理用 19090                                                                                                                                          |
 | コマンド     | `justfile` にまとめる                                                                                                                                               |
