@@ -41,6 +41,10 @@ for module in admin app auth db friend server sim; do
   echo "// $module のテスト" > "libs/$module/src/$module.test.cpp"
   echo "add_subdirectory($module)" >> libs/CMakeLists.txt
 done
+# モジュールの間で共有する、テストの補助
+mkdir -p libs/test_support/src libs/test_support/include/ghost/test_support
+echo "// test_support" > libs/test_support/src/database.cpp
+printf 'if(BUILD_TESTING)\n  add_subdirectory(test_support)\nendif()\n' >> libs/CMakeLists.txt
 touch tests/scenario/{main,health.test}.cpp tests/scenario/support/client.cpp
 # 今あるスクリプトと workflow は、中身を空にして置く。
 # ないと、変えたときに、足したファイルとして数える
@@ -71,6 +75,8 @@ add_header libs/db/include/ghost/db/ids.hpp ghost/db/ids.hpp \
   libs/friend/src/friend.cpp libs/admin/include/ghost/admin/ids.hpp
 add_header libs/admin/include/ghost/admin/ids.hpp ghost/admin/ids.hpp libs/admin/src/admin.cpp
 add_header libs/db/include/ghost/db/unused.hpp ghost/db/unused.hpp
+add_header libs/test_support/include/ghost/test_support/clock.hpp ghost/test_support/clock.hpp \
+  libs/auth/src/auth.test.cpp
 add_header tests/scenario/support/users.hpp support/users.hpp tests/scenario/health.test.cpp
 git add .
 base="$(git commit-tree -m base "$(git write-tree)")"
@@ -263,6 +269,16 @@ check "公開ヘッダーは、名前が test_ でもテスト用にしない" "
   "libs/auth/src/auth.cpp libs/auth/src/auth.test.cpp" libs/auth/include/ghost/auth/test_api.hpp
 check "実装とテスト" "cpp unit=auth integration=auth image" \
   "libs/auth/src/auth.cpp libs/auth/src/auth.test.cpp" libs/auth/src/auth.cpp libs/auth/src/auth.test.cpp
+check "テストの補助の実装" "cpp unit=test_support integration=test_support" "libs/test_support/src/database.cpp" \
+  libs/test_support/src/database.cpp
+check "テストの補助のヘッダー" "cpp unit=test_support integration=test_support" \
+  "libs/auth/src/auth.test.cpp libs/test_support/src/database.cpp" \
+  libs/test_support/include/ghost/test_support/clock.hpp
+check "テストの補助の CMakeLists.txt" "cpp unit=test_support integration=test_support" \
+  "libs/test_support/src/database.cpp" libs/test_support/CMakeLists.txt
+check "テストの補助と機能" "cpp unit=friend,test_support integration=friend,test_support image" \
+  "libs/friend/src/friend.cpp libs/test_support/src/database.cpp" \
+  libs/friend/src/friend.cpp libs/test_support/src/database.cpp
 check "シナリオテストだけ" "cpp" "tests/scenario/health.test.cpp" tests/scenario/health.test.cpp
 check "シナリオテストの共通のヘッダー" "cpp" "$scenario" tests/scenario/support/users.hpp
 check "tests/ のほかのファイル" "cpp unit=all integration=all tsan=all" "すべて" tests/new/a.test.cpp
@@ -277,6 +293,8 @@ check "モジュールを一覧から消す" "cpp unit=friend integration=friend
   -libs/CMakeLists.txt "libs/CMakeLists.txt+=$(grep -v '(friend)' libs/CMakeLists.txt)"
 check "モジュールの一覧のほかの行" "cpp unit=all integration=all tsan=all image" "すべて" \
   "libs/CMakeLists.txt+=add_subdirectory(present)" "libs/CMakeLists.txt+=add_compile_options(-O2)"
+check "モジュールの一覧の、テストの補助の行" "cpp unit=all integration=all tsan=all image" "すべて" \
+  -libs/CMakeLists.txt "libs/CMakeLists.txt+=$(grep -v '(test_support)' libs/CMakeLists.txt)"
 check "モジュールの一覧の、引数の多い行" "cpp unit=all integration=all tsan=all image" "すべて" \
   "libs/CMakeLists.txt+=add_subdirectory(present EXCLUDE_FROM_ALL)"
 

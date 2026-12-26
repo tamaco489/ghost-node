@@ -58,6 +58,15 @@ struct Source {
 
 constexpr int kRequests = 50;
 
+// DB の失敗を引いたか。
+bool has_database_error(const EndpointInjection& request) {
+  return std::ranges::any_of(request.failed_calls(),
+                             [](const FailedCall& failed) {
+                               return failed.target == kDatabaseTarget &&
+                                      failed.result == sim::CallResult::kError;
+                             });
+}
+
 TEST(EndpointInjection, DrawsOncePerRequestWhetherDelayIsTakenOrNot) {
   Source source;
   Source expected;
@@ -96,17 +105,17 @@ TEST(EndpointInjection, DrawsDatabaseFaultOnlyWhenTaken) {
   for (int i = 0; i < kRequests; ++i) {
     SCOPED_TRACE(i);
     EndpointInjection request(source.injection, kEndpoint);
-    EXPECT_FALSE(request.has_database_error());
+    EXPECT_FALSE(has_database_error(request));
     if (i % 2 == 0) {
       const auto decision = expected.next_database();
-      const auto taken = request.take_database_fault();
+      const auto taken = request.take_call(kDatabaseTarget);
       EXPECT_EQ(taken.delay, decision.delay);
       EXPECT_EQ(taken.result, decision.result);
       // 2 回目は引かず、覚えた結果も変えない
-      EXPECT_THROW(static_cast<void>(request.take_database_fault()),
+      EXPECT_THROW(static_cast<void>(request.take_call(kDatabaseTarget)),
                    std::logic_error);
       const bool failed = decision.result == sim::CallResult::kError;
-      EXPECT_EQ(request.has_database_error(), failed);
+      EXPECT_EQ(has_database_error(request), failed);
       errors += failed ? 1 : 0;
     }
     // エンドポイントの切断とは、別に引く
@@ -131,7 +140,7 @@ TEST(EndpointInjection, DrawsEachTargetOnceAndRemembersFailures) {
                  std::logic_error);
     // 別の呼び出し先は、別に引ける
     const auto database = expected.next_database();
-    EXPECT_EQ(request.take_database_fault().result, database.result);
+    EXPECT_EQ(request.take_call(kDatabaseTarget).result, database.result);
     EXPECT_THROW(static_cast<void>(request.take_call(kDatabaseTarget)),
                  std::logic_error);
 
@@ -144,7 +153,7 @@ TEST(EndpointInjection, DrawsEachTargetOnceAndRemembersFailures) {
       }
     }
     EXPECT_EQ(request.failed_calls(), expected_failures);
-    EXPECT_EQ(request.has_database_error(),
+    EXPECT_EQ(has_database_error(request),
               database.result == sim::CallResult::kError);
     failures.insert(failures.end(), expected_failures.begin(),
                     expected_failures.end());
@@ -191,8 +200,8 @@ TEST(EndpointInjection, KeepsSettingsReceivedAtStart) {
                                             .max_delay = milliseconds{5000}}),
             sim::ChangeResult::kChanged);
   EndpointInjection after(source.injection, kEndpoint);
-  EXPECT_LE(before.take_database_fault().delay, milliseconds{1000});
-  EXPECT_EQ(after.take_database_fault().delay, milliseconds{5000});
+  EXPECT_LE(before.take_call(kDatabaseTarget).delay, milliseconds{1000});
+  EXPECT_EQ(after.take_call(kDatabaseTarget).delay, milliseconds{5000});
   EXPECT_LE(before.take_delay(0), milliseconds{1000});
   EXPECT_EQ(after.take_delay(0), milliseconds{5000});
   EXPECT_TRUE(after.is_reset());
