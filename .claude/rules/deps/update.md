@@ -7,6 +7,7 @@ paths:
   - "cmake/**/*"
   - ".github/workflows/actions.lock"
   - "scripts/install-*.sh"
+  - "scripts/api-check*"
 ---
 
 # 依存の更新の規約
@@ -50,12 +51,25 @@ paths:
 | shellcheck、actionlint、zizmor、gh actions-lock | `scripts/install-lint-tools.sh` のバージョン、ハッシュ、出典の URL。actionlint は `.github/actionlint.yaml` と `.github/workflows/claude-implement.yaml` のコメントも |
 | gh-flow                                         | `.github/workflows/claude-implement.yaml` の `PLUGINS_SHA`                                                                                                            |
 | oha、k6                                         | 使っている `scripts/verify-*.sh` のタグとダイジェスト、出典の URL。複数の台本で使うときは、すべて同じバージョンとダイジェストにする。`CLAUDE.md` の前提の表も         |
+| OpenAPI                                         | `docs/api/*.openapi.yaml` の `openapi`、`scripts/api-check.sh` の `--schema`、`CLAUDE.md` の前提の表                                                                  |
+| openapi-spec-validator                          | `scripts/api-check-requirements.txt` のバージョンとハッシュ (依存するものも。PyYAML は `scripts/api-check-keys.py` も使う)、`CLAUDE.md` の前提の表                    |
+| Python                                          | `scripts/api-check.sh` のタグとダイジェスト、`CLAUDE.md` の前提の表                                                                                                   |
+| Schemathesis、Swagger UI                        | `CLAUDE.md` の前提の表                                                                                                                                                |
 | CI のランナー                                   | すべての workflow の `runs-on`、`.github/actionlint.yaml`、`CLAUDE.md` の前提の表、GitHub Actions の規約                                                              |
 
 ### 上げ方
 
 - `go.sum` と `actions.lock` を手で編集しない。それぞれの道具で作り直す
 - 1 つの PR では、1 つの目的の更新だけを扱う。更新に伴うコードの修正は、同じ PR に入れる
+- `scripts/api-check-requirements.txt` も手で編集しない。`scripts/api-check.sh` と同じイメージの Python の中で、`pip-compile` で作り直す。前のファイルを残しておくと、条件に合うものは今のバージョンのままになる。Python を上げるときは、x64 と arm64 の両方に、その Python 用の wheel があるかを確かめる
+
+  ```sh
+  # <イメージ> は、scripts/api-check.sh の image の値
+  docker run --rm --mount "type=bind,source=$PWD/scripts,target=/work" --workdir /work <イメージ> sh -c \
+    'pip install --quiet pip-tools && echo "openapi-spec-validator==<新しいバージョン>" |
+      pip-compile --generate-hashes --strip-extras --no-header --output-file api-check-requirements.txt -'
+  ```
+
 - 手元の shellcheck、actionlint、zizmor は、`scripts/install-lint-tools.sh` と同じバージョンにする。違うと、手元で通っても CI で指摘が出ることがある
 - PostgreSQL のメジャーを上げると、前のボリュームでは起動しない。ボリュームを消す前に、ユーザーに確かめる
 - 上げられないと分かったら、バージョンを書いた行のコメントに、理由と、上げられるようになる条件を書く
@@ -77,4 +91,5 @@ paths:
 - [PostgreSQL のバージョンの決まり](https://www.postgresql.org/support/versioning/) と [リリースノート](https://www.postgresql.org/docs/18/release.html): PostgreSQL を上げるとき
 - [GoogleTest のリリース](https://github.com/google/googletest/releases) と [curl の脆弱性の一覧](https://curl.se/docs/security.html): テストのライブラリを上げるとき
 - [nlohmann/json のリリース](https://github.com/nlohmann/json/releases): JSON のライブラリを上げるとき
+- [openapi-spec-validator のリリース](https://github.com/python-openapi/openapi-spec-validator/releases) と [pip-tools](https://github.com/jazzband/pip-tools): API の定義の検査の道具を上げるとき
 - [GitHub Advisory Database](https://github.com/advisories): 脆弱性に対応するとき

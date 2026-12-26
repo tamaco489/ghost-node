@@ -27,7 +27,7 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 
 | Item             | Details                                                                 |
 | ---------------- | ----------------------------------------------------------------------- |
-| Language         | C++20 (Go only for the tool that converts data to SQL)                  |
+| Language         | C++20 (Go for the data-to-SQL tool, Python for API definition checks)   |
 | Build            | CMake, Ninja, Clang, ccache                                             |
 | Libraries        | nlohmann/json, libpq                                                    |
 | Protocol         | REST over HTTP/1.1 with JSON                                            |
@@ -36,6 +36,7 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 | Testing          | GoogleTest, libcurl                                                     |
 | Linting          | clang-format, clang-tidy, golangci-lint, shellcheck, actionlint, zizmor |
 | Load measurement | oha, k6                                                                 |
+| API definition   | OpenAPI, openapi-spec-validator, Schemathesis, Swagger UI               |
 | CI               | GitHub Actions                                                          |
 
 ## Usage
@@ -57,11 +58,13 @@ On macOS, heavy commands such as builds, tests, and data loading run one at a ti
 
 ## Documentation
 
-| Document                                 | Contents                                                                                             |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [Running the server](./usage/running.md) | Startup details, environment variables, loading the data, recipes that measure and verify the server |
-| [Load API](./api/load.md)                | Load endpoints and example requests                                                                  |
-| [Administration API](./api/admin.md)     | Administration endpoints, settings, example requests                                                 |
+| Document                                                  | Contents                                                                                             |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [Running the server](./usage/running.md)                  | Startup details, environment variables, loading the data, recipes that measure and verify the server |
+| [Load API](./api/load.md)                                 | Behavior of the load API, common errors, `curl` examples                                             |
+| [Load API definition](./api/load.openapi.yaml)            | Paths, fields, and status codes of the load API (OpenAPI, descriptions in Japanese)                  |
+| [Administration API](./api/admin.md)                      | Behavior of the administration API and its settings, default values, `curl` examples                 |
+| [Administration API definition](./api/admin.openapi.yaml) | Paths, fields, and status codes of the administration API (OpenAPI, descriptions in Japanese)        |
 
 ## Asking Claude
 

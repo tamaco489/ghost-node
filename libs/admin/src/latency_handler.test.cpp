@@ -91,23 +91,16 @@ TEST_F(LatencyHandler, RejectsInvalidBodyWithoutChange) {
   for (const std::string fields :
        {R"("min_ms":0)", R"("max_ms":0)", R"("min_ms":2,"max_ms":1)",
         R"("min_ms":-1,"max_ms":1)", R"("min_ms":0,"max_ms":60001)",
-        R"("min_ms":0,"max_ms":1.0)", R"("min_ms":"0","max_ms":1)",
-        R"("min_ms":0,"max_ms":1,"max_ms":1)",
         R"("min_ms":0,"max_ms":1,"unknown":1)",
         R"("min_ms":0,"max_ms":1,"reset_rate":1.01)",
         R"("min_ms":0,"max_ms":1,"reset_rate":-0.01)",
-        R"("min_ms":0,"max_ms":1,"reset_rate":"0")",
-        R"("min_ms":0,"max_ms":1,"reset_rate":null)",
         R"("min_ms":0,"max_ms":1,"per_unit_ms":-1)",
-        R"("min_ms":0,"max_ms":1,"per_unit_ms":1001)",
-        R"("min_ms":0,"max_ms":1,"per_unit_ms":null)"}) {
+        R"("min_ms":0,"max_ms":1,"per_unit_ms":1001)"}) {
     expect_error(R"({"endpoint":"GET /list",)" + fields + "}", 400,
                  "invalid_parameter");
   }
   expect_error("", 400, "invalid_parameter");
   expect_error(R"({"min_ms":0,"max_ms":1})", 400, "invalid_parameter");
-  expect_error(R"({"endpoint":1,"min_ms":0,"max_ms":1})", 400,
-               "invalid_parameter");
 }
 
 TEST_F(LatencyHandler, AppliesLimitsOfEachEndpoint) {

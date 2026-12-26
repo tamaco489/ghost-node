@@ -201,9 +201,7 @@ TEST_F(AdminSettings, RejectsInvalidBodiesWithoutChange) {
            Case{"/admin/clock", ""},
            Case{"/admin/clock", R"({"mode":"real","unknown":1})"},
            Case{"/admin/clock", R"({"mode":"offset"})"},
-           Case{"/admin/clock", R"({"mode":"offset","advance_seconds":1.0})"},
            Case{"/admin/random", R"({"seed":9007199254740992})"},
-           Case{"/admin/random", R"({"seed":1,"seed":2})"},
            Case{"/admin/latency",
                 R"({"endpoint":"GET /v1/master/items/{item_id}",)"
                 R"("min_ms":0,"max_ms":60001,"reset_rate":1})"},

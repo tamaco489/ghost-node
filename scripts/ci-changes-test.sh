@@ -86,7 +86,7 @@ read_output() {
 read_jobs() {
   local key asan=false expected_asan=false modules
   actual=""
-  for key in cpp unit integration tsan image server_check ci go lint; do
+  for key in cpp unit integration tsan image server_check ci go lint api; do
     read_output "$key"
     if [ "$value" != true ]; then
       continue
@@ -174,7 +174,7 @@ check() {
 }
 
 export GITHUB_EVENT_NAME=pull_request
-every="cpp unit=all integration=all tsan=all image server_check ci go lint"
+every="cpp unit=all integration=all tsan=all image server_check ci go lint api"
 scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/support/client.cpp"
 
 # 期待の表。名前、動くジョブとテスト、clang-tidy が検査するファイル、変えるファイルの順に書く
@@ -305,17 +305,20 @@ check "SQL の生成の確認" "go lint" "なし" scripts/db-gen-check.sh
 
 check "just を入れる" "$every" "すべて" scripts/install-just.sh
 check "golangci-lint を入れる" "go lint" "なし" scripts/install-golangci-lint.sh
+check "API の定義の検査" "lint api" "なし" scripts/api-check.sh
+check "API の定義のキーの重複の検査" "api" "なし" scripts/api-check-keys.py
+check "API の定義の検査の依存" "api" "なし" scripts/api-check-requirements.txt
 check "検査の道具を入れる" "lint" "なし" scripts/install-lint-tools.sh
 check "道具のバージョン" "go" "なし" .tool-versions
 
 check "ci-cpp" "cpp unit=all integration=all tsan=all image server_check ci lint" "すべて" \
   .github/workflows/ci-cpp.yaml
-check "ci-lint" "ci lint" "なし" .github/workflows/ci-lint.yaml
+check "ci-lint" "ci lint api" "なし" .github/workflows/ci-lint.yaml
 check "ci-go" "ci go lint" "なし" .github/workflows/ci-go.yaml
 check "action の固定" "$every" "すべて" .github/workflows/actions.lock
 check "Claude の実装" "lint" "なし" .github/workflows/claude-implement.yaml
 check "Claude の返答" "lint" "なし" .github/workflows/claude-mention.yaml
-check "検査の workflow と機能" "cpp unit=friend integration=friend image ci lint" "libs/friend/src/friend.cpp" \
+check "検査の workflow と機能" "cpp unit=friend integration=friend image ci lint api" "libs/friend/src/friend.cpp" \
   .github/workflows/ci-lint.yaml scripts/install-lint-tools.sh libs/friend/src/friend.cpp
 check "スキルのスクリプト" "lint" "なし" .claude/skills/a/scripts/a.sh
 check "actionlint の設定" "lint" "なし" .github/actionlint.yaml
@@ -340,7 +343,12 @@ done <<< "$listed"
 
 # 文書と、知らないファイル
 check "文書だけ" "" "なし" docs/README.md docs/README.ja.md .claude/agents/a.md
-check "知らないファイル" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて" new/file
+check "API の定義だけ" "api" "なし" docs/api/load.openapi.yaml
+check "API の定義と文書" "api" "なし" docs/api/admin.openapi.yaml docs/api/admin.md docs/api/admin.ja.md
+check "API の定義と機能" "cpp unit=friend integration=friend image api" "libs/friend/src/friend.cpp" \
+  docs/api/load.openapi.yaml libs/friend/src/friend.cpp
+check "docs/api/ のほかのファイル" "" "なし" docs/api/load.md
+check "知らないファイル" "cpp unit=all integration=all tsan=all image server_check go lint api" "すべて" new/file
 check "モジュールの名前に使えない文字" "cpp unit=all integration=all tsan=all image" "すべて" 'libs/Fr;end/a.cpp'
 # shellcheck disable=SC2016 # 展開されないことを確かめる
 check "ファイルの名前に使えない文字" "cpp unit=friend integration=friend image" "すべて" \
@@ -348,7 +356,7 @@ check "ファイルの名前に使えない文字" "cpp unit=friend integration=
 check "変えたファイルがない" "$every" "すべて"
 
 # 概要に、外から来た名前をそのまま出さない
-check "改行と Markdown を含む名前" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて" \
+check "改行と Markdown を含む名前" "cpp unit=all integration=all tsan=all image server_check go lint api" "すべて" \
   $'new/a`\n# b<img>'
 : > "$GITHUB_STEP_SUMMARY"
 printf 'x\n' > $'a`\n# b<img>'
@@ -366,7 +374,7 @@ if ! grep --quiet --line-regexp --fixed-strings -- '- すべてのテスト: `a?
 fi
 
 # PR とみなせないとき
-compare "PR のマージコミット" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて"
+compare "PR のマージコミット" "cpp unit=all integration=all tsan=all image server_check go lint api" "すべて"
 GITHUB_EVENT_NAME=push compare "main への push" "$every" "すべて"
 git update-ref --no-deref HEAD "$base"
 compare "マージコミットではない" "$every" "すべて"

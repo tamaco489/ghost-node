@@ -27,7 +27,7 @@
 
 | 項目       | 内容                                                                    |
 | ---------- | ----------------------------------------------------------------------- |
-| 言語       | C++20 (データを SQL に変換するツールだけは Go)                          |
+| 言語       | C++20 (データを SQL に変換するツールは Go、API の定義の検査は Python)   |
 | ビルド     | CMake、Ninja、Clang、ccache                                             |
 | ライブラリ | nlohmann/json、libpq                                                    |
 | 通信       | HTTP/1.1 の REST と JSON                                                |
@@ -36,6 +36,7 @@
 | テスト     | GoogleTest、libcurl                                                     |
 | 検査       | clang-format、clang-tidy、golangci-lint、shellcheck、actionlint、zizmor |
 | 負荷の測定 | oha、k6                                                                 |
+| API の定義 | OpenAPI、openapi-spec-validator、Schemathesis、Swagger UI               |
 | CI         | GitHub Actions                                                          |
 
 ## 使い方
@@ -57,11 +58,13 @@ macOS では、ビルド、テスト、データの投入などの重いコマ�
 
 ## ドキュメント
 
-| 文書                                    | 内容                                                               |
-| --------------------------------------- | ------------------------------------------------------------------ |
-| [サーバーの実行](./usage/running.ja.md) | 起動の詳細、環境変数、データの入れ方、測って確かめるレシピの使い方 |
-| [負荷用の API](./api/load.ja.md)        | 負荷用のエンドポイントと呼び出しの例                               |
-| [管理用の API](./api/admin.ja.md)       | 管理用のエンドポイント、設定、呼び出しの例                         |
+| 文書                                            | 内容                                                               |
+| ----------------------------------------------- | ------------------------------------------------------------------ |
+| [サーバーの実行](./usage/running.ja.md)         | 起動の詳細、環境変数、データの入れ方、測って確かめるレシピの使い方 |
+| [負荷用の API](./api/load.ja.md)                | 負荷用の API の振る舞い、共通のエラー、`curl` の例                 |
+| [負荷用の API の定義](./api/load.openapi.yaml)  | 負荷用の API のパス、項目、ステータスコード (OpenAPI)              |
+| [管理用の API](./api/admin.ja.md)               | 管理用の API と設定の振る舞い、設定の既定値、`curl` の例           |
+| [管理用の API の定義](./api/admin.openapi.yaml) | 管理用の API のパス、項目、ステータスコード (OpenAPI)              |
 
 ## Claude への頼み方
 
