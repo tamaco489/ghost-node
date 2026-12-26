@@ -20,4 +20,5 @@ ghost_add_integration_test(
   src/draw.integration.test.cpp
   LIBS
   ghost::db
-  ghost::http)
+  ghost::http
+  ghost::test_support)

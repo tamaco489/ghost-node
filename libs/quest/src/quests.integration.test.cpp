@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <future>
 #include <memory>
@@ -10,7 +9,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -21,11 +19,16 @@
 #include "ghost/quest/progress_list.hpp"
 #include "ghost/quest/start.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::quest {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::backend_pid;
+using test_support::connect;
+using test_support::run;
+using test_support::wait_until_blocked;
 
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 2};
 constexpr std::int64_t kUser = 9'000'000'000;
@@ -41,44 +44,6 @@ constexpr std::int64_t kCertain = 10;
 constexpr std::int64_t kRandom = 11;
 // マスターにないアイテムを、石のあとに落とす
 constexpr std::int64_t kBroken = 12;
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-// ロックを待っている接続が現れるまで待つ。期限までに現れなければ false を返す。
-bool wait_for_blocked(db::Connection& connection) {
-  const auto deadline = std::chrono::steady_clock::now() + 10s;
-  while (std::chrono::steady_clock::now() < deadline) {
-    const auto blocked = connection.begin()
-                             ->execute(
-                                 "SELECT count(*) FROM pg_stat_activity "
-                                 "WHERE datname = current_database() "
-                                 "AND wait_event_type = 'Lock'",
-                                 {})
-                             .rows.at(0)
-                             .at(0)
-                             .get<std::int64_t>();
-    if (blocked > 0) {
-      return true;
-    }
-    std::this_thread::sleep_for(1ms);
-  }
-  return false;
-}
 
 // 応答と、注入した遅延を待ってから返したか。
 struct Reply {
@@ -109,23 +74,20 @@ class QuestsDatabaseTest : public ::testing::Test {
  protected:
   // 2 人のスタミナを、100 秒前に 50 にする
   void SetUp() override {
-    run("TRUNCATE users, staminas, inventories, quest_progress, histories", {});
+    run(*connection_,
+        "TRUNCATE users, staminas, inventories, quest_progress, histories");
     for (const std::int64_t id : {kUser, kOther}) {
-      run("INSERT INTO users (id, name, level, created_at, "
+      run(*connection_,
+          "INSERT INTO users (id, name, level, created_at, "
           "access_token_expires_at, refresh_token_expires_at) "
           "VALUES ($1, 'test', 1, $2, $3, $3)",
           {id, kNow, kNow + 24h});
-      run("INSERT INTO staminas (user_id, current, updated_at) "
+      run(*connection_,
+          "INSERT INTO staminas (user_id, current, updated_at) "
           "VALUES ($1, 50, $2)",
           {id, kNow - 100s});
     }
     clock_.set_fixed(kNow);
-  }
-
-  void run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    transaction->execute(sql, params);
-    transaction->commit();
   }
 
   std::int64_t integer(const std::string& sql,
@@ -138,7 +100,7 @@ class QuestsDatabaseTest : public ::testing::Test {
   }
 
   void set_stamina(std::int32_t current) {
-    run("UPDATE staminas SET current = $2 WHERE user_id = $1",
+    run(*connection_, "UPDATE staminas SET current = $2 WHERE user_id = $1",
         {kUser, current});
   }
 
@@ -203,7 +165,7 @@ class QuestsDatabaseTest : public ::testing::Test {
 
   // 所持品を空にし、進行中にした kRandom を終えたときの drops。
   nlohmann::json draw_once() {
-    run("TRUNCATE inventories", {});
+    run(*connection_, "TRUNCATE inventories");
     set_progress(Progress{.quest_id = kRandom, .started_at = kNow});
     return json_of(finish(std::to_string(kRandom)))["drops"];
   }
@@ -217,28 +179,28 @@ class QuestsDatabaseTest : public ::testing::Test {
 
  private:
   master::Items make_items() {
-    run("TRUNCATE items", {});
-    run("INSERT INTO items "
+    run(*connection_, "TRUNCATE items");
+    run(*connection_,
+        "INSERT INTO items "
         "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
         "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
         "(3001, '石', 'material', 1, 999, NULL), "
-        "(3002, '木', 'material', 1, 999, NULL)",
-        {});
+        "(3002, '木', 'material', 1, 999, NULL)");
     return master::Items(*connection_);
   }
 
   master::Quests make_quests() {
-    run("TRUNCATE quests, quest_drops", {});
-    run("INSERT INTO quests (id, name, stamina_cost) VALUES "
-        "(10, '草原', 10), (11, '洞窟', 20), (12, '沼', 1)",
-        {});
-    run("INSERT INTO quest_drops "
+    run(*connection_, "TRUNCATE quests, quest_drops");
+    run(*connection_,
+        "INSERT INTO quests (id, name, stamina_cost) VALUES "
+        "(10, '草原', 10), (11, '洞窟', 20), (12, '沼', 1)");
+    run(*connection_,
+        "INSERT INTO quest_drops "
         "(quest_id, item_id, probability, min_quantity, max_quantity) VALUES "
         "(10, 1001, 10000, 2, 2), (10, 3001, 10000, 5, 5), "
         "(10, 3002, 0, 1, 1), (11, 3001, 5000, 1, 500), "
         "(11, 3002, 5000, 1, 500), (12, 3001, 10000, 1, 1), "
-        "(12, 9999, 10000, 1, 1)",
-        {});
+        "(12, 9999, 10000, 1, 1)");
     return master::Quests(*connection_);
   }
 };
@@ -329,7 +291,8 @@ TEST_F(QuestsDatabaseTest, RejectsFinishOfQuestNotStarted) {
 }
 
 TEST_F(QuestsDatabaseTest, DiscardsPartAboveMaxStack) {
-  run("INSERT INTO inventories (user_id, item_id, quantity, acquired_at) "
+  run(*connection_,
+      "INSERT INTO inventories (user_id, item_id, quantity, acquired_at) "
       "VALUES ($1, 3001, 996, $2)",
       {kUser, kNow});
   const nlohmann::json sword = {{"item_id", kSword}, {"quantity", 2}};
@@ -367,15 +330,15 @@ TEST_F(QuestsDatabaseTest, FailureKeepsProgressAndInventory) {
 
   // 始めるときは、スタミナを減らしたあとで失敗する
   set_progress(std::nullopt);
-  run("CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
-      "'BEGIN RAISE EXCEPTION ''test''; END'",
-      {});
-  run("CREATE TRIGGER fail_change BEFORE INSERT ON quest_progress "
-      "FOR EACH ROW EXECUTE FUNCTION fail_change()",
-      {});
+  run(*connection_,
+      "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
+      "'BEGIN RAISE EXCEPTION ''test''; END'");
+  run(*connection_,
+      "CREATE TRIGGER fail_change BEFORE INSERT ON quest_progress "
+      "FOR EACH ROW EXECUTE FUNCTION fail_change()");
   EXPECT_THROW(start("10"), std::exception);
-  run("DROP TRIGGER fail_change ON quest_progress", {});
-  run("DROP FUNCTION fail_change()", {});
+  run(*connection_, "DROP TRIGGER fail_change ON quest_progress");
+  run(*connection_, "DROP FUNCTION fail_change()");
   EXPECT_EQ(stamina(), 50);
   EXPECT_EQ(in_progress(), 0);
 }
@@ -386,9 +349,10 @@ TEST_F(QuestsDatabaseTest, WaitsForOtherStartOfSameUser) {
   ASSERT_TRUE(std::holds_alternative<Started>(
       start_quest(*first, kUser, *quests_.find(kCertain), clock_)));
   const auto worker = connect();
+  const auto pid = backend_pid(*worker->begin());
   auto second =
       std::async(std::launch::async, [&] { return start("11", *worker); });
-  EXPECT_TRUE(wait_for_blocked(*connection_));
+  EXPECT_TRUE(wait_until_blocked(pid));
   first->commit();
   expect_error(second.get(), {409, "quest_in_progress", true});
   EXPECT_EQ(stamina(), 40);
@@ -400,9 +364,10 @@ TEST_F(QuestsDatabaseTest, ReadsClockAfterWaitingForLock) {
   auto locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
   const auto worker = connect();
+  const auto pid = backend_pid(*worker->begin());
   auto started =
       std::async(std::launch::async, [&] { return start("10", *worker); });
-  EXPECT_TRUE(wait_for_blocked(*connection_));
+  EXPECT_TRUE(wait_until_blocked(pid));
   clock_.set_fixed(kNow + 200s);
   locked->commit();
   const auto body = json_of(started.get());
@@ -416,9 +381,10 @@ TEST_F(QuestsDatabaseTest, FinishReadsClockAfterWaitingForLock) {
   auto locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
   const auto worker = connect();
+  const auto pid = backend_pid(*worker->begin());
   auto finished =
       std::async(std::launch::async, [&] { return finish("10", *worker); });
-  EXPECT_TRUE(wait_for_blocked(*connection_));
+  EXPECT_TRUE(wait_until_blocked(pid));
   clock_.set_fixed(kNow + 200s);
   locked->commit();
   EXPECT_EQ(finished.get().response.status, 200);
