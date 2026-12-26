@@ -10,7 +10,6 @@
 #include "ghost/http/id.hpp"
 #include "ghost/http/if_none_match.hpp"
 #include "ghost/http/json_response.hpp"
-#include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
@@ -46,7 +45,7 @@ nlohmann::json make_json(const db::Row& row) {
 Items::Items(db::Connection& connection) {
   const db::Result result = read_items(connection);
   if (result.rows.empty()) {
-    throw_no_data("アイテムのマスター (items) が 1 件もない");
+    db::throw_no_data("アイテムのマスター (items) が 1 件もない");
   }
   items_.reserve(result.rows.size());
   responses_.reserve(result.rows.size());

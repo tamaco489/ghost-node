@@ -1,7 +1,6 @@
 #include "ghost/master/gachas.hpp"
 
 #include "ghost/db/loaded_table.hpp"
-#include "ghost/master/no_data.hpp"
 #include "ghost/sim/truncate.hpp"
 
 namespace ghost::master {
@@ -35,7 +34,7 @@ Rows read_rows(db::Connection& connection) {
 Gachas::Gachas(db::Connection& connection) {
   const Rows rows = read_rows(connection);
   if (rows.gachas.rows.empty()) {
-    throw_no_data("ガチャのマスター (gachas) が 1 件もない");
+    db::throw_no_data("ガチャのマスター (gachas) が 1 件もない");
   }
   gachas_.reserve(rows.gachas.rows.size());
   for (const db::Row& row : rows.gachas.rows) {
@@ -65,7 +64,7 @@ Gachas::Gachas(db::Connection& connection) {
       total += item.probability_basis_points;
     }
     if (total != kGachaProbabilityTotal) {
-      throw_no_data(
+      db::throw_no_data(
           "ガチャの中身 (gacha_items) の確率の合計が 10000 にならない");
     }
   }

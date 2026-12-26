@@ -6,7 +6,6 @@
 
 #include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
-#include "ghost/master/no_data.hpp"
 #include "ghost/sim/truncate.hpp"
 
 namespace ghost::master {
@@ -34,7 +33,7 @@ nlohmann::json to_json(const Event& event) {
 Events::Events(db::Connection& connection) {
   const db::Result result = read_events(connection);
   if (result.rows.empty()) {
-    throw_no_data("イベントのマスター (events) が 1 件もない");
+    db::throw_no_data("イベントのマスター (events) が 1 件もない");
   }
   events_.reserve(result.rows.size());
   for (const db::Row& row : result.rows) {

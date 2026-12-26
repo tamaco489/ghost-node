@@ -3,7 +3,6 @@
 #include <stdexcept>
 
 #include "ghost/db/loaded_table.hpp"
-#include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
@@ -24,7 +23,7 @@ db::Result read_rewards(db::Connection& connection) {
 LoginBonusRewards::LoginBonusRewards(db::Connection& connection) {
   const db::Result result = read_rewards(connection);
   if (result.rows.empty()) {
-    throw_no_data(
+    db::throw_no_data(
         "ログインボーナスの報酬のマスター (login_bonus_rewards) が 1 件もない");
   }
   // day は 1〜7 の主キーなので、件数が合えば、すべての日がある

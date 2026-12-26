@@ -11,7 +11,6 @@
 #include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/master/basis_points.hpp"
-#include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
@@ -58,7 +57,7 @@ nlohmann::json to_json(const Quest& quest) {
 Quests::Quests(db::Connection& connection) {
   const Rows rows = read_rows(connection);
   if (rows.quests.rows.empty()) {
-    throw_no_data("クエストのマスター (quests) が 1 件もない");
+    db::throw_no_data("クエストのマスター (quests) が 1 件もない");
   }
   std::unordered_map<std::int64_t, std::size_t> index;
   quests_.reserve(rows.quests.rows.size());
