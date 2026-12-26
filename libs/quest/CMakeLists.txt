@@ -23,4 +23,4 @@ target_link_libraries(
 ghost_add_unit_test(quest SOURCES src/draw.test.cpp)
 
 ghost_add_integration_test(quest SOURCES src/quests.integration.test.cpp LIBS
-                           ghost::auth)
+                           ghost::auth ghost::test_support)
