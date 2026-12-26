@@ -10,6 +10,7 @@ ghost_add_library(
   src/connection.cpp
   src/environment.cpp
   src/error.cpp
+  src/loaded_table.cpp
   src/value.cpp)
 target_link_libraries(ghost_db PRIVATE PostgreSQL::PostgreSQL)
 
@@ -19,6 +20,7 @@ ghost_add_unit_test(
   src/codec.test.cpp
   src/connection.test.cpp
   src/environment.test.cpp
+  src/loaded_table.test.cpp
   src/value.test.cpp)
 
 ghost_add_integration_test(db SOURCES src/connection.integration.test.cpp)
