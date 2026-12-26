@@ -13,6 +13,7 @@
 #include "ghost/http/id.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/http/query.hpp"
+#include "ghost/server/respond.hpp"
 #include "ranking_event.hpp"
 
 namespace ghost::ranking {
@@ -28,7 +29,7 @@ struct TopQuery {
 
 std::variant<TopQuery, http::Error> parse_top_query(
     const server::Exchange& exchange) {
-  const auto id = parse_event_id(exchange);
+  const auto id = server::parse_path_id(exchange, "event_id");
   if (const auto* error = std::get_if<http::Error>(&id)) {
     return *error;
   }

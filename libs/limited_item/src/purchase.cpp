@@ -3,16 +3,16 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 
 #include "conflict.hpp"
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/history/history_entry.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/idempotency/idempotency.hpp"
+#include "ghost/idempotency/run_registered_on_worker.hpp"
+#include "ghost/server/respond.hpp"
 #include "not_found.hpp"
 
 namespace ghost::limited_item {
@@ -23,23 +23,6 @@ struct Registered {
   std::int64_t limited_item_id;
   idempotency::Registration registration;
 };
-
-std::variant<std::int64_t, http::Error> parse_limited_item_id(
-    const server::Exchange& exchange) {
-  const auto id = http::parse_id(exchange.parameters.at("limited_item_id"));
-  if (!id) {
-    return http::invalid_id("limited_item_id");
-  }
-  return *id;
-}
-
-std::function<void()> wait_injected_delay(server::ExchangePtr exchange) {
-  return [exchange = std::move(exchange)] {
-    // 1 つの行の取り合いを再現するため、トランザクションを開いたまま、
-    // ワーカーのスレッドで待つ
-    std::this_thread::sleep_for(exchange->take_delay());
-  };
-}
 
 http::Response to_response(const Purchase& purchased) {
   return http::json_response(200,
@@ -54,13 +37,13 @@ server::Step purchase_without_key(const server::ExchangePtr& exchange,
   return auth::on_authenticated_worker(
       server::WorkerGroup::kContention, exchange, clock,
       [exchange](const auth::Authenticated& /*caller*/) {
-        return parse_limited_item_id(*exchange);
+        return server::parse_path_id(*exchange, "limited_item_id");
       },
       [exchange, &items, &clock](db::Transaction& transaction,
                                  const auth::Authenticated& caller,
                                  std::int64_t id) {
         return purchase(transaction, items, id, caller.user_id, clock,
-                        wait_injected_delay(exchange));
+                        server::wait_in_row_lock(exchange));
       },
       to_response);
 }
@@ -74,7 +57,7 @@ server::Step purchase_with_key(const server::ExchangePtr& exchange,
   return auth::on_authenticated_precheck(
       server::WorkerGroup::kGeneral, exchange, clock,
       [exchange](const auth::Authenticated& /*caller*/) {
-        return parse_limited_item_id(*exchange);
+        return server::parse_path_id(*exchange, "limited_item_id");
       },
       [exchange, key](
           db::Transaction& transaction, const auth::Authenticated& caller,
@@ -99,34 +82,19 @@ server::Step purchase_with_key(const server::ExchangePtr& exchange,
             .next = [exchange, &items, &clock, fault,
                      id = registered.limited_item_id,
                      attempt = std::get<idempotency::Attempt>(
-                         registered.registration)]() -> server::Step {
-              return server::on_worker(
-                  server::WorkerGroup::kContention,
-                  [exchange, &items, &clock, fault, id,
-                   attempt](db::Connection& connection) {
-                    return idempotency::run_registered(
-                        connection, attempt,
-                        [&](db::Transaction& transaction)
-                            -> std::variant<http::Response, http::Error> {
-                          if (fault.result != sim::CallResult::kSuccess) {
-                            return http::internal_error();
-                          }
-                          const auto result =
-                              purchase(transaction, items, id, attempt.user_id,
-                                       clock, wait_injected_delay(exchange));
-                          if (const auto* error =
-                                  std::get_if<http::Error>(&result)) {
-                            return *error;
-                          }
-                          return to_response(std::get<Purchase>(result));
-                        });
-                  },
-                  [](const std::variant<http::Response, http::Error>& result)
-                      -> server::Step {
+                         registered.registration)] {
+              return idempotency::run_registered_on_worker(
+                  server::WorkerGroup::kContention, attempt, fault,
+                  [exchange, &items, &clock, id,
+                   user_id = attempt.user_id](db::Transaction& transaction)
+                      -> std::variant<http::Response, http::Error> {
+                    const auto result =
+                        purchase(transaction, items, id, user_id, clock,
+                                 server::wait_in_row_lock(exchange));
                     if (const auto* error = std::get_if<http::Error>(&result)) {
-                      return http::error_response(*error);
+                      return *error;
                     }
-                    return std::get<http::Response>(result);
+                    return to_response(std::get<Purchase>(result));
                   });
             }};
       });

@@ -8,6 +8,7 @@
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/room/room.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/sim/injection.hpp"
 #include "room_common.hpp"
 
@@ -83,10 +84,11 @@ server::Step insert_room(const server::ExchangePtr& exchange,
         }
         const auto& result = std::get<DelayedResult>(delayed).result;
         if (const auto* error = std::get_if<http::Error>(&result)) {
-          return respond_after_delay(exchange, http::error_response(*error));
+          return server::respond_after_delay(exchange,
+                                             http::error_response(*error));
         }
-        return respond_after_delay(exchange,
-                                   to_response(201, std::get<Room>(result)));
+        return server::respond_after_delay(
+            exchange, to_response(201, std::get<Room>(result)));
       });
 }
 
@@ -106,7 +108,7 @@ server::Step allocate(const server::ExchangePtr& exchange,
       .next = [exchange, &clock, creation, allocation,
                address = std::move(address)]() -> server::Step {
         if (allocation.result != sim::CallResult::kSuccess) {
-          return respond_after_delay(
+          return server::respond_after_delay(
               exchange, http::error_response(room_server_unavailable()));
         }
         const sim::CallDecision fault = exchange->take_database_fault();

@@ -4,8 +4,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "ghost/sim/truncate.hpp"
 #include "not_found.hpp"
-#include "time_point.hpp"
 
 namespace ghost::limited_item {
 namespace {
@@ -30,14 +30,17 @@ std::optional<LimitedItem> lock_stock(db::Transaction& transaction,
     throw std::runtime_error("在庫のある限定アイテムが limited_items にない");
   }
   const db::Row& stock = stocks.rows.at(0);
-  return LimitedItem{.id = id,
-                     .item_id = items.rows.at(0).at(0).get<std::int64_t>(),
-                     .price_paid_gems = stock.at(0).get<std::int64_t>(),
-                     .stock_total = stock.at(1).get<std::int32_t>(),
-                     .reserved_count = stock.at(2).get<std::int32_t>(),
-                     .sold_count = stock.at(3).get<std::int32_t>(),
-                     .sale_starts_at = to_time_point(stock.at(4)),
-                     .sale_ends_at = to_time_point(stock.at(5))};
+  return LimitedItem{
+      .id = id,
+      .item_id = items.rows.at(0).at(0).get<std::int64_t>(),
+      .price_paid_gems = stock.at(0).get<std::int64_t>(),
+      .stock_total = stock.at(1).get<std::int32_t>(),
+      .reserved_count = stock.at(2).get<std::int32_t>(),
+      .sold_count = stock.at(3).get<std::int32_t>(),
+      .sale_starts_at =
+          sim::floor_to_milliseconds(stock.at(4).get<db::Timestamp>()),
+      .sale_ends_at =
+          sim::floor_to_milliseconds(stock.at(5).get<db::Timestamp>())};
 }
 
 }  // namespace

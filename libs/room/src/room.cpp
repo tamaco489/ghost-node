@@ -1,16 +1,15 @@
 #include "ghost/room/room.hpp"
 
-#include <chrono>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <utility>
 #include <variant>
 
 #include "ghost/auth/authenticated_worker.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/sim/injection.hpp"
+#include "ghost/sim/truncate.hpp"
 #include "room_common.hpp"
 
 namespace ghost::room {
@@ -26,20 +25,6 @@ http::Error room_full(std::int64_t id) {
   return {.status = 409,
           .code = "room_full",
           .message = "room " + std::to_string(id) + " is full"};
-}
-
-sim::Clock::TimePoint to_time_point(const db::Value& value) {
-  return std::chrono::floor<std::chrono::milliseconds>(
-      value.get<db::Timestamp>());
-}
-
-std::variant<std::int64_t, http::Error> parse_room_id(
-    const server::Exchange& exchange) {
-  const auto id = http::parse_id(exchange.parameters.at("room_id"));
-  if (!id) {
-    return http::invalid_id("room_id");
-  }
-  return *id;
 }
 
 }  // namespace
@@ -66,14 +51,6 @@ http::Response to_response(int status, const Room& room) {
                {"created_at", sim::to_utc_text(room.created_at)}});
 }
 
-// 注入したエンドポイントの遅延を、ループのタイマーで待ってから応答する。
-server::Step respond_after_delay(const server::ExchangePtr& exchange,
-                                 http::Response response) {
-  return server::Wait{
-      .delay = exchange->take_delay(),
-      .next = [response = std::move(response)] { return response; }};
-}
-
 std::variant<Room, http::Error> read_room(db::Transaction& transaction,
                                           std::int64_t id) {
   const db::Result rooms = transaction.execute(
@@ -84,12 +61,13 @@ std::variant<Room, http::Error> read_room(db::Transaction& transaction,
     return not_found(id);
   }
   const db::Row& row = rooms.rows.at(0);
-  Room room{.id = id,
-            .owner_user_id = row.at(0).get<std::int64_t>(),
-            .capacity = row.at(1).get<std::int32_t>(),
-            .members = {},
-            .server_address = row.at(2).get<std::string>(),
-            .created_at = to_time_point(row.at(3))};
+  Room room{
+      .id = id,
+      .owner_user_id = row.at(0).get<std::int64_t>(),
+      .capacity = row.at(1).get<std::int32_t>(),
+      .members = {},
+      .server_address = row.at(2).get<std::string>(),
+      .created_at = sim::floor_to_milliseconds(row.at(3).get<db::Timestamp>())};
   const db::Result members = transaction.execute(
       "SELECT m.user_id, u.name, m.joined_at FROM room_members AS m "
       "JOIN users AS u ON u.id = m.user_id WHERE m.room_id = $1 "
@@ -98,7 +76,8 @@ std::variant<Room, http::Error> read_room(db::Transaction& transaction,
   for (const db::Row& member : members.rows) {
     room.members.push_back({.user_id = member.at(0).get<std::int64_t>(),
                             .name = member.at(1).get<std::string>(),
-                            .joined_at = to_time_point(member.at(2))});
+                            .joined_at = sim::floor_to_milliseconds(
+                                member.at(2).get<db::Timestamp>())});
   }
   return room;
 }
@@ -166,12 +145,12 @@ server::Handler room_handler(const sim::Clock& clock) {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock,
         [exchange](const auth::Authenticated& /*caller*/) {
-          return parse_room_id(*exchange);
+          return server::parse_path_id(*exchange, "room_id");
         },
         [](db::Transaction& transaction, const auth::Authenticated& /*caller*/,
            std::int64_t id) { return read_room(transaction, id); },
         [exchange](const Room& room) {
-          return respond_after_delay(exchange, to_response(200, room));
+          return server::respond_after_delay(exchange, to_response(200, room));
         });
   };
 }
@@ -181,15 +160,12 @@ server::Handler join_handler(const sim::Clock& clock) {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kContention, exchange, clock,
         [exchange](const auth::Authenticated& /*caller*/) {
-          return parse_room_id(*exchange);
+          return server::parse_path_id(*exchange, "room_id");
         },
         [exchange, &clock](db::Transaction& transaction,
                            const auth::Authenticated& caller, std::int64_t id) {
-          return join(transaction, id, caller.user_id, clock, [&exchange] {
-            // 1 つの行の取り合いを再現するため、トランザクションを開いたまま、
-            // ワーカーのスレッドで待つ
-            std::this_thread::sleep_for(exchange->take_delay());
-          });
+          return join(transaction, id, caller.user_id, clock,
+                      server::wait_in_row_lock(exchange));
         },
         [](const Room& room) { return to_response(200, room); });
   };

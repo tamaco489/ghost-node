@@ -2,12 +2,11 @@
 
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 
 #include "conflict.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
 #include "not_found.hpp"
 
 namespace ghost::limited_item {
@@ -80,22 +79,13 @@ server::Handler reservation_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kContention, exchange, clock,
-        [exchange](const auth::Authenticated& /*caller*/)
-            -> std::variant<std::int64_t, http::Error> {
-          const auto id =
-              http::parse_id(exchange->parameters.at("limited_item_id"));
-          if (!id) {
-            return http::invalid_id("limited_item_id");
-          }
-          return *id;
+        [exchange](const auth::Authenticated& /*caller*/) {
+          return server::parse_path_id(*exchange, "limited_item_id");
         },
         [exchange, &clock](db::Transaction& transaction,
                            const auth::Authenticated& caller, std::int64_t id) {
-          return reserve(transaction, id, caller.user_id, clock, [&exchange] {
-            // 1 つの行の取り合いを再現するため、トランザクションを開いたまま、
-            // ワーカーのスレッドで待つ
-            std::this_thread::sleep_for(exchange->take_delay());
-          });
+          return reserve(transaction, id, caller.user_id, clock,
+                         server::wait_in_row_lock(exchange));
         },
         to_response);
   };

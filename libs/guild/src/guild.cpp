@@ -1,17 +1,16 @@
 #include "ghost/guild/guild.hpp"
 
-#include <chrono>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::guild {
 namespace {
@@ -31,20 +30,6 @@ http::Error conflict(std::string code, std::int64_t id,
 
 http::Error already_in_guild(std::int64_t id) {
   return conflict("already_in_guild", id, "the user is already in a guild");
-}
-
-sim::Clock::TimePoint to_time_point(const db::Value& value) {
-  return std::chrono::floor<std::chrono::milliseconds>(
-      value.get<db::Timestamp>());
-}
-
-std::variant<std::int64_t, http::Error> parse_guild_id(
-    const server::Exchange& exchange) {
-  const auto id = http::parse_id(exchange.parameters.at("guild_id"));
-  if (!id) {
-    return http::invalid_id("guild_id");
-  }
-  return *id;
 }
 
 http::Response to_response(const Guild& guild) {
@@ -118,7 +103,8 @@ std::variant<Guild, http::Error> read_guild(db::Transaction& transaction,
     }
     guild.members.push_back({.user_id = row.at(4).get<std::int64_t>(),
                              .name = row.at(5).get<std::string>(),
-                             .joined_at = to_time_point(row.at(6))});
+                             .joined_at = sim::floor_to_milliseconds(
+                                 row.at(6).get<db::Timestamp>())});
   }
   return guild;
 }
@@ -234,15 +220,12 @@ server::Handler guild_handler(const sim::Clock& clock) {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock,
         [exchange](const auth::Authenticated& /*caller*/) {
-          return parse_guild_id(*exchange);
+          return server::parse_path_id(*exchange, "guild_id");
         },
         [](db::Transaction& transaction, const auth::Authenticated& /*caller*/,
            std::int64_t id) { return read_guild(transaction, id); },
-        [exchange](Guild guild) {
-          return server::Wait{.delay = exchange->take_delay(),
-                              .next = [guild = std::move(guild)] {
-                                return to_response(guild);
-                              }};
+        [exchange](const Guild& guild) {
+          return server::respond_after_delay(exchange, to_response(guild));
         });
   };
 }
@@ -252,15 +235,12 @@ server::Handler join_handler(const sim::Clock& clock) {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kContention, exchange, clock,
         [exchange](const auth::Authenticated& /*caller*/) {
-          return parse_guild_id(*exchange);
+          return server::parse_path_id(*exchange, "guild_id");
         },
         [exchange, &clock](db::Transaction& transaction,
                            const auth::Authenticated& caller, std::int64_t id) {
-          return join(transaction, id, caller.user_id, clock, [&exchange] {
-            // 1 つの行の取り合いを再現するため、トランザクションを開いたまま、
-            // ワーカーのスレッドで待つ
-            std::this_thread::sleep_for(exchange->take_delay());
-          });
+          return join(transaction, id, caller.user_id, clock,
+                      server::wait_in_row_lock(exchange));
         },
         [](const Membership& membership) { return to_response(membership); });
   };
@@ -272,7 +252,7 @@ server::Handler donate_handler(const sim::Clock& clock) {
         server::WorkerGroup::kContention, exchange, clock,
         [exchange](const auth::Authenticated& /*caller*/)
             -> std::variant<DonationRequest, http::Error> {
-          const auto id = parse_guild_id(*exchange);
+          const auto id = server::parse_path_id(*exchange, "guild_id");
           if (const auto* error = std::get_if<http::Error>(&id)) {
             return *error;
           }
@@ -289,12 +269,7 @@ server::Handler donate_handler(const sim::Clock& clock) {
                    const auth::Authenticated& caller,
                    const DonationRequest& request) {
           return donate(transaction, request.guild_id, caller.user_id,
-                        request.coins, [&exchange] {
-                          // 1 つの行の取り合いを再現するため、
-                          // トランザクションを開いたまま、
-                          // ワーカーのスレッドで待つ
-                          std::this_thread::sleep_for(exchange->take_delay());
-                        });
+                        request.coins, server::wait_in_row_lock(exchange));
         },
         [](const Donation& donation) { return to_response(donation); });
   };
