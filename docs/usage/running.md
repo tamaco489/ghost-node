@@ -72,7 +72,7 @@ just verify-latency
 
 It first builds the server from the current source and starts it. If the source or other inputs have changed, the running server is recreated, so open connections are dropped and settings changed through `/admin/`, such as faults, return to their initial state. When it ends, even if you stop it partway, the clock, random number, and latency settings return to their initial state. The data does not change.
 
-The check takes 5 to 8 minutes. During the check, do not run other heavy work or send requests to the server from elsewhere. The results are kept in `tmp/logs/verify-latency/`.
+The check takes 5 to 8 minutes. During the check, do not run other heavy work or send requests to the server from elsewhere. The results are kept in `tmp/logs/verify-latency/`. The check can fail because timers are late, even when the server is correct.
 
 In containers on the Mac used for development (Apple M5, OrbStack), delays of 50 milliseconds or more can be 0 to about 10 milliseconds longer than configured. Take this into account when you read the results of a load testing tool.
 
