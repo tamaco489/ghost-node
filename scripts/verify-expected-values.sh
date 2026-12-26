@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# oha で測った百分位と、待ち時間の数え落とし (coordinated omission) が、先に計算した期待値と合うかを
-# 確かめる。PostgreSQL とサーバー (release のビルド) を起動し、同じネットワークのコンテナの oha から、
-# GET /v1/master/items/{item_id} に、件数を決めて送る。
+# oha で測った百分位と、待ち時間の数え落とし (coordinated omission) が、設定した遅延と /metrics の
+# 平均の時間から計算した期待値と合うかを確かめる。PostgreSQL とサーバー (release のビルド) を起動し、
+# 同じネットワークのコンテナの oha から、GET /v1/master/items/{item_id} に、件数を決めて送る。
 #   1. 百分位: 遅延を 50〜150ms にし、接続 100 本で、間を空けずに 6 万件送る
 #   2. 数え落とし: 遅延を 10ms にし、毎秒 100 件を接続 10 本で 6000 件送る。始めて 20 秒後から
 #      2 秒だけ 1000ms にする
 #   3. 限界を超えたときの遅れ: 遅延を 100ms にし、毎秒 200 件を接続 10 本で 6000 件送る。期待値は、
-#      先に毎秒 50 件で測った応答時間から計算する
+#      同じ測定の間の /metrics の、1 件の平均の時間から計算する。その前に、限界より少ない毎秒 50 件で
+#      送り、oha の p50 が設定した遅延と合うかを確かめる
 # 2 と 3 は、予定の時刻から測る (--latency-correction あり) 場合と、送った時刻から測る (なし) 場合の
 # 2 回ずつ送る。1 は送る予定の時刻がなく、--latency-correction が無視されるので、1 回だけ送る。
 # 合格は、百分位と全体の時間が、期待値から 5% か 2ms の大きいほう以内。2 と 3 を送った時刻から測り直した
 # 百分位には、この幅を当てない。そのうち 2 の p99 だけは、2 つの測り方を見分けられたことを確かめるため、100ms 未満かを見る。
 # 次のときも合格にしない: 200 以外の応答、送信の失敗、件数の不足、/metrics の増分との違い、接続の
 # つなぎ直し、遅延を変えた時間のずれ、測定の前後に見つけたほかの重い処理。測定の途中だけ動いた処理は見つけられない。
-# 起動のあと 7 分ほどかかる。ほかの重い処理が動いていたら、測らずに 1 で終わる。
+# 3 の平均が 100ms より短ければ、測り直さずに不合格にする。105ms を超えたら、oha の合否は決めずに、
+# その測定だけを 1 回測り直す。2 回目も超えたら、合格にせず、1 で終わる。
+# 起動のあと 6 分半ほど、測り直すと最大で 9 分ほどかかる。ほかの重い処理が動いていたら、測らずに 1 で終わる。
 # 時刻、乱数、遅延、障害の設定は、始める前と終わりに初期状態に戻す。DB のデータは変えない。
 # 起動したコンテナは、終わったときと、途中で止めたときに消す。始める前から動いていたものは残すが、
 # サーバーは、この作業ツリーのイメージで作り直し、設定も初期状態に戻す。前のイメージと設定には戻さない。
@@ -40,6 +43,12 @@ readonly tolerance_ms=2
 # 測り方かだけを見分ける。検証の計画に上限はなく、仮の値で、測った値を見て決める。不合格を合格に
 # するために広げない
 readonly sent_p99_limit_ms=100
+# 限界を超えたときの確認で設定する遅延と、/metrics の 1 件の平均の上限 (ミリ秒)
+# タイマーは早く起きないので、設定した遅延より短ければ、サーバーか /metrics の誤りになる
+# タイマーの遅れだけで、平均が 3〜6ms 長くなることがある。上限を超えると、サーバーと環境のどちらが
+# 遅いのかを分けられないので、期待値の元にしない。不合格を合格にするために広げない
+readonly overload_latency_ms=100
+readonly overload_mean_limit_ms=105
 # 送った件数が /metrics にそろうまで待つ上限 (秒)
 readonly count_timeout=10
 
@@ -63,6 +72,12 @@ readonly busy_process_percent=100
 fail() {
   echo "不合格: $1" >&2
   echo "$1" >> "$dir/failures.txt"
+}
+
+# oha の合否を決められない理由を出して、残りの確認を続ける。不合格とは分けて、まとめに出す
+leave_undecided() {
+  echo "決められない: $1" >&2
+  echo "$1" >> "$dir/undecided.txt"
 }
 
 # 前で sleep を動かすと、終わるまで trap が動かない
@@ -147,6 +162,19 @@ slow_increase() {
     END {
       if (!found_count || !found_fast) { print "0.5 秒の区間か、件数の行がない" > "/dev/stderr"; exit 1 }
       printf "%d\n", (count["after"] - fast["after"]) - (count["before"] - fast["before"])
+    }' part=before "$1" part=after "$2"
+}
+
+# アイテムの API の 200 の、1 件の平均の時間 (ミリ秒) を、sum と count の増分から出す
+# $1 と $2: /metrics のファイル。前になかった系列は 0 とみなす
+item_mean_ms() {
+  awk -v labels="{method=\"GET\",endpoint=\"$item_route\",status=\"200\"}" '
+    $1 == "ghost_node_http_request_duration_seconds_sum" labels { sum[part] = $2; found_sum = (part == "after") }
+    $1 == "ghost_node_http_request_duration_seconds_count" labels { count[part] = $2; found_count = (part == "after") }
+    END {
+      n = count["after"] - count["before"]
+      if (!found_sum || !found_count || n <= 0) { print "平均を出せる行がない" > "/dev/stderr"; exit 1 }
+      printf "%.6f\n", (sum["after"] - sum["before"]) * 1000 / n
     }' part=before "$1" part=after "$2"
 }
 
@@ -390,29 +418,65 @@ verify_omission() {
   judge_sent_p99
 }
 
+# 毎秒 200 件を接続 10 本で 6000 件送り、/metrics の 1 件の平均が範囲の中なら、期待値を overload_p50、
+# overload_p99、overload_total (ミリ秒) に入れ、overload_decided を true にする。上限を超えたら、
+# 1 回だけ測り直す
+# 平均は、この測定の前と後の /metrics の差から出すので、ほかの測定の件は入らない。499 などの、200
+# 以外の件が 1 件でもあれば、finish_stage が不合格にする
+# $1: 名前。続き: oha の引数
 # 接続 10 本では、1 秒に 10 ÷ L 件しか終わらない。k 番目の件は、L ÷ 10 秒ごとに終わり、1 ÷ 200 秒
 # ごとに予定されるので、遅れは k × (L ÷ 10 − 1 ÷ 200) 秒になる
-verify_overload() {
-  local base p50 p99 total
-  set_item_latency 100 100
-  start_stage overload-base 1500 10 -q 50
-  finish_stage
-  # 期待値の元にする値なので、設定した遅延から外れていたら合格にしない
-  judge p50 100 100
-  base="$(measured_ms p50)"
-  read -r p50 p99 total <<< "$(awk -v ms="$base" 'BEGIN {
+measure_overload() {
+  local name="$1" attempt mean verdict
+  shift
+  overload_decided=false
+  # 1 回目に見つけた重い処理は、ほかの測定にも重なったかもしれないので、測り直しても合格にしない
+  for attempt in "$name" "$name-retry"; do
+    start_stage "$attempt" 6000 10 -q 200 "$@"
+    finish_stage
+    mean="$(item_mean_ms "$stage.before.prom" "$stage.after.prom")"
+    verdict="$(awk -v mean="$mean" -v low="$overload_latency_ms" -v high="$overload_mean_limit_ms" \
+      'BEGIN { print (mean + 0 < low + 0 ? "短い" : (mean + 0 > high + 0 ? "長い" : "範囲の中")) }')"
+    echo "| $stage_name | $mean | ${overload_latency_ms}〜$overload_mean_limit_ms | $verdict |" >> "$dir/mean-table.txt"
+    if [ "$verdict" != 長い ]; then
+      break
+    fi
+    echo "$stage_name の 1 件の平均が ${overload_mean_limit_ms}ms を超えたので、oha の合否は決められない: ${mean}ms" >&2
+  done
+
+  if [ "$verdict" = 短い ]; then
+    fail "$stage_name の /metrics の 1 件の平均が、設定した遅延 ${overload_latency_ms}ms より短い: ${mean}ms"
+    return
+  fi
+  if [ "$verdict" = 長い ]; then
+    leave_undecided "$name は、測り直しても /metrics の 1 件の平均が ${overload_mean_limit_ms}ms を超えたので、oha の合否は決められない: 2 回目は ${mean}ms"
+    return
+  fi
+  read -r overload_p50 overload_p99 overload_total <<< "$(awk -v ms="$mean" 'BEGIN {
     step = ms / 10 - 1000 / 200
     printf "%.1f %.1f %.1f\n", 3000 * step, 5940 * step, 6000 * ms / 10
   }')"
-  start_stage overload-corrected 6000 10 -q 200 --latency-correction
-  finish_stage
-  judge p50 "$p50" "$p50"
-  judge p99 "$p99" "$p99"
-  judge total "$total" "$total"
+  overload_decided=true
+}
 
-  start_stage overload-uncorrected 6000 10 -q 200
+verify_overload() {
+  set_item_latency "$overload_latency_ms" "$overload_latency_ms"
+  # 限界より少なく送り、/metrics を使わずに、oha の値を設定した遅延と直接比べる
+  start_stage overload-base 1500 10 -q 50
   finish_stage
-  judge total "$total" "$total"
+  judge p50 "$overload_latency_ms" "$overload_latency_ms"
+
+  measure_overload overload-corrected --latency-correction
+  if [ "$overload_decided" = true ]; then
+    judge p50 "$overload_p50" "$overload_p50"
+    judge p99 "$overload_p99" "$overload_p99"
+    judge total "$overload_total" "$overload_total"
+  fi
+
+  measure_overload overload-uncorrected
+  if [ "$overload_decided" = true ]; then
+    judge total "$overload_total" "$overload_total"
+  fi
 }
 
 # 測るサーバーと DB のほかに動いている重い処理を busy に、load average などを load.txt に残す。$1: いつ見たか
@@ -487,6 +551,10 @@ write_summary() {
     echo
     sed 's/^/- /' "$dir/failures.txt"
   fi
+  if [ -s "$dir/undecided.txt" ]; then
+    echo
+    sed 's/^/- /' "$dir/undecided.txt"
+  fi
   printf '\n## 測った条件\n\n'
   write_conditions
   printf '\n測るサーバーと DB のほかに動いていたもの。\n\n'
@@ -495,9 +563,16 @@ write_summary() {
   cat "$dir/load.txt"
   printf '\n## 期待値との比較 (ms)\n\n'
   echo "合格の範囲は、期待値から $tolerance_percent% か ${tolerance_ms}ms の大きいほう以内。\`omission-uncorrected\` の p99 だけは、測り方を見分けるための仮の上限と比べる。\`total\` は、送り終わりまでの時間。"
-  echo "\`overload\` の期待値は、\`overload-base\` の p50 から計算した。"
+  echo "\`overload-corrected\` と \`overload-uncorrected\` の期待値は、同じ測定の間の /metrics の 1 件の平均から計算した。"
+  echo
+  echo "- 1 件ずつ送ったときの /metrics の時間は、\`just verify-latency\` が curl の値と比べている。並列に送ったときに、/metrics と oha が同じ向きに同じだけ間違えていると、見つけられない。"
+  echo "- \`overload-corrected\` の p50 は、前半の 3000 件の速さで決まるが、期待値は 6000 件の平均から計算している。p50 だけが外れ、p99 と \`total\` が合うなら、測る途中で 1 件の時間が変わった疑いがある。この記録だけでは、oha の誤りと見分けられない。"
   printf '\n| 測定 | 項目 | 期待値 | 合格の範囲 | 測った値 | 判定 |\n| --- | --- | --- | --- | --- | --- |\n'
   cat "$dir/judge-table.txt"
+  printf '\n## 限界を超えて送った間の、/metrics の 1 件の平均 (ms)\n\n'
+  echo "${overload_latency_ms}ms より短ければ不合格。${overload_mean_limit_ms}ms を超えると、サーバーと環境のどちらが遅いのかを分けられず、oha の合否を決められないので、1 回だけ測り直す。測り直したものは \`-retry\` を付け、1 回目の値も残す。"
+  printf '\n| 測定 | 平均 | 期待値の元にする範囲 | 結果 |\n| --- | --- | --- | --- |\n'
+  cat "$dir/mean-table.txt"
   printf '\n## 測ったすべての値 (ms)\n\n'
   echo "\`corrected\` は予定の時刻から、\`uncorrected\` とほかは送った時刻から測った。\`uncorrected\` の百分位は、\`omission-uncorrected\` の p99 のほかは、判定に使わない。"
   printf '\n| 測定 | p50 | p90 | p99 | p99.9 | total |\n| --- | --- | --- | --- | --- | --- |\n'
@@ -627,6 +702,8 @@ main() {
 
   if [ -s "$dir/failures.txt" ]; then
     verdict=不合格
+  elif [ -s "$dir/undecided.txt" ]; then
+    verdict="合格にしない。oha の合否を決められない測定がある"
   elif [ "$disturbed" = true ]; then
     verdict="合格にしない。途中で重い処理が始まったので、測り直しが要る"
   else
