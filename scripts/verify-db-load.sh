@@ -199,17 +199,25 @@ check_changed() {
   record "$1" "$2 と $3 で違う表: ${changed:-なし}" "$reason"
 }
 
+# 投入の前の loaded_at $1 と、後の $2 が合わない理由を出す。
+# 合っていれば、何も出さない
+reload_reason() {
+  if [ -z "$1" ] || [ -z "$2" ]; then
+    echo "loaded_at を読めない"
+    return
+  fi
+  if [ "$1" = "$2" ]; then
+    echo "loaded_at が変わらない"
+  fi
+}
+
 # 記録 $2 と $3 で、master_meta の loaded_at が違うかを確かめる。$1: 確認の名前
 check_reloaded() {
   local before="" after="" reason=""
   # 読めないファイルは空のまま残し、下で不合格にする
   before="$(cat "$dir/$2.loaded-at.txt")" || true
   after="$(cat "$dir/$3.loaded-at.txt")" || true
-  if [ -z "$before" ] || [ -z "$after" ]; then
-    reason="loaded_at を読めない"
-  elif [ "$before" = "$after" ]; then
-    reason="loaded_at が変わらない"
-  fi
+  reason="$(reload_reason "$before" "$after")"
   record "$1" "${before:-なし} → ${after:-なし}" "$reason"
 }
 
@@ -285,23 +293,43 @@ restore() {
   cat "$work/saved.$(basename "$1")" > "$copy/$1"
 }
 
+# 投入の終了コードと出力が、期待した失敗と違う理由を出す。
+# 期待どおりなら、何も出さない。load_status を使う
+# $1: 記録の名前、$2: 出力に含まれるはずの文字列
+load_result_reason() {
+  if [ "$load_status" -eq 0 ]; then
+    echo "投入が成功した"
+    return
+  fi
+  if ! grep --quiet --fixed-strings -- "$2" "$dir/$1.log"; then
+    echo "期待した理由 ($2) で失敗していない。出力は $1.log"
+  fi
+}
+
+# 投入の前後で DB が変わった理由を出す。変わっていなければ、何も出さない
+# $1: 記録の名前、$2: 投入の前後で違う表
+db_change_reason() {
+  if [ -n "$2" ]; then
+    echo "DB が変わった"
+    return
+  fi
+  if ! cmp -s "$dir/changed.loaded-at.txt" "$dir/$1.loaded-at.txt"; then
+    echo "master_meta の loaded_at が変わった"
+  fi
+}
+
 # 失敗するはずの投入を行う。
 # 期待した理由で失敗して、DB が変わらないことを確かめる
 # $1: 記録の名前、$2: 確認の名前、$3: 対象、$4: 出力に含まれるはずの文字列
 check_failed_load() {
-  local changed reason=""
+  local changed reason="" db_reason
   run_load "$1" "$3"
   snapshot "$1"
   changed="$(changed_tables changed "$1")"
-  if [ "$load_status" -eq 0 ]; then
-    reason="投入が成功した"
-  elif ! grep --quiet --fixed-strings -- "$4" "$dir/$1.log"; then
-    reason="期待した理由 ($4) で失敗していない。出力は $1.log"
-  fi
-  if [ -n "$changed" ]; then
-    reason="${reason:+${reason}、}DB が変わった"
-  elif ! cmp -s "$dir/changed.loaded-at.txt" "$dir/$1.loaded-at.txt"; then
-    reason="${reason:+${reason}、}master_meta の loaded_at が変わった"
+  reason="$(load_result_reason "$1" "$4")"
+  db_reason="$(db_change_reason "$1" "$changed")"
+  if [ -n "$db_reason" ]; then
+    reason="${reason:+${reason}、}$db_reason"
   fi
   record "$2" "終了コード ${load_status}、投入の前後で違う表: ${changed:-なし}" "$reason"
   # 変わった DB では、続きの確認の結果に意味がない

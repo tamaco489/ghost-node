@@ -151,12 +151,12 @@ read_response() {
 wait_closed() {
   local result=0
   IFS= read -r -t "$2" -N 1 -u "$1" _ || result=$?
+  closed=閉じた
   if [ "$result" -eq 0 ]; then
     closed=余分なデータが届いた
-  elif [ "$result" -gt 128 ]; then
+  fi
+  if [ "$result" -gt 128 ]; then
     closed=開いたまま
-  else
-    closed=閉じた
   fi
 }
 
@@ -409,7 +409,8 @@ check_list() {
     read_now
     if [ "$i" -eq 0 ]; then
       first_body="$body"
-    else
+    fi
+    if [ "$i" -gt 0 ]; then
       first_times+=("$((first_at - start))")
       last_times+=("$((now - start))")
     fi

@@ -325,6 +325,24 @@ expected_fail_next() {
     $1 > forced && $1 <= count { print $1 }' "$1"
 }
 
+# 失敗の件数が範囲を外れたときに、ほかに不合格がなければ、
+# シード 2 で 1 回だけやり直す。引数は verify_target と同じ。
+# name と retried を書き換え、やり直すと run が failed なども入れ直す。
+# 値が消えるので、$( ) で呼ばない
+retry_target() {
+  if [ "$clean" != true ]; then
+    echo "$name は、件数のほかも合わないので、やり直さない" >&2
+    return
+  fi
+  echo "$name の失敗の件数 $failed が $3〜$4 を外れたので、シード 2 で 1 回だけやり直す"
+  echo "| $name: 失敗の件数 | $3〜$4 | $failed | シード 2 でやり直す |" >> "$dir/checks.txt"
+  retried="${retried:+${retried}、}$1"
+  name="$1-seed2"
+  configure "$1" "$2" 0 2
+  run "$name" "$1" "$requests" 1
+  check_longest_run "$name" "$6"
+}
+
 # 対象 $1 を確かめる。
 # $2: 率、$3 と $4: 失敗の件数の範囲、$5: 前半と後半の差の上限
 # $6: 続けて失敗する件数の上限
@@ -338,17 +356,7 @@ verify_target() {
   # 上限を超えるのは偶然ではまず起きないので、別のシードの結果で隠さない
   check_longest_run "$name" "$6"
   if ! in_range "$failed" "$3" "$4"; then
-    if [ "$clean" = true ]; then
-      echo "$name の失敗の件数 $failed が $3〜$4 を外れたので、シード 2 で 1 回だけやり直す"
-      echo "| $name: 失敗の件数 | $3〜$4 | $failed | シード 2 でやり直す |" >> "$dir/checks.txt"
-      retried="${retried:+${retried}、}$1"
-      name="$1-seed2"
-      configure "$1" "$2" 0 2
-      run "$name" "$1" "$requests" 1
-      check_longest_run "$name" "$6"
-    else
-      echo "$name は、件数のほかも合わないので、やり直さない" >&2
-    fi
+    retry_target "$@"
   fi
   check_range "$name: 失敗の件数" "$3" "$4" "$failed"
   difference=$((first_half - second_half))

@@ -6,6 +6,7 @@
 
 #include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/sim/truncate.hpp"
 
 namespace ghost::master {
@@ -53,20 +54,18 @@ Events::Events(db::Connection& connection) {
 
 server::Handler event_list_handler(const Events& events,
                                    const sim::Clock& clock) {
-  return [&events,
-          &clock](const server::ExchangePtr& exchange) -> server::Step {
-    const sim::Clock::TimePoint now = clock.now();
-    nlohmann::json data = nlohmann::json::array();
-    for (const Event& event : events.events()) {
-      if (event.starts_at <= now && now < event.ends_at) {
-        data.push_back(to_json(event));
-      }
-    }
-    return server::Wait{
-        .delay = exchange->take_delay(),
-        .next = [response = http::json_response(
-                     200, {{"data", std::move(data)}})] { return response; }};
-  };
+  return
+      [&events, &clock](const server::ExchangePtr& exchange) -> server::Step {
+        const sim::Clock::TimePoint now = clock.now();
+        nlohmann::json data = nlohmann::json::array();
+        for (const Event& event : events.events()) {
+          if (event.starts_at <= now && now < event.ends_at) {
+            data.push_back(to_json(event));
+          }
+        }
+        return server::respond_after_delay(
+            exchange, http::json_response(200, {{"data", std::move(data)}}));
+      };
 }
 
 }  // namespace ghost::master

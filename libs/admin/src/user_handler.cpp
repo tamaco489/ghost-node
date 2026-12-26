@@ -13,7 +13,6 @@
 #include "ghost/auth/auth.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
@@ -398,9 +397,9 @@ server::Handler user_handler(const master::Items& items,
                              const sim::Clock& clock) {
   return [&items, &quests,
           &clock](const server::ExchangePtr& exchange) -> server::Step {
-    const auto user_id = http::parse_id(exchange->parameters.at("user_id"));
-    if (!user_id) {
-      return http::error_response(http::invalid_id("user_id"));
+    const auto user_id = server::parse_path_id(*exchange, "user_id");
+    if (const auto* error = std::get_if<http::Error>(&user_id)) {
+      return http::error_response(*error);
     }
     const auto input = read_input(exchange->request.body);
     if (const auto* error = std::get_if<http::Error>(&input)) {
@@ -412,7 +411,7 @@ server::Handler user_handler(const master::Items& items,
     }
     return server::on_transaction(
         server::WorkerGroup::kAdmin,
-        [&clock, user_id = *user_id,
+        [&clock, user_id = std::get<std::int64_t>(user_id),
          change = std::get<UserChange>(std::move(change))](
             db::Transaction& transaction) {
           return apply_change(transaction, user_id, change, clock);
