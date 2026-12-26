@@ -359,7 +359,7 @@ TEST_F(QuestsDatabaseTest, WaitsForOtherStartOfSameUser) {
   EXPECT_EQ(in_progress(), kCertain);
 }
 
-TEST_F(QuestsDatabaseTest, ReadsClockAfterWaitingForLock) {
+TEST_F(QuestsDatabaseTest, StartReadsClockAfterWaitingForLock) {
   const auto holder = connect();
   auto locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));

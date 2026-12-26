@@ -5,47 +5,30 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <deque>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
-#include <vector>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/test_support/database.hpp"
 #include "test_server.hpp"
 
 namespace ghost::server {
 namespace {
 
 using std::chrono::milliseconds;
+using test_support::environment;
+using test_support::run;
 
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
+// テストが自分で表を作る DB につなぐ。
 std::unique_ptr<db::Connection> connect() {
   return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
                       .user = environment("GHOST_TEST_DB_USER"),
                       .password = environment("GHOST_TEST_DB_PASSWORD"),
                       .database = environment("GHOST_TEST_DB_NAME")});
-}
-
-// 1 つの SQL だけのトランザクションを確定し、結果を返す。
-db::Result run(db::Connection& connection, const std::string& sql,
-               const std::vector<db::Value>& params = {}) {
-  const auto transaction = connection.begin();
-  db::Result result = transaction->execute(sql, params);
-  transaction->commit();
-  return result;
 }
 
 std::int64_t read_number(const db::Result& result) {
@@ -158,9 +141,13 @@ TEST_F(ServerDatabase, OpensAllConnectionsAtStartAndClosesThem) {
   auto options = make_options();
   options.general_workers = defaults.general_workers;
   options.contention_workers = defaults.contention_workers;
+  // 一般と競合のワーカーが 16 本ずつと、管理用のワーカーが 1 本
+  constexpr std::int64_t kServerConnections = 33;
+  constexpr std::int64_t kLockerConnections = 1;
   {
     const RunningServer server({}, {}, options, connect);
-    EXPECT_EQ(read_number(run(*connection_, count)), 33 + 1);
+    EXPECT_EQ(read_number(run(*connection_, count)),
+              kServerConnections + kLockerConnections);
   }
   EXPECT_TRUE(wait_for(count, 1));
 }

@@ -2,16 +2,21 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <variant>
 
 #include "ghost/limited_item/stock.hpp"
+#include "ghost/test_support/database.hpp"
 #include "test_database.hpp"
 
 namespace ghost::limited_item {
 namespace {
+
+using test_support::connect;
+using test_support::run;
 
 class StatusDatabaseTest : public LimitedItemDatabaseTest {
  protected:
@@ -54,11 +59,13 @@ TEST_F(StatusDatabaseTest, ReturnsCountsAndStatusOfUser) {
   expected["my_status"] = "reserved";
   EXPECT_EQ(read(1, 7), expected);
 
-  run("UPDATE limited_item_reservations SET purchased_at = $1 "
+  run(*connection_,
+      "UPDATE limited_item_reservations SET purchased_at = $1 "
       "WHERE user_id = 8",
       {kStart});
-  run("UPDATE limited_item_stocks SET sold_count = 1 WHERE limited_item_id = 1",
-      {});
+  run(*connection_,
+      "UPDATE limited_item_stocks SET sold_count = 1 "
+      "WHERE limited_item_id = 1");
   // 購入済みの分は、残りから 2 回は引かない
   expected["sold_count"] = 1;
   EXPECT_EQ(read(1, 7), expected);
@@ -74,11 +81,12 @@ TEST_F(StatusDatabaseTest, ReturnsCountsAndStatusOfUser) {
 
 TEST_F(StatusDatabaseTest, ReturnsChangedValuesInsteadOfInitialValues) {
   const auto transaction = connection_->begin();
-  const auto changed = change_stock(*transaction, 1,
-                                    {.stock_total = 5,
-                                     .price_paid_gems = 1,
-                                     .sale_starts_at = kEnd,
-                                     .sale_ends_at = kEnd + kGuard});
+  const auto changed =
+      change_stock(*transaction, 1,
+                   {.stock_total = 5,
+                    .price_paid_gems = 1,
+                    .sale_starts_at = kEnd,
+                    .sale_ends_at = kEnd + std::chrono::seconds{20}});
   transaction->commit();
   EXPECT_EQ(read(1, 7), to_json(std::get<LimitedItem>(changed), "none"));
 }

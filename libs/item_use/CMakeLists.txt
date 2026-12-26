@@ -10,5 +10,5 @@ target_link_libraries(
   PRIVATE ghost::auth
           ghost::inventory)
 
-ghost_add_integration_test(item_use
-                           SOURCES src/use_item.integration.test.cpp)
+ghost_add_integration_test(
+  item_use SOURCES src/use_item.integration.test.cpp LIBS ghost::test_support)

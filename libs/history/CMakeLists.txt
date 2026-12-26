@@ -17,4 +17,5 @@ ghost_add_integration_test(
   src/history_list.integration.test.cpp
   LIBS
   ghost::db
-  ghost::http)
+  ghost::http
+  ghost::test_support)

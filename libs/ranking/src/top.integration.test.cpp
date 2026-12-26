@@ -6,25 +6,24 @@
 #include <cstdint>
 #include <vector>
 
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/database.hpp"
 #include "test_database.hpp"
 
 namespace ghost::ranking {
 namespace {
 
 using namespace std::chrono_literals;
-
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kStart + 7ms; }
-};
+using test_support::run;
 
 class TopDatabaseTest : public RankingDatabaseTest {
  protected:
   // ユーザーは 1 から 200 まで。名前は "user-<番号>"
   void SetUp() override {
     RankingDatabaseTest::SetUp();
-    run("TRUNCATE users", {});
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_, "TRUNCATE users");
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "SELECT i, 'user-' || i, 1, $1, $2, $2 FROM generate_series(1, 200) "
         "AS i",
@@ -32,7 +31,7 @@ class TopDatabaseTest : public RankingDatabaseTest {
   }
 
   Top read(std::int64_t event_id) {
-    const FixedClock clock;
+    const test_support::FixedClock clock{kStart + 7ms};
     const auto transaction = connection_->begin();
     return read_top(*transaction, event_id, clock);
   }
@@ -62,7 +61,8 @@ TEST_F(TopDatabaseTest, OrdersByScoreThenTimeThenUserId) {
 }
 
 TEST_F(TopDatabaseTest, ReadsOnlyTop100) {
-  run("INSERT INTO ranking_scores (event_id, user_id, best_score, achieved_at) "
+  run(*connection_,
+      "INSERT INTO ranking_scores (event_id, user_id, best_score, achieved_at) "
       "SELECT 1, i, i, $1 FROM generate_series(1, 150) AS i",
       {kStart});
   const Top top = read(1);

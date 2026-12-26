@@ -10,12 +10,18 @@
 #include <variant>
 
 #include "ghost/db/error.hpp"
+#include "ghost/test_support/code_of.hpp"
+#include "ghost/test_support/database.hpp"
 #include "test_database.hpp"
 
 namespace ghost::ranking {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::blocks_until;
+using test_support::code_of;
+using test_support::connect;
+using test_support::run;
 using SubmitResult = std::variant<ScoreSubmission, http::Error>;
 
 class AdjustedClock final : public sim::Clock {
@@ -50,7 +56,8 @@ class ScoresDatabaseTest : public RankingDatabaseTest {
   }
 
   std::int64_t best_score(std::int64_t user_id) {
-    return run("SELECT best_score FROM ranking_scores "
+    return run(*connection_,
+               "SELECT best_score FROM ranking_scores "
                "WHERE event_id = 1 AND user_id = $1",
                {user_id})
         .rows.at(0)
@@ -59,7 +66,8 @@ class ScoresDatabaseTest : public RankingDatabaseTest {
   }
 
   db::Timestamp achieved_at(std::int64_t user_id) {
-    return run("SELECT achieved_at FROM ranking_scores "
+    return run(*connection_,
+               "SELECT achieved_at FROM ranking_scores "
                "WHERE event_id = 1 AND user_id = $1",
                {user_id})
         .rows.at(0)
@@ -68,7 +76,7 @@ class ScoresDatabaseTest : public RankingDatabaseTest {
   }
 
   std::int64_t count_scores() {
-    return run("SELECT count(*) FROM ranking_scores", {})
+    return run(*connection_, "SELECT count(*) FROM ranking_scores")
         .rows.at(0)
         .at(0)
         .get<std::int64_t>();
@@ -76,11 +84,6 @@ class ScoresDatabaseTest : public RankingDatabaseTest {
 
   AdjustedClock clock_;
 };
-
-std::string code_of(const SubmitResult& result) {
-  const auto* error = std::get_if<http::Error>(&result);
-  return error == nullptr ? "" : error->code;
-}
 
 TEST_F(ScoresDatabaseTest, RegistersFirstScoreEvenIfZero) {
   const auto submission = std::get<ScoreSubmission>(submit(7, 0));

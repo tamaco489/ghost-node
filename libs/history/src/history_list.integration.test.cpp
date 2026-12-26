@@ -4,47 +4,27 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <nlohmann/json.hpp>
-#include <stdexcept>
 #include <string>
 #include <variant>
 #include <vector>
 
 #include "ghost/db/connection.hpp"
 #include "ghost/history/history_entry.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::history {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::connect;
+using test_support::run;
 
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 2};
 constexpr std::int64_t kUser = 9'000'000'000;
 constexpr std::int64_t kOther = 1;
-
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kNow; }
-};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
 
 struct Page {
   // data の番号を、返った順に並べたもの
@@ -57,25 +37,20 @@ struct Page {
 class HistoryListDatabaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    run("TRUNCATE users, histories", {});
+    run(*connection_, "TRUNCATE users, histories");
     for (const std::int64_t id : {kUser, kOther}) {
-      run("INSERT INTO users (id, name, level, created_at, "
+      run(*connection_,
+          "INSERT INTO users (id, name, level, created_at, "
           "access_token_expires_at, refresh_token_expires_at) "
           "VALUES ($1, 'test', 1, $2, $3, $3)",
           {id, kNow, kNow + 1ms});
     }
   }
 
-  // 1 つの SQL だけのトランザクションを確定する。
-  void run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    transaction->execute(sql, params);
-    transaction->commit();
-  }
-
   void insert(std::int64_t id, std::int64_t user_id, const std::string& type,
               db::Timestamp created_at) {
-    run("INSERT INTO histories (id, user_id, type, summary, created_at) "
+    run(*connection_,
+        "INSERT INTO histories (id, user_id, type, summary, created_at) "
         "VALUES ($1, $2, $3, $4, $5)",
         {id, user_id, type, "履歴 " + std::to_string(id), created_at});
   }
@@ -106,7 +81,7 @@ class HistoryListDatabaseTest : public ::testing::Test {
     return page;
   }
 
-  const FixedClock clock_;
+  const test_support::FixedClock clock_{kNow};
   std::unique_ptr<db::Connection> connection_ = connect();
 };
 

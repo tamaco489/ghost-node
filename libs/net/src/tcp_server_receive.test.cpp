@@ -57,7 +57,7 @@ TEST(TcpServerTest, HoldsNextDataWhileProcessing) {
 
   ASSERT_TRUE(client.send("c"));
   // 届いたデータの通知を処理する回を、確実に挟む
-  thread.run([] {});
+  thread.wait_turn();
   thread.run([&] {
     EXPECT_EQ(handler.received().size(), 1U);
     EXPECT_EQ(server.write(*id, "1"), WriteResult::kAccepted);
@@ -135,7 +135,7 @@ TEST(TcpServerTest, IgnoresRemainingEventOfConnectionClosedInSameBatch) {
       EXPECT_TRUE(client.send("go"));
     }
   });
-  thread.run([] {});
+  thread.wait_turn();
 
   EXPECT_EQ(handler.received().size(), clients.size() + 1);
   EXPECT_EQ(server.stats().open, 0U);
@@ -161,8 +161,8 @@ TEST(TcpServerTest, DoesNotRepeatUnusedDataWithoutNewData) {
   ASSERT_TRUE(client.connect(server));
   ASSERT_TRUE(client.send("a"));
   EXPECT_TRUE(client.receive_exactly(response.size()) == response);
-  thread.run([] {});
-  thread.run([] {});
+  thread.wait_turn();
+  thread.wait_turn();
   EXPECT_EQ(handler.received().size(), 1U);
 
   // 新しいデータが届くと、つなげて渡す
@@ -197,8 +197,7 @@ TEST(TcpServerTest, RedeliversUnusedDataAfterProcessing) {
 }
 
 TEST(TcpServerTest, DeliversPipelinedDataAfterLargeResponse) {
-  constexpr int kSmallBuffer = 4096;
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  const std::string response = make_pattern(kLargeSize);
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);

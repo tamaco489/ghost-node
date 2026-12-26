@@ -205,8 +205,8 @@ TEST(TcpServerTest, ShutdownWaitsForPartialData) {
   ASSERT_TRUE(handler.wait_received(1));
 
   thread.run([&] { server.begin_shutdown(); });
-  thread.run([] {});
-  thread.run([] {});
+  thread.wait_turn();
+  thread.wait_turn();
   EXPECT_TRUE(handler.closed().empty());
   // 残りがない間は、on_receive を呼ばない
   EXPECT_EQ(handler.received().size(), 1U);
@@ -218,8 +218,7 @@ TEST(TcpServerTest, ShutdownWaitsForPartialData) {
 }
 
 TEST(TcpServerTest, ShutdownWaitsForResponseBeingSent) {
-  constexpr int kSmallBuffer = 4096;
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  const std::string response = make_pattern(kLargeSize);
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
@@ -234,8 +233,8 @@ TEST(TcpServerTest, ShutdownWaitsForResponseBeingSent) {
   ASSERT_TRUE(handler.wait_received(1));
 
   thread.run([&] { server.begin_shutdown(); });
-  thread.run([] {});
-  thread.run([] {});
+  thread.wait_turn();
+  thread.wait_turn();
   EXPECT_TRUE(handler.closed().empty());
 
   EXPECT_TRUE(client.receive_exactly(response.size()) == response);

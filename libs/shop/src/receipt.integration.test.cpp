@@ -4,12 +4,10 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -20,51 +18,23 @@
 #include "ghost/shop/receipt_handler.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::shop {
 namespace {
 
 using namespace std::chrono_literals;
 using std::chrono::milliseconds;
-
-// 待ちが終わらないときに、テストを失敗させるまでの時間
-constexpr auto kGuard = 20s;
+using test_support::backend_pid;
+using test_support::connect;
+using test_support::run;
+using test_support::wait_until_blocked;
 
 constexpr sim::Clock::TimePoint kNow =
     std::chrono::sys_days{2026y / 1 / 1} + 1ms;
 
 const std::string kEndpoint = "POST /v1/shop/receipts/verify";
-
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kNow; }
-};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-// 1 つの SQL だけのトランザクションを確定し、結果を返す。
-db::Result run(db::Connection& connection, const std::string& sql,
-               const std::vector<db::Value>& params = {}) {
-  const auto transaction = connection.begin();
-  db::Result result = transaction->execute(sql, params);
-  transaction->commit();
-  return result;
-}
 
 // 商品と、有償ジェムを 5 個持つユーザー 1 と 2 を入れる。
 void prepare(db::Connection& connection) {
@@ -105,22 +75,7 @@ class ReceiptDatabaseTest : public ::testing::Test {
     return run(*connection_, sql).rows.at(0).at(0).get<std::int64_t>();
   }
 
-  // pid の接続が、ロックを待ち始めるまで待つ。
-  static bool wait_until_blocked(std::int32_t pid) {
-    const auto observer = connect();
-    const auto deadline = std::chrono::steady_clock::now() + kGuard;
-    while (std::chrono::steady_clock::now() < deadline) {
-      const db::Result result =
-          run(*observer, "SELECT cardinality(pg_blocking_pids($1))", {pid});
-      if (result.rows.at(0).at(0).get<std::int32_t>() > 0) {
-        return true;
-      }
-      std::this_thread::sleep_for(10ms);
-    }
-    return false;
-  }
-
-  const FixedClock clock_;
+  const test_support::FixedClock clock_{kNow};
   const Receipt receipt_{.store = "apple",
                          .receipt = "gems_120:a",
                          .product_id = "gems_120",
@@ -185,10 +140,7 @@ TEST_F(ReceiptDatabaseTest, WaitsForSameReceiptOfOtherUser) {
 
     const auto waiting = connect();
     const auto second = waiting->begin();
-    const auto pid = second->execute("SELECT pg_backend_pid()", {})
-                         .rows.at(0)
-                         .at(0)
-                         .get<std::int32_t>();
+    const auto pid = backend_pid(*second);
     std::string outcome;
     std::jthread thread([&] {
       try {
@@ -272,7 +224,7 @@ class ReceiptHandlerDatabaseTest : public ::testing::Test {
         .get<std::int64_t>();
   }
 
-  const FixedClock clock_;
+  const test_support::FixedClock clock_{kNow};
   sim::Random random_{1};
   sim::Injection injection_{
       random_,

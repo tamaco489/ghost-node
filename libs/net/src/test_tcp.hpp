@@ -36,6 +36,10 @@ using Clock = std::chrono::steady_clock;
 inline constexpr auto kGuard = std::chrono::seconds{20};
 // テストの中では来ない期限
 inline constexpr auto kNever = std::chrono::seconds{60};
+// 相手側の受信バッファーの大きさ。小さくすると、読むまで応答が書き終わらない。
+inline constexpr int kSmallBuffer = 4096;
+// 1 回では送りきれない大きさ
+inline constexpr std::size_t kLargeSize = std::size_t{12} * 1024 * 1024;
 
 inline TcpServerOptions make_options() {
   TcpServerOptions options;
@@ -197,6 +201,12 @@ class LoopThread {
     });
     std::unique_lock lock(mutex);
     changed.wait(lock, [&] { return done; });
+  }
+
+  // ループに何もしない処理を渡し、動くまで待つ。
+  // 先に届いた通知を処理させるために使う。
+  void wait_turn() {
+    run([] {});
   }
 
  private:

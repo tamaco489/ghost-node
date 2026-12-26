@@ -97,7 +97,6 @@ TEST(TcpServerTest, ReportsCompletedWhenPeerClosesAfterResponse) {
 void expect_disconnected_on_leaving(
     const std::function<ReceiveResult(TcpServer&, ConnectionId,
                                       std::string_view)>& react) {
-  constexpr int kSmallBuffer = 4096;
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
@@ -128,7 +127,7 @@ TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesWhileProcessing) {
 }
 
 TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesBeforeResponseIsWritten) {
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  const std::string response = make_pattern(kLargeSize);
   ASSERT_NO_FATAL_FAILURE(expect_disconnected_on_leaving(
       [&response](TcpServer& server, ConnectionId id, std::string_view data) {
         EXPECT_EQ(server.write(id, response), WriteResult::kAccepted);
@@ -166,8 +165,8 @@ TEST(TcpServerTest, DetectsDisconnectWhileReceiveBufferIsFull) {
   ASSERT_TRUE(handler.wait_received(1));
 
   // いっぱいなだけで、切断とみなさない
-  thread.run([] {});
-  thread.run([] {});
+  thread.wait_turn();
+  thread.wait_turn();
   EXPECT_TRUE(handler.closed().empty());
   EXPECT_EQ(server.stats().open, 1U);
 
@@ -222,7 +221,7 @@ TEST(TcpServerTest, HandlesDisconnectBeforePostedResponse) {
     fin_arrived = client.wait_fin_acknowledged();
     loop.post([&] { result = server.write(*id, "late"); });
   });
-  thread.run([] {});
+  thread.wait_turn();
 
   ASSERT_TRUE(fin_arrived);
   EXPECT_EQ(result, WriteResult::kNotOpen);
@@ -284,7 +283,7 @@ TEST(TcpServerTest, CloseDropsConnectionWithoutResponse) {
   ASSERT_TRUE(client.send("a"));
 
   EXPECT_EQ(client.wait_end(), 0);
-  thread.run([] {});
+  thread.wait_turn();
   EXPECT_EQ(server.stats().open, 0U);
   EXPECT_TRUE(handler.closed().empty());
 }
@@ -303,7 +302,7 @@ TEST(TcpServerTest, FinishDeliversResponseToPeerThatIsStillSending) {
   ASSERT_TRUE(client.connect(server));
 
   // 読み捨てないと、途中で RST になり、送り終えられないか応答が消える
-  ASSERT_TRUE(client.send(make_pattern(std::size_t{12} * 1024 * 1024)));
+  ASSERT_TRUE(client.send(make_pattern(kLargeSize)));
   EXPECT_EQ(client.receive_exactly(4), "stop");
   EXPECT_EQ(client.wait_end(), 0);
   EXPECT_TRUE(handler.closed().empty());

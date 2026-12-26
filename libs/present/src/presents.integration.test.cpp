@@ -324,30 +324,5 @@ TEST_F(PresentsDatabaseTest, ReturnsUnauthorizedWhenUserDisappears) {
   EXPECT_EQ(run_steps(std::move(step), *connection_).status, 401);
 }
 
-TEST_F(PresentsDatabaseTest, GrantReturnsSlotsAfterChange) {
-  const auto transaction = connection_->begin();
-  const auto grant = [&](std::int64_t item_id, std::int64_t quantity) {
-    return inventory::grant_item(*transaction, kUser, item_id,
-                                 *items_.find(item_id), quantity, kNow);
-  };
-  const auto swords = grant(kSword, 2);
-  EXPECT_EQ(swords.added, 2);
-  ASSERT_EQ(swords.slots.size(), 2U);
-  EXPECT_LT(swords.slots[0].item_uid, swords.slots[1].item_uid);
-
-  const auto created = grant(kPotion, 98);
-  EXPECT_EQ(created.added, 98);
-  const auto full = grant(kPotion, 2);
-  EXPECT_EQ(full.added, 1);
-  ASSERT_EQ(full.slots.size(), 1U);
-  EXPECT_EQ(full.slots[0].item_uid, created.slots.at(0).item_uid);
-  EXPECT_EQ(full.slots[0].quantity, 99);
-  const auto none = grant(kPotion, 1);
-  EXPECT_EQ(none.added, 0);
-  ASSERT_EQ(none.slots.size(), 1U);
-  EXPECT_EQ(none.slots[0].quantity, 99);
-  EXPECT_THROW(grant(kPotion, 0), std::invalid_argument);
-}
-
 }  // namespace
 }  // namespace ghost::present

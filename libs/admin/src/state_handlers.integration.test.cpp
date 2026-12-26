@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
@@ -14,6 +13,7 @@
 #include "ghost/admin/reset_handler.hpp"
 #include "ghost/admin/token_list_handler.hpp"
 #include "ghost/admin/user_handler.hpp"
+#include "ghost/test_support/database.hpp"
 #include "test_items.hpp"
 #include "test_request.hpp"
 #include "test_worker.hpp"
@@ -22,26 +22,11 @@ namespace ghost::admin {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::connect;
+using test_support::run;
 
 constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
 
 // 送るたびに、処理が終わってから次の処理を同じ接続で始める。
 // そのため、確定し忘れた変更は、次に読むと消えている。
@@ -49,49 +34,50 @@ class StateHandlersDatabaseTest : public ::testing::Test {
  protected:
   // 予約が 2 つある限定アイテム 1 と、ユーザー 1 と 2 を入れる
   void SetUp() override {
-    run("TRUNCATE users, wallets, staminas, inventories, limited_items, "
+    run(*connection_,
+        "TRUNCATE users, wallets, staminas, inventories, limited_items, "
         "limited_item_stocks, limited_item_reservations, friend_requests, "
-        "receipts, idempotency_keys, presents, login_bonuses, quest_progress",
-        {});
-    run("INSERT INTO users (id, name, level, created_at, "
+        "receipts, idempotency_keys, presents, login_bonuses, quest_progress");
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "VALUES (1, 'a', 1, $1, $1, $2), (2, 'b', 1, $1, $1, $2)",
         {kStart, kEnd});
-    run("INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
-        "VALUES (1, 1, 2, 3), (2, 4, 5, 6)",
-        {});
-    run("INSERT INTO staminas (user_id, current, updated_at) "
+    run(*connection_,
+        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+        "VALUES (1, 1, 2, 3), (2, 4, 5, 6)");
+    run(*connection_,
+        "INSERT INTO staminas (user_id, current, updated_at) "
         "VALUES (1, 7, $1), (2, 8, $1)",
         {kStart});
-    run("INSERT INTO login_bonuses (user_id, last_date, consecutive_days) "
-        "VALUES (1, NULL, 0), (2, '2026-01-01', 2)",
-        {});
-    run("INSERT INTO limited_items (id, item_id, price_paid_gems, "
+    run(*connection_,
+        "INSERT INTO login_bonuses (user_id, last_date, consecutive_days) "
+        "VALUES (1, NULL, 0), (2, '2026-01-01', 2)");
+    run(*connection_,
+        "INSERT INTO limited_items (id, item_id, price_paid_gems, "
         "stock_total, sale_starts_at, sale_ends_at) "
         "VALUES (1, 1001, 100, 10, $1, $2)",
         {kStart, kEnd});
-    run("INSERT INTO limited_item_stocks (limited_item_id, stock_total, "
+    run(*connection_,
+        "INSERT INTO limited_item_stocks (limited_item_id, stock_total, "
         "price_paid_gems, sale_starts_at, sale_ends_at, reserved_count, "
         "sold_count) VALUES (1, 10, 100, $1, $2, 2, 0)",
         {kStart, kEnd});
-    run("INSERT INTO limited_item_reservations "
+    run(*connection_,
+        "INSERT INTO limited_item_reservations "
         "(limited_item_id, user_id, reserved_at) VALUES (1, 1, $1), (1, 2, $1)",
         {kStart});
   }
 
-  void run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    transaction->execute(sql, params);
-    transaction->commit();
-  }
-
   // 予約のない限定アイテム 2 を足す。
   void add_limited_item_2() {
-    run("INSERT INTO limited_items (id, item_id, price_paid_gems, "
+    run(*connection_,
+        "INSERT INTO limited_items (id, item_id, price_paid_gems, "
         "stock_total, sale_starts_at, sale_ends_at) "
         "VALUES (2, 1002, 100, 10, $1, $2)",
         {kStart, kEnd});
-    run("INSERT INTO limited_item_stocks (limited_item_id, stock_total, "
+    run(*connection_,
+        "INSERT INTO limited_item_stocks (limited_item_id, stock_total, "
         "price_paid_gems, sale_starts_at, sale_ends_at, reserved_count, "
         "sold_count) VALUES (2, 10, 100, $1, $2, 0, 0)",
         {kStart, kEnd});
@@ -109,26 +95,22 @@ class StateHandlersDatabaseTest : public ::testing::Test {
                       *connection_);
   }
 
-  std::int64_t friend_requests() {
-    return connection_->begin()
-        ->execute("SELECT count(*) FROM friend_requests", {})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
-  }
-
-  std::int64_t receipts() {
-    return connection_->begin()
-        ->execute("SELECT count(*) FROM receipts", {})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+  // 1 行 1 列の整数を返す SQL を流す。
+  std::int64_t integer(const std::string& sql) {
+    return run(*connection_, sql).rows.at(0).at(0).get<std::int64_t>();
   }
 
   const master::Items items_ = make_items();
   const master::Quests quests_ = make_quests();
   const sim::SystemClock clock_;
   std::unique_ptr<db::Connection> connection_ = connect();
+  // 時刻を固定するテストと、reset が使う
+  sim::AdjustableClock adjustable_clock_{clock_};
+  sim::Random random_;
+  sim::Injection injection_{random_, {}, {}};
+  ranking::TopCache ranking_cache_;
+  const server::Handler reset_ =
+      reset_handler(adjustable_clock_, random_, injection_, ranking_cache_);
 };
 
 nlohmann::json json_of(const http::Response& response) {
@@ -282,7 +264,8 @@ TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
   const auto other = json_of(put_user("2", "{}"));
   json_of(put_user("1", R"({"presents":[)" + coins + "," + coins + "]}"));
   // 受け取ったものも消す
-  run("UPDATE presents SET received_at = $1 WHERE user_id = 1", {kStart});
+  run(*connection_, "UPDATE presents SET received_at = $1 WHERE user_id = 1",
+      {kStart});
 
   const auto changed = json_of(put_user(
       "1",
@@ -314,12 +297,7 @@ TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
   EXPECT_EQ(json_of(put_user("1", "{}")), changed);
   EXPECT_EQ(json_of(put_user("1", R"({"presents":[]})"))["presents"],
             nlohmann::json::array());
-  EXPECT_EQ(connection_->begin()
-                ->execute("SELECT count(*) FROM presents WHERE user_id = 1", {})
-                .rows.at(0)
-                .at(0)
-                .get<std::int64_t>(),
-            0);
+  EXPECT_EQ(integer("SELECT count(*) FROM presents WHERE user_id = 1"), 0);
   EXPECT_EQ(json_of(put_user("2", "{}")), other);
 }
 
@@ -481,9 +459,9 @@ TEST_F(StateHandlersDatabaseTest, RejectsLimitedItemsWithoutChange) {
   // 1 の在庫を、ユーザー 2 の予約の分だけにする
   json_of(put_user(
       "1", R"({"limited_items":[{"limited_item_id":1,"status":"none"}]})"));
-  run("UPDATE limited_item_stocks SET stock_total = 1 "
-      "WHERE limited_item_id = 1",
-      {});
+  run(*connection_,
+      "UPDATE limited_item_stocks SET stock_total = 1 "
+      "WHERE limited_item_id = 1");
   const auto before = json_of(put_user("1", "{}"));
   const auto item = json_of(put_item("2", "{}"));
 
@@ -505,18 +483,17 @@ TEST_F(StateHandlersDatabaseTest, RejectsLimitedItemsWithoutChange) {
 
 TEST_F(StateHandlersDatabaseTest, MissingRowChangesNothing) {
   const auto before = json_of(put_user("1", "{}"));
-  run("DELETE FROM staminas WHERE user_id = 1", {});
+  run(*connection_, "DELETE FROM staminas WHERE user_id = 1");
   EXPECT_THROW(put_user("1", R"({"wallet":{"coins":9}})"), std::runtime_error);
-  run("INSERT INTO staminas (user_id, current, updated_at) VALUES (1, 7, $1)",
+  run(*connection_,
+      "INSERT INTO staminas (user_id, current, updated_at) VALUES (1, 7, $1)",
       {kStart});
   EXPECT_EQ(json_of(put_user("1", "{}")), before);
 }
 
 TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  clock.set_fixed(kStart);
-  const auto handler = token_list_handler(clock);
+  adjustable_clock_.set_fixed(kStart);
+  const auto handler = token_list_handler(adjustable_clock_);
   const auto get = [&](const std::string& query) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.query = query;
@@ -525,7 +502,8 @@ TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
   };
 
   // ユーザー 1 の期限は今と同じ (期限切れ)、2 は今より後 (有効)
-  run("UPDATE users SET access_token_expires_at = $1 WHERE id = 2", {kEnd});
+  run(*connection_,
+      "UPDATE users SET access_token_expires_at = $1 WHERE id = 2", {kEnd});
   EXPECT_EQ(get("status=expired")["data"].at(0)["user_id"], 1);
   EXPECT_EQ(get("status=expired")["pagination"]["total_count"], 1);
   EXPECT_EQ(get("status=valid")["data"].at(0)["user_id"], 2);
@@ -537,7 +515,7 @@ TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
   EXPECT_EQ(second["data"].at(0)["user_id"], 2);
   EXPECT_TRUE(get("page=3&page_size=1")["data"].empty());
 
-  clock.set_fixed(kEnd);
+  adjustable_clock_.set_fixed(kEnd);
   EXPECT_TRUE(get("status=valid")["data"].empty());
 }
 
@@ -550,63 +528,46 @@ TEST_F(StateHandlersDatabaseTest, ReportsUnknownUser) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetClearsIdempotencyKeysOnlyWhenChosen) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  sim::Random random;
-  sim::Injection injection(random, {}, {});
-  ranking::TopCache ranking_cache;
-  const auto reset = reset_handler(clock, random, injection, ranking_cache);
   const auto count_after = [&](const std::string& body) {
-    run("INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, "
+    run(*connection_,
+        "INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, "
         "status, response_status, response_body, created_at) VALUES "
         "(1, 'a', 'POST /a', repeat('0', 64), 'processing', NULL, NULL, $1), "
         "(1, 'b', 'POST /a', repeat('0', 64), 'completed', 200, '{}', $1) "
         "ON CONFLICT DO NOTHING",
         {kStart});
-    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
-    const auto transaction = connection_->begin();
-    return transaction->execute("SELECT key FROM idempotency_keys", {})
-        .rows.size();
+    EXPECT_EQ(run_to_end(reset_(make_exchange(body)), *connection_).status,
+              204);
+    return integer("SELECT count(*) FROM idempotency_keys");
   };
-  EXPECT_EQ(count_after(R"({"targets":["limited_items"]})"), 2U);
-  EXPECT_EQ(count_after(R"({"targets":["idempotency"]})"), 0U);
-  EXPECT_EQ(count_after(""), 0U);
+  EXPECT_EQ(count_after(R"({"targets":["limited_items"]})"), 2);
+  EXPECT_EQ(count_after(R"({"targets":["idempotency"]})"), 0);
+  EXPECT_EQ(count_after(""), 0);
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetRestoresLimitedItems) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  sim::Random random;
-  sim::Injection injection(random, {}, {});
-  ranking::TopCache ranking_cache;
-  const auto reset = reset_handler(clock, random, injection, ranking_cache);
-
   auto expected = json_of(put_item("1", "{}"));
   expected.update({{"reserved_count", 0}, {"remaining", 10}});
   json_of(put_item("1", R"({"stock_total":5,"price_paid_gems":1,)"
                         R"("sale_ends_at":"2028-01-01T00:00:00Z"})"));
   const http::Response response =
-      run_to_end(reset(make_exchange("")), *connection_);
+      run_to_end(reset_(make_exchange("")), *connection_);
   EXPECT_EQ(response.status, 204);
   EXPECT_EQ(json_of(put_item("1", "{}")), expected);
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  sim::Random random;
-  sim::Injection injection(random, {}, {});
-  ranking::TopCache ranking_cache;
-  const auto reset = reset_handler(clock, random, injection, ranking_cache);
   const auto before = json_of(put_item("1", "{}"));
   for (const std::string body : {R"({"targets":["friend_requests"]})", ""}) {
     SCOPED_TRACE(body);
-    run("INSERT INTO friend_requests "
+    run(*connection_,
+        "INSERT INTO friend_requests "
         "(from_user_id, target_user_id, status, created_at) "
         "VALUES (1, 2, 'pending', $1), (2, 1, 'pending', $1)",
         {kStart});
-    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
-    EXPECT_EQ(friend_requests(), 0);
+    EXPECT_EQ(run_to_end(reset_(make_exchange(body)), *connection_).status,
+              204);
+    EXPECT_EQ(integer("SELECT count(*) FROM friend_requests"), 0);
     if (!body.empty()) {
       EXPECT_EQ(json_of(put_item("1", "{}")), before);
     }
@@ -614,12 +575,6 @@ TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetDeletesReceipts) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  sim::Random random;
-  sim::Injection injection(random, {}, {});
-  ranking::TopCache ranking_cache;
-  const auto reset = reset_handler(clock, random, injection, ranking_cache);
   auto expected = json_of(put_user("1", "{}"));
   for (const std::string body : {R"({"targets":["receipts"]})", ""}) {
     SCOPED_TRACE(body);
@@ -627,12 +582,14 @@ TEST_F(StateHandlersDatabaseTest, ResetDeletesReceipts) {
       // すべてを戻すと、限定アイテムの予約も消える
       expected["limited_items"] = nlohmann::json::array();
     }
-    run("INSERT INTO receipts (store, receipt, user_id, product_id, "
+    run(*connection_,
+        "INSERT INTO receipts (store, receipt, user_id, product_id, "
         "granted_paid_gems, verified_at) "
         "VALUES ('apple', 'gems_120:a', 1, 'gems_120', 120, $1)",
         {kStart});
-    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
-    EXPECT_EQ(receipts(), 0);
+    EXPECT_EQ(run_to_end(reset_(make_exchange(body)), *connection_).status,
+              204);
+    EXPECT_EQ(integer("SELECT count(*) FROM receipts"), 0);
     EXPECT_EQ(json_of(put_user("1", "{}")), expected);
   }
 }
