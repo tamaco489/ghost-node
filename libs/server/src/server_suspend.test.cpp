@@ -62,7 +62,7 @@ Handler suspend_in(WakeBox& box, std::atomic<int>& resumed) {
   };
 }
 
-// ワーカーは 1 本。
+// ワーカーは 1 本なので、
 // 待つ処理がワーカーを持っていれば、起こす処理が始まらない
 TEST(ServerSuspend, ResumesOnLoopWhenWorkerWakes) {
   WakeBox box;
