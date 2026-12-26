@@ -275,6 +275,7 @@ check "検証用のスクリプトと機能" "cpp unit=friend integration=friend
 check "検証用のレシピ" "ci" "なし" verify.just
 check "k6 の台本 (決済のタイムアウト)" "" "なし" scripts/verify-payment-timeout.js
 check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
+check "k6 の台本 (競合)" "" "なし" scripts/verify-contention.js
 check "justfile" "$every" "すべて" justfile
 
 check "ジョブを選ぶスクリプト" "$every" "すべて" scripts/ci-changes.sh
