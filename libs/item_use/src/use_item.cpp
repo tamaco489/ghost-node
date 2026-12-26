@@ -25,7 +25,7 @@ struct Request {
 };
 
 // 404 と 422 も遅延を待ってから返すので、work の失敗ではなく、値として渡す
-struct Outcome {
+struct DelayedResult {
   std::variant<UsedItem, http::Error> result;
 };
 
@@ -55,11 +55,11 @@ std::int32_t add_stamina(std::int32_t current, std::int32_t recovery,
   return static_cast<std::int32_t>(sum);
 }
 
-http::Response to_response(const Outcome& outcome) {
-  if (const auto* error = std::get_if<http::Error>(&outcome.result)) {
+http::Response to_response(const DelayedResult& delayed) {
+  if (const auto* error = std::get_if<http::Error>(&delayed.result)) {
     return http::error_response(*error);
   }
-  const auto& used = std::get<UsedItem>(outcome.result);
+  const auto& used = std::get<UsedItem>(delayed.result);
   return http::json_response(200,
                              {{"item_uid", used.item_uid},
                               {"remaining_quantity", used.remaining_quantity},
@@ -122,16 +122,18 @@ server::Handler use_item_handler(const master::Items& items,
         [exchange](const auth::Authenticated& /*caller*/) {
           return parse_request(*exchange);
         },
-        [&items, &clock](
-            db::Transaction& transaction, const auth::Authenticated& caller,
-            const Request& request) -> std::variant<Outcome, http::Error> {
-          return Outcome{use_item(transaction, items, caller.user_id,
-                                  request.item_uid, request.quantity, clock)};
+        [&items, &clock](db::Transaction& transaction,
+                         const auth::Authenticated& caller,
+                         const Request& request)
+            -> std::variant<DelayedResult, http::Error> {
+          return DelayedResult{
+              use_item(transaction, items, caller.user_id, request.item_uid,
+                       request.quantity, clock)};
         },
-        [exchange](Outcome outcome) {
+        [exchange](DelayedResult delayed) {
           return server::Wait{.delay = exchange->take_delay(),
-                              .next = [outcome = std::move(outcome)] {
-                                return to_response(outcome);
+                              .next = [delayed = std::move(delayed)] {
+                                return to_response(delayed);
                               }};
         });
   };
