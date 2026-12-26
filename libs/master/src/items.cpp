@@ -73,6 +73,14 @@ const Item* Items::find(std::int64_t id) const {
   return found == items_.end() ? nullptr : &found->second;
 }
 
+const Item& Items::get(std::int64_t id, std::string_view missing) const {
+  const Item* item = find(id);
+  if (item == nullptr) {
+    throw std::runtime_error(std::string(missing));
+  }
+  return *item;
+}
+
 const http::Response* Items::find_response(std::int64_t id) const {
   const auto found = responses_.find(id);
   return found == responses_.end() ? nullptr : &found->second;

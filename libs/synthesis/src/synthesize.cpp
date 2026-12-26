@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <iterator>
 #include <nlohmann/json.hpp>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <variant>
@@ -97,10 +96,8 @@ struct Synthesized {
     return auth::unauthorized();
   }
   const auto now = clock.now();
-  const master::Item* output = items.find(recipe.output_item_id);
-  if (output == nullptr) {
-    throw std::runtime_error("レシピのできるアイテムが items のマスターにない");
-  }
+  const master::Item& output = items.get(
+      recipe.output_item_id, "レシピのできるアイテムが items のマスターにない");
 
   std::vector<std::vector<inventory::Slot>> slots;
   slots.reserve(recipe.materials.size());
@@ -132,7 +129,7 @@ struct Synthesized {
     if (success) {
       synthesized.items.push_back(inventory::grant_item(transaction, user_id,
                                                         recipe.output_item_id,
-                                                        *output, 1, now)
+                                                        output, 1, now)
                                       .slots.at(0));
     }
     history::add_entry(transaction, {.user_id = user_id,

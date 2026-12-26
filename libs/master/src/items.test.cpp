@@ -161,6 +161,17 @@ TEST(Items, ReportsUnknownId) {
                                        "item 99999 was not found"));
 }
 
+TEST(Items, GetsItemThatMustExist) {
+  const Items items = make_items();
+  EXPECT_EQ(&items.get(1001, "ない"), items.find(1001));
+  try {
+    static_cast<void>(items.get(99999, "ない"));
+    FAIL() << "例外を投げない";
+  } catch (const std::runtime_error& error) {
+    EXPECT_STREQ(error.what(), "ない");
+  }
+}
+
 TEST(Items, GuidesToLoadDataWhenNothingIsLoaded) {
   EXPECT_EQ(load_failure(FakeConnection(std::vector<db::Row>{})),
             "アイテムのマスター (items) が 1 件もない。"

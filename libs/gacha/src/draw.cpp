@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <variant>
@@ -201,14 +200,11 @@ server::Step run_on_worker(const std::optional<idempotency::Attempt>& attempt,
     const std::int64_t item_id =
         pick_item(gacha, random.uniform(sim::kDrawStream, 0,
                                         master::kGachaProbabilityTotal - 1));
-    const master::Item* item = items.find(item_id);
-    if (item == nullptr) {
-      throw std::runtime_error("ガチャのアイテムが items のマスターにない");
-    }
+    const master::Item& item =
+        items.get(item_id, "ガチャのアイテムが items のマスターにない");
     const auto granted =
-        inventory::grant_item(transaction, user_id, item_id, *item, 1, now);
-    drawn.items.push_back(
-        {.slot = granted.slots.at(0), .rarity = item->rarity});
+        inventory::grant_item(transaction, user_id, item_id, item, 1, now);
+    drawn.items.push_back({.slot = granted.slots.at(0), .rarity = item.rarity});
   }
   history::add_entry(transaction,
                      {.user_id = user_id,

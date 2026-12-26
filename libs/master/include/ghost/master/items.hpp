@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -38,6 +39,11 @@ class Items {
   // std::runtime_error を投げる。ほかの DB の失敗では ghost::db::Error を
   // そのまま投げる。
   explicit Items(db::Connection& connection);
+
+  // あるはずのアイテムを返す。指す先は find と同じ。
+  // なければ、missing を文にした std::runtime_error を投げる。
+  [[nodiscard]] const Item& get(std::int64_t id,
+                                std::string_view missing) const;
 
   // アイテムがなければ nullptr。指す先は、この Items を壊すまで変わらない。
   [[nodiscard]] const Item* find(std::int64_t id) const;
