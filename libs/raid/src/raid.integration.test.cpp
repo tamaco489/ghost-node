@@ -4,20 +4,22 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <variant>
-#include <vector>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::raid {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::backend_pid;
+using test_support::connect;
+using test_support::run;
+using test_support::wait_until_blocked;
 
 constexpr sim::Clock::TimePoint kNow =
     std::chrono::sys_days{2026y / 1 / 1} + 1ms;
@@ -30,56 +32,15 @@ class AdjustedClock final : public sim::Clock {
   TimePoint time = kNow;
 };
 
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-// pid の接続が、ロックを待ち始めたかを返す。
-bool wait_until_blocked(std::int32_t pid) {
-  const auto observer = connect();
-  const auto deadline = std::chrono::steady_clock::now() + 20s;
-  while (std::chrono::steady_clock::now() < deadline) {
-    const auto transaction = observer->begin();
-    const db::Result result =
-        transaction->execute("SELECT cardinality(pg_blocking_pids($1))", {pid});
-    if (result.rows.at(0).at(0).get<std::int32_t>() > 0) {
-      return true;
-    }
-    std::this_thread::sleep_for(10ms);
-  }
-  return false;
-}
-
 class RaidDatabaseTest : public ::testing::Test {
  protected:
   // 初期値は、1 が最大 HP 1000、2 が最大 HP 5000。
   void SetUp() override {
-    run("TRUNCATE raids, raid_attacks", {});
-    run("INSERT INTO raids (id, name, initial_max_hp, max_hp, current_hp, "
+    run(*connection_, "TRUNCATE raids, raid_attacks");
+    run(*connection_,
+        "INSERT INTO raids (id, name, initial_max_hp, max_hp, current_hp, "
         "status) VALUES (1, 'a', 1000, 1000, 1000, 'active'), "
-        "(2, 'b', 5000, 5000, 5000, 'active')",
-        {});
-  }
-
-  // 1 つの SQL だけのトランザクションを確定し、結果を返す。
-  db::Result run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    db::Result result = transaction->execute(sql, params);
-    transaction->commit();
-    return result;
+        "(2, 'b', 5000, 5000, 5000, 'active')");
   }
 
   std::variant<AttackResult, http::Error> attack_raid(std::int64_t id,
@@ -94,7 +55,7 @@ class RaidDatabaseTest : public ::testing::Test {
   // 1 行目の bigint の列を読む。
   // bigint の sum() は numeric になるので、bigint に変えてから渡す
   std::int64_t integer(const std::string& sql) {
-    return run(sql, {}).rows.at(0).at(0).get<std::int64_t>();
+    return run(*connection_, sql).rows.at(0).at(0).get<std::int64_t>();
   }
 
   AdjustedClock clock_;
@@ -105,8 +66,8 @@ TEST_F(RaidDatabaseTest, RecordsActualDamage) {
   const auto result = attack_raid(1, 7, 300);
   EXPECT_EQ(std::get<AttackResult>(result).current_hp, 700);
   const db::Result saved = run(
-      "SELECT raid_id, user_id, damage_dealt, attacked_at FROM raid_attacks",
-      {});
+      *connection_,
+      "SELECT raid_id, user_id, damage_dealt, attacked_at FROM raid_attacks");
   ASSERT_EQ(saved.rows.size(), 1);
   EXPECT_EQ(saved.rows.at(0).at(0).get<std::int64_t>(), 1);
   EXPECT_EQ(saved.rows.at(0).at(1).get<std::int64_t>(), 7);
@@ -123,10 +84,10 @@ TEST_F(RaidDatabaseTest, DefeatsOnceAndRejectsFurtherAttacks) {
   EXPECT_EQ(last.damage_dealt, 100);
   EXPECT_TRUE(last.defeated);
 
-  const db::Result raid = run(
-      "SELECT status, current_hp, defeated_at, defeated_by_user_id FROM raids "
-      "WHERE id = 1",
-      {});
+  const db::Result raid =
+      run(*connection_,
+          "SELECT status, current_hp, defeated_at, defeated_by_user_id "
+          "FROM raids WHERE id = 1");
   EXPECT_EQ(raid.rows.at(0).at(0).get<std::string>(), "defeated");
   EXPECT_EQ(raid.rows.at(0).at(1).get<std::int64_t>(), 0);
   EXPECT_TRUE(raid.rows.at(0).at(2).get<db::Timestamp>() == kLater);
@@ -173,7 +134,8 @@ TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
 TEST_F(RaidDatabaseTest, RestoresInitialValues) {
   ASSERT_EQ(std::get<AttackResult>(attack_raid(1, 7, 1000)).defeated, true);
   ASSERT_EQ(std::get<AttackResult>(attack_raid(2, 7, 10)).current_hp, 4990);
-  run("UPDATE raids SET max_hp = 9000, current_hp = 9000 WHERE id = 2", {});
+  run(*connection_,
+      "UPDATE raids SET max_hp = 9000, current_hp = 9000 WHERE id = 2");
 
   const auto transaction = connection_->begin();
   restore_raids(*transaction);
@@ -194,10 +156,7 @@ TEST_F(RaidDatabaseTest, AttacksValueSetWhileWaitingForLock) {
   std::variant<AttackResult, http::Error> result = http::Error{};
   const auto other = connect();
   const auto transaction = other->begin();
-  const auto pid = transaction->execute("SELECT pg_backend_pid()", {})
-                       .rows.at(0)
-                       .at(0)
-                       .get<std::int32_t>();
+  const auto pid = backend_pid(*transaction);
   std::jthread attacker([&] {
     result = attack(*transaction, 1, 7, 100, clock_, [] {});
     transaction->commit();

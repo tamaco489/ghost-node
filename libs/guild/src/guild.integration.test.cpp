@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <latch>
@@ -14,7 +13,6 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <variant>
@@ -22,11 +20,17 @@
 
 #include "ghost/db/connection.hpp"
 #include "ghost/db/error.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/code_of.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::guild {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::code_of;
+using test_support::connect;
+using test_support::run;
 
 constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
@@ -36,33 +40,6 @@ constexpr std::int64_t kUsers = 100;
 // 1 本ずつ接続するので、
 // PostgreSQL の既定の max_connections (100) より少なくする
 constexpr std::int64_t kJoiners = 50;
-
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kStart + 1ms; }
-};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-std::string code_of(const std::variant<Membership, http::Error>& result) {
-  const auto* error = std::get_if<http::Error>(&result);
-  return error == nullptr ? "" : error->code;
-}
 
 // count 本のスレッドが、それぞれ接続し、開始をそろえて work を動かす。
 // 接続か work の例外は、その文章をそのスレッドの結果にする
@@ -105,26 +82,21 @@ class GuildDatabaseTest : public ::testing::Test {
   // ギルド 1 は定員 30、2 は定員 2。共有のコインの初期値は 500、今の値は 700。
   // ユーザーは 1 から kUsers まで。名前は "user-<番号>"
   void SetUp() override {
-    run("TRUNCATE users, guilds, guild_members, wallets", {});
-    run("INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+    run(*connection_, "TRUNCATE users, guilds, guild_members, wallets");
+    run(*connection_,
+        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
         "SELECT i, 0, 0, 1000 FROM generate_series(1, $1) AS i",
         {kUsers});
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "SELECT i, 'user-' || i, 1, $1, $2, $2 FROM generate_series(1, $3) "
         "AS i",
         {kStart, kEnd, kUsers});
-    run("INSERT INTO guilds (id, name, capacity, member_count, "
+    run(*connection_,
+        "INSERT INTO guilds (id, name, capacity, member_count, "
         "initial_shared_coins, shared_coins) "
-        "VALUES (2, 'second', 2, 0, 500, 700), (1, 'first', 30, 0, 500, 700)",
-        {});
-  }
-
-  db::Result run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    db::Result result = transaction->execute(sql, params);
-    transaction->commit();
-    return result;
+        "VALUES (2, 'second', 2, 0, 500, 700), (1, 'first', 30, 0, 500, 700)");
   }
 
   std::variant<Membership, http::Error> join_guild(
@@ -145,7 +117,7 @@ class GuildDatabaseTest : public ::testing::Test {
   // int の列と sum() の結果は、bigint に変えてから渡す
   std::int64_t integer(const std::string& sql,
                        const std::vector<db::Value>& params) {
-    return run(sql, params).rows.at(0).at(0).get<std::int64_t>();
+    return run(*connection_, sql, params).rows.at(0).at(0).get<std::int64_t>();
   }
 
   std::int64_t member_rows(std::int64_t id) {
@@ -159,7 +131,7 @@ class GuildDatabaseTest : public ::testing::Test {
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
-  FixedClock clock_;
+  test_support::FixedClock clock_{kStart + 1ms};
 };
 
 TEST_F(GuildDatabaseTest, JoinsAndReadsState) {
@@ -189,14 +161,16 @@ TEST_F(GuildDatabaseTest, JoinsAndReadsState) {
 }
 
 TEST_F(GuildDatabaseTest, ListsFirstHundredMembersInOrder) {
-  run("TRUNCATE users", {});
-  run("INSERT INTO users (id, name, level, created_at, "
+  run(*connection_, "TRUNCATE users");
+  run(*connection_,
+      "INSERT INTO users (id, name, level, created_at, "
       "access_token_expires_at, refresh_token_expires_at) "
       "SELECT i, 'u', 1, $1, $2, $2 FROM generate_series(1, 150) AS i",
       {kStart, kEnd});
-  run("UPDATE guilds SET capacity = 200 WHERE id = 1", {});
+  run(*connection_, "UPDATE guilds SET capacity = 200 WHERE id = 1");
   // user_id が大きいほど早く加入したことにして、joined_at で並ぶかを見る
-  run("INSERT INTO guild_members (user_id, guild_id, joined_at) "
+  run(*connection_,
+      "INSERT INTO guild_members (user_id, guild_id, joined_at) "
       "SELECT i, 1, $1::timestamptz + make_interval(secs => 200 - i) "
       "FROM generate_series(1, 150) AS i",
       {kStart});
@@ -257,7 +231,7 @@ TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
 
 // 加入が確定していく間に詳細を読んでも、人数とメンバーの数がずれないか
 TEST_F(GuildDatabaseTest, ReadsConsistentSnapshotWhileJoining) {
-  run("UPDATE guilds SET capacity = 100 WHERE id = 1", {});
+  run(*connection_, "UPDATE guilds SET capacity = 100 WHERE id = 1");
   std::latch ready(kJoiners + 1);
   std::atomic<std::int64_t> remaining{kJoiners};
   std::atomic<std::int64_t> reads{0};
@@ -326,7 +300,7 @@ TEST_F(GuildDatabaseTest, ReadsConsistentSnapshotWhileJoining) {
 TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
   // 定員に達すると guild_full になり、確かめたいことと分けられない。
   // ギルド 2 にも全員が入れるようにする
-  run("UPDATE guilds SET capacity = 30 WHERE id = 2", {});
+  run(*connection_, "UPDATE guilds SET capacity = 30 WHERE id = 2");
   for (std::int64_t user_id = 1; user_id <= 20; ++user_id) {
     SCOPED_TRACE(user_id);
     const auto codes =
@@ -339,11 +313,6 @@ TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
   EXPECT_EQ(member_rows(1) + member_rows(2), 20);
   EXPECT_EQ(member_count(1), member_rows(1));
   EXPECT_EQ(member_count(2), member_rows(2));
-}
-
-std::string donate_code(const std::variant<Donation, http::Error>& result) {
-  const auto* error = std::get_if<http::Error>(&result);
-  return error == nullptr ? "" : error->code;
 }
 
 TEST_F(GuildDatabaseTest, DonatesAndRejectsWithoutChange) {
@@ -360,10 +329,10 @@ TEST_F(GuildDatabaseTest, DonatesAndRejectsWithoutChange) {
   EXPECT_EQ(donation.shared_coins, 1000);
   EXPECT_EQ(donation.coins, 700);
 
-  EXPECT_EQ(donate_code(donate_as(3, 1, 1)), "guild_not_found");
-  EXPECT_EQ(donate_code(donate_as(1, 2, 1)), "not_a_member");
-  EXPECT_EQ(donate_code(donate_as(2, 1, 1)), "not_a_member");
-  EXPECT_EQ(donate_code(donate_as(1, 1, 701)), "insufficient_coins");
+  EXPECT_EQ(code_of(donate_as(3, 1, 1)), "guild_not_found");
+  EXPECT_EQ(code_of(donate_as(1, 2, 1)), "not_a_member");
+  EXPECT_EQ(code_of(donate_as(2, 1, 1)), "not_a_member");
+  EXPECT_EQ(code_of(donate_as(1, 1, 701)), "insufficient_coins");
   EXPECT_EQ(integer("SELECT shared_coins FROM guilds WHERE id = 1", {}), 1000);
   EXPECT_EQ(integer("SELECT coins FROM wallets WHERE user_id = 1", {}), 700);
   EXPECT_EQ(integer("SELECT coins FROM wallets WHERE user_id = 2", {}), 1000);
@@ -371,7 +340,7 @@ TEST_F(GuildDatabaseTest, DonatesAndRejectsWithoutChange) {
 
 // 同時の寄付が 1 つの行を取り合っても、増えた分と減った分が合うか
 TEST_F(GuildDatabaseTest, KeepsTotalsEqualWhenDonatedConcurrently) {
-  run("UPDATE guilds SET capacity = 100 WHERE id = 1", {});
+  run(*connection_, "UPDATE guilds SET capacity = 100 WHERE id = 1");
   for (std::int64_t user_id = 1; user_id <= kJoiners; ++user_id) {
     ASSERT_EQ(code_of(join_guild(1, user_id)), "");
   }
@@ -401,7 +370,7 @@ TEST_F(GuildDatabaseTest, KeepsTotalsEqualWhenDonatedConcurrently) {
             const auto transaction = connection->begin();
             const auto result = donate(*transaction, 1, i + 1, 600, [] {});
             transaction->commit();
-            codes.at(first + round) = donate_code(result);
+            codes.at(first + round) = code_of(result);
           }
         } catch (const std::exception& error) {
           codes.at(first) = error.what();
@@ -426,7 +395,7 @@ TEST_F(GuildDatabaseTest, KeepsTotalsEqualWhenDonatedConcurrently) {
 TEST_F(GuildDatabaseTest, RestoresGuilds) {
   ASSERT_EQ(code_of(join_guild(1, 1)), "");
   ASSERT_EQ(code_of(join_guild(2, 2)), "");
-  run("UPDATE guilds SET shared_coins = 1", {});
+  run(*connection_, "UPDATE guilds SET shared_coins = 1");
   {
     const auto transaction = connection_->begin();
     restore_guilds(*transaction);
