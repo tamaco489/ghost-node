@@ -47,6 +47,7 @@ readonly sent_p99_limit_ms=100
 # タイマーは早く起きないので、設定した遅延より短ければ、サーバーか /metrics の誤りになる
 # タイマーの遅れだけで、平均が 3〜6ms 長くなることがある。上限を超えると、サーバーと環境のどちらが
 # 遅いのかを分けられないので、期待値の元にしない。不合格を合格にするために広げない
+# 範囲の中なら、どちらが遅いのかは分けずに合格にする。サーバーが 5ms まで遅くなっても見つけられない
 readonly overload_latency_ms=100
 readonly overload_mean_limit_ms=105
 # 送った件数が /metrics にそろうまで待つ上限 (秒)
@@ -566,6 +567,7 @@ write_summary() {
   echo "\`overload-corrected\` と \`overload-uncorrected\` の期待値は、同じ測定の間の /metrics の 1 件の平均から計算した。"
   echo
   echo "- 1 件ずつ送ったときの /metrics の時間は、\`just verify-latency\` が curl の値と比べている。並列に送ったときに、/metrics と oha が同じ向きに同じだけ間違えていると、見つけられない。"
+  echo "- 平均が ${overload_latency_ms}〜${overload_mean_limit_ms}ms なら、サーバーと環境のどちらが遅いのかは分けずに合格にする。限界を超えて送ったときだけサーバーが少し遅くなっても、この範囲の中なら見つけられない。"
   echo "- \`overload-corrected\` の p50 は、前半の 3000 件の速さで決まるが、期待値は 6000 件の平均から計算している。p50 だけが外れ、p99 と \`total\` が合うなら、測る途中で 1 件の時間が変わった疑いがある。この記録だけでは、oha の誤りと見分けられない。"
   printf '\n| 測定 | 項目 | 期待値 | 合格の範囲 | 測った値 | 判定 |\n| --- | --- | --- | --- | --- | --- |\n'
   cat "$dir/judge-table.txt"
