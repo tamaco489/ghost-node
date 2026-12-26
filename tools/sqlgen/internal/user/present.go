@@ -17,7 +17,8 @@ const (
 	maxPresentCoins       = 10000
 )
 
-// 一括受け取りの上限の 100 件を試すための人と、その件数。期限切れを除いても 100 件を超えるようにする。
+// 一括受け取りの上限の 100 件を試すための人と、その件数。
+// 期限切れを除いても 100 件を超えるようにする。
 var fixedPresentCounts = map[int64]int64{61: 150, 62: 150, 63: 150}
 
 var (
@@ -78,7 +79,9 @@ func presentsTable(c catalog) userTable {
 	}
 }
 
-// randomPresentExpiresAt は、一部を期限切れにし、残りを、期限なしと先の期限に半分ずつ分ける。期限なしは nil で返す。
+// randomPresentExpiresAt は、一部を期限切れにする。
+// 残りを、期限なしと先の期限に半分ずつ分ける。
+// 期限なしは nil で返す。
 func randomPresentExpiresAt(r *rand.Rand) any {
 	choices := []any{nil, validAt}
 	if random.Percent(r, expiredPresentPercent) {

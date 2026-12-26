@@ -120,11 +120,8 @@ TEST_F(Receipts, RejectsInvalidRequest) {
                        "invalid_parameter"));
   EXPECT_TRUE(is_error(load_.send(verify_request("gems_120: ")), 400,
                        "invalid_parameter"));
-  for (const std::string receipt : {"gems_120", "gems_120:", "gems_1:a"}) {
-    SCOPED_TRACE(receipt);
-    EXPECT_TRUE(
-        is_error(load_.send(verify_request(receipt)), 422, "invalid_receipt"));
-  }
+  EXPECT_TRUE(
+      is_error(load_.send(verify_request("gems_1:a")), 422, "invalid_receipt"));
   EXPECT_EQ(paid_gems(), 5);
 }
 

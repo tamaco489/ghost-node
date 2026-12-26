@@ -13,7 +13,8 @@ func SortedByKey(t Table, rows []Row) []Row {
 // CompareKeys は、a と b を t の主キーで比べる。
 func CompareKeys(t Table, a, b Row) int {
 	for _, name := range t.Key {
-		// 主キーの列は整数か文字列。使わないほうは、どちらの行も空の値になり、等しい
+		// 主キーの列は整数か文字列。
+		// 使わないほうは、どちらの行も空の値になり、等しい
 		order := cmp.Or(
 			cmp.Compare(a.Integer(name), b.Integer(name)),
 			cmp.Compare(a.Text(name), b.Text(name)),

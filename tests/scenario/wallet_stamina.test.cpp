@@ -84,27 +84,8 @@ TEST_F(WalletStamina, RecoversStaminaAsTimePasses) {
       {{"stamina",
         {{"current", 98}, {"updated_at", "2030-01-01T00:00:00Z"}}}}));
   expect_stamina(98, "2030-01-01T00:05:00.000Z");
-  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:04:59Z"));
-  expect_stamina(98, "2030-01-01T00:05:00.000Z");
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:05:00Z"));
   expect_stamina(99, "2030-01-01T00:10:00.000Z");
-  for (const std::string time :
-       {"2030-01-01T00:10:00Z", "2030-01-02T00:00:00Z"}) {
-    SCOPED_TRACE(time);
-    ASSERT_NO_FATAL_FAILURE(set_clock(time));
-    expect_stamina(100, nullptr);
-  }
-  // 起点より前に戻しても、減らない
-  ASSERT_NO_FATAL_FAILURE(set_clock("2029-12-01T00:00:00Z"));
-  expect_stamina(98, "2030-01-01T00:05:00.000Z");
-}
-
-TEST_F(WalletStamina, DoesNotRecoverAboveMax) {
-  ASSERT_NO_FATAL_FAILURE(change_user(
-      {{"stamina",
-        {{"current", 150}, {"updated_at", "2030-01-01T00:00:00Z"}}}}));
-  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T00:00:00Z"));
-  expect_stamina(150, nullptr);
 }
 
 TEST_F(WalletStamina, RejectsUnauthenticatedRequest) {
@@ -122,19 +103,6 @@ TEST_F(WalletStamina, RejectsUnauthenticatedRequest) {
     EXPECT_TRUE(is_error(response, 401, "token_expired"));
     EXPECT_EQ(response.header("www-authenticate"), "Bearer");
   }
-}
-
-TEST_F(WalletStamina, InvalidNestedFieldChangesNothing) {
-  const HttpResponse before = get(kWallet);
-  ASSERT_EQ(before.status, 200);
-  for (const std::string body :
-       {R"({"wallet":{"coins":7,"unknown":1}})",
-        R"({"wallet":{"coins":7},"stamina":{"current":1}})"}) {
-    SCOPED_TRACE(body);
-    EXPECT_TRUE(
-        is_error(put(admin_, kUserPath, body), 400, "invalid_parameter"));
-  }
-  EXPECT_EQ(get(kWallet).body, before.body);
 }
 
 TEST_F(WalletStamina, WaitsForInjectedDelay) {

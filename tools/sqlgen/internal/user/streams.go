@@ -2,7 +2,8 @@ package user
 
 import "github.com/tamaco489/ghost-node/tools/sqlgen/internal/random"
 
-// 値を決める項目ごとの、乱数の列の番号。使った番号は変えず、別の項目に使い回さない。
+// 値を決める項目ごとの、乱数の列の番号。
+// 使った番号は変えず、別の項目に使い回さない。
 const (
 	streamUserLowLevel  random.Stream = 1 // レベルの低い半分に入る人
 	streamUserLevel     random.Stream = 2

@@ -25,7 +25,8 @@ type Edit struct {
 	New  string
 }
 
-// CopyMaster は、テスト用の CSV を一時ディレクトリに写し、edits で書き換えて、その場所を返す。
+// CopyMaster は、テスト用の CSV を一時ディレクトリに写し、
+// edits で書き換えて、その場所を返す。
 func CopyMaster(t *testing.T, edits ...Edit) string {
 	t.Helper()
 	return CopyDir(t, MasterDir, edits...)

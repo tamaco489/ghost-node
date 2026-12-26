@@ -1,6 +1,7 @@
 package schema
 
-// MasterTables は、マスターのすべての表。列の順番と条件は db/schema/master.sql と同じにする。
+// MasterTables は、マスターのすべての表。
+// 列の順番と条件は db/schema/master.sql と同じにする。
 // 出力もこの順番になる。
 var MasterTables = []Table{
 	{

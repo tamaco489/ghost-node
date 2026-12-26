@@ -1,13 +1,16 @@
-# シナリオテストで使う、使い捨ての PostgreSQL とサーバー。scripts/test-scenario.sh が、
-# 実行ごとに違うプロジェクト名を付けて動かす。ポートは開かず、ボリュームも作らない。
-# API の定義との照合 (scripts/test-api.sh) も、tests/api/compose.yaml を重ねて使う
+# シナリオテストで使う、使い捨ての PostgreSQL とサーバー。
+# scripts/test-scenario.sh が、実行ごとに違うプロジェクト名を付けて動かす。
+# ポートは開かず、ボリュームも作らない。
+# API の定義との照合 (scripts/test-api.sh) も使う。
+# 照合では、tests/api/compose.yaml を重ねる
 services:
   db:
     # イメージと healthcheck は、手元と同じものを使う
     extends:
       file: ../../compose.yaml
       service: db
-    # 手元用の設定を引き継がない。ボリュームは作らず、scripts/db-load.sh が流す SQL だけを見せる
+    # 手元用の設定を引き継がない。
+    # ボリュームは作らず、scripts/db-load.sh が流す SQL だけを見せる
     volumes: !override
       - type: bind
         source: ../../db/schema
@@ -28,7 +31,8 @@ services:
     tmpfs: /var/lib/postgresql
 
   server:
-    # サニタイザーの報告に関数名と行を出すため、llvm-symbolizer の入ったイメージで動かす
+    # サニタイザーの報告に、関数名と行を出す。
+    # そのために、llvm-symbolizer の入ったイメージで動かす
     image: ${GHOST_SCENARIO_IMAGE:?scripts/test-scenario.sh で動かしてください}
     pull_policy: never
     user: "10001:10001"
@@ -48,12 +52,14 @@ services:
       GHOST_DB_NAME: ghost_node
       UBSAN_OPTIONS: print_stacktrace=1
     ulimits:
-      # 接続 1 本ごとにファイル記述子を 1 つ使う。負荷用の接続の上限 4096 より大きくする
+      # 接続 1 本ごとにファイル記述子を 1 つ使う。
+      # 負荷用の接続の上限 4096 より大きくする
       nofile: 8192
     depends_on:
       db:
         condition: service_healthy
-    # サーバーが処理中のリクエストを待つ 5 秒と、サニタイザーの終わりの検査より長くする
+    # サーバーが終わるのに要る時間より長くする。
+    # 処理中のリクエストを待つ 5 秒と、サニタイザーの終わりの検査がある
     stop_grace_period: 30s
     healthcheck:
       test:

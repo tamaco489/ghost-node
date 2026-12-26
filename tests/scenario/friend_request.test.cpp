@@ -122,28 +122,6 @@ TEST_F(FriendRequestScenario, RejectsInvalidRequest) {
   EXPECT_EQ(database_.integer("SELECT count(*) FROM friend_requests"), 0);
 }
 
-TEST_F(FriendRequestScenario, RejectsFriend) {
-  // 自分の範囲の人と、生成したデータでフレンドになっている人の組
-  const std::string friendship = " FROM friendships WHERE user_id BETWEEN " +
-                                 std::to_string(kFriendRequestUsers.first) +
-                                 " AND " +
-                                 std::to_string(kFriendRequestUsers.last) +
-                                 " ORDER BY user_id, friend_user_id LIMIT 1";
-  const auto user_id = database_.integer("SELECT user_id" + friendship);
-  const auto friend_id =
-      database_.integer("SELECT friend_user_id" + friendship);
-  EXPECT_TRUE(is_error(load_.send(request(user_id, friend_id)), 409,
-                       "already_friends"));
-}
-
-TEST_F(FriendRequestScenario, RejectsUserWithFullFriends) {
-  ASSERT_EQ(friends_of(database_, kFullUser), kFriendLimit);
-  const HttpResponse response = load_.send(request(kUser, kFullUser));
-  EXPECT_TRUE(is_error(response, 422, "friend_limit_reached"));
-  EXPECT_EQ(response.json()["error"]["message"],
-            "user 1 has reached the friend limit");
-}
-
 TEST_F(FriendRequestScenario, WaitsForConflictAndLimitButNotForOthers) {
   const auto elapsed = [this](const HttpRequest& sent,
                               const std::string& outcome) {

@@ -6,7 +6,8 @@ import (
 	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/schema"
 )
 
-// userTable は、CSV を読まずに生成する表。table の列の順番は db/schema/users.sql と同じにする。
+// userTable は、CSV を読まずに生成する表。
+// table の列の順番は db/schema/users.sql と同じにする。
 type userTable struct {
 	table    schema.Table
 	identity string // 番号を自動で振る列。なければ空にする
