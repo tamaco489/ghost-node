@@ -135,6 +135,8 @@ paths:
 | 書式         | `just fmt-check` | なし           |
 | 静的解析     | `just tidy`      | `build/` だけ  |
 
+- `just build friend` のようにモジュールを渡すと、それと依存だけをビルドする。テストは含まない。省くと、すべてをビルドする
+- Mac では、`build/` のほかに `~/Library/Caches/ghost-node/ccache` にもコンパイルの結果を残し、すべての worktree で使い回す。道具のコンテナを使うほかのレシピも同じ
 - 書式は clang-format、静的解析は clang-tidy と clang-query (範囲 for の寿命) に任せる。どれも設定ファイルを直下に置き、バージョンは Dockerfile で決める
 - 警告は `-Wall -Wextra` に、少なくとも `-Wshadow`、`-Wconversion`、`-Wsign-conversion`、`-Wnon-virtual-dtor` を足す
 - clang-tidy の検査と、使わない関数の一覧は `.clang-tidy` に書く。足すときは、全体の時間を前後で比べる。`clang-analyzer-*` は、時間が 3 倍以上になるので足さない

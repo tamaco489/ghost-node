@@ -51,7 +51,7 @@ just down         # stop both (data is kept)
 
 The server listens on `127.0.0.1:18080` for load and on `127.0.0.1:19090` for administration. Run `just server-logs` to see its logs. Run `just` to list the other commands.
 
-On macOS, heavy commands such as builds, tests, and data loading run one at a time. If one is already running, even in another working copy, the next command shows what it is and waits for it to finish before starting.
+On macOS, heavy commands such as builds, tests, and data loading run one at a time. If one is already running, even in another working copy, the next command shows what it is and waits for it to finish before starting. The container that runs the build tools is limited to 4 CPU cores (this does not cover building the server image, or the server and database used in tests), and compilation results are kept in `~/Library/Caches/ghost-node/ccache` and shared between working copies.
 
 ## Documentation
 
