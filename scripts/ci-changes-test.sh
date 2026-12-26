@@ -206,7 +206,7 @@ check "2 つのモジュールと文書" "cpp unit=auth,friend integration=auth,
   libs/friend/src/friend.cpp libs/auth/include/ghost/auth/auth.hpp docs/a.md
 check "モジュールの CMakeLists.txt" "cpp unit=friend integration=friend image" \
   "libs/friend/src/friend.cpp libs/friend/src/friend.test.cpp" libs/friend/CMakeLists.txt
-check "main.cpp" "cpp unit=app integration=app image" "libs/app/src/main.cpp" libs/app/src/main.cpp
+check "main.cpp" "cpp unit=app integration=app image api" "libs/app/src/main.cpp" libs/app/src/main.cpp
 check "モジュールの .cpp を消す" "cpp unit=friend integration=friend image" "なし" -libs/friend/src/friend.cpp
 # 移動元のモジュールに依存するテストも動かす
 check "ファイルを、ほかのモジュールに移す" "cpp unit=auth,friend integration=auth,friend image" \
@@ -236,6 +236,7 @@ check "シナリオテストだけ" "cpp" "tests/scenario/health.test.cpp" tests
 check "シナリオテストの共通のヘッダー" "cpp" "$scenario" tests/scenario/support/users.hpp
 check "tests/ のほかのファイル" "cpp unit=all integration=all tsan=all" "すべて" tests/new/a.test.cpp
 check "シナリオテストの Compose" "" "なし" tests/scenario/compose.yaml
+check "定義とサーバーの照合" "" "なし" tests/api/compose.yaml tests/api/schemathesis.toml tests/api/hooks.py
 
 # モジュールの一覧
 check "モジュールの一覧のコメントと空行も変える" "cpp unit=present integration=present image" "なし" \
@@ -295,6 +296,7 @@ check "単体テスト" "unit=all tsan=all lint" "なし" scripts/test-unit.sh
 check "結合テストの起動" "integration=all lint" "なし" scripts/test-db.sh
 check "結合テスト" "integration=all lint" "なし" scripts/test-integration.sh
 check "シナリオテストの起動" "lint" "なし" scripts/test-scenario.sh
+check "定義とサーバーの照合の起動" "lint" "なし" scripts/test-api.sh
 
 check "サーバーの確認" "image server_check lint" "なし" scripts/server-check.sh
 check "PostgreSQL の起動" "image server_check lint" "なし" scripts/db-up.sh
@@ -306,6 +308,7 @@ check "just を入れる" "$every" "すべて" scripts/install-just.sh
 check "golangci-lint を入れる" "go lint" "なし" scripts/install-golangci-lint.sh
 check "API の定義の検査" "lint api" "なし" scripts/api-check.sh
 check "API の定義のキーの重複の検査" "api" "なし" scripts/api-check-keys.py
+check "API の定義の一覧の検査" "api" "なし" scripts/api-check-routes.py
 check "API の定義の検査の依存" "api" "なし" scripts/api-check-requirements.txt
 check "検査の道具を入れる" "lint" "なし" scripts/install-lint-tools.sh
 check "道具のバージョン" "go" "なし" .tool-versions
