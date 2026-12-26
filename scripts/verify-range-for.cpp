@@ -1,4 +1,4 @@
-// .clang-query の条件を確かめるためのコード。
+// .clang-tidy の custom-range-for-lifetime を確かめるためのコード。
 // scripts/verify-range-for.sh だけが解析し、ビルドと tidy には入れない。
 // 「// NG」の行だけが見つかり、「// OK」の行は見つからないことを確かめる
 #include <span>

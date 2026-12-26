@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.."
 source scripts/ci-lib.sh
 
 # どれも true か false。
-# cpp: ci-cpp の lint (C++ の書式と静的解析)。
+# cpp: ci-cpp の format、tidy、lint (C++ の書式と静的解析)。
 # unit: ci-cpp の ASan の単体テスト。
 # integration: ci-cpp の ASan の結合テスト。
 # tsan: ci-cpp の TSan の単体テスト。
@@ -92,8 +92,8 @@ select_tests() {
     # 定義とサーバーの照合だけが読む。main だけで動く
     tests/api/* | scripts/test-api.sh) return 0 ;;
     # 道具のイメージとテストが読まない
-    .clang-format | .clang-tidy | .clang-query | .dockerignore) return 0 ;;
-    scripts/format.sh | scripts/tidy.sh | scripts/tidy-query.sh | scripts/ci-tidy.sh) return 0 ;;
+    .clang-format | .clang-tidy | .dockerignore) return 0 ;;
+    scripts/format.sh | scripts/tidy.sh | scripts/tidy-*.sh | scripts/ci-tidy.sh) return 0 ;;
     scripts/server-check.sh) return 0 ;;
     # DB につなぐテストだけが読む
     db/schema/* | compose.yaml | scripts/test-db.sh)
@@ -139,6 +139,11 @@ select_for() {
     return 0
   fi
   case "$1" in
+    # 静的解析が正しく失敗するかを、ci-cpp の format で確かめる
+    scripts/verify-range-for.sh | scripts/verify-range-for.cpp)
+      cpp=true
+      return 0
+      ;;
     .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/install-lint-tools.sh) return 0 ;;
     scripts/api-check.sh | scripts/api-check-*.py | scripts/api-check-requirements.txt) return 0 ;;
@@ -162,10 +167,10 @@ select_for() {
   # Go のジョブが読まない
   case "$1" in
     libs/* | tests/* | cmake/* | CMakeLists.txt | CMakePresets.json) ;;
-    .clang-format | .clang-tidy | .clang-query | Dockerfile | .dockerignore | compose.yaml) ;;
+    .clang-format | .clang-tidy | Dockerfile | .dockerignore | compose.yaml) ;;
     .github/workflows/ci-cpp.yaml) ;;
     scripts/toolchain-run.sh | scripts/build.sh | scripts/format.sh | scripts/tidy.sh) ;;
-    scripts/tidy-query.sh | scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh) ;;
+    scripts/tidy-*.sh | scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh) ;;
     scripts/db-load.sh | scripts/db-up.sh | scripts/server-check.sh | scripts/test-*.sh) ;;
     *) go=true ;;
   esac
@@ -184,10 +189,10 @@ select_for() {
 
   # サーバーのイメージと PostgreSQL の確認が読まない
   case "$1" in
-    tests/* | *.test.cpp | libs/*/src/test_*.hpp | .clang-format | .clang-tidy | .clang-query) ;;
+    tests/* | *.test.cpp | libs/*/src/test_*.hpp | .clang-format | .clang-tidy) ;;
     # BUILD_TESTING が OFF なら、libs/CMakeLists.txt が読み込まない
     libs/test_support/*) ;;
-    scripts/format.sh | scripts/tidy.sh | scripts/tidy-query.sh | scripts/build.sh) ;;
+    scripts/format.sh | scripts/tidy.sh | scripts/tidy-*.sh | scripts/build.sh) ;;
     scripts/toolchain-run.sh) ;;
     scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh | scripts/test-*.sh) ;;
     tools/sqlgen/*_test.go | tools/sqlgen/testdata/* | tools/sqlgen/internal/*/testdata/*) ;;
@@ -214,7 +219,7 @@ select_shell_lint() {
   fi
   case "$1" in
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
-    .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
+    .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js | scripts/verify-*.cpp) ;;
     scripts/api-check-*.py | scripts/api-check-requirements.txt) ;;
     .yamllint.yaml | scripts/yaml-lint-requirements.txt) ;;
@@ -237,13 +242,13 @@ select_api() {
   fi
   case "$1" in
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
-    .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
+    .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just) ;;
     .github/actionlint.yaml | .github/workflows/claude-*.yaml) ;;
     .github/workflows/ci-cpp.yaml | .github/workflows/ci-go.yaml | .github/workflows/ci-same-seed.yaml) ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/db-*.sh | scripts/test-*.sh) ;;
     scripts/build.sh | scripts/format.sh | scripts/tidy.sh | scripts/toolchain-run.sh) ;;
-    scripts/tidy-query.sh | scripts/heavy.sh | scripts/server-check.sh) ;;
+    scripts/tidy-*.sh | scripts/heavy.sh | scripts/server-check.sh) ;;
     scripts/ci-changes-test.sh | scripts/ci-replay.sh | scripts/ci-tidy.sh) ;;
     scripts/ci-toolchain-image.sh | scripts/install-golangci-lint.sh | scripts/install-lint-tools.sh) ;;
     .yamllint.yaml | scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) ;;

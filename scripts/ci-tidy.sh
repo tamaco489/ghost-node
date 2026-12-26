@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PR の変更に関わる .cpp だけを、clang-tidy と clang-query で検査する。
+# PR の変更に関わる .cpp だけを、clang-tidy で検査する。
 # 検査するのは、次の .cpp。
 #   変えた .cpp
 #   変えたヘッダーや CMakeLists.txt と同じモジュールの .cpp
@@ -9,18 +9,26 @@
 # ヘッダーを読む、ほかのモジュールの .cpp は、main で検査する。
 # ただし、同じモジュールの .cpp が読まないヘッダーは、検査から漏れる。
 # そのときは、実際に読む .cpp を検査する。
+# 組を渡すと、選んだ .cpp を分けた組のうちの 1 つだけを検査する。
+# 選び方は、どの組でも同じ。分けるのは scripts/tidy-run.sh。
 # justfile の tidy-pr から呼ぶ。
 # .github/workflows/ci-cpp.yaml が使う。
 # 選び方を確かめるために、次のスクリプトも呼ぶ。
 #   scripts/ci-changes-test.sh
 #   scripts/ci-replay.sh
 # 選び方を変えたら、scripts/ci-changes-test.sh の期待の表も直す。
-# 使い方: scripts/ci-tidy.sh
+# 使い方: scripts/ci-tidy.sh [<組>/<組の数>]
 set -euo pipefail
 
-if [ "$#" -ne 0 ]; then
-  echo "使い方: scripts/ci-tidy.sh" >&2
+if [ "$#" -gt 1 ]; then
+  echo "使い方: scripts/ci-tidy.sh [<組>/<組の数>]" >&2
   exit 1
+fi
+
+shard="${1:-}"
+tidy=(scripts/toolchain-run.sh scripts/tidy.sh)
+if [ -n "$shard" ]; then
+  tidy+=(--shard "$shard")
 fi
 
 cd "$(dirname "$0")/.."
@@ -33,7 +41,7 @@ summarize() {
   echo "$1"
   # 手元で動かしたときは、概要を書く場所がない
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    printf 'clang-tidy: %s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
+    printf 'clang-tidy%s: %s\n' "${shard:+ ($shard)}" "$1" >> "$GITHUB_STEP_SUMMARY"
   fi
 }
 
@@ -44,7 +52,7 @@ check_all() {
   if [ -n "$changed_file" ]; then
     rm -f "$changed_file"
   fi
-  exec scripts/toolchain-run.sh scripts/tidy.sh
+  exec "${tidy[@]}"
 }
 
 if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
@@ -139,7 +147,8 @@ while IFS= read -r -d '' path; do
   if cpp_lint_ignores "$path"; then
     continue
   fi
-  # 書式の検査だけが読む
+  # 書式の検査だけが読む。
+  # scripts/verify-range-for.* は、上で除いている
   case "$path" in
     .clang-format | scripts/format.sh) continue ;;
   esac
@@ -201,4 +210,4 @@ fi
 
 summarize "${#files[@]} 個の .cpp を検査する"
 printf -- '- %s\n' "${files[@]}"
-scripts/toolchain-run.sh scripts/tidy.sh "${files[@]}"
+"${tidy[@]}" "${files[@]}"

@@ -2,8 +2,8 @@
 # ビルドの道具が入ったコンテナの中で、コマンドを実行する。
 # リポジトリをマウントするので、ビルドの出力は手元の build/ に残る。
 # 呼び出し元は、次のレシピとスクリプト。
-#   justfile の build、test-unit、test-unit-tsan、fmt、fmt-check、tidy
-#   verify.just の verify-range-for
+#   justfile の build、test-unit、test-unit-tsan、fmt、fmt-check、tidy、
+#     verify-range-for
 #   scripts/test-db.sh
 #   scripts/test-scenario.sh
 #   scripts/test-api.sh
@@ -73,7 +73,7 @@ ccache_maxsize=500M
 # 手元の Mac だけの設定。CI の Linux では、コアの数に任せる。
 # cpus: すべてのコアを使わないように、コンテナの全体に上限を付ける。
 # 並列数の環境変数を読まない ninja の直接の実行にも効く。
-# 並列数: 上限にそろえる。ビルド、clang-tidy、clang-query が読む。
+# 並列数: 上限にそろえる。ビルドと clang-tidy が読む。
 # ccache: 保存先を、すべての作業用のコピーで共有する。
 # どのコピーも /workspace にマウントするので、パスが同じになり、使い回せる
 # DOC: https://docs.docker.com/engine/containers/resource_constraints/

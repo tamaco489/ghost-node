@@ -13,6 +13,7 @@ Checks: >-
   cppcoreguidelines-special-member-functions,
   modernize-make-shared,
   modernize-make-unique,
+  custom-range-for-lifetime,
   -bugprone-random-generator-seed,
   -bugprone-throwing-static-initialization
 WarningsAsErrors: "*"
@@ -27,3 +28,34 @@ CheckOptions:
     ^::std::random_device::operator\(\)$,引数で受け取る乱数,同じ列を再現できなくなる;
     ^::std::[a-z_]+_distribution.*::operator\(\)$,sim の範囲への変換,標準ライブラリで結果が変わりうる;
     ^::(std::)?ato(i|l|ll|f)$,std::from_chars,誤りを見つけられない
+# clang-tidy にない検査を、clang-query の条件で足す。
+# --experimental-custom-checks を付けないと、警告もなく飛ばされる。
+# scripts/tidy-clang.sh が付ける。
+# 変えたときは just verify-range-for で確かめる。
+#
+# range-for-lifetime:
+# 範囲 for の右側で、一時オブジェクトの中身を回す形を見つける。
+# C++20 では、ループの前に一時オブジェクトが消える。
+#   ref: 参照か、中身を指す値を返す呼び出し。
+#     中身を指す値は、iteration_proxy、string_view、span
+#   view: 中身を持たない string_view と span。
+#     一時的な view から view を作っても、指す先は消えないので除く
+#   t: view ではない一時オブジェクト
+#   m0: 一時オブジェクトに対する ref の呼び出し
+#   m1、m2: m0 の結果への 1 段、2 段の呼び出し
+# DOC: https://releases.llvm.org/22.1.0/tools/clang/tools/extra/docs/clang-tidy/QueryBasedCustomChecks.html
+# DOC: https://releases.llvm.org/22.1.0/tools/clang/docs/LibASTMatchersReference.html
+CustomChecks:
+  - Name: range-for-lifetime
+    Query: |
+      let ref callExpr(anyOf(callee(functionDecl(returns(hasCanonicalType(referenceType())))), hasType(hasCanonicalType(hasDeclaration(namedDecl(hasAnyName("iteration_proxy", "basic_string_view", "span")))))))
+      let view expr(hasType(hasCanonicalType(hasDeclaration(namedDecl(hasAnyName("basic_string_view", "span"))))))
+      let t expr(unless(view), anyOf(materializeTemporaryExpr(), implicitCastExpr(hasSourceExpression(materializeTemporaryExpr()))))
+      let m0 callExpr(ref, anyOf(cxxMemberCallExpr(onImplicitObjectArgument(t)), cxxOperatorCallExpr(hasArgument(0, expr(anyOf(cxxBindTemporaryExpr(), callExpr(unless(ref))))))))
+      let m1 callExpr(ref, anyOf(cxxMemberCallExpr(onImplicitObjectArgument(ignoringParenImpCasts(m0))), cxxOperatorCallExpr(hasArgument(0, ignoringParenImpCasts(m0)))))
+      let m2 callExpr(ref, anyOf(cxxMemberCallExpr(onImplicitObjectArgument(ignoringParenImpCasts(m1))), cxxOperatorCallExpr(hasArgument(0, ignoringParenImpCasts(m1)))))
+      match cxxForRangeStmt(hasRangeInit(ignoringImplicit(anyOf(m0, m1, m2)))).bind("root")
+    Diagnostic:
+      - BindName: root
+        Message: 範囲 for の右側の一時オブジェクトは、ループの前に消える。変数に入れてから回す
+        Level: Warning
