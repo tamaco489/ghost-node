@@ -8,8 +8,8 @@
 
 namespace ghost::present {
 
-// id、reward_type、item_id、quantity、message、created_at、expires_at の順に
-// 並んだ列から作る。
+// 並んだ列から作る。次の順に並んでいること。
+// id、reward_type、item_id、quantity、message、created_at、expires_at
 [[nodiscard]] Present to_present(const db::Row& row);
 
 // user_id のユーザーの、受け取っていなくて期限が切れていないプレゼントの件数。

@@ -75,13 +75,14 @@ http::Response to_response(const Received& received) {
                               {"rewards", std::move(rewards)}});
 }
 
-// user_id のユーザーに、今日 (日本時間) の報酬を、期限が 30 日のプレゼントで
-// 渡す。受け取り済みなら、何も変えない。渡されたトランザクションの中で SQL を
-// 流すだけで、確定しない。
+// user_id のユーザーに、今日 (日本時間) の報酬を渡す。
+// 報酬は、期限が 30 日のプレゼントにする。
+// 受け取り済みなら、何も変えない。
+// 渡されたトランザクションの中で SQL を流すだけで、確定しない。
 //
-// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。ユーザーが
-// いなければ auth::unauthorized() を返す。clock は、ロックを取ったあとに 1 回
-// だけ読む。
+// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。
+// ユーザーがいなければ auth::unauthorized() を返す。
+// clock は、ロックを取ったあとに 1 回だけ読む。
 std::variant<Received, http::Error> receive(
     db::Transaction& transaction, const master::LoginBonusRewards& rewards,
     std::int64_t user_id, const sim::Clock& clock) {
@@ -137,8 +138,8 @@ server::Handler receive_handler(const master::LoginBonusRewards& rewards,
                     },
                     [](const std::variant<Received, http::Error>& result)
                         -> server::Step {
-                      // 待つ間に、ほかのトランザクションがユーザーを消すと、
-                      // エラーになる
+                      // 待つ間に、ユーザーが消されることがある。
+                      // ほかのトランザクションが消すと、エラーになる
                       if (const auto* error =
                               std::get_if<http::Error>(&result)) {
                         return http::error_response(*error);
