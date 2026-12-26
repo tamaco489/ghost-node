@@ -342,8 +342,8 @@ TEST_F(IdempotencyDatabaseTest, RejectsResponseThatCannotBeReplayed) {
   }
 }
 
-// 最初のトランザクションの確定か、2 つ目のトランザクションの開始で、接続が
-// 切れたように見せる。
+// 次のどちらかで、接続が切れたように見せる。
+// 最初のトランザクションの確定か、2 つ目のトランザクションの開始。
 class LosingConnection final : public db::Connection {
  public:
   enum class Fault : std::uint8_t { kBeforeCommit, kAfterCommit, kSecondBegin };

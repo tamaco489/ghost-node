@@ -134,16 +134,16 @@ std::variant<http::Response, http::Error> run_registered(
 void release(db::Connection& connection, const Attempt& attempt) {
   try {
     const auto transaction = connection.begin();
-    // 確定したかが分からない失敗のあとにも呼ばれる。status を見ないと、完了した
-    // 記録を消し、再送で二重に処理する
+    // 確定したかが分からない失敗のあとにも呼ばれる。
+    // status を見ないと、完了した記録を消し、再送で二重に処理する
     transaction->execute(
         "DELETE FROM idempotency_keys WHERE user_id = $1 AND key = $2 "
         "AND attempt_id = $3 AND status = 'processing'",
         {attempt.user_id, attempt.key, attempt.attempt_id});
     transaction->commit();
   } catch (const std::exception& error) {
-    // 投げると、呼ぶ側が返すエラーを隠す。記録は処理中のまま残り、起動し直すと
-    // 消える
+    // 投げると、呼ぶ側が返すエラーを隠す。
+    // 記録は処理中のまま残り、起動し直すと消える
     std::cerr << std::string("冪等性キーを消せない: ") + error.what() + "\n";
   }
 }

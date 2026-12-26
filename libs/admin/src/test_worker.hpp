@@ -24,8 +24,8 @@ inline server::ExchangePtr make_exchange(
   return exchange;
 }
 
-// 処理の 1 歩目が管理用のワーカーを使うことを確かめ、work を connection で
-// 動かして、続きの処理を返す。
+// 処理の 1 歩目が管理用のワーカーを使うことを確かめる。
+// そのあと work を connection で動かして、続きの処理を返す。
 inline server::Next run_work(const server::Step& first,
                              db::Connection& connection) {
   const auto* offload = std::get_if<server::Offload>(&first.action);

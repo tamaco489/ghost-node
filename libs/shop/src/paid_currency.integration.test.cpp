@@ -126,8 +126,8 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
     return request;
   }
 
-  // 実際には待たずに、処理を最後まで進める。during_payment は、決済代行を待つ
-  // 代わりに呼ぶ。
+  // 実際には待たずに、処理を最後まで進める。
+  // during_payment は、決済代行を待つ代わりに呼ぶ。
   Outcome send(
       const http::Request& request,
       const std::function<void()>& during_payment = [] {}) {

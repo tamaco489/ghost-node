@@ -240,8 +240,8 @@ TEST_F(StockDatabaseTest, ComparesStockWithCountCommittedWhileWaiting) {
   EXPECT_EQ(state(1)["stock_total"], 10);
 }
 
-// 1 を待っている間に、2 を先に取っていないか。先に取ると、1、2 の順に取る
-// 処理とデッドロックする
+// 1 を待っている間に、2 を先に取っていないか。
+// 先に取ると、1、2 の順に取る処理とデッドロックする
 TEST_F(StockDatabaseTest, LocksItemsInOrderOfId) {
   const auto holder = connection_->begin();
   add_reservation(*holder, 1, 1);

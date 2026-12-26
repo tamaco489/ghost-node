@@ -11,8 +11,8 @@ namespace {
 http::Response read_settings(const sim::AdjustableClock& clock,
                              const sim::Random& random,
                              const sim::Injection& injection) {
-  // 障害と遅延は、同じ塊から読む。fail_next だけは塊の外にあり、読む間に
-  // 減ることがある
+  // 障害と遅延は、同じ塊から読む。
+  // fail_next だけは塊の外にあり、読む間に減ることがある
   const auto settings = injection.settings();
   nlohmann::json faults = nlohmann::json::array();
   for (const auto& target : settings->targets) {

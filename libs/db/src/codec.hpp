@@ -26,8 +26,9 @@ struct EncodedValue {
 //
 // テキスト形式と違い、日時の書式が DateStyle と TimeZone の設定で変わらない。
 // 文字列の長さも渡すので、途中の NUL で切れず、サーバーが誤りとして返す。
-// 整数はネットワークバイトオーダー、timestamptz は、
-// 2000-01-01 00:00:00 UTC からのマイクロ秒を 64 ビットの整数にしたもの。
+// 整数はネットワークバイトオーダーにする。
+// timestamptz は、2000-01-01 00:00:00 UTC からのマイクロ秒を
+// 64 ビットの整数にしたもの。
 // DOC: https://www.postgresql.org/docs/18/libpq-exec.html
 // DOC: https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/adt/timestamp.c
 

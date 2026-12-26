@@ -11,11 +11,11 @@ struct UserRange {
   std::int64_t last;
 };
 
-// シナリオテストの各ファイルが使うユーザーの範囲。ほかのファイルが変えた状態に
-// 頼らないように、自分の範囲のユーザーだけを使う。
+// シナリオテストの各ファイルが使うユーザーの範囲。
+// ほかのファイルが変えた状態に頼らないように、自分の範囲のユーザーだけを使う。
 //
-// ファイルを足したら、20 人か 10 人の範囲を 1 つ選び、定数を 1 行足して、
-// kUserRanges にも並べる。
+// ファイルを足したら、20 人か 10 人の範囲を 1 つ選ぶ。
+// 定数を 1 行足して、kUserRanges にも並べる。
 //
 // - 1〜60: 決まった状態のデータが要るテストのために空けておく
 // - 61〜500: 各ファイルに割り当てる
@@ -57,8 +57,8 @@ inline constexpr std::array kUserRanges{
     kSynthesisUsers,    kLoginBonusUsers,    kPaidCurrencyUsers,
     kQuestUsers,        kGachaUsers};
 
-// 同時に送るテストで使う 500 人。どのファイルのテストも同じ人を使うので、
-// 始める前に、使う状態を戻す。
+// 同時に送るテストで使う 500 人。
+// どのファイルのテストも同じ人を使うので、始める前に、使う状態を戻す。
 inline constexpr UserRange kConcurrentUsers{.first = 501, .last = 1000};
 
 // どの範囲も 61〜500 に入り、互いに重ならないか。
@@ -79,8 +79,8 @@ consteval bool are_valid_user_ranges() {
 }
 static_assert(are_valid_user_ranges());
 
-// 決まった件数のデータを持つユーザー。どのファイルからも、状態を変えずに読む
-// だけにする。
+// 決まった件数のデータを持つユーザー。
+// どのファイルからも、状態を変えずに読むだけにする。
 inline constexpr std::int64_t kManyHistoriesUser = 21;
 inline constexpr std::int64_t kManyInventoriesUser = 41;
 

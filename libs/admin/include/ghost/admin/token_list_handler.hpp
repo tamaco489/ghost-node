@@ -5,10 +5,11 @@
 
 namespace ghost::admin {
 
-// GET /admin/tokens の処理を作る。ユーザーのアクセストークンと期限を、
-// user_id の昇順に、ページに分けて返す。
+// GET /admin/tokens の処理を作る。
+// ユーザーのアクセストークンと期限を、user_id の昇順に、ページに分けて返す。
 //
-// - status は valid、expired、all (既定)。アクセストークンの期限で分け、
+// - status は valid、expired、all (既定)。
+//   アクセストークンの期限で分ける。
 //   今 (clock から 1 回だけ読む) が期限以上なら expired
 // - page は 1 以上、page_size は 1〜10000 (既定 1000)
 // - 最後のページを超えたときは、空の data を返す

@@ -37,8 +37,8 @@ constexpr std::chrono::seconds kGuard{10};
 constexpr sim::Clock::TimePoint kNow =
     std::chrono::sys_days{std::chrono::year{2026} / 1 / 2};
 
-// どのユーザーも認証を通る。ただし kExpired は期限が切れていて、kDeleted は、
-// 認証のあとに行がなくなる。
+// どのユーザーも認証を通る。
+// ただし kExpired は期限が切れていて、kDeleted は、認証のあとに行がなくなる。
 constexpr std::int64_t kValid = 1;
 constexpr std::int64_t kExpired = 2;
 constexpr std::int64_t kDeleted = 3;
@@ -145,8 +145,8 @@ class PendingRequest {
            errno == EAGAIN;
   }
 
-  // 相手が閉じるまで読み、ステータス行を返す。期限までに届かなければ、空を
-  // 返す。
+  // 相手が閉じるまで読み、ステータス行を返す。
+  // 期限までに届かなければ、空を返す。
   [[nodiscard]] std::string status_line() const {
     std::string response;
     std::array<char, 1024> chunk{};
@@ -161,8 +161,8 @@ class PendingRequest {
   int fd_;
 };
 
-// 遅延を設定し、一般のワーカーを 1 本だけにした本物のサーバー。待つのは
-// サーバーなので、処理だけでは確かめられない。
+// 遅延を設定し、一般のワーカーを 1 本だけにした本物のサーバー。
+// 待つのはサーバーなので、処理だけでは確かめられない。
 class DelayedServer {
  public:
   explicit DelayedServer(milliseconds delay)
@@ -233,7 +233,8 @@ TEST(ProfileDelay, KeepsWorkerFreeAndDoesNotDelayErrors) {
   const PendingRequest delayed(server.port(), token_of(kValid));
   ASSERT_TRUE(server.wait_committed());
 
-  // 1 本だけのワーカーで認証する。ワーカーが遅延を待っているか、401 も待つと、
+  // 1 本だけのワーカーで認証する。
+  // ワーカーが遅延を待っているか、401 も待つと、
   // 応答より先に、読む側の期限が来る
   for (const std::int64_t user_id : {kExpired, kDeleted}) {
     SCOPED_TRACE(user_id);

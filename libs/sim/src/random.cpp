@@ -48,8 +48,8 @@ std::int64_t Random::uniform(std::string_view name, std::int64_t min,
       static_cast<std::uint64_t>(max) - static_cast<std::uint64_t>(min) + 1;
   assert(min <= max);
   assert(count != 0 && count <= std::uint64_t{1} << 63U);
-  // 2^64 を count で割った余り。これより小さい値を捨てると、残りの個数が
-  // count の倍数になり、偏らない
+  // 2^64 を count で割った余り。
+  // これより小さい値を捨てると、残りの個数が count の倍数になり、偏らない
   const std::uint64_t threshold = (0 - count) % count;
 
   const auto [stream, seed] = select(name);
@@ -76,8 +76,8 @@ bool Random::chance(std::string_view name, double rate) {
 }
 
 void Random::Stream::sync(const Seed& seed) {
-  // select のあとに reseed とほかのスレッドの引き出しが済んでいると、列の方が
-  // 新しい。古いシードには戻さない
+  // select のあとに reseed とほかのスレッドの引き出しが済んでいると、
+  // 列の方が新しい。古いシードには戻さない
   if (generation < seed.generation) {
     engine.seed(splitmix64(seed.value ^ name_hash));
     generation = seed.generation;

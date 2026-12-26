@@ -17,8 +17,8 @@ namespace ghost::scenario {
 // 競合は、1 回では起きないことがある
 inline constexpr int kConcurrentRounds = 10;
 
-// 1 回に同時に送れる件数の上限。サーバーの接続の数と、テストの fd の数の上限を
-// 超えないようにする
+// 1 回に同時に送れる件数の上限。
+// サーバーの接続の数と、テストの fd の数の上限を超えないようにする
 inline constexpr std::size_t kMaxConcurrentRequests = 500;
 
 // 送り先のポート。
@@ -30,15 +30,16 @@ struct PortRequest {
   HttpRequest request;
 };
 
-// 1 件の結果。応答を受け取れなければ、response の status は 0 で、failure に
-// 理由が入る。
+// 1 件の結果。
+// 応答を受け取れなければ、response の status は 0 で、failure に理由が入る。
 struct SendResult {
   HttpResponse response;
   std::string failure;
 };
 
-// 結果を、"200" や "409 guild_full" の形にする。400 以上なら、本文の code を
-// 付ける。応答を受け取れなければ、その理由を返す。
+// 結果を、"200" や "409 guild_full" の形にする。
+// 400 以上なら、本文の code を付ける。
+// 応答を受け取れなければ、その理由を返す。
 [[nodiscard]] std::string outcome_of(const HttpResponse& response);
 [[nodiscard]] std::string outcome_of(const SendResult& result);
 
@@ -51,8 +52,9 @@ using OutcomeCounts = std::map<std::string, int>;
 // HttpRequest の列は、すべて負荷用のポートに送る。
 // 送っている間に別の操作をするテストで使う。待つだけなら send_together を使う。
 //
-// 壊すときに、すべての応答を待つ。行のロックで待たせているときは、先にロックを
-// 放す。放さないと、サーバーが待つのをやめるまで終わらない。
+// 壊すときに、すべての応答を待つ。
+// 行のロックで待たせているときは、先にロックを放す。
+// 放さないと、サーバーが待つのをやめるまで終わらない。
 class ConcurrentRequests {
  public:
   // kMaxConcurrentRequests を超える件数を渡すと、送らずに例外を投げる。

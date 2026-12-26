@@ -37,8 +37,8 @@ constexpr const char* kSessionSettings =
 
 // hostaddr: 空と書いておかないと、環境変数 PGHOSTADDR が host より優先される。
 // 項目を配列で渡す PQconnectdbParams では、空の値が無視されて防げない。
-// sslmode、gssencmode: TLS と GSSAPI は使わない。既定では、使えるかを先に
-// 確かめる往復が増える。
+// sslmode、gssencmode: TLS と GSSAPI は使わない。
+// 既定では、使えるかを先に確かめる往復が増える。
 // DOC: https://www.postgresql.org/docs/18/libpq-connect.html#LIBPQ-PARAMKEYWORDS
 // DOC: https://www.postgresql.org/docs/18/libpq-envars.html
 constexpr const char* kFixedSettings =
@@ -65,8 +65,9 @@ void validate(const ConnectionOptions& options) {
   }
 }
 
-// 接続に失敗した理由。PQerrorMessage の文章に何が入るかは決められていないので
-// 使わず、接続の状態から分かることだけを書く。
+// 接続に失敗した理由。
+// PQerrorMessage の文章に何が入るかは決められていないので使わない。
+// 接続の状態から分かることだけを書く。
 const char* connect_failure_reason(const PGconn* connection, bool timed_out) {
   if (timed_out) {
     return "時間内に応答がない";
@@ -218,8 +219,9 @@ class Session {
            "COMMIT の途中で接続が切れた。確定したかは分からない");
     }
     // 失敗したトランザクションの COMMIT は、エラーにならずに取り消しになる。
-    // execute の失敗のあとは送らないので、ここに来るのは、失敗を見落とした
-    // ときだけになる。確定したことにしない
+    // execute の失敗のあとは送らない。
+    // そのため、ここに来るのは、失敗を見落としたときだけになる。
+    // 確定したことにしない
     // DOC: https://www.postgresql.org/docs/18/libpq-exec.html#LIBPQ-PQCMDSTATUS
     if (std::string_view(PQcmdStatus(result.get())) != "COMMIT") {
       throw Error("COMMIT したが、取り消された", "", false);

@@ -1,5 +1,6 @@
 # 配線だけの main、エンドポイントの一覧と、ほかの部品を使わない health を置く。
-# 単体テストからはリンクできないので、テストするロジックは、ほかのモジュールに置いてリンクする
+# 単体テストからはリンクできない。
+# テストするロジックは、ほかのモジュールに置いてリンクする
 ghost_add_executable(app LEVEL 8 SOURCES src/endpoints.cpp src/health.cpp
                                          src/main.cpp)
 target_link_libraries(

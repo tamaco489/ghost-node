@@ -67,8 +67,8 @@ bool wait_for_blocked(db::Connection& connection) {
 
 class UseItemDatabaseTest : public ::testing::Test {
  protected:
-  // kUser に、水薬 5 個の 1、剣の 2、マスターにないアイテムの 4 を、kOther に
-  // 水薬 7 個の 3 を入れる。スタミナは、100 秒前に 90 にする
+  // kUser に、水薬 5 個の 1、剣の 2、マスターにないアイテムの 4 を入れる。
+  // kOther には、水薬 7 個の 3 を入れる。スタミナは、100 秒前に 90 にする
   void SetUp() override {
     run("TRUNCATE users, inventories, staminas", {});
     for (const std::int64_t id : {kUser, kOther}) {

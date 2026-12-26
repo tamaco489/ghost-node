@@ -166,8 +166,8 @@ TEST_F(ScoresDatabaseTest, KeepsHighestScoreOfSameUserSentConcurrently) {
 }
 
 TEST_F(ScoresDatabaseTest, OrdersByScoreThenTimeThenUserId) {
-  // 順位は、10、20、30 (同じ点で、時刻の早い順)、40 (同じ点と時刻で、
-  // user_id の小さい順)、50 (同じ点と時刻)
+  // 順位は、次の順に並ぶ。10、20、30 (同じ点で、時刻の早い順)、
+  // 40 (同じ点と時刻で、user_id の小さい順)、50 (同じ点と時刻)
   add_score(1, 50, 100, kStart + 2ms);
   add_score(1, 40, 100, kStart + 2ms);
   add_score(1, 30, 100, kStart + 1ms);

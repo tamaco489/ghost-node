@@ -43,8 +43,8 @@ std::unique_ptr<db::Connection> connect() {
                       .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
 }
 
-// 送るたびに、処理が終わってから次の処理を同じ接続で始めるので、確定し忘れた
-// 変更は、次に読むと消えている。
+// 送るたびに、処理が終わってから次の処理を同じ接続で始める。
+// そのため、確定し忘れた変更は、次に読むと消えている。
 class StateHandlersDatabaseTest : public ::testing::Test {
  protected:
   // 予約が 2 つある限定アイテム 1 と、ユーザー 1 と 2 を入れる

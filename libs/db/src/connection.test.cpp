@@ -25,8 +25,8 @@ ConnectionOptions make_options() {
           .database = "database"};
 }
 
-// ポートを確保するが、接続を受け付ける処理はしない。listen するまでは
-// つながらず、したあとはつながるだけで返事をしない。
+// ポートを確保するが、接続を受け付ける処理はしない。
+// listen するまではつながらず、したあとはつながるだけで返事をしない。
 class SilentServer {
  public:
   SilentServer() : fd_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
