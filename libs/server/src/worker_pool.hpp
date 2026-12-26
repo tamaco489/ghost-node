@@ -34,9 +34,10 @@ class WorkerPool {
  public:
   // 処理の結果を、待っている側に渡す。空でもよい。すぐに終わらせる。
   using Delivery = std::function<void()>;
-  // ワーカーで動かす処理。Delivery は、処理が持っているものを壊し、動いている
-  // 数から外したあとに、同じスレッドで呼ぶ。結果を受け取った側から、処理が
-  // まだ動いているように見えないようにするため。
+  // ワーカーで動かす処理。Delivery は、次の 2 つのあとに、同じスレッドで呼ぶ。
+  // - 処理が持っているものを壊す
+  // - 動いている数から外す
+  // 結果を受け取った側に、処理がまだ動いているように見せないため。
   // どちらも例外を外に出さない。出すとプロセスが落ちる。
   using Job = std::function<Delivery(db::Connection&)>;
 
@@ -50,8 +51,8 @@ class WorkerPool {
   WorkerPool(WorkerPool&&) = delete;
   WorkerPool& operator=(WorkerPool&&) = delete;
 
-  // 受け取らなければ false を返す。最初の処理はキューに空きがないときと、
-  // 止めたあとに、続きの処理は止めたあとにだけ断る。
+  // 受け取らなければ false を返す。止めたあとは、どちらの処理も断る。
+  // キューに空きがないときに断るのは、最初の処理だけ。
   [[nodiscard]] bool try_submit(Job job, Admission admission);
 
   // 待っている処理を捨て、スレッドを終わらせる。動いている処理は待たない。
@@ -74,7 +75,7 @@ class WorkerPool {
 };
 
 // WorkerGroup ごとの接続。添え字は WorkerGroup の値。
-using WorkerConnections = std::array<Connections, 3>;
+using WorkerConnections = std::array<Connections, kWorkerGroupCount>;
 
 // ワーカーの数だけ接続を開く。途中で失敗したら、開いた分を閉じて例外を伝える。
 [[nodiscard]] WorkerConnections open_connections(
@@ -92,7 +93,7 @@ class WorkerGroups {
 
  private:
   // 添え字は WorkerGroup の値
-  std::array<WorkerPool, 3> pools_;
+  std::array<WorkerPool, kWorkerGroupCount> pools_;
 };
 
 }  // namespace ghost::server

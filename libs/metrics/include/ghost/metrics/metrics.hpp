@@ -27,8 +27,8 @@ struct ConnectionCounts {
 // リクエストと注入した失敗を数え、Prometheus のテキスト形式にする。
 // 同期を持たないので、1 本のスレッドだけから使う。
 //
-// endpoint と target の種類だけ系列が増え、消えない。リクエストの値など、
-// 際限なく増えるものを入れない。
+// endpoint と target の種類だけ系列が増え、消えない。
+// リクエストの値など、際限なく増えるものを入れない。
 class Metrics {
  public:
   // 1 件のリクエストを数える。
@@ -57,6 +57,11 @@ class Metrics {
     // 整数で足すので、桁落ちしない。合計で約 292 年まで入る
     std::chrono::nanoseconds sum{0};
   };
+
+  // to_text の一部。呼ぶ順番が、出力の順番になる。
+  void append_request_counts(std::string& text) const;
+  void append_request_durations(std::string& text) const;
+  void append_faults(std::string& text) const;
 
   // std::less<> にして、std::string を作らずに std::string_view で探す
 
