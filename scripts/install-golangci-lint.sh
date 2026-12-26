@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# GitHub Actions の x64 のランナーに golangci-lint を入れ、続くステップで使えるようにする。
+# GitHub Actions の x64 のランナーに golangci-lint を入れる。
+# 続くステップで使えるようにする。
 # .github/workflows/ci-go.yaml から呼ぶ。手元では使わない。
 # 使い方: scripts/install-golangci-lint.sh
 set -euo pipefail
@@ -11,7 +12,9 @@ fi
 
 cd "$(dirname "$0")/.."
 
-# バージョンは .tool-versions だけに書く。上げたらハッシュも変える。変え忘れると、ハッシュが合わずに失敗する。
+# バージョンは .tool-versions だけに書く。
+# 上げたらハッシュも変える。
+# 変え忘れると、ハッシュが合わずに失敗する。
 # ハッシュは、リリースの checksums.txt の linux-amd64.tar.gz の行に書いてある
 # DOC: https://github.com/golangci/golangci-lint/releases
 version=$(awk '$1 == "golangci-lint" { print $2 }' .tool-versions)

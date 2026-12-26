@@ -1,4 +1,5 @@
-# 定義とサーバーの照合の設定。scripts/test-api.sh が、負荷用と管理用の両方で使う。
+# 定義とサーバーの照合の設定。
+# scripts/test-api.sh が、負荷用と管理用の両方で使う。
 # 送る前の準備と、不合格から外すものは hooks.py に書く
 # DOC: https://schemathesis.readthedocs.io/en/stable/reference/configuration/
 
@@ -20,7 +21,8 @@ Authorization = "Bearer user-123"
 enabled = false
 
 [output.sanitization]
-# 記録から同じリクエストを送れるように、伏せない。トークンは検証用の決まった値で、秘密ではない
+# 記録から同じリクエストを送れるように、伏せない。
+# トークンは検証用の決まった値で、秘密ではない
 enabled = false
 
 [generation]
@@ -53,12 +55,14 @@ enabled = false
 # すべての段階に効く。応答から定義を直して送る値を変えると、定義の誤りを見逃す
 error-feedback.enabled = false
 
-# 前の応答の値を次に送るので、サーバーの状態で送るものが変わる。並びに頼る動きは tests/scenario/ で確かめる
+# 前の応答の値を次に送るので、サーバーの状態で送るものが変わる。
+# 並びに頼る動きは tests/scenario/ で確かめる
 [phases.stateful]
 enabled = false
 
 [checks.positive_data_acceptance]
-# 定義に合う値でも、ID がない、残高が足りない、などは断る。400 と 401 は不合格にする
+# 定義に合う値でも、ID がない、残高が足りない、などは断る。
+# 400 と 401 は不合格にする
 expected-statuses = ["2xx", "3xx", 404, 409, 422]
 
 # 定義に合う文字列でも、発行していないリフレッシュトークンには 401 を返す

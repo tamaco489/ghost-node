@@ -129,7 +129,8 @@ cover_header() {
   patterns+=("${sources[@]}")
 }
 
-# 検査する .cpp を選ぶ、git ls-files のパターン。消したファイルは当たらない
+# 検査する .cpp を選ぶ、git ls-files のパターン。
+# 消したファイルは当たらない
 patterns=()
 count=0
 while IFS= read -r -d '' path; do

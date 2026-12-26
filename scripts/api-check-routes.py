@@ -15,9 +15,11 @@ import yaml
 
 METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 
-# コメントと文字列。文字列の中の // をコメントとみなさないように、両方に当てて、コメントだけを消す
+# コメントと文字列。
+# 文字列の中の // をコメントとみなさないように、両方に当てて、コメントだけを消す
 TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
-# 何に対する add でも見つける。ROUTE で読めないものは、登録かもしれないので失敗にする
+# 何に対する add でも見つける。
+# ROUTE で読めないものは、登録かもしれないので失敗にする
 CALL = re.compile(r"(?:\.|->)\s*add\s*\(")
 ROUTE = re.compile(
     r'(?<![\w.>:])(load|admin)\s*(?P<call>\.)\s*add\s*\(\s*"(?P<method>[A-Z]+)"\s*,\s*"(?P<path>[^"\\]+)"\s*,'

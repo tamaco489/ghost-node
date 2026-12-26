@@ -34,7 +34,7 @@ std::optional<std::int32_t> next_consecutive_days(const State& state,
   if (state.last_date != today - std::chrono::days{1}) {
     return 1;
   }
-  // 管理 API で設定できる日数は 10^9 までなので、あふれない
+  // 外から設定できる日数は kMaxConsecutiveDays までなので、あふれない
   return state.consecutive_days + 1;
 }
 

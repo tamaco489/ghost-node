@@ -1,6 +1,11 @@
 #include "ghost/admin/reset_handler.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -35,6 +40,69 @@ struct Targets {
   bool faults = false;
 };
 
+struct TargetName {
+  std::string_view name;
+  bool Targets::* selected;
+};
+
+// targets に書ける名前。並びは、エラーの文章に出す順
+constexpr std::array kTargetNames = {
+    TargetName{"limited_items", &Targets::limited_items},
+    TargetName{"guilds", &Targets::guilds},
+    TargetName{"friend_requests", &Targets::friend_requests},
+    TargetName{"raids", &Targets::raids},
+    TargetName{"rankings", &Targets::rankings},
+    TargetName{"rooms", &Targets::rooms},
+    TargetName{"receipts", &Targets::receipts},
+    TargetName{"idempotency", &Targets::idempotency},
+    TargetName{"clock", &Targets::clock},
+    TargetName{"random", &Targets::random},
+    TargetName{"latency", &Targets::latency},
+    TargetName{"faults", &Targets::faults},
+};
+
+struct TableReset {
+  bool Targets::* selected;
+  void (*restore)(db::Transaction& transaction);
+};
+
+// DB の表を戻す対象。並びは、行をロックする順。変えるとデッドロックになりうる
+constexpr std::array kTableResets = {
+    TableReset{&Targets::limited_items, limited_item::restore_stocks},
+    TableReset{&Targets::raids, raid::restore_raids},
+    TableReset{&Targets::guilds, guild::restore_guilds},
+    TableReset{&Targets::rooms, room::restore_rooms},
+    TableReset{&Targets::rankings, ranking::restore_scores},
+    TableReset{&Targets::friend_requests, friends::clear_friend_requests},
+    TableReset{&Targets::receipts, shop::clear_receipts},
+    // ほかの行を先にロックする。
+    // 本来の処理も、記録を最後に変えるので、同じ順になり、デッドロックを防げる
+    TableReset{&Targets::idempotency, idempotency::clear},
+};
+
+Targets all_targets() {
+  Targets targets;
+  for (const TargetName& target : kTargetNames) {
+    targets.*target.selected = true;
+  }
+  return targets;
+}
+
+// 知らない名前があるときの文章。書ける名前を、すべて並べる
+std::string unknown_target_message() {
+  std::string message = "targets must contain only ";
+  for (std::size_t i = 0; i < kTargetNames.size(); ++i) {
+    message += std::format(R"("{}")", kTargetNames.at(i).name);
+    if (i + 2 < kTargetNames.size()) {
+      message += ", ";
+    }
+    if (i + 2 == kTargetNames.size()) {
+      message += ", and ";
+    }
+  }
+  return message;
+}
+
 std::variant<Targets, http::Error> parse_targets(const std::string& text) {
   http::JsonBody body(text.empty() ? "{}" : text);
   const auto names = body.optional_strings("targets");
@@ -42,52 +110,16 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
     return *std::move(error);
   }
   if (!names) {
-    return Targets{.limited_items = true,
-                   .guilds = true,
-                   .friend_requests = true,
-                   .raids = true,
-                   .rankings = true,
-                   .rooms = true,
-                   .receipts = true,
-                   .idempotency = true,
-                   .clock = true,
-                   .random = true,
-                   .latency = true,
-                   .faults = true};
+    return all_targets();
   }
   Targets targets;
   for (const std::string& name : *names) {
-    if (name == "limited_items") {
-      targets.limited_items = true;
-    } else if (name == "guilds") {
-      targets.guilds = true;
-    } else if (name == "friend_requests") {
-      targets.friend_requests = true;
-    } else if (name == "raids") {
-      targets.raids = true;
-    } else if (name == "rankings") {
-      targets.rankings = true;
-    } else if (name == "rooms") {
-      targets.rooms = true;
-    } else if (name == "receipts") {
-      targets.receipts = true;
-    } else if (name == "idempotency") {
-      targets.idempotency = true;
-    } else if (name == "clock") {
-      targets.clock = true;
-    } else if (name == "random") {
-      targets.random = true;
-    } else if (name == "latency") {
-      targets.latency = true;
-    } else if (name == "faults") {
-      targets.faults = true;
-    } else {
-      return http::invalid_parameter(
-          R"(targets must contain only "limited_items", "guilds", )"
-          R"("friend_requests", "raids", "rankings", "rooms", "receipts", )"
-          R"("idempotency", )"
-          R"("clock", "random", "latency", and "faults")");
+    const auto* found =
+        std::ranges::find(kTargetNames, name, &TargetName::name);
+    if (found == kTargetNames.end()) {
+      return http::invalid_parameter(unknown_target_message());
     }
+    targets.*found->selected = true;
   }
   return targets;
 }
@@ -125,9 +157,11 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       }
       return http::Response{.status = 204};
     };
-    if (!targets.limited_items && !targets.guilds && !targets.friend_requests &&
-        !targets.raids && !targets.rankings && !targets.rooms &&
-        !targets.receipts && !targets.idempotency) {
+    const bool changes_tables =
+        std::ranges::any_of(kTableResets, [&targets](const TableReset& reset) {
+          return targets.*reset.selected;
+        });
+    if (!changes_tables) {
       return restore_settings();
     }
     return server::on_worker(
@@ -135,31 +169,10 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
         [targets](db::Connection& connection) {
           const auto transaction = connection.begin();
           // 1 つのトランザクションで、決めた表の順に行をロックする
-          if (targets.limited_items) {
-            limited_item::restore_stocks(*transaction);
-          }
-          if (targets.raids) {
-            raid::restore_raids(*transaction);
-          }
-          if (targets.guilds) {
-            guild::restore_guilds(*transaction);
-          }
-          if (targets.rooms) {
-            room::restore_rooms(*transaction);
-          }
-          if (targets.rankings) {
-            ranking::restore_scores(*transaction);
-          }
-          if (targets.friend_requests) {
-            friends::clear_friend_requests(*transaction);
-          }
-          if (targets.receipts) {
-            shop::clear_receipts(*transaction);
-          }
-          // ほかの行を先にロックする。本来の処理も、記録を最後に変えるので、同じ
-          // 順になり、デッドロックを防げる
-          if (targets.idempotency) {
-            idempotency::clear(*transaction);
+          for (const TableReset& reset : kTableResets) {
+            if (targets.*reset.selected) {
+              reset.restore(*transaction);
+            }
           }
           transaction->commit();
           return std::monostate{};

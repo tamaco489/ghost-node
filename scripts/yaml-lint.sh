@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# リポジトリの YAML (*.yaml、*.yml、.clang-format、.clang-tidy) を yamllint で検査する。
+# リポジトリの YAML を yamllint で検査する。
+# 対象は *.yaml、*.yml、.clang-format、.clang-tidy。
 # まだコミットしていないファイルも含む。
 # 見るルールは .yamllint.yaml にある。書式は Prettier に任せるので見ない。
-# clang-tidy は、.clang-tidy のキーの重複や構文の誤りを表示しても、終了コード 0 で終わる。
-# 使い捨ての Python のコンテナに、ハッシュで固定した依存を毎回入れるので、ネットワークが要る。
+# clang-tidy は、.clang-tidy のキーの重複や構文の誤りを表示しても、
+# 終了コード 0 で終わる。
+# 使い捨ての Python のコンテナに、ハッシュで固定した依存を毎回入れる。
+# そのため、ネットワークが要る。
 # 固定したものの変え方は .claude/rules/deps/update.md にある。
 # justfile の yaml-lint から呼ぶ。.github/workflows/ci-lint.yaml が使う。
 # 使い方: scripts/yaml-lint.sh
@@ -31,7 +34,8 @@ trap 'rm -f "$list"' EXIT
 git ls-files --cached --others --exclude-standard -z -- \
   '*.yaml' '*.yml' '*.clang-format' '*.clang-tidy' > "$list"
 
-# コンテナには、検査するファイルだけを見せる。直下をそのまま見せると、.env も読める。
+# コンテナには、検査するファイルだけを見せる。
+# 直下をそのまま見せると、.env も読める。
 # 「./」を付け、「-」で始まる名前がオプションとして読まれないようにする
 files=()
 mounts=()
@@ -46,7 +50,8 @@ fi
 
 echo "yamllint で ${#files[@]} 個のファイルを検査する"
 # --only-binary: 配布元のビルドのコードを動かさない。
-# --strict: 警告も失敗にする。--config-file: 省くと、設定がないときに既定のルールで動く
+# --strict: 警告も失敗にする。
+# --config-file: 省くと、設定がないときに既定のルールで動く
 # DOC: https://pip.pypa.io/en/stable/topics/secure-installs/
 # DOC: https://yamllint.readthedocs.io/en/v1.38.0/quickstart.html
 # shellcheck disable=SC2016 # $ で始まるものは、コンテナの中のシェルが展開する

@@ -29,13 +29,14 @@ struct QuestChange {
   std::optional<quest::Progress> progress;
 };
 
-// body の quest_in_progress を読む。なければ nullopt を返す。誤りは body が
-// 覚えるので、値を使う前に body.finish() を呼ぶ。
+// body の quest_in_progress を読む。なければ nullopt を返す。
+// 誤りは body が覚えるので、値を使う前に body.finish() を呼ぶ。
 [[nodiscard]] std::optional<QuestInput> read_quest(http::JsonBody& body);
 
-// 日時を確かめ、置き換える値にする。input がなければ nullopt を返す。誤りが
-// あれば、400 の invalid_parameter を返す。マスターにないクエストは、ユーザーが
-// いない 404 を先に返すため、ここでは誤りにしない。
+// 日時を確かめ、置き換える値にする。input がなければ nullopt を返す。
+// 誤りがあれば、400 の invalid_parameter を返す。
+// マスターにないクエストは、ここでは誤りにしない。
+// ユーザーがいない 404 を先に返すため。
 [[nodiscard]] std::variant<std::optional<QuestChange>, http::Error>
 to_quest_change(const std::optional<QuestInput>& input);
 

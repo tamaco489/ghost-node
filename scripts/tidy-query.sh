@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# compile_commands.json にあるファイルを clang-query で調べる。条件に当たる所があるとき、条件を読めないとき、
-# ファイルを解析できないときに、失敗にする。
-# scripts/tidy.sh と scripts/verify-range-for.sh から、ビルドの道具が入ったコンテナの中で呼ぶ。
+# compile_commands.json にあるファイルを clang-query で調べる。
+# 次のときに、失敗にする。
+#   条件に当たる所があるとき
+#   条件を読めないとき
+#   ファイルを解析できないとき
+# scripts/tidy.sh と scripts/verify-range-for.sh から呼ぶ。
+# ビルドの道具が入ったコンテナの中で動かす。
 # 使い方: scripts/tidy-query.sh <compile_commands.json のディレクトリ> <条件のファイル> <パスの正規表現> ...
 set -euo pipefail
 
@@ -25,8 +29,11 @@ if ! files="$(sed -n 's/^ *"file": "\(.*\)",\{0,1\}$/\1/p' "$database/compile_co
 fi
 
 # 1 つのファイルを調べる。xargs が、ファイルごとに別のプロセスで呼ぶ。
-# clang-query は、条件に当たる所があっても、コンパイルの誤りがあっても、終了コードが 0 になるので、出力を読む。
-# -w: clang-query のバージョンで増える警告が、コンパイルの -Werror で誤りにならないようにする
+# clang-query は、条件に当たる所があっても、終了コードが 0 になる。
+# コンパイルの誤りがあっても、終了コードが 0 になる。
+# そのため、出力を読む。
+# -w: clang-query のバージョンで増える警告が、
+# コンパイルの -Werror で誤りにならないようにする
 # DOC: https://github.com/llvm/llvm-project/blob/llvmorg-22.1.0/clang-tools-extra/clang-query/tool/ClangQuery.cpp
 check_file() {
   local database="$1" query="$2" file="$3" work status=0 result=0
