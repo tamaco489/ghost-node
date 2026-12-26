@@ -1,5 +1,6 @@
 # シナリオテストで使う、使い捨ての PostgreSQL とサーバー。scripts/test-scenario.sh が、
-# 実行ごとに違うプロジェクト名を付けて動かす。ポートは開かず、ボリュームも作らない
+# 実行ごとに違うプロジェクト名を付けて動かす。ポートは開かず、ボリュームも作らない。
+# API の定義との照合 (scripts/test-api.sh) も、tests/api/compose.yaml を重ねて使う
 services:
   db:
     # イメージと healthcheck は、手元と同じものを使う

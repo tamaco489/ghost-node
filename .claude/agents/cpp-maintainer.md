@@ -11,7 +11,7 @@ C++ のサーバーとテスト、テーブルの定義の実装と修正を担�
 
 ## 担当
 
-- 担当する: `libs/`、CMake の設定、`tests/` (`tests/scenario/compose.yaml` も)、`db/schema/`、clang-format と clang-tidy の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js` と、それを呼ぶ `justfile` と `verify.just` のレシピ
+- 担当する: `libs/`、CMake の設定、`tests/` (`tests/*/compose.yaml` も)、`db/schema/`、clang-format と clang-tidy の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js` と、それを呼ぶ `justfile` と `verify.just` のレシピ
 - 担当しない: `Dockerfile` と直下の `compose.yaml` (`container-maintainer`)、`tools/sqlgen/` (`go-maintainer`)、workflow (`gha-ci-maintainer`)
 - 担当する作業に必要なら、ほかの領域のファイルも直す。先にその領域の規約を読む
 
@@ -23,7 +23,7 @@ C++ のサーバーとテスト、テーブルの定義の実装と修正を担�
 - `libs/` を直すとき: `.claude/rules/cpp/network.md` と `.claude/rules/cpp/postgresql.md`
 - `libs/`、`tests/`、`scripts/test-*.sh` を直すとき: `.claude/rules/cpp/test.md`
 - スクリプトと `justfile` を直すとき: `.claude/rules/code/justfile.md`
-- `tests/scenario/compose.yaml` を直すとき: `.claude/rules/container/docker.md`
+- `tests/*/compose.yaml` を直すとき: `.claude/rules/container/docker.md`
 - `db/schema/` を直すとき: `.claude/rules/db/schema.md` と `.claude/rules/db/load.md`
 
 ## 完了の条件

@@ -1,0 +1,44 @@
+# 定義とサーバーの照合で使う Schemathesis。DB とサーバーは tests/scenario/compose.yaml のものを使うので、
+# scripts/test-api.sh が、そのファイルに重ねて読む。パスは、先に読む tests/scenario/ から数える
+services:
+  schemathesis:
+    # DOC: https://hub.docker.com/r/schemathesis/schemathesis
+    image: schemathesis/schemathesis:4.36.5@sha256:99257264f68626e01d55a07478fc8a58f4f6a4a09d1899c1ddc5a98fb3239ba4
+    # docker compose up では起動しない
+    profiles: [tools]
+    # 記録を、手元のユーザーのファイルとして書く
+    user: ${GHOST_API_USER:-10001:10001}
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    working_dir: /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HOME: /tmp
+      # イメージに入っている、網羅率を測る拡張を使わない
+      SCHEMATHESIS_COVERAGE: "false"
+      SCHEMATHESIS_HOOKS: ""
+      # 集合の並びを固定し、送る順番が実行ごとに変わらないようにする
+      PYTHONHASHSEED: "0"
+      PYTHONDONTWRITEBYTECODE: "1"
+      GHOST_API_LOAD_URL: http://server:18080
+      GHOST_API_ADMIN_URL: http://server:19090
+    volumes:
+      - type: bind
+        source: ../api
+        target: /tests
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../docs/api
+        target: /api
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${GHOST_API_LOG_DIR:?scripts/test-api.sh で動かしてください}
+        target: /report
+        bind:
+          create_host_path: false

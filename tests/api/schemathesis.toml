@@ -1,0 +1,67 @@
+# 定義とサーバーの照合の設定。scripts/test-api.sh が、負荷用と管理用の両方で使う。
+# 送る前の準備と、不合格から外すものは hooks.py に書く
+# DOC: https://schemathesis.readthedocs.io/en/stable/reference/configuration/
+
+# 流すたびに同じリクエストを送る
+seed = 42
+# 送る前にサーバーの状態を戻すので、同時に送らない
+workers = 1
+hooks = "/tests/hooks.py"
+request-timeout = 10.0
+# 1 つのエンドポイントで見つかる誤りを、最初の 1 つで止めずに、すべて出す
+continue-on-failure = true
+
+[headers]
+# 期限が 2099 年の、検証用のユーザー。認証の要らないエンドポイントにも送る
+Authorization = "Bearer user-123"
+
+[cache]
+# 前の実行で覚えたことを使わない
+enabled = false
+
+[output.sanitization]
+# 記録から同じリクエストを送れるように、伏せない。トークンは検証用の決まった値で、秘密ではない
+enabled = false
+
+[generation]
+mode = "all"
+database = "none"
+# 認証は上の headers だけで送る
+with-security-parameters = false
+# サーバーは、整数の 1.0 を断る。定義の説明に書いてあり、型では表せない
+allow-whole-floats = false
+# HTTP のヘッダーに書けない制御文字。サーバーは 400 で断る
+# DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-5.5
+exclude-header-characters = "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f\u007f"
+
+[phases.examples]
+enabled = true
+operation-ordering = "none"
+extra-data-sources.responses = false
+
+# 定義にある制約の境目と、制約ごとの違反を 1 つずつ送る。件数は定義で決まる
+[phases.coverage]
+enabled = true
+operation-ordering = "none"
+# QUERY は、サーバーが標準のメソッドとみなさず、405 ではなく 501 を返す
+unexpected-methods = ["GET", "PUT", "POST", "DELETE", "OPTIONS", "PATCH", "TRACE"]
+extra-data-sources.responses = false
+
+# 乱数の値は送らない。main への push のたびに動かすので、短く終わらせる
+[phases.fuzzing]
+enabled = false
+# すべての段階に効く。応答から定義を直して送る値を変えると、定義の誤りを見逃す
+error-feedback.enabled = false
+
+# 前の応答の値を次に送るので、サーバーの状態で送るものが変わる。並びに頼る動きは tests/scenario/ で確かめる
+[phases.stateful]
+enabled = false
+
+[checks.positive_data_acceptance]
+# 定義に合う値でも、ID がない、残高が足りない、などは断る。400 と 401 は不合格にする
+expected-statuses = ["2xx", "3xx", 404, 409, 422]
+
+# 定義に合う文字列でも、発行していないリフレッシュトークンには 401 を返す
+[[operations]]
+include-name = "POST /v1/auth/token/refresh"
+checks.positive_data_acceptance.expected-statuses = ["2xx", 401]
