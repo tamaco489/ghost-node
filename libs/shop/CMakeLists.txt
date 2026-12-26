@@ -23,4 +23,5 @@ ghost_add_unit_test(shop SOURCES src/paid_currency.test.cpp
                                  src/receipt.test.cpp)
 
 ghost_add_integration_test(shop SOURCES src/paid_currency.integration.test.cpp
-                                        src/receipt.integration.test.cpp)
+                                        src/receipt.integration.test.cpp
+                           LIBS ghost::test_support)

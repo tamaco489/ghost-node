@@ -13,4 +13,5 @@ ghost_add_unit_test(ranking SOURCES src/scores.test.cpp src/top.test.cpp
                                     src/top_cache.test.cpp)
 
 ghost_add_integration_test(ranking SOURCES src/scores.integration.test.cpp
-                                           src/top.integration.test.cpp)
+                                           src/top.integration.test.cpp
+                           LIBS ghost::test_support)

@@ -21,4 +21,5 @@ ghost_add_unit_test(
   src/run_registered_on_worker.test.cpp)
 
 ghost_add_integration_test(
-  idempotency SOURCES src/idempotency.integration.test.cpp LIBS ghost::auth)
+  idempotency SOURCES src/idempotency.integration.test.cpp LIBS ghost::auth
+                                                           ghost::test_support)

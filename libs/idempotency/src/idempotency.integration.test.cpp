@@ -7,7 +7,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -22,11 +21,15 @@
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/db/error.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::idempotency {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::connect;
+using test_support::run;
 using TimePoint = sim::Clock::TimePoint;
 using Started = std::variant<Registration, http::Error>;
 using Finished = std::variant<http::Response, http::Error>;
@@ -37,23 +40,6 @@ constexpr TimePoint kFar = std::chrono::sys_days{2099y / 12 / 31};
 
 // キーの順と空白がふつうの JSON と違う本文。解析し直すと、同じ本文にならない
 const std::string kBody = "{ \"b\":1,\n  \"a\" : [2, 1.0], \"名前\": \"剣\"} ";
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
 
 server::Exchange make_exchange(const std::string& body = "{}",
                                const std::string& path = "/v1/things/1",
@@ -108,23 +94,16 @@ Work level_up(Finished result = success()) {
 class IdempotencyDatabaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    run("TRUNCATE users, idempotency_keys", {});
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_, "TRUNCATE users, idempotency_keys");
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "VALUES (1, 'a', 1, $1, $2, $2)",
         {kNow, kFar});
   }
 
-  // 1 つの SQL だけのトランザクションを確定し、結果を返す。
-  db::Result run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    db::Result result = transaction->execute(sql, params);
-    transaction->commit();
-    return result;
-  }
-
   std::int32_t level() {
-    return run("SELECT level FROM users WHERE id = 1", {})
+    return run(*connection_, "SELECT level FROM users WHERE id = 1")
         .rows.at(0)
         .at(0)
         .get<std::int32_t>();
@@ -133,9 +112,9 @@ class IdempotencyDatabaseTest : public ::testing::Test {
   // 記録のすべての列を文字列にしたもの。user_id とキーの順に並べる。
   std::vector<std::string> records() {
     std::vector<std::string> texts;
-    for (const db::Row& row : run("SELECT i::text FROM idempotency_keys AS i "
-                                  "ORDER BY user_id, key",
-                                  {})
+    for (const db::Row& row : run(*connection_,
+                                  "SELECT i::text FROM idempotency_keys AS i "
+                                  "ORDER BY user_id, key")
                                   .rows) {
       texts.push_back(row.at(0).get<std::string>());
     }
@@ -169,7 +148,7 @@ TEST_F(IdempotencyDatabaseTest, ReplaysSameBytesWithoutWork) {
 
 TEST_F(IdempotencyDatabaseTest, StoresEndpointPattern) {
   attempt_of(start(*connection_, "k"));
-  EXPECT_EQ(run("SELECT endpoint FROM idempotency_keys", {})
+  EXPECT_EQ(run(*connection_, "SELECT endpoint FROM idempotency_keys")
                 .rows.at(0)
                 .at(0)
                 .get<std::string>(),
@@ -240,7 +219,7 @@ TEST_F(IdempotencyDatabaseTest, OldAttemptCannotTouchNewRegistration) {
     if (expired) {
       complete(old_attempt);
     } else {
-      run("DELETE FROM idempotency_keys", {});
+      run(*connection_, "DELETE FROM idempotency_keys");
     }
     const Attempt new_attempt =
         attempt_of(start(*connection_, "k", kNow + 24h));
@@ -501,11 +480,7 @@ TEST_F(IdempotencyDatabaseTest, OnlyOneOfConcurrentRegistrationsProceeds) {
 // 認証と登録を 1 つのトランザクションにし、応答を返すまで進める
 // 障害は、引く代わりに引数で決める。遅延は待たない
 TEST_F(IdempotencyDatabaseTest, WorksWithAuthenticatedPrecheck) {
-  class FixedClock final : public sim::Clock {
-   public:
-    [[nodiscard]] TimePoint now() const override { return kNow; }
-  };
-  const FixedClock clock;
+  const test_support::FixedClock clock{kNow};
   auto exchange = std::make_shared<server::Exchange>(make_exchange());
   exchange->request.headers = {{"Authorization", "Bearer user-1"}};
   const auto send = [&](sim::CallResult fault) {

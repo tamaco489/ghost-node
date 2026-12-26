@@ -11,12 +11,15 @@
 #include <variant>
 #include <vector>
 
+#include "ghost/test_support/database.hpp"
 #include "test_database.hpp"
 
 namespace ghost::limited_item {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::blocks_until;
+using test_support::run;
 
 class StockDatabaseTest : public LimitedItemDatabaseTest {
  protected:
@@ -118,7 +121,8 @@ TEST_F(StockDatabaseTest, ChangesOnlyGivenFields) {
 TEST_F(StockDatabaseTest, KeepsOmittedPeriodToMicrosecond) {
   constexpr db::Timestamp kPreciseStart = kStart + 500us;
   constexpr db::Timestamp kPreciseEnd = kEnd + 500us;
-  run("UPDATE limited_item_stocks SET sale_starts_at = $1, sale_ends_at = $2",
+  run(*connection_,
+      "UPDATE limited_item_stocks SET sale_starts_at = $1, sale_ends_at = $2",
       {kPreciseStart, kPreciseEnd});
   // 1 つだけ指定したときは、もう片方も残る
   const auto expect_period = [this](const StockChange& change,
@@ -126,9 +130,9 @@ TEST_F(StockDatabaseTest, KeepsOmittedPeriodToMicrosecond) {
                                     db::Timestamp ends_at) {
     ASSERT_TRUE(std::holds_alternative<LimitedItem>(this->change(1, change)));
     const db::Result result =
-        run("SELECT sale_starts_at, sale_ends_at FROM limited_item_stocks "
-            "WHERE limited_item_id = 1",
-            {});
+        run(*connection_,
+            "SELECT sale_starts_at, sale_ends_at FROM limited_item_stocks "
+            "WHERE limited_item_id = 1");
     const db::Row& row = result.rows.at(0);
     EXPECT_TRUE(row.at(0).get<db::Timestamp>() == starts_at);
     EXPECT_TRUE(row.at(1).get<db::Timestamp>() == ends_at);
@@ -200,7 +204,7 @@ TEST_F(StockDatabaseTest, RestoresInitialValuesOfAllItems) {
 }
 
 TEST_F(StockDatabaseTest, FailsToRestoreItemWithoutInitialValues) {
-  run("DELETE FROM limited_items WHERE id = 2", {});
+  run(*connection_, "DELETE FROM limited_items WHERE id = 2");
   EXPECT_THROW(restore(), std::runtime_error);
 }
 

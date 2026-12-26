@@ -23,4 +23,5 @@ ghost_add_unit_test(
   src/server_suspend.test.cpp
   src/worker_pool.test.cpp)
 
-ghost_add_integration_test(server SOURCES src/server.integration.test.cpp)
+ghost_add_integration_test(server SOURCES src/server.integration.test.cpp LIBS
+                           ghost::test_support)

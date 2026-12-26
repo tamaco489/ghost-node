@@ -13,12 +13,15 @@
 #include <vector>
 
 #include "ghost/limited_item/status.hpp"
+#include "ghost/test_support/database.hpp"
 #include "test_database.hpp"
 
 namespace ghost::limited_item {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::blocks_until;
+using test_support::run;
 
 constexpr std::int64_t kUser = 9'000'000'000;
 constexpr std::int64_t kOther = 1;
@@ -67,19 +70,20 @@ class UserStatusDatabaseTest : public LimitedItemDatabaseTest {
 
   // 予約と在庫の、すべての行。
   std::string rows() {
-    return run("SELECT string_agg(line, chr(10) ORDER BY line) FROM ("
+    return run(*connection_,
+               "SELECT string_agg(line, chr(10) ORDER BY line) FROM ("
                "SELECT 'reservations ' || t::text AS line "
                "FROM limited_item_reservations AS t "
                "UNION ALL SELECT 'stocks ' || t::text "
-               "FROM limited_item_stocks AS t) AS lines",
-               {})
+               "FROM limited_item_stocks AS t) AS lines")
         .rows.at(0)
         .at(0)
         .get<std::string>();
   }
 
   void set_stock_total(std::int64_t id, std::int32_t stock_total) {
-    run("UPDATE limited_item_stocks SET stock_total = $2 "
+    run(*connection_,
+        "UPDATE limited_item_stocks SET stock_total = $2 "
         "WHERE limited_item_id = $1",
         {id, stock_total});
   }
@@ -107,8 +111,9 @@ TEST_F(UserStatusDatabaseTest, KeepsCountsInEveryChange) {
 
 TEST_F(UserStatusDatabaseTest, WritesTimeOnlyForNewReservationAndPurchase) {
   const auto times = [this] {
-    const db::Result result = run(
-        "SELECT reserved_at, purchased_at FROM limited_item_reservations", {});
+    const db::Result result =
+        run(*connection_,
+            "SELECT reserved_at, purchased_at FROM limited_item_reservations");
     const db::Row& row = result.rows.at(0);
     return std::pair(row.at(0).get<db::Timestamp>(),
                      row.at(1).get_optional<db::Timestamp>());

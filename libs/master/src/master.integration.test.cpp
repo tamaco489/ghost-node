@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -17,33 +16,13 @@
 #include "ghost/master/quests.hpp"
 #include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::master {
 namespace {
 
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-// 1 つの SQL だけのトランザクションを確定する。
-void run(db::Connection& connection, const std::string& sql) {
-  const auto transaction = connection.begin();
-  transaction->execute(sql, {});
-  transaction->commit();
-}
+using test_support::connect;
+using test_support::run;
 
 class MasterListsDatabaseTest : public ::testing::Test {
  protected:

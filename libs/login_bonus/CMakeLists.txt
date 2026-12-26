@@ -18,4 +18,5 @@ ghost_add_integration_test(
   LIBS
   ghost::auth
   ghost::http
-  ghost::present)
+  ghost::present
+  ghost::test_support)
