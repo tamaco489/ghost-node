@@ -7,8 +7,8 @@ constexpr std::int64_t kBasisPoints = 10'000;
 
 }  // namespace
 
-std::vector<DrawnItem> draw_items(sim::Random& random,
-                                  const std::vector<master::QuestDrop>& drops) {
+std::vector<DrawnItem> draw_items(const std::vector<master::QuestDrop>& drops,
+                                  sim::Random& random) {
   std::vector<DrawnItem> items;
   items.reserve(drops.size());
   for (const master::QuestDrop& drop : drops) {

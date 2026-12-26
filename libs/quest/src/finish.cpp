@@ -93,7 +93,7 @@ http::Response to_response(const DelayedResult& delayed) {
   }
   // ここより前では引かない。
   // 断ったリクエストが、ほかの抽選をずらさないようにするため
-  const std::vector<DrawnItem> drawn = draw_items(random, quest.drops);
+  const std::vector<DrawnItem> drawn = draw_items(quest.drops, random);
   Finished finished{.quest_id = quest.id, .drops = {}};
   finished.drops.reserve(drawn.size());
   for (const auto& [item_id, quantity] : drawn) {
