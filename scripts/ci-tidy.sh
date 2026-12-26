@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
-# PR で変えた .cpp と、変えたヘッダーや CMakeLists.txt と同じモジュールの .cpp だけを clang-tidy と
-# clang-query で検査する。モジュールに割り当てられないファイルを変えたときと、PR の差分が分からないときは、
-# すべてを検査する。ヘッダーを読む、ほかのモジュールの .cpp は、main で検査する。ただし、同じモジュールの
-# .cpp が読まないヘッダーは、検査から漏れるので、実際に読む .cpp を検査する。
-# justfile の tidy-pr から呼ぶ。.github/workflows/ci-cpp.yaml が使う。
-# scripts/ci-changes-test.sh と scripts/ci-replay.sh も、選び方を確かめるために呼ぶ。
+# PR の変更に関わる .cpp だけを、clang-tidy と clang-query で検査する。
+# 検査するのは、次の .cpp。
+#   変えた .cpp
+#   変えたヘッダーや CMakeLists.txt と同じモジュールの .cpp
+# 次のときは、すべてを検査する。
+#   モジュールに割り当てられないファイルを変えたとき
+#   PR の差分が分からないとき
+# ヘッダーを読む、ほかのモジュールの .cpp は、main で検査する。
+# ただし、同じモジュールの .cpp が読まないヘッダーは、検査から漏れる。
+# そのときは、実際に読む .cpp を検査する。
+# justfile の tidy-pr から呼ぶ。
+# .github/workflows/ci-cpp.yaml が使う。
+# 選び方を確かめるために、次のスクリプトも呼ぶ。
+#   scripts/ci-changes-test.sh
+#   scripts/ci-replay.sh
 # 選び方を変えたら、scripts/ci-changes-test.sh の期待の表も直す。
 # 使い方: scripts/ci-tidy.sh
 set -euo pipefail
@@ -30,7 +39,8 @@ summarize() {
 
 check_all() {
   summarize "すべてを検査する ($1)"
-  # exec は trap を動かさないので、ここで消す。一時ファイルを作る前は、消すものがない
+  # exec は trap を動かさないので、ここで消す。
+  # 一時ファイルを作る前は、消すものがない
   if [ -n "$changed_file" ]; then
     rm -f "$changed_file"
   fi
@@ -45,13 +55,18 @@ if ! git rev-parse --quiet --verify 'HEAD^2' > /dev/null; then
   check_all "HEAD がマージコミットではない"
 fi
 
-# パイプや <() で読むと、git diff が失敗しても 0 件に見えるので、ファイルに書いてから読む
+# ファイルに書いてから読む。
+# パイプや <() で読むと、git diff が失敗しても 0 件に見える
 changed_file="$(mktemp)"
 trap 'rm -f "$changed_file"' EXIT
 write_changed_files "$changed_file"
 
-# ファイル $1 を読む .cpp とヘッダーを、1 行に 1 つずつ readers に入れる。#include の書き方は、
-# include/、src/、tests/scenario/ のどれかを起点にしたパスだけを探す
+# ファイル $1 を読む .cpp とヘッダーを readers に入れる。
+# 1 行に 1 つずつ書く。
+# 探す #include は、次のどれかを起点にしたパスで書いたものだけ。
+#   include/
+#   src/
+#   tests/scenario/
 set_readers() {
   local name scope status=0
   readers=""
@@ -78,8 +93,10 @@ set_readers() {
   fi
 }
 
-# 変えたヘッダー $1 を、選んだ .cpp のどれかが、ほかのヘッダーを経由した場合も含めて読むかを調べる。
-# $2 は、選んだ .cpp に当たる正規表現。読まなければ、実際に読む .cpp を patterns に足す
+# 変えたヘッダー $1 を、選んだ .cpp のどれかが読むかを調べる。
+# ほかのヘッダーを経由した場合も、読むとみなす。
+# $2 は、選んだ .cpp に当たる正規表現。
+# 読まなければ、実際に読む .cpp を patterns に足す
 cover_header() {
   local header reader queue="$1" seen=" $1 " sources=()
   # 消したヘッダーには、検査する中身がない
@@ -98,11 +115,12 @@ cover_header() {
       seen="$seen$reader "
       if [[ "$reader" != *.cpp ]]; then
         queue="${queue:+$queue$'\n'}$reader"
-      elif [[ "$reader" =~ $2 ]]; then
-        return 0
-      else
-        sources+=("$reader")
+        continue
       fi
+      if [[ "$reader" =~ $2 ]]; then
+        return 0
+      fi
+      sources+=("$reader")
     done <<< "$readers"
   done
   if [ "${#sources[@]}" -eq 0 ]; then
@@ -117,7 +135,7 @@ count=0
 while IFS= read -r -d '' path; do
   count=$((count + 1))
   set_printable "$path"
-  if lint_ignores "$path"; then
+  if cpp_lint_ignores "$path"; then
     continue
   fi
   # 書式の検査だけが読む

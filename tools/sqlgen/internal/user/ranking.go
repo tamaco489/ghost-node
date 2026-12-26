@@ -18,9 +18,9 @@ func rankingInitialScoresTable() userTable {
 			Key:     []string{schema.ColEventID, schema.ColUserID},
 		},
 		rows: func(yield func(schema.Row) bool) {
-			participants := randomUserSet(random.StreamRankingUser, rankingUserCount)
-			scores := random.New(random.StreamRankingScore)
-			achievedAts := random.New(random.StreamRankingAchievedAt)
+			participants := randomUserSet(streamRankingUser, rankingUserCount)
+			scores := random.New(streamRankingScore)
+			achievedAts := random.New(streamRankingAchievedAt)
 			for id := int64(1); id <= userCount; id++ {
 				if !participants[id] {
 					continue

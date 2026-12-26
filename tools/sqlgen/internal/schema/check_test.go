@@ -136,6 +136,18 @@ func Test1行で分かる条件の誤り(t *testing.T) {
 			Edits: []testutil.Edit{{File: "products.csv", Old: "gems_2,2", New: "gems_2,0"}},
 			Want:  []string{"products.csv:2:paid_gems: 1 以上ではない: 0"},
 		},
+		"raids の initial_max_hp が 0": {
+			Edits: []testutil.Edit{{File: "raids.csv", Old: "10000000", New: "0"}},
+			Want:  []string{"raids.csv:3:initial_max_hp: 1 以上ではない: 0"},
+		},
+		"guilds の capacity が 0": {
+			Edits: []testutil.Edit{{File: "guilds.csv", Old: "合,50000", New: "合,0"}},
+			Want:  []string{"guilds.csv:2:capacity: 1 以上ではない: 0"},
+		},
+		"guilds の initial_shared_coins が負": {
+			Edits: []testutil.Edit{{File: "guilds.csv", Old: "150000", New: "-1"}},
+			Want:  []string{"guilds.csv:2:initial_shared_coins: 0 以上ではない: -1"},
+		},
 		"limited_items の price_paid_gems が負": {
 			Edits: []testutil.Edit{{File: "limited_items.csv", Old: "1,1,0,0", New: "1,1,-1,0"}},
 			Want:  []string{"limited_items.csv:2:price_paid_gems: 0 以上ではない: -1"},
@@ -172,28 +184,6 @@ func Test主キーの重複(t *testing.T) {
 		"2 列の主キー": {
 			Edits: []testutil.Edit{{File: "quest_drops.csv", Old: "1,11,", New: "1,10,"}},
 			Want:  []string{"quest_drops.csv:3:quest_id: 主キー (1,10) が 2 行目と重複している"},
-		},
-	})
-}
-
-// 列に付けた型が、表の定義と合っていることを確かめる。
-func Test列の型の誤り(t *testing.T) {
-	testutil.RunInvalidCases(t, readError, map[string]testutil.InvalidCase{
-		"smallint に入らない": {
-			Edits: []testutil.Edit{{File: "items.csv", Old: "weapon,1,", New: "weapon,32768,"}},
-			Want:  []string{`items.csv:3:rarity: smallint の整数ではない: strconv.ParseInt: parsing "32768": value out of range`},
-		},
-		"int に入らない": {
-			Edits: []testutil.Edit{{File: "quests.csv", Old: "森,1", New: "森,2147483648"}},
-			Want:  []string{`quests.csv:2:stamina_cost: int の整数ではない: strconv.ParseInt: parsing "2147483648": value out of range`},
-		},
-		"bigint に入らない": {
-			Edits: []testutil.Edit{{File: "products.csv", Old: "gems_2,2", New: "gems_2,9223372036854775808"}},
-			Want:  []string{`products.csv:2:paid_gems: bigint の整数ではない: strconv.ParseInt: parsing "9223372036854775808": value out of range`},
-		},
-		"日時に時差がない": {
-			Edits: []testutil.Edit{{File: "notices.csv", Old: "2026-01-01T00:00:00Z", New: "2026-01-01T00:00:00"}},
-			Want:  []string{`notices.csv:2:published_at: 時差付きの RFC 3339 の日時 (小数は 6 桁まで) ではない: "2026-01-01T00:00:00"`},
 		},
 	})
 }

@@ -11,8 +11,8 @@ import (
 	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/testutil"
 )
 
-func textOutput(path, text string, writeErr error) Output {
-	return Output{Path: path, Write: func(w io.Writer) error {
+func textOutput(path, text string, writeErr error) File {
+	return File{Path: path, Write: func(w io.Writer) error {
 		_, err := io.WriteString(w, text)
 		return errors.Join(err, writeErr)
 	}}
@@ -22,7 +22,7 @@ func TestReplaceFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "generated")
 	first, second := filepath.Join(dir, "a.sql"), filepath.Join(dir, "b.sql")
 	for _, text := range []string{"1 回目", "2 回目"} {
-		if err := ReplaceFiles([]Output{textOutput(first, text, nil), textOutput(second, text, nil)}); err != nil {
+		if err := ReplaceFiles([]File{textOutput(first, text, nil), textOutput(second, text, nil)}); err != nil {
 			t.Fatal(err)
 		}
 		for _, path := range []string{first, second} {
@@ -52,7 +52,7 @@ func TestReplaceFilesは書けなければどれも置き換えない(t *testing
 			first, second := filepath.Join(dir, "a.sql"), filepath.Join(dir, "b.sql")
 			testutil.WriteFile(t, first, "前の内容")
 			testutil.WriteFile(t, second, "前の内容")
-			err := ReplaceFiles([]Output{textOutput(first, "新しい内容", c.first), textOutput(second, "新しい内容", c.second)})
+			err := ReplaceFiles([]File{textOutput(first, "新しい内容", c.first), textOutput(second, "新しい内容", c.second)})
 			if !errors.Is(err, errWrite) {
 				t.Errorf("元の誤りを包んでいない: %v", err)
 			}
@@ -75,7 +75,7 @@ func TestReplaceFilesは名前を変えられなければ一時ファイルを�
 	if err := os.Mkdir(second, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := ReplaceFiles([]Output{textOutput(first, "新しい内容", nil), textOutput(second, "新しい内容", nil)}); err == nil {
+	if err := ReplaceFiles([]File{textOutput(first, "新しい内容", nil), textOutput(second, "新しい内容", nil)}); err == nil {
 		t.Fatal("成功した")
 	}
 	if got := testutil.ReadFile(t, first); got != "新しい内容" {

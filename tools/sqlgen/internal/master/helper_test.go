@@ -16,9 +16,3 @@ func testData(t *testing.T) schema.Dataset {
 	}
 	return data
 }
-
-// readError は、dir の CSV を読み、誤りを返す。
-func readError(dir string) error {
-	_, _, err := source.Read(dir)
-	return err
-}

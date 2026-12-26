@@ -2,9 +2,11 @@ package schema
 
 import (
 	"fmt"
+	"time"
 )
 
-// Row は、CSV の 1 行。型に直せなかった列は Values に入れない。NULL は nil で入れる。
+// Row は、表の 1 行。型に直せなかった列は Values に入れない。NULL は nil で入れる。
+// CSV から作らない行は、File と Lines が空になる。
 type Row struct {
 	File   string         // 読んだ CSV のファイル名
 	Values map[string]any // 列の名前から値を引く
@@ -33,14 +35,15 @@ func (r Row) Text(column string) string {
 	return s
 }
 
-// Errorf は、この行の column の場所を付けた誤りを返す。
-func (r Row) Errorf(column, format string, args ...any) error {
-	return Problem(r.File, r.Lines[column], column, fmt.Errorf(format, args...))
+// Time は、column の日時を返す。日時でなければゼロ値を返す。
+func (r Row) Time(column string) time.Time {
+	at, _ := r.Values[column].(time.Time)
+	return at
 }
 
-// Problem は、err に「ファイル:行:列名」を付ける。
-func Problem(file string, line int, column string, err error) error {
-	return fmt.Errorf("%s:%d:%s: %w", file, line, column, err)
+// Errorf は、この行の column の「ファイル:行:列名」を付けた誤りを返す。
+func (r Row) Errorf(column, format string, args ...any) error {
+	return fmt.Errorf("%s:%d:%s: %w", r.File, r.Lines[column], column, fmt.Errorf(format, args...))
 }
 
 // Dataset は、表の名前から行を引く。ヘッダーまで読めなかった表は入れない。

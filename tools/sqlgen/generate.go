@@ -18,7 +18,7 @@ func generate(masterDir, outputDir string) error {
 	if err != nil {
 		return err
 	}
-	return sqlfile.ReplaceFiles([]sqlfile.Output{
+	return sqlfile.ReplaceFiles([]sqlfile.File{
 		master.Output(data, version, outputDir),
 		master.SharedOutput(data, outputDir),
 		users,

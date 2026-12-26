@@ -17,11 +17,11 @@ build:
 
 # 単体テストを ASan と UBSan 付きで動かす ("auth friend" のように渡すと、それを使うテストだけ)
 test-unit modules="":
-    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh asan {{ quote(modules) }}
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-labeled.sh asan unit {{ quote(modules) }}
 
 # 単体テストを TSan 付きで動かす (モジュールの渡し方は test-unit と同じ)
 test-unit-tsan modules="":
-    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh tsan {{ quote(modules) }}
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/test-labeled.sh tsan unit {{ quote(modules) }}
 
 # 使い捨ての PostgreSQL を起動し、DB の結合テストを ASan と UBSan 付きで動かす (モジュールの渡し方は test-unit と同じ)
 test-db modules="":

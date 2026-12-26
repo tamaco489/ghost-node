@@ -31,10 +31,10 @@ func historiesTable(c catalog) userTable {
 		},
 		identity: schema.ColID,
 		rows: func(yield func(schema.Row) bool) {
-			counts := random.New(random.StreamHistoryCount)
-			types := random.New(random.StreamHistoryType)
-			summaries := random.New(random.StreamHistorySummary)
-			createdAts := random.New(random.StreamHistoryCreatedAt)
+			counts := random.New(streamHistoryCount)
+			types := random.New(streamHistoryType)
+			summaries := random.New(streamHistorySummary)
+			createdAts := random.New(streamHistoryCreatedAt)
 			historyID := int64(0)
 			for id := int64(1); id <= userCount; id++ {
 				count := randomCount(counts, id, 0, maxHistoryCount, fixedHistoryCounts)
@@ -66,7 +66,9 @@ func randomSummary(r *rand.Rand, c catalog, historyType string) string {
 		return fmt.Sprintf("商品 %s を購入した", random.Pick(r, c.productIDs))
 	case historyLimitedItemPurchase:
 		return fmt.Sprintf("限定アイテム %d を購入した", random.Pick(r, c.openLimitedItemIDs))
-	default:
+	case historySynthesis:
 		return fmt.Sprintf("レシピ %d の合成に%sした", random.Pick(r, c.recipeIDs), random.Pick(r, []string{"成功", "失敗"}))
+	default:
+		panic("文の形がない履歴の種類: " + historyType)
 	}
 }

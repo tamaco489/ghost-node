@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/schema"
-	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/sqlfile"
 )
 
 // ランキングの初期のスコアを作るイベント。負荷をかけるイベントと同じにする。
@@ -51,14 +50,14 @@ func newCatalog(data schema.Dataset) (catalog, error) {
 	var errs []error
 	require := func(ok bool, name, description string) {
 		if !ok {
-			errs = append(errs, fmt.Errorf("%s.csv: ユーザーのデータが指す行がない: %s", name, description))
+			errs = append(errs, fmt.Errorf("%s: ユーザーのデータが指す行がない: %s", schema.FileName(name), description))
 		}
 	}
 	require(len(c.singleItems) > 0, schema.TableItems, "max_stack が 1 のアイテム")
 	require(len(c.questIDs) > 0, schema.TableQuests, "クエスト")
 	require(len(c.recipeIDs) > 0, schema.TableRecipes, "レシピ")
 	require(len(c.productIDs) > 0, schema.TableProducts, "商品")
-	period := fmt.Sprintf("%s から %s まで", createdFrom.Format(time.DateOnly), createdUntil.Format(time.DateOnly))
+	period := fmt.Sprintf("%s から %s まで", pastFrom.Format(time.DateOnly), pastUntil.Format(time.DateOnly))
 	require(len(c.openGachaIDs) > 0, schema.TableGachas, period+"開催しているガチャ")
 	require(len(c.openLimitedItemIDs) > 0, schema.TableLimitedItems, period+"販売している限定アイテム")
 	hasRankingEvent := slices.ContainsFunc(openRows(data[schema.TableEvents], schema.ColStartsAt, schema.ColEndsAt), func(r schema.Row) bool {
@@ -72,7 +71,7 @@ func newCatalog(data schema.Dataset) (catalog, error) {
 }
 
 func sortedRows(data schema.Dataset, name string) []schema.Row {
-	return sqlfile.SortedByKey(schema.Table{Key: []string{schema.ColID}}, data[name])
+	return schema.SortedByKey(schema.Table{Key: []string{schema.ColID}}, data[name])
 }
 
 func rowIDs(rows []schema.Row) []int64 {
@@ -83,13 +82,11 @@ func rowIDs(rows []schema.Row) []int64 {
 	return ids
 }
 
-// openRows は、期間が createdFrom から createdUntil までのすべてを含む行を返す。
+// openRows は、期間が pastFrom から pastUntil までのすべてを含む行を返す。
 func openRows(rows []schema.Row, start, end string) []schema.Row {
 	var open []schema.Row
 	for _, r := range rows {
-		startsAt, _ := r.Values[start].(time.Time)
-		endsAt, _ := r.Values[end].(time.Time)
-		if !startsAt.After(createdFrom) && !endsAt.Before(createdUntil) {
+		if !r.Time(start).After(pastFrom) && !r.Time(end).Before(pastUntil) {
 			open = append(open, r)
 		}
 	}
