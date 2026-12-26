@@ -130,7 +130,7 @@ func checkLoginBonusDays(d schema.Dataset) []error {
 }
 
 // checkNotStackable は、max_stack が 1 であることを確かめる。
-// 対象は、ジェムを払って手に入るアイテム。
+// 対象は、ガチャの中身と限定アイテム。
 // 2 以上だと、上限まで持つ人が、ジェムだけ減って何ももらえない。
 func checkNotStackable(d schema.Dataset, name string) []error {
 	if !hasTables(d, name, schema.TableItems) {
