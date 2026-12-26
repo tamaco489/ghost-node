@@ -1,12 +1,9 @@
 #include "ghost/server/endpoint_injection.hpp"
 
-#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
-
-#include "ghost/server/handler.hpp"
 
 namespace ghost::server {
 
@@ -27,10 +24,6 @@ bool EndpointInjection::is_reset() {
   return reset_ ? *reset_ : decide(0).reset;
 }
 
-sim::CallDecision EndpointInjection::take_database_fault() {
-  return take_call(kDatabaseTarget);
-}
-
 sim::CallDecision EndpointInjection::take_call(std::string_view target) {
   if (called_.contains(target)) {
     throw std::logic_error(
@@ -44,13 +37,6 @@ sim::CallDecision EndpointInjection::take_call(std::string_view target) {
         {.target = std::string(target), .result = decision.result});
   }
   return decision;
-}
-
-bool EndpointInjection::has_database_error() const {
-  return std::ranges::any_of(failed_calls_, [](const FailedCall& failed) {
-    return failed.target == kDatabaseTarget &&
-           failed.result == sim::CallResult::kError;
-  });
 }
 
 sim::EndpointDecision EndpointInjection::decide(std::int64_t units) {

@@ -38,14 +38,9 @@ class EndpointInjection {
   // 応答を書かずに接続を閉じるか。まだ引いていなければ、ここで引く。
   [[nodiscard]] bool is_reset();
 
-  // Exchange::take_database_fault の説明を参照。
-  [[nodiscard]] sim::CallDecision take_database_fault();
-
   // Exchange::take_call の説明を参照。
+  // DB の障害は、target に kDatabaseTarget を渡して引く。
   [[nodiscard]] sim::CallDecision take_call(std::string_view target);
-
-  // DB の失敗を引いたか。引いていなければ false を返し、ここでは引かない。
-  [[nodiscard]] bool has_database_error() const;
 
   // 引いた呼び出しのうち、失敗かタイムアウトになったもの。引いた順に並ぶ。
   // ここでは引かない。
