@@ -17,8 +17,8 @@ namespace {
 // 1 回に進められる秒数。365 日の 10 年分
 constexpr std::int64_t kMaxAdvanceSeconds = 315'360'000;
 
-// 次の 3 つは、mode に合う項目を読み、知らない項目がないことを確かめてから、
-// clock を変える。
+// 次の 3 つは、mode に合う項目を読んで、clock を変える。
+// 知らない項目があれば、変えない。
 http::Response set_fixed(sim::AdjustableClock& clock, http::JsonBody& body) {
   const auto now = body.required_string("now");
   if (const auto error = body.finish(http::UnknownFields::kReject)) {
@@ -40,9 +40,9 @@ http::Response advance(sim::AdjustableClock& clock, http::JsonBody& body) {
   }
   // 時刻を変える処理はループのスレッドだけで動く。
   // そのため、確かめてから進めるまでに、ほかの変更は挟まらない
-  if (!is_in_range(clock.now() + seconds)) {
+  if (!is_in_clock_range(clock.now() + seconds)) {
     return http::error_response(http::invalid_parameter(
-        "advance_seconds must keep the clock " + range_text()));
+        "advance_seconds must keep the clock " + clock_range_text()));
   }
   clock.advance(seconds);
   return http::json_response(200, clock_json(clock));

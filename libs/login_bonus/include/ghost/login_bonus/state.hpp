@@ -8,7 +8,12 @@
 
 namespace ghost::login_bonus {
 
-// ログインボーナスの受け取りの状態。日付は、どれも日本時間の暦の日付で、
+// 外から設定できる連続日数の上限。
+// next_consecutive_days が 1 を足しても、std::int32_t があふれない値にする。
+inline constexpr std::int32_t kMaxConsecutiveDays = 1'000'000'000;
+
+// ログインボーナスの受け取りの状態。
+// 日付は、どれも日本時間の暦の日付。
 // sim::japan_date の値を std::chrono::sys_days に変えたもの。
 struct State {
   // 最後に受け取った日。なければ、受け取ったことがない
@@ -19,17 +24,18 @@ struct State {
 
 // today に受け取ると、連続日数が何日になるかを返す。受け取り済みなら nullopt。
 //
-// 最後に受け取った日が today より後でも、受け取り済みとする。時刻を前の日に
-// 戻したときに、もう一度受け取れないようにするため。
+// 最後に受け取った日が today より後でも、受け取り済みとする。
+// 時刻を前の日に戻したときに、もう一度受け取れないようにするため。
 [[nodiscard]] std::optional<std::int32_t> next_consecutive_days(
     const State& state, std::chrono::sys_days today);
 
 // 下の関数は、渡されたトランザクションの中で SQL を流すだけで、確定しない。
-// DB の失敗では ghost::db::Error を、そのまま投げる。ログインボーナスの行が
-// なければ、データが壊れているので、std::runtime_error を投げる。
+// DB の失敗では ghost::db::Error を、そのまま投げる。
+// ログインボーナスの行がなければ、データが壊れている。
+// そのときは std::runtime_error を投げる。
 
-// 行をロックしない。読んだ値をもとに変えるときは、先に auth::lock_user で
-// ユーザーの行をロックする。
+// 行をロックしない。
+// 読んだ値をもとに変えるなら、先に auth::lock_user で行をロックする。
 [[nodiscard]] State read_state(db::Transaction& transaction,
                                std::int64_t user_id);
 

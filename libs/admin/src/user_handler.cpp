@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cstdint>
 #include <format>
-#include <limits>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -35,11 +34,11 @@
 namespace ghost::admin {
 namespace {
 
-// 通貨の列 (wallets の bigint) の最大値 (約 9.2 * 10^18) よりずっと小さくし、
-// 設定したあとに増えても、あふれない余裕を残す。
+// 通貨の列 (wallets の bigint) の最大値は、約 9.2 * 10^18。
+// それよりずっと小さくし、設定したあとに増えても、あふれない余裕を残す。
 constexpr std::int64_t kMaxCurrency = 1'000'000'000'000'000;
-// スタミナの列 (staminas.current の int) の最大値 (2'147'483'647) の半分より
-// 小さくし、設定したあとに増えても、あふれない余裕を残す。
+// スタミナの列 (staminas.current の int) の最大値は 2'147'483'647。
+// その半分より小さくし、設定したあとに増えても、あふれない余裕を残す。
 constexpr std::int64_t kMaxStaminaCurrent = 1'000'000'000;
 
 // 値のない項目は変えない。
@@ -58,6 +57,26 @@ struct UserChange {
   std::vector<limited_item::UserItem> limited_items;
   // 本文に書かれた、マスターにないもの (例: item 9999)
   std::optional<std::string> unknown_reference;
+};
+
+// 本文の stamina。まだ確かめていない。
+struct StaminaInput {
+  std::int64_t current = 0;
+  // stamina がなければ nullopt
+  std::optional<std::string> updated_at;
+};
+
+// 本文に書かれた値。まだ確かめていない。
+struct UserInput {
+  std::optional<std::string> access_token_expires_at;
+  std::optional<std::string> refresh_token_expires_at;
+  wallet::BalanceChange balance;
+  StaminaInput stamina;
+  std::optional<std::vector<inventory::NewSlot>> inventory;
+  std::optional<std::vector<PresentInput>> presents;
+  LoginBonusInput bonus;
+  std::optional<QuestInput> quest_in_progress;
+  std::vector<LimitedItemInput> limited_items;
 };
 
 struct UserState {
@@ -106,12 +125,7 @@ std::optional<std::string> find_unknown_reference(
   return std::nullopt;
 }
 
-std::variant<UserChange, http::Error> parse_change(
-    const std::string& text, const master::Items& items,
-    const master::Quests& quests) {
-  http::JsonBody body(text);
-  const auto access_text = body.optional_string("access_token_expires_at");
-  const auto refresh_text = body.optional_string("refresh_token_expires_at");
+wallet::BalanceChange read_balance(http::JsonBody& body) {
   wallet::BalanceChange balance;
   body.optional_object(
       "wallet", http::UnknownFields::kReject,
@@ -122,62 +136,87 @@ std::variant<UserChange, http::Error> parse_change(
             fields.optional_integer("free_gems", 0, kMaxCurrency);
         balance.coins = fields.optional_integer("coins", 0, kMaxCurrency);
       });
-  std::int64_t stamina_current = 0;
-  std::optional<std::string> stamina_text;
-  body.optional_object(
-      "stamina", http::UnknownFields::kReject, [&](http::JsonBody& fields) {
-        stamina_current =
-            fields.required_integer("current", 0, kMaxStaminaCurrent);
-        stamina_text = fields.required_string("updated_at");
-      });
-  const auto slots = read_inventory(body);
-  const auto present_inputs = read_presents(body);
-  const auto bonus_input = read_login_bonus(body);
-  const auto quest_input = read_quest(body);
-  const auto limited_item_inputs = read_limited_items(body);
+  return balance;
+}
+
+StaminaInput read_stamina_input(http::JsonBody& body) {
+  StaminaInput input;
+  body.optional_object("stamina", http::UnknownFields::kReject,
+                       [&input](http::JsonBody& fields) {
+                         input.current = fields.required_integer(
+                             "current", 0, kMaxStaminaCurrent);
+                         input.updated_at =
+                             fields.required_string("updated_at");
+                       });
+  return input;
+}
+
+// 本文の形を確かめて読む。値の意味は to_change で確かめる。
+std::variant<UserInput, http::Error> read_input(const std::string& text) {
+  http::JsonBody body(text);
+  // 最初の誤りを返すので、読む順を変えない。
+  // 波かっこの中は、書いた順に評価される
+  UserInput input{.access_token_expires_at =
+                      body.optional_string("access_token_expires_at"),
+                  .refresh_token_expires_at =
+                      body.optional_string("refresh_token_expires_at"),
+                  .balance = read_balance(body),
+                  .stamina = read_stamina_input(body),
+                  .inventory = read_inventory(body),
+                  .presents = read_presents(body),
+                  .bonus = read_login_bonus(body),
+                  .quest_in_progress = read_quest(body),
+                  .limited_items = read_limited_items(body)};
   if (auto error = body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
+  return input;
+}
+
+// 値を確かめ、変更にする。最初の誤りを返すので、確かめる順を変えない。
+std::variant<UserChange, http::Error> to_change(const UserInput& input,
+                                                const master::Items& items,
+                                                const master::Quests& quests) {
   if (auto error = check_slots(
-          slots.value_or(std::vector<inventory::NewSlot>()), items)) {
+          input.inventory.value_or(std::vector<inventory::NewSlot>()), items)) {
     return *std::move(error);
   }
   auto presents = to_new_presents(
-      present_inputs.value_or(std::vector<PresentInput>()), items);
+      input.presents.value_or(std::vector<PresentInput>()), items);
   if (auto* error = std::get_if<http::Error>(&presents)) {
     return std::move(*error);
   }
-  auto bonus = to_login_bonus_change(bonus_input);
+  auto bonus = to_login_bonus_change(input.bonus);
   if (auto* error = std::get_if<http::Error>(&bonus)) {
     return std::move(*error);
   }
-  auto quest_in_progress = to_quest_change(quest_input);
+  auto quest_in_progress = to_quest_change(input.quest_in_progress);
   if (auto* error = std::get_if<http::Error>(&quest_in_progress)) {
     return std::move(*error);
   }
-  auto limited_items = to_user_items(limited_item_inputs);
+  auto limited_items = to_user_items(input.limited_items);
   if (auto* error = std::get_if<http::Error>(&limited_items)) {
     return std::move(*error);
   }
-  auto access =
-      parse_optional_date_time("access_token_expires_at", access_text);
+  auto access = parse_optional_date_time("access_token_expires_at",
+                                         input.access_token_expires_at);
   if (auto* error = std::get_if<http::Error>(&access)) {
     return std::move(*error);
   }
-  auto refresh =
-      parse_optional_date_time("refresh_token_expires_at", refresh_text);
+  auto refresh = parse_optional_date_time("refresh_token_expires_at",
+                                          input.refresh_token_expires_at);
   if (auto* error = std::get_if<http::Error>(&refresh)) {
     return std::move(*error);
   }
   auto stamina_time =
-      parse_optional_date_time("stamina: updated_at", stamina_text);
+      parse_optional_date_time("stamina: updated_at", input.stamina.updated_at);
   if (auto* error = std::get_if<http::Error>(&stamina_time)) {
     return std::move(*error);
   }
 
   UserChange change{.access_token_expires_at = std::get<0>(access),
                     .refresh_token_expires_at = std::get<0>(refresh),
-                    .balance = balance,
+                    .balance = input.balance,
                     .stamina = std::nullopt,
                     .inventory = std::nullopt,
                     .presents = std::nullopt,
@@ -186,19 +225,25 @@ std::variant<UserChange, http::Error> parse_change(
                     .limited_items = std::get<0>(std::move(limited_items)),
                     .unknown_reference = std::nullopt};
   if (const auto& updated_at = std::get<0>(stamina_time)) {
-    change.stamina = {.current = static_cast<std::int32_t>(stamina_current),
-                      .updated_at = *updated_at};
+    change.stamina = {
+        .current = static_cast<std::int32_t>(input.stamina.current),
+        .updated_at = *updated_at};
   }
-  change.inventory = slots;
-  if (present_inputs) {
+  change.inventory = input.inventory;
+  if (input.presents) {
     change.presents = std::get<0>(std::move(presents));
   }
   change.unknown_reference = find_unknown_reference(change, items, quests);
   return change;
 }
 
-UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
-                        const UserChange& change, const sim::Clock& clock) {
+// ログインボーナスを変えるなら書く状態か、変えられない理由。
+using CheckResult =
+    std::variant<std::optional<login_bonus::State>, http::Error>;
+
+// 行をロックし、変えられるかを確かめる。
+CheckResult lock_and_check(db::Transaction& transaction, std::int64_t user_id,
+                           const UserChange& change) {
   // ロックの順番は、在庫の行、ユーザーの行。限定アイテムの購入とそろえる
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
   const auto unknown_limited_item =
@@ -228,9 +273,17 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
                        .code = "unknown_reference",
                        .message = *unknown_reference + " does not exist"};
   }
+  return bonus;
+}
+
+// 確かめた変更を書く。
+std::optional<http::Error> write_change(
+    db::Transaction& transaction, std::int64_t user_id,
+    const UserChange& change, const std::optional<login_bonus::State>& bonus,
+    const sim::Clock& clock) {
   if (auto error = limited_item::change_user_items(
           transaction, user_id, change.limited_items, clock.now())) {
-    return *std::move(error);
+    return error;
   }
   if (change.access_token_expires_at || change.refresh_token_expires_at) {
     transaction.execute(
@@ -260,6 +313,10 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
     quest::replace_progress(transaction, user_id,
                             change.quest_in_progress->progress);
   }
+  return std::nullopt;
+}
+
+UserState read_user_state(db::Transaction& transaction, std::int64_t user_id) {
   const db::Result result = transaction.execute(
       "SELECT access_token_expires_at, refresh_token_expires_at "
       "FROM users WHERE id = $1",
@@ -276,6 +333,19 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
       .bonus = login_bonus::read_state(transaction, user_id),
       .quest_in_progress = quest::read_progress(transaction, user_id),
       .limited_items = limited_item::read_user_items(transaction, user_id)};
+}
+
+UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
+                        const UserChange& change, const sim::Clock& clock) {
+  auto checked = lock_and_check(transaction, user_id, change);
+  if (auto* error = std::get_if<http::Error>(&checked)) {
+    return std::move(*error);
+  }
+  if (auto error = write_change(transaction, user_id, change,
+                                std::get<0>(checked), clock)) {
+    return *std::move(error);
+  }
+  return read_user_state(transaction, user_id);
 }
 
 std::string to_text(db::Timestamp time) {
@@ -331,7 +401,11 @@ server::Handler user_handler(const master::Items& items,
     if (!user_id) {
       return http::error_response(http::invalid_id("user_id"));
     }
-    auto change = parse_change(exchange->request.body, items, quests);
+    const auto input = read_input(exchange->request.body);
+    if (const auto* error = std::get_if<http::Error>(&input)) {
+      return http::error_response(*error);
+    }
+    auto change = to_change(std::get<UserInput>(input), items, quests);
     if (const auto* error = std::get_if<http::Error>(&change)) {
       return http::error_response(*error);
     }

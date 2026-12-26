@@ -40,9 +40,9 @@ TEST_F(ResetTargets, ListsAllNamesInErrorMessage) {
 TEST_F(ResetTargets, RestoresAllTablesInOrder) {
   static_cast<void>(run_to_end(handler_(make_exchange("")), connection_));
   const std::vector<std::string> changes = {
-      "limited_item_stocks", "UPDATE raids",
-      "UPDATE guilds",       "DELETE FROM rooms",
-      "ranking_scores",      "friend_requests",
+      "limited_item_stocks",  "UPDATE raids",
+      "UPDATE guilds",        "DELETE FROM rooms",
+      "ranking_scores",       "friend_requests",
       "DELETE FROM receipts", "DELETE FROM idempotency_keys"};
   std::size_t next = 0;
   for (const std::string& change : changes) {

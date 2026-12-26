@@ -4,15 +4,13 @@
 #include <format>
 #include <utility>
 
-#include "ghost/admin/clock_handler.hpp"
-
 namespace ghost::admin {
 
-bool is_in_range(sim::Clock::TimePoint time) {
+bool is_in_clock_range(sim::Clock::TimePoint time) {
   return time >= kClockBegin && time < kClockEnd;
 }
 
-std::string range_text() {
+std::string clock_range_text() {
   return "from " + sim::to_utc_text(kClockBegin) + " to " +
          sim::to_utc_text(kClockEnd - sim::Clock::TimePoint::duration{1});
 }
@@ -26,9 +24,9 @@ std::variant<sim::Clock::TimePoint, http::Error> parse_date_time(
         "as 2026-12-24T12:00:00+09:00",
         name));
   }
-  if (!is_in_range(*time)) {
+  if (!is_in_clock_range(*time)) {
     return http::invalid_parameter(
-        std::format("{} must be {}", name, range_text()));
+        std::format("{} must be {}", name, clock_range_text()));
   }
   return *time;
 }
@@ -55,7 +53,7 @@ std::variant<std::chrono::sys_days, http::Error> parse_date(
     return http::invalid_parameter(std::format(
         "{} must be an existing date in the form YYYY-MM-DD", name));
   }
-  if (!is_in_range(*time)) {
+  if (!is_in_clock_range(*time)) {
     return http::invalid_parameter(
         std::format("{} must be from {:%Y-%m-%d} to {:%Y-%m-%d}", name,
                     std::chrono::floor<days>(kClockBegin),

@@ -7,8 +7,6 @@
 namespace ghost::admin {
 namespace {
 
-constexpr std::int64_t kMaxConsecutiveDays = 1'000'000'000;
-
 constexpr auto kDateName = "last_login_bonus_date";
 constexpr auto kDaysName = "login_bonus_consecutive_days";
 
@@ -17,8 +15,8 @@ constexpr auto kDaysName = "login_bonus_consecutive_days";
 LoginBonusInput read_login_bonus(http::JsonBody& body) {
   return {.has_date = body.contains(kDateName),
           .date = body.optional_nullable_string(kDateName),
-          .consecutive_days =
-              body.optional_integer(kDaysName, 0, kMaxConsecutiveDays)};
+          .consecutive_days = body.optional_integer(
+              kDaysName, 0, login_bonus::kMaxConsecutiveDays)};
 }
 
 std::variant<std::optional<LoginBonusChange>, http::Error>
