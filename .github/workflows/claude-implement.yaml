@@ -54,8 +54,8 @@ jobs:
     # report-failure が読む
     #   - 開いた PR が先にあれば、Claude を動かさずに success にする
     #   - action が途中で止まると structured_output は空なので、どちらも空になる
-    #   - success が返っても、draft の PR がなければ created が失敗する。
-    #     そのときは、created の失敗の理由を渡す
+    #   - Claude が success を返しても、draft の PR がないことがある。
+    #     そのときは created が失敗するので、その理由を渡す
     outputs:
       status: ${{ steps.existing.outputs.url != '' && 'success' || fromJSON(steps.claude.outputs.structured_output || '{}').status }}
       reason: ${{ steps.created.outcome == 'failure' && 'Claude は成功を返しましたが、この Issue の draft の PR を確かめられませんでした。' || fromJSON(steps.claude.outputs.structured_output || '{}').reason }}

@@ -110,8 +110,8 @@ jobs:
       # DOC: https://github.com/anthropics/claude-code-action/blob/v1.0.298/docs/security.md
 
       # 読み取りだけの実行
-      #   - git の書き込みの禁止を claude_args に置くと、ラッパーも止まる。
-      #     ラッパーは、action が用意する git のもの (scripts/git-*.sh)
+      #   - action は、git のラッパー (scripts/git-*.sh) を用意する。
+      #     git の書き込みの禁止を claude_args に置くと、ラッパーも止まる
       - name: Run Claude (read-only)
         id: read
         if: steps.decide.outputs.push != 'true'
