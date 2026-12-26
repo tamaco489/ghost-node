@@ -12,7 +12,7 @@ namespace ghost::admin {
 namespace {
 
 server::Step first_step(const std::string& id, const std::string& body) {
-  return change_limited_item(make_exchange(body, {{"limited_item_id", id}}));
+  return limited_item_handler()(make_exchange(body, {{"limited_item_id", id}}));
 }
 
 TEST(LimitedItemHandler, RejectsInvalidId) {

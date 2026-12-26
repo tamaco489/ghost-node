@@ -99,7 +99,7 @@ class StateHandlersDatabaseTest : public ::testing::Test {
 
   http::Response put_item(const std::string& id, const std::string& body) {
     return run_to_end(
-        change_limited_item(make_exchange(body, {{"limited_item_id", id}})),
+        limited_item_handler()(make_exchange(body, {{"limited_item_id", id}})),
         *connection_);
   }
 

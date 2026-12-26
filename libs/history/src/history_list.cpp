@@ -6,13 +6,13 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/db/connection.hpp"
+#include "ghost/history/history_entry.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/http/pagination.hpp"
@@ -26,8 +26,9 @@ namespace {
 constexpr http::PageLimits kPageLimits{.default_page_size = 20,
                                        .max_page_size = 100};
 
-constexpr std::array<std::string_view, 4> kTypes{
-    "gacha", "paid_currency_purchase", "limited_item_purchase", "synthesis"};
+constexpr std::array kTypes{EntryType::kGacha, EntryType::kPaidCurrencyPurchase,
+                            EntryType::kLimitedItemPurchase,
+                            EntryType::kSynthesis};
 
 struct HistoryQuery {
   // 値がなければ、絞り込まない
@@ -54,7 +55,7 @@ std::variant<HistoryQuery, http::Error> parse_history_query(
   HistoryQuery parsed{.type = std::nullopt,
                       .page = std::get<http::PageRequest>(page)};
   if (const auto it = values.find("type"); it != values.end()) {
-    if (std::ranges::find(kTypes, it->second) == kTypes.end()) {
+    if (std::ranges::find(kTypes, it->second, to_text) == kTypes.end()) {
       return http::invalid_parameter(
           R"(type must be "gacha", "paid_currency_purchase", )"
           R"("limited_item_purchase", or "synthesis")");

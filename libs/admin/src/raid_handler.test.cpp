@@ -22,7 +22,7 @@ class FixedClock final : public sim::Clock {
 const FixedClock kClock;
 
 server::Step first_step(const std::string& id, const std::string& body) {
-  return change_raid(kClock)(make_exchange(body, {{"raid_id", id}}));
+  return raid_handler(kClock)(make_exchange(body, {{"raid_id", id}}));
 }
 
 TEST(RaidHandler, RejectsInvalidId) {

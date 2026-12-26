@@ -15,6 +15,7 @@
 
 #include "ghost/db/error.hpp"
 #include "ghost/http/sha256.hpp"
+#include "ghost/sim/rfc3339.hpp"
 
 namespace ghost::notice {
 namespace {

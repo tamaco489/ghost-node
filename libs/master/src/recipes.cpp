@@ -1,15 +1,10 @@
 #include "ghost/master/recipes.hpp"
 
-#include <string_view>
-
-#include "ghost/db/error.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
-
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
 
 struct Rows {
   db::Result recipes;
@@ -19,23 +14,18 @@ struct Rows {
 // 2 つの表を同じトランザクションで読み、途中の入れ直しを見ないようにする。
 Rows read_rows(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    Rows rows{.recipes = transaction->execute(
-                  "SELECT id, output_item_id, coins_cost, success_rate "
-                  "FROM recipes",
-                  {}),
-              .materials = transaction->execute(
-                  "SELECT recipe_id, item_id, quantity FROM recipe_materials "
-                  "ORDER BY recipe_id, item_id",
-                  {})};
-    transaction->commit();
-    return rows;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      throw_no_data("レシピのマスターの表 (recipes、recipe_materials) がない");
-    }
-    throw;
-  }
+  Rows rows{.recipes = db::execute_on_loaded_table(
+                *transaction,
+                "SELECT id, output_item_id, coins_cost, success_rate "
+                "FROM recipes",
+                "レシピのマスターの表 (recipes、recipe_materials) がない"),
+            .materials = db::execute_on_loaded_table(
+                *transaction,
+                "SELECT recipe_id, item_id, quantity FROM recipe_materials "
+                "ORDER BY recipe_id, item_id",
+                "レシピのマスターの表 (recipes、recipe_materials) がない")};
+  transaction->commit();
+  return rows;
 }
 
 }  // namespace

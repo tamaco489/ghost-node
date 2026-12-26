@@ -128,7 +128,7 @@ std::variant<Room, http::Error> join(
   return read_room(transaction, id);
 }
 
-void restore_rooms(db::Transaction& transaction) {
+void clear_rooms(db::Transaction& transaction) {
   // 確定前の作成の行はまだ見えないので消さない。
   // 初期化のあとに確定した作成は残る
   // DELETE だけでは、行をロックする順番を決められない。

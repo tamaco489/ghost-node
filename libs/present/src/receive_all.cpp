@@ -12,8 +12,8 @@
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
+#include "ghost/db/array_text.hpp"
 #include "ghost/db/connection.hpp"
-#include "ghost/db/id_array.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
@@ -106,13 +106,11 @@ std::vector<Reward> give(db::Transaction& transaction,
   }
   wallet::add_balance(transaction, user_id, totals.income);
   for (const auto& [item_id, quantity] : totals.items) {
-    const master::Item* item = items.find(item_id);
-    if (item == nullptr) {
-      throw std::runtime_error("プレゼントのアイテムが items のマスターにない");
-    }
+    const master::Item& item =
+        items.get(item_id, "プレゼントのアイテムが items のマスターにない");
     // 合計してから上限で切っても、1 件ずつ加えたときと同じ数になる
     const auto added = inventory::grant_item(transaction, user_id, item_id,
-                                             *item, quantity, now)
+                                             item, quantity, now)
                            .added;
     if (added > 0) {
       rewards.push_back(

@@ -1,6 +1,5 @@
 #include "ghost/admin/user_handler.hpp"
 
-#include <chrono>
 #include <cstdint>
 #include <format>
 #include <nlohmann/json.hpp>
@@ -22,6 +21,8 @@
 #include "ghost/login_bonus/state.hpp"
 #include "ghost/present/presents.hpp"
 #include "ghost/quest/progress.hpp"
+#include "ghost/server/respond.hpp"
+#include "ghost/sim/truncate.hpp"
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "ghost/wallet/balance.hpp"
@@ -349,7 +350,7 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
 }
 
 std::string to_text(db::Timestamp time) {
-  return sim::to_utc_text(std::chrono::floor<std::chrono::milliseconds>(time));
+  return sim::to_utc_text(sim::floor_to_milliseconds(time));
 }
 
 http::Response to_response(const UserState& state) {
@@ -409,24 +410,14 @@ server::Handler user_handler(const master::Items& items,
     if (const auto* error = std::get_if<http::Error>(&change)) {
       return http::error_response(*error);
     }
-    return server::on_worker(
+    return server::on_transaction(
         server::WorkerGroup::kAdmin,
         [&clock, user_id = *user_id,
          change = std::get<UserChange>(std::move(change))](
-            db::Connection& connection) -> UserResult {
-          const auto transaction = connection.begin();
-          auto result = apply_change(*transaction, user_id, change, clock);
-          if (!std::holds_alternative<http::Error>(result)) {
-            transaction->commit();
-          }
-          return result;
+            db::Transaction& transaction) {
+          return apply_change(transaction, user_id, change, clock);
         },
-        [](const UserResult& result) {
-          if (const auto* error = std::get_if<http::Error>(&result)) {
-            return http::error_response(*error);
-          }
-          return to_response(std::get<UserState>(result));
-        });
+        to_response);
   };
 }
 

@@ -84,11 +84,9 @@ std::variant<UsedItem, http::Error> use_item(db::Transaction& transaction,
   if (!slot) {
     return inventory::slot_not_found(item_uid);
   }
-  const master::Item* item = items.find(slot->item_id);
-  if (item == nullptr) {
-    throw std::runtime_error("所持品のアイテムが items のマスターにない");
-  }
-  if (!item->stamina_recovery) {
+  const master::Item& item =
+      items.get(slot->item_id, "所持品のアイテムが items のマスターにない");
+  if (!item.stamina_recovery) {
     return http::Error{
         .status = 422,
         .code = "item_not_usable",
@@ -105,7 +103,7 @@ std::variant<UsedItem, http::Error> use_item(db::Transaction& transaction,
   const user::Stamina before =
       user::stamina_at(user::read_stamina(transaction, user_id), now);
   const user::StoredStamina after{
-      .current = add_stamina(before.current, *item->stamina_recovery, quantity),
+      .current = add_stamina(before.current, *item.stamina_recovery, quantity),
       .updated_at = before.updated_at};
   user::write_stamina(transaction, user_id, after);
   return UsedItem{.item_uid = item_uid,

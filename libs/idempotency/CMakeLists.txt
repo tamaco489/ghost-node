@@ -11,8 +11,7 @@ target_link_libraries(
   PUBLIC ghost::db
          ghost::http
          ghost::server
-         ghost::sim
-  PRIVATE ghost::master)
+         ghost::sim)
 
 ghost_add_unit_test(
   idempotency

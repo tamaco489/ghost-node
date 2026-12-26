@@ -150,7 +150,7 @@ TEST_F(HistoryListDatabaseTest, FiltersByType) {
 TEST_F(HistoryListDatabaseTest, ListsAddedEntry) {
   const auto transaction = connection_->begin();
   add_entry(*transaction, {.user_id = kUser,
-                           .type = "synthesis",
+                           .type = EntryType::kSynthesis,
                            .summary = "説明",
                            .created_at = kNow + 1ms});
   transaction->commit();

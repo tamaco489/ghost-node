@@ -176,11 +176,11 @@ TEST(Join, WaitsBeforeEveryConflict) {
 }
 
 // 行をロックする順を番号にそろえないと、ほかの処理とデッドロックする
-TEST(RestoreRooms, LocksRowsInIdOrderBeforeChanging) {
+TEST(ClearRooms, LocksRowsInIdOrderBeforeChanging) {
   Events events;
   FakeConnection connection(events, {});
   const auto transaction = connection.begin();
-  restore_rooms(*transaction);
+  clear_rooms(*transaction);
   EXPECT_EQ(events, Events({"begin", "lock-in-id-order", "update", "update"}));
 }
 

@@ -1,33 +1,22 @@
 #include "ghost/master/login_bonus_rewards.hpp"
 
 #include <stdexcept>
-#include <string_view>
 
-#include "ghost/db/error.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
 
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
-
 db::Result read_rewards(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    db::Result result = transaction->execute(
-        "SELECT reward_type, item_id, quantity FROM login_bonus_rewards "
-        "ORDER BY day",
-        {});
-    transaction->commit();
-    return result;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      throw_no_data(
-          "ログインボーナスの報酬のマスターの表 (login_bonus_rewards) がない");
-    }
-    throw;
-  }
+  db::Result result = db::execute_on_loaded_table(
+      *transaction,
+      "SELECT reward_type, item_id, quantity FROM login_bonus_rewards "
+      "ORDER BY day",
+      "ログインボーナスの報酬のマスターの表 (login_bonus_rewards) がない");
+  transaction->commit();
+  return result;
 }
 
 }  // namespace
