@@ -149,7 +149,7 @@ cmake -S . -B build
 just --list
 just test-unit
 scripts/heavy.sh just test-unit
-scripts/heavy.sh scripts/toolchain-run.sh scripts/test-unit.sh asan
+scripts/heavy.sh scripts/toolchain-run.sh scripts/test-labeled.sh asan unit
 bash -n scripts/heavy.sh
 shellcheck scripts/heavy.sh
 scripts/heavy.sh

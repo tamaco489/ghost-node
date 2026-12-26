@@ -22,10 +22,10 @@ func inventoriesTable(c catalog) userTable {
 		},
 		identity: schema.ColItemUID,
 		rows: func(yield func(schema.Row) bool) {
-			counts := random.New(random.StreamInventoryCount)
-			items := random.New(random.StreamInventoryItem)
-			quantities := random.New(random.StreamInventoryQuantity)
-			acquiredAts := random.New(random.StreamInventoryAcquiredAt)
+			counts := random.New(streamInventoryCount)
+			items := random.New(streamInventoryItem)
+			quantities := random.New(streamInventoryQuantity)
+			acquiredAts := random.New(streamInventoryAcquiredAt)
 			uid := int64(0)
 			for id := int64(1); id <= userCount; id++ {
 				count := randomCount(counts, id, minInventoryCount, maxInventoryCount, fixedInventoryCounts)

@@ -11,13 +11,7 @@ func TestPresentsの件数(t *testing.T) {
 	u := presentsTable(testCatalog(t))
 	counts := countByUser(t, u)
 	assertFixedCounts(t, counts, 61, 63, 150)
-	distribution := map[int64]int{}
-	for id, n := range counts[1:] {
-		if id+1 < 61 || id+1 > 63 {
-			distribution[int64(n)]++
-		}
-	}
-	assertUniform(t, distribution, 0, 20)
+	assertUniform(t, countDistribution(counts, 61, 63), 0, 20)
 	assertPastTimes(t, u, schema.ColCreatedAt)
 }
 
@@ -56,10 +50,7 @@ func TestPresentsの期限(t *testing.T) {
 }
 
 func TestPresentsの報酬(t *testing.T) {
-	maxStacks := map[int64]int64{}
-	for _, r := range testData(t)[schema.TableItems] {
-		maxStacks[r.Integer(schema.ColID)] = r.Integer(schema.ColMaxStack)
-	}
+	stacks := maxStacks(t)
 	rewards := map[string]int{}
 	total := 0
 	for r := range presentsTable(testCatalog(t)).rows {
@@ -73,7 +64,7 @@ func TestPresentsの報酬(t *testing.T) {
 			t.Fatalf("報酬の種類とアイテムが合わない: %v", r.Values)
 		}
 		quantity := r.Integer(schema.ColQuantity)
-		if quantity < 1 || (reward == "item" && quantity > maxStacks[r.Integer(schema.ColItemID)]) {
+		if quantity < 1 || (reward == "item" && quantity > stacks[r.Integer(schema.ColItemID)]) {
 			t.Fatalf("数量が 1 より小さいか、max_stack を超える: %v", r.Values)
 		}
 	}

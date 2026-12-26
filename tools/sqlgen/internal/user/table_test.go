@@ -41,6 +41,18 @@ func TestWriteUserTablesの全員分のハッシュ(t *testing.T) {
 	testutil.AssertGolden(t, "testdata/user_tables.golden.sha256", b.String())
 }
 
+func Test1人に1行の表に全員がいる(t *testing.T) {
+	for _, u := range []userTable{walletsTable(), staminasTable(), loginBonusesTable()} {
+		t.Run(u.table.Name, func(t *testing.T) {
+			for id, n := range countByUser(t, u)[1:] {
+				if n != 1 {
+					t.Fatalf("ユーザー %d の行の数が 1 ではない: %d", id+1, n)
+				}
+			}
+		})
+	}
+}
+
 func onlyUsers(rows iter.Seq[schema.Row], first, second int64) iter.Seq[schema.Row] {
 	return func(yield func(schema.Row) bool) {
 		for r := range rows {

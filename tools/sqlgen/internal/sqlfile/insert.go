@@ -1,7 +1,6 @@
 package sqlfile
 
 import (
-	"cmp"
 	"fmt"
 	"io"
 	"iter"
@@ -16,7 +15,7 @@ const rowsPerInsert = 1000
 
 // WriteInserts は、rows を主キーの順に並べて、INSERT の文にする。行がなければ何も書かない。
 func WriteInserts(w io.Writer, t schema.Table, rows []schema.Row) error {
-	_, err := WriteOrderedInserts(w, t, slices.Values(SortedByKey(t, rows)))
+	_, err := WriteOrderedInserts(w, t, slices.Values(schema.SortedByKey(t, rows)))
 	return err
 }
 
@@ -36,7 +35,7 @@ func WriteOrderedInserts(w io.Writer, t schema.Table, rows iter.Seq[schema.Row])
 
 	var last schema.Row
 	for r := range rows {
-		if last.Values != nil && compareKeys(t, last, r) >= 0 {
+		if last.Values != nil && schema.CompareKeys(t, last, r) >= 0 {
 			return schema.Row{}, fmt.Errorf("%s の行が主キーの順に並んでいないか、重複している: %v の次が %v", t.Name, last.Values, r.Values)
 		}
 		last = r
@@ -70,23 +69,4 @@ func rowLiteral(names []string, r schema.Row) (string, error) {
 		values = append(values, value)
 	}
 	return "  (" + strings.Join(values, ", ") + ")", nil
-}
-
-// SortedByKey は、rows を t の主キーの順に並べた写しを返す。
-func SortedByKey(t schema.Table, rows []schema.Row) []schema.Row {
-	return slices.SortedStableFunc(slices.Values(rows), func(a, b schema.Row) int { return compareKeys(t, a, b) })
-}
-
-func compareKeys(t schema.Table, a, b schema.Row) int {
-	for _, name := range t.Key {
-		// 主キーの列は整数か文字列。使わないほうは、どちらの行も空の値になり、等しい
-		order := cmp.Or(
-			cmp.Compare(a.Integer(name), b.Integer(name)),
-			cmp.Compare(a.Text(name), b.Text(name)),
-		)
-		if order != 0 {
-			return order
-		}
-	}
-	return 0
 }

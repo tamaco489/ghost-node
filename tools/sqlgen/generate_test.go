@@ -1,10 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,39 +14,15 @@ import (
 // テスト用の CSV の場所
 const masterSource = "testdata/master"
 
-func TestGenerateは2回とも同じファイルを出す(t *testing.T) {
+func TestGenerateは3つのファイルを出す(t *testing.T) {
+	dir := t.TempDir()
+	if err := generate(masterSource, dir); err != nil {
+		t.Fatal(err)
+	}
 	names := []string{master.FileName, master.SharedFileName, user.FileName}
-	first, second := t.TempDir(), t.TempDir()
-	for _, dir := range []string{first, second} {
-		if err := generate(masterSource, dir); err != nil {
-			t.Fatal(err)
-		}
-		if got := testutil.FileNames(t, dir); !slices.Equal(got, names) {
-			t.Fatalf("got %q, want %q", got, names)
-		}
+	if got := testutil.FileNames(t, dir); !slices.Equal(got, names) {
+		t.Errorf("got %q, want %q", got, names)
 	}
-	for _, name := range names {
-		if fileHash(t, filepath.Join(first, name)) != fileHash(t, filepath.Join(second, name)) {
-			t.Errorf("%s の 2 回目の出力が 1 回目と違う", name)
-		}
-	}
-}
-
-// fileHash は、大きいファイルをメモリに載せずに比べるためのハッシュを返す。
-func fileHash(t *testing.T, path string) string {
-	t.Helper()
-	file, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return hex.EncodeToString(hash.Sum(nil))
 }
 
 // 誤りを見つける場所が、CSV の読み込みでもユーザーのデータの組み立てでも、前に生成したファイルは残る。

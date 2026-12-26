@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# scripts/ci-changes.sh と scripts/ci-tidy.sh が選ぶジョブ、テスト、検査するファイルを、期待の表と比べる。
-# 余計に動くときも、足りないときも失敗にする。使い捨ての git リポジトリで動かし、ビルドはしない。
-# ジョブ、レシピ、スクリプト、共有のファイルを足したら、下の表にも 1 行足す。scripts/ と
-# .github/workflows/ のファイルは、それだけを変える行がなければ失敗にする。
+# scripts/ci-changes.sh と scripts/ci-tidy.sh の選び方を、期待の表と比べる。
+# 比べるのは、選ばれるジョブ、テスト、検査するファイル。
+# 余計に動くときも、足りないときも失敗にする。
+# 使い捨ての git リポジトリで動かし、ビルドはしない。
+# ジョブ、レシピ、スクリプト、共有のファイルを足したら、下の表にも 1 行足す。
+# scripts/ と .github/workflows/ のファイルには、それだけを変える行が要る。
+# なければ失敗にする。
 # justfile の ci-changes-test から呼ぶ。
 # 使い方: scripts/ci-changes-test.sh
 set -euo pipefail
@@ -39,7 +42,8 @@ for module in admin app auth db friend server sim; do
   echo "add_subdirectory($module)" >> libs/CMakeLists.txt
 done
 touch tests/scenario/{main,health.test}.cpp tests/scenario/support/client.cpp
-# 今あるスクリプトと workflow は、中身を空にして置く。ないと、変えたときに、足したファイルとして数える
+# 今あるスクリプトと workflow は、中身を空にして置く。
+# ないと、変えたときに、足したファイルとして数える
 listed="$(git -C "$source_dir" ls-files --cached --others --exclude-standard -- scripts .github/workflows)"
 while IFS= read -r path; do
   mkdir -p "$(dirname "$path")"
@@ -82,7 +86,8 @@ read_output() {
   value="$(sed -n "s/^$1=//p" "$GITHUB_OUTPUT")"
 }
 
-# true の項目だけを、空白区切りで actual に入れる。テストは「unit=<モジュール>,...」か「unit=all」にする
+# true の項目だけを、空白区切りで actual に入れる。
+# テストは「unit=<モジュール>,...」か「unit=all」にする
 read_jobs() {
   local key asan=false expected_asan=false modules
   actual=""
@@ -111,10 +116,27 @@ read_jobs() {
   fi
 }
 
-# 今の HEAD で 2 つのスクリプトを動かし、期待と比べる。$1: 名前、$2: 動くジョブとテスト、
+# 今の HEAD で ci-tidy.sh を動かし、検査するファイルを tidied に入れる
+read_tidied() {
+  local output status=0
+  output="$(scripts/ci-tidy.sh 2>&1)" || status=$?
+  if [ "$status" -ne 0 ]; then
+    tidied="ci-tidy.sh の終了コード $status: $output"
+    return 0
+  fi
+  if [[ "$output" != *"tidy: "* ]]; then
+    tidied="なし"
+    return 0
+  fi
+  tidied="${output##*tidy: }"
+}
+
+# 今の HEAD で 2 つのスクリプトを動かし、期待と比べる。
+# $1: 名前
+# $2: 動くジョブとテスト
 # $3: clang-tidy と clang-query が検査するファイル
 compare() {
-  local tidy status=0
+  local status=0
   : > "$GITHUB_OUTPUT"
   : > "$GITHUB_STEP_SUMMARY"
   scripts/ci-changes.sh > "$work/log" 2>&1 || status=$?
@@ -124,28 +146,34 @@ compare() {
     actual="ci-changes.sh の終了コード $status"
   fi
 
-  status=0
-  tidy="$(scripts/ci-tidy.sh 2>&1)" || status=$?
-  if [ "$status" -ne 0 ]; then
-    tidy="ci-tidy.sh の終了コード $status: $tidy"
-  elif [[ "$tidy" == *"tidy: "* ]]; then
-    tidy="${tidy##*tidy: }"
-  else
-    tidy="なし"
-  fi
+  read_tidied
 
   total=$((total + 1))
-  if [ "$actual" != "$2" ] || [ "$tidy" != "$3" ]; then
+  if [ "$actual" != "$2" ] || [ "$tidied" != "$3" ]; then
     failed=$((failed + 1))
     printf 'NG: %s\n  期待: %s\n  結果: %s\n  期待する tidy: %s\n  結果の tidy:   %s\n' \
-      "$1" "$2" "$actual" "$3" "$tidy" >&2
+      "$1" "$2" "$actual" "$3" "$tidied" >&2
   fi
 }
 
-# ファイルを変えた PR のマージコミットを作って比べる。$1 から $3 は compare と同じ。
-# 残りは変えるファイル: <パス> (1 行足す)、<パス>+=<足す行>、-<パス> (消す)
+# 作業ツリーの変更から、PR のマージコミットを作り、HEAD にする
+commit_pull_request() {
+  local tree head merge
+  git add --all
+  tree="$(git write-tree)"
+  head="$(git commit-tree -p "$base" -m pr "$tree")"
+  merge="$(git commit-tree -p "$base" -p "$head" -m merge "$tree")"
+  git update-ref --no-deref HEAD "$merge"
+}
+
+# ファイルを変えた PR のマージコミットを作って比べる。
+# $1 から $3 は compare と同じ。
+# 残りは変えるファイルで、次のどれかの形で書く。
+#   <パス>              1 行足す
+#   <パス>+=<足す行>    その行を足す
+#   -<パス>             消す
 check() {
-  local name="$1" jobs="$2" tidy="$3" change path line tree merge
+  local name="$1" jobs="$2" tidy="$3" change path line
   shift 3
   if [ "$#" -eq 1 ]; then
     covered="$covered$1"$'\n'
@@ -163,10 +191,7 @@ check() {
     mkdir -p "$(dirname "$path")"
     printf '%s\n' "$line" >> "$path"
   done
-  git add --all
-  tree="$(git write-tree)"
-  merge="$(git commit-tree -p "$base" -p "$(git commit-tree -p "$base" -m pr "$tree")" -m merge "$tree")"
-  git update-ref --no-deref HEAD "$merge"
+  commit_pull_request
   compare "$name" "$jobs" "$tidy"
   # 次の行のために、最初の状態に戻す
   git update-ref --no-deref HEAD "$base"
@@ -179,7 +204,11 @@ every="cpp unit=all integration=all tsan=all image server_check ci go lint api y
 every_but_yaml="${every% yaml}"
 scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/support/client.cpp"
 
-# 期待の表。名前、動くジョブとテスト、clang-tidy と clang-query が検査するファイル、変えるファイルの順に書く
+# 期待の表。次の順に書く。
+#   名前
+#   動くジョブとテスト
+#   clang-tidy と clang-query が検査するファイル
+#   変えるファイル
 
 # 機能の PR
 check "新しいモジュールを足す機能" \
@@ -260,7 +289,7 @@ check "db/ のほかのファイル" "unit=all integration=all tsan=all image se
 check "Go の実装" "image server_check go" "なし" tools/sqlgen/main.go
 check "Go のテスト" "go" "なし" tools/sqlgen/main_test.go
 check "Go の internal のテストのデータ" "go" "なし" tools/sqlgen/internal/user/testdata/users.golden.sql
-check "Go のテストの補助" "go" "なし" tools/sqlgen/internal/testutil/testutil.go
+check "Go のテストの補助" "go" "なし" tools/sqlgen/internal/testutil/csv.go
 check "Go の検査の設定" "go yaml" "なし" .golangci.yaml
 check "Compose" "integration=all image server_check yaml" "なし" compose.yaml
 
@@ -300,9 +329,7 @@ check "clang-query の検査" "cpp lint" "すべて" scripts/tidy-query.sh
 check "書式" "cpp lint" "なし" scripts/format.sh
 
 check "テストの選び方" "unit=all integration=all tsan=all lint" "なし" scripts/test-labeled.sh
-check "単体テスト" "unit=all tsan=all lint" "なし" scripts/test-unit.sh
 check "結合テストの起動" "integration=all lint" "なし" scripts/test-db.sh
-check "結合テスト" "integration=all lint" "なし" scripts/test-integration.sh
 check "シナリオテストの起動" "lint" "なし" scripts/test-scenario.sh
 check "定義とサーバーの照合の起動" "lint" "なし" scripts/test-api.sh
 
@@ -344,7 +371,9 @@ check "PR のひな形" "" "なし" .github/PULL_REQUEST_TEMPLATE/a.txt
 check "足したスクリプト" "$every_but_yaml" "すべて" scripts/new.sh
 check "足した workflow" "ci lint yaml" "なし" .github/workflows/claude-new.yaml
 
-# 表に行がないファイルを見つける。検証用のシェルは、上の 1 つで代表する。k6 の台本 (verify-*.js) などは 1 本ずつ書く
+# 表に行がないファイルを見つける。
+# 検証用のシェルは、上の 1 つで代表する。
+# k6 の台本 (verify-*.js) などは 1 本ずつ書く
 while IFS= read -r path; do
   case "$path" in
     scripts/verify-*.sh) continue ;;
@@ -376,10 +405,7 @@ check "改行と Markdown を含む名前" "cpp unit=all integration=all tsan=al
   $'new/a`\n# b<img>'
 : > "$GITHUB_STEP_SUMMARY"
 printf 'x\n' > $'a`\n# b<img>'
-git add --all
-tree="$(git write-tree)"
-git update-ref --no-deref HEAD \
-  "$(git commit-tree -p "$base" -p "$(git commit-tree -p "$base" -m pr "$tree")" -m merge "$tree")"
+commit_pull_request
 scripts/ci-changes.sh > /dev/null
 total=$((total + 1))
 # shellcheck disable=SC2016 # バッククォートは、概要に出る文字
