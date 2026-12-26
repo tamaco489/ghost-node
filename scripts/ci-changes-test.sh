@@ -269,6 +269,7 @@ check "Dockerfile" "cpp unit=all integration=all tsan=all image server_check" "�
 check ".dockerignore" "image server_check" "なし" .dockerignore
 check ".clang-tidy" "cpp" "すべて" .clang-tidy
 check ".clang-format" "cpp" "なし" .clang-format
+check ".clang-query" "cpp" "すべて" .clang-query
 
 # レシピ、スクリプト、workflow
 check "検証用のスクリプトと機能" "cpp unit=friend integration=friend image lint" "libs/friend/src/friend.cpp" \
@@ -277,6 +278,7 @@ check "検証用のレシピ" "ci" "なし" verify.just
 check "k6 の台本 (決済のタイムアウト)" "" "なし" scripts/verify-payment-timeout.js
 check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
 check "k6 の台本 (競合)" "" "なし" scripts/verify-contention.js
+check "clang-query の条件を確かめるコード" "" "なし" scripts/verify-range-for.cpp
 check "justfile" "$every" "すべて" justfile
 
 check "ジョブを選ぶスクリプト" "$every" "すべて" scripts/ci-changes.sh
@@ -290,6 +292,7 @@ check "道具のコンテナ" "cpp unit=all integration=all tsan=all lint" "す�
 check "ビルド" "unit=all integration=all tsan=all lint" "なし" scripts/build.sh
 check "重い処理のロック" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて" scripts/heavy.sh
 check "静的解析" "cpp lint" "すべて" scripts/tidy.sh
+check "clang-query の検査" "cpp lint" "すべて" scripts/tidy-query.sh
 check "書式" "cpp lint" "なし" scripts/format.sh
 
 check "テストの選び方" "unit=all integration=all tsan=all lint" "なし" scripts/test-labeled.sh
@@ -332,7 +335,7 @@ check "Issue と PR のひな形" "" "なし" .github/ISSUE_TEMPLATE/config.yml 
 check "足したスクリプト" "$every" "すべて" scripts/new.sh
 check "足した workflow" "ci lint" "なし" .github/workflows/claude-new.yaml
 
-# 表に行がないファイルを見つける。検証用のシェルは、上の 1 つで代表する。k6 の台本 (verify-*.js) は 1 本ずつ書く
+# 表に行がないファイルを見つける。検証用のシェルは、上の 1 つで代表する。k6 の台本 (verify-*.js) などは 1 本ずつ書く
 while IFS= read -r path; do
   case "$path" in
     scripts/verify-*.sh) continue ;;

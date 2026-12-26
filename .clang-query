@@ -1,0 +1,16 @@
+# 範囲 for の右側で、一時オブジェクトの中身を回す形を見つける。C++20 では、ループの前に一時オブジェクトが消える。
+# scripts/tidy-query.sh が読む。変えたときは just verify-range-for で確かめる。
+#   ref: 参照か、中身を指す値 (iteration_proxy、string_view、span) を返す呼び出し
+#   view: 中身を持たない string_view と span。一時的な view から view を作っても、指す先は消えないので除く
+#   t: view ではない一時オブジェクト
+#   m0、m1、m2: 一時オブジェクトに対する ref の呼び出しと、その結果への 1 段、2 段の呼び出し
+# DOC: https://releases.llvm.org/22.1.0/tools/clang/docs/LibASTMatchersReference.html
+set bind-root true
+set output diag
+let ref callExpr(anyOf(callee(functionDecl(returns(hasCanonicalType(referenceType())))), hasType(hasCanonicalType(hasDeclaration(namedDecl(hasAnyName("iteration_proxy", "basic_string_view", "span")))))))
+let view expr(hasType(hasCanonicalType(hasDeclaration(namedDecl(hasAnyName("basic_string_view", "span"))))))
+let t expr(unless(view), anyOf(materializeTemporaryExpr(), implicitCastExpr(hasSourceExpression(materializeTemporaryExpr()))))
+let m0 callExpr(ref, anyOf(cxxMemberCallExpr(onImplicitObjectArgument(t)), cxxOperatorCallExpr(hasArgument(0, expr(anyOf(cxxBindTemporaryExpr(), callExpr(unless(ref))))))))
+let m1 callExpr(ref, anyOf(cxxMemberCallExpr(onImplicitObjectArgument(ignoringParenImpCasts(m0))), cxxOperatorCallExpr(hasArgument(0, ignoringParenImpCasts(m0)))))
+let m2 callExpr(ref, anyOf(cxxMemberCallExpr(onImplicitObjectArgument(ignoringParenImpCasts(m1))), cxxOperatorCallExpr(hasArgument(0, ignoringParenImpCasts(m1)))))
+match cxxForRangeStmt(hasRangeInit(ignoringImplicit(anyOf(m0, m1, m2))))

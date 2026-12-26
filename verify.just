@@ -73,3 +73,7 @@ _verify-contention: _server-up
 # 使い捨ての PostgreSQL とサーバーを起動し、シードと時刻を固定して同じ順に送ると、抽選の結果が同じになるかを確かめる (手元の Go も使う。既定の遅延で送るのは 6 回のうち 1 回だけで、残りは短い遅延にする)
 verify-same-seed:
     scripts/heavy.sh scripts/verify-same-seed.sh
+
+# 範囲 for の寿命の検査が、誤りの形だけを見つけ、失敗にすべき場合に失敗するかを確かめる (.clang-query か clang のバージョンを変えたときに動かす)
+verify-range-for:
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/verify-range-for.sh
