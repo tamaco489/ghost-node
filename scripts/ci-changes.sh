@@ -32,7 +32,7 @@ source scripts/ci-lib.sh
 # server_check: false なら、containers はサーバーのイメージのビルドだけにする。
 # ci: ci-cpp の selection。
 # go: ci-go の lint、test、generate。
-# lint: ci-lint の lint (シェルと workflow の静的解析)。
+# lint: ci-lint の lint (シェルと workflow の静的解析、フックの試験)。
 # api: ci-lint の api。
 # yaml: ci-lint の yaml
 cpp=false
@@ -201,10 +201,11 @@ select_for() {
   esac
 }
 
-# シェルと workflow の検査が読むかもしれないファイルなら、lint を true にする
+# シェルと workflow の検査か、フックの試験が読むかもしれないファイルなら、
+# lint を true にする
 select_shell_lint() {
-  # .claude/ と docs/ のシェルも検査するので、文書より先に当てる
-  if [[ "$1" == *.sh ]]; then
+  # .claude/ と docs/ のシェルと、フックは、文書より先に当てる
+  if [[ "$1" == *.sh || "$1" == .claude/hooks/* ]]; then
     lint=true
     return 0
   fi
@@ -406,7 +407,7 @@ fi
   summary_row "サーバーのイメージと PostgreSQL" "$image" "$image_scope"
   summary_row "ジョブの選び方" "$ci" ""
   summary_row "Go" "$go" ""
-  summary_row "シェルと workflow の静的解析" "$lint" ""
+  summary_row "シェルと workflow の静的解析、フックの試験" "$lint" ""
   summary_row "API の定義の形式と一覧" "$api" ""
   summary_row "YAML の静的解析" "$yaml" ""
   if [ -n "$reasons" ]; then

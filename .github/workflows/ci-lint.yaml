@@ -1,6 +1,7 @@
 name: ci-lint
 
 # シェルのファイル、workflow、YAML の静的解析をする。
+# Claude Code のフックの試験も動かす。
 # API の定義の形式、キーの重複、サーバーの登録との一致も検査する
 #   - 道具のバージョンとハッシュは、scripts/ の次のファイルに書く
 #     - API の定義の検査: api-check.sh と api-check-requirements.txt
@@ -87,6 +88,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: just actions-lock-check
+
+      # Python は、ランナーに入っているものを使う
+      - name: Test the Claude Code hooks
+        run: just hooks-test
 
   api:
     name: API definition format

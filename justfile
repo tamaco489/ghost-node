@@ -43,6 +43,10 @@ test-api endpoint="":
 ci-changes-test:
     scripts/ci-changes-test.sh
 
+# フックの試験を動かす
+hooks-test:
+    python3 .claude/hooks/reviewer_readonly_test.py
+
 # C++ のコードを整形する
 fmt:
     scripts/toolchain-run.sh scripts/format.sh fix
