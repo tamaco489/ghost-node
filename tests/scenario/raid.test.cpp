@@ -6,7 +6,6 @@
 #include <nlohmann/json.hpp>
 #include <numeric>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "support/concurrent_requests.hpp"

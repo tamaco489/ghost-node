@@ -64,6 +64,9 @@ class ItemUse : public ScenarioTest {
         nlohmann::json({{"item_id", item_id}, {"quantity", quantity}});
     nlohmann::json user;
     change_user(user_id, {{"inventory", nlohmann::json::array({slot})}}, &user);
+    if (HasFatalFailure()) {
+      return {};
+    }
     return user.at("inventory").at(0).at("item_uid");
   }
 

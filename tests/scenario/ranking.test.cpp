@@ -210,7 +210,7 @@ TEST_F(Ranking, WaitsInLockEvenWhenConflict) {
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
-TEST_F(Ranking, WaitsOnlyForValidRequests) {
+TEST_F(Ranking, DoesNotWaitForInvalidRequests) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kScoreEndpoint, 200ms, 200ms));
   HttpClient client = load_client();
   // 遅延は上限の 200 ミリ秒までなので、合計ではなく 1 件ずつ測る
