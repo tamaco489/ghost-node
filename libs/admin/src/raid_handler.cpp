@@ -8,7 +8,6 @@
 
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/raid/raid.hpp"
@@ -36,9 +35,9 @@ std::variant<raid::HpChange, http::Error> parse_change(
 
 server::Handler raid_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
-    const auto id = http::parse_id(exchange->parameters.at("raid_id"));
-    if (!id) {
-      return http::error_response(http::invalid_id("raid_id"));
+    const auto id = server::parse_path_id(*exchange, "raid_id");
+    if (const auto* error = std::get_if<http::Error>(&id)) {
+      return http::error_response(*error);
     }
     const auto change = parse_change(exchange->request.body);
     if (const auto* error = std::get_if<http::Error>(&change)) {
@@ -46,7 +45,8 @@ server::Handler raid_handler(const sim::Clock& clock) {
     }
     return server::on_transaction(
         server::WorkerGroup::kAdmin,
-        [id = *id, change = std::get<raid::HpChange>(change),
+        [id = std::get<std::int64_t>(id),
+         change = std::get<raid::HpChange>(change),
          &clock](db::Transaction& transaction) {
           return raid::change_hp(transaction, id, change, clock.now());
         },

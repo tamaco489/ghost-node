@@ -10,7 +10,6 @@
 #include "date_time.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/limited_item/stock.hpp"
@@ -56,9 +55,9 @@ std::variant<limited_item::StockChange, http::Error> parse_change(
 }
 
 server::Step change_limited_item(const server::ExchangePtr& exchange) {
-  const auto id = http::parse_id(exchange->parameters.at("limited_item_id"));
-  if (!id) {
-    return http::error_response(http::invalid_id("limited_item_id"));
+  const auto id = server::parse_path_id(*exchange, "limited_item_id");
+  if (const auto* error = std::get_if<http::Error>(&id)) {
+    return http::error_response(*error);
   }
   const auto change = parse_change(exchange->request.body);
   if (const auto* error = std::get_if<http::Error>(&change)) {
@@ -66,7 +65,8 @@ server::Step change_limited_item(const server::ExchangePtr& exchange) {
   }
   return server::on_transaction(
       server::WorkerGroup::kAdmin,
-      [id = *id, change = std::get<limited_item::StockChange>(change)](
+      [id = std::get<std::int64_t>(id),
+       change = std::get<limited_item::StockChange>(change)](
           db::Transaction& transaction) {
         return limited_item::change_stock(transaction, id, change);
       },

@@ -4,12 +4,13 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "ghost/db/loaded_table.hpp"
 #include "ghost/http/error.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/if_none_match.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
 
 namespace ghost::master {
 namespace {
@@ -105,16 +106,17 @@ server::Handler item_list_handler(const Items& items, const Version& version) {
 
 server::Handler item_handler(const Items& items) {
   return [&items](const server::ExchangePtr& exchange) -> server::Step {
-    const auto id = http::parse_id(exchange->parameters.at("item_id"));
-    if (!id) {
-      return http::error_response(http::invalid_id("item_id"));
+    const auto parsed = server::parse_path_id(*exchange, "item_id");
+    if (const auto* error = std::get_if<http::Error>(&parsed)) {
+      return http::error_response(*error);
     }
-    const http::Response* response = items.find_response(*id);
+    const auto id = std::get<std::int64_t>(parsed);
+    const http::Response* response = items.find_response(id);
     if (response == nullptr) {
       return http::error_response(
           {.status = 404,
            .code = "item_not_found",
-           .message = "item " + std::to_string(*id) + " was not found"});
+           .message = "item " + std::to_string(id) + " was not found"});
     }
     return server::Wait{.delay = exchange->take_delay(),
                         .next = [response] { return *response; }};

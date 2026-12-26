@@ -11,6 +11,7 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
 
 namespace ghost::auth {
 namespace {
@@ -51,9 +52,7 @@ server::Handler token_refresh_handler(const sim::Clock& clock) {
           return result;
         },
         [exchange](const RefreshResult& result) {
-          return server::Wait{
-              .delay = exchange->take_delay(),
-              .next = [response = to_response(result)] { return response; }};
+          return server::respond_after_delay(exchange, to_response(result));
         });
   };
 }
