@@ -46,9 +46,11 @@ readonly plateau_limit_ms=20
 # コンテナの中の遅れも同じ動きの影響とみられるが、確かめていない。12.5ms を超えて遅れる応答が、
 # まれに出る理由は分かっていない
 #
-# 既定の設定と対照を、件数ごとに測る回数。偶数にして、先に送る側を半分ずつにする
+# 既定の設定と対照を、件数ごとに測る回数。偶数にして、先に送る側を半分ずつにし、最後を既定の側にする
 # 20 回では、設定どおりでも、遅れのばらつきで、中央値の差が次の幅を超える件数が出ることがある
 readonly pair_rounds=100
+# この回数ごとに、ほかの重い処理がないかを見る。1 つの測定が何分も続くため
+readonly pair_load_interval=25
 # 既定の設定と対照の、中央値の差を許す幅。遅れは両方に同じように乗り、差には、ばらつきだけが残る
 # 100 回の中央値の差なら、ばらつきは 3ms ほどに収まる見込み。不合格を合格にするために広げない
 readonly pair_tolerance_ms=5
@@ -95,15 +97,20 @@ restore_settings() {
   admin POST /admin/reset '{"targets":["clock","random","latency","faults"]}' 204
 }
 
-# 既定の設定に戻し、遅延が既定のままかを確かめる。$1: 測定の名前
-use_defaults() {
+# 何も戻さずに、遅延の設定が既定かを確かめる。$1: 測定の名前
+check_defaults() {
   local latencies=なし
-  restore_settings
   admin GET /admin/state '' 200
   if grep --quiet '"latencies":\[\]' "$dir/admin-response.txt"; then
     latencies=既定
   fi
   check_equal "$1: 遅延の設定" 既定 "$latencies"
+}
+
+# 既定の設定に戻し、遅延が既定になったかを確かめる。$1: 測定の名前
+use_defaults() {
+  restore_settings
+  check_defaults "$1"
 }
 
 # 種類 $1 の遅延を、比例しない分 $2 と、1 件あたり $3 に変える。min_ms と max_ms は省けない
@@ -313,6 +320,11 @@ measure_pair() {
 measure_pairs() {
   local kind="$1" fixed="$2" unit="$3" max="$4" round point value
   shift 4
+  # 奇数だと、最後が対照の側になり、終わりの確認で、/admin/reset が効いたかが分からない
+  if ((pair_rounds % 2 != 0)); then
+    echo "pair_rounds は偶数にする: $pair_rounds" >&2
+    exit 1
+  fi
   use_defaults "$kind"
   echo "$kind: 件数 $* を、既定の設定と対照で、$pair_rounds 回ずつ交互に測る"
   start_points "$kind" "$@"
@@ -322,13 +334,16 @@ measure_pairs() {
       value="$(formula_ms "$fixed" "$unit" "$max" "$point")"
       measure_pair "$kind" "$round" "$point" "$value"
     done
+    # すべての件数を測り終えた、回の間で見る。最後の回のあとは、下でまとめて見る
+    if ((round % pair_load_interval == 0 && round < pair_rounds)); then
+      watch_load "$kind と対照の $round 回目のあと"
+    fi
   done
+  # 最後は、対照の設定を /admin/reset で戻してから測った既定の側。効いていなければ、対照の設定が残っている
+  check_defaults "$kind と対照のあと"
   finish_points "$kind" "$@"
   finish_points "$kind-control" "$@"
   watch_load "$kind と対照のあと"
-  # 対照の設定を残さない。/admin/reset で既定に戻ることも、ここで確かめる
-  put_delay "$kind" 1 0
-  use_defaults "$kind と対照のあと"
 }
 
 # 件数と中央値のファイル $1 の、件数が $2 以下の点を、最小二乗法で直線に近似し、傾きと切片を出す
