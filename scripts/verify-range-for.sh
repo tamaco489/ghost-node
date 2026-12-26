@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# .clang-query の条件が scripts/verify-range-for.cpp の誤りの行だけを見つけるかと、scripts/tidy-query.sh が
-# 誤り、条件の構文の誤り、コンパイルの誤りで失敗するかを確かめる。
+# 次の 2 つを確かめる。
+# - .clang-query の条件が、scripts/verify-range-for.cpp の誤りの行だけを見つける
+# - scripts/tidy-query.sh が、誤り、条件の構文の誤り、コンパイルの誤りで失敗する
 # verify.just の verify-range-for から、ビルドの道具が入ったコンテナの中で呼ぶ。
 # 使い方: scripts/verify-range-for.sh
 set -euo pipefail
@@ -52,7 +53,8 @@ if [ "$actual" != "$expected" ]; then
   printf 'NG: 見つけた行が違う\n期待:\n%s\n結果:\n%s\n' "$expected" "$actual" >&2
 fi
 
-# $1: 名前、$2: 期待する結果 (success か failure)、$3: 条件のファイル、$4: 調べるファイル、$5: 出力にある文字
+# $1: 名前、$2: 期待する結果 (success か failure)、$3: 条件のファイル
+# $4: 調べるファイル、$5: 出力にある文字
 expect() {
   local result=success
   scripts/tidy-query.sh "$work" "$3" "^$4\$" > "$work/log" 2>&1 || result=failure
