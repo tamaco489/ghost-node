@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <string_view>
 
 namespace ghost::http {
@@ -16,10 +17,35 @@ namespace ghost::http {
 // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-5.5
 [[nodiscard]] bool is_field_value(std::string_view text);
 
+// HTTP-version は DIGIT "." DIGIT で、大文字だけ。
+// DOC: https://www.rfc-editor.org/rfc/rfc9112.html#section-2.3
+[[nodiscard]] bool is_http_version(std::string_view text);
+
+// 空白、制御文字、ASCII の外、フラグメントを断る。
+[[nodiscard]] bool is_target(std::string_view text);
+
+// uri-host [ ":" port ] の形か。ホスト名は空でもよい。
+// DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-7.2
+[[nodiscard]] bool is_host(std::string_view text);
+
 // ASCII の大文字と小文字を区別せずに比べる。
 [[nodiscard]] bool equals_ignore_case(std::string_view a, std::string_view b);
 
 // 前後のスペースとタブを除く。
 [[nodiscard]] std::string_view trim_whitespace(std::string_view text);
+
+// カンマ区切りの要素を順に渡す。空の要素は読み飛ばす。
+// DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.1
+template <typename Function>
+void for_each_element(std::string_view list, Function function) {
+  while (!list.empty()) {
+    const auto comma = std::min(list.find(','), list.size());
+    const auto element = trim_whitespace(list.substr(0, comma));
+    if (!element.empty()) {
+      function(element);
+    }
+    list.remove_prefix(std::min(comma + 1, list.size()));
+  }
+}
 
 }  // namespace ghost::http

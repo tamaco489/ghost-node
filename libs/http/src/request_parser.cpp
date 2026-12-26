@@ -11,66 +11,6 @@
 namespace ghost::http {
 namespace {
 
-// カンマ区切りの要素を順に渡す。空の要素は読み飛ばす。
-// DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.1
-template <typename Function>
-void for_each_element(std::string_view list, Function function) {
-  while (!list.empty()) {
-    const auto comma = std::min(list.find(','), list.size());
-    const auto element = trim_whitespace(list.substr(0, comma));
-    if (!element.empty()) {
-      function(element);
-    }
-    list.remove_prefix(std::min(comma + 1, list.size()));
-  }
-}
-
-// HTTP-version は DIGIT "." DIGIT で、大文字だけ。
-// DOC: https://www.rfc-editor.org/rfc/rfc9112.html#section-2.3
-bool is_http_version(std::string_view text) {
-  return text.size() == 8 && text.starts_with("HTTP/") && is_digit(text[5]) &&
-         text[6] == '.' && is_digit(text[7]);
-}
-
-// 空白、制御文字、ASCII の外、フラグメントを断る。
-bool is_target(std::string_view text) {
-  return !text.empty() && std::ranges::all_of(text, [](char c) {
-    return c > 0x20 && c < 0x7f && c != '#';
-  });
-}
-
-bool is_host_char(char c) {
-  constexpr std::string_view kSymbols = "-._~!$&'()*+,;=%";
-  return is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-         kSymbols.find(c) != std::string_view::npos;
-}
-
-// uri-host [ ":" port ] の形か。ホスト名は空でもよい。
-// DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-7.2
-bool is_host(std::string_view text) {
-  std::string_view port;
-  if (text.starts_with('[')) {
-    const auto end = text.find(']');
-    if (end == std::string_view::npos || end == 1) {
-      return false;
-    }
-    const auto address = text.substr(1, end - 1);
-    if (!std::ranges::all_of(
-            address, [](char c) { return c == ':' || is_host_char(c); })) {
-      return false;
-    }
-    port = text.substr(end + 1);
-  } else {
-    const auto colon = std::min(text.find(':'), text.size());
-    if (!std::ranges::all_of(text.substr(0, colon), is_host_char)) {
-      return false;
-    }
-    port = text.substr(colon);
-  }
-  return port.empty() ||
-         (port.front() == ':' && std::ranges::all_of(port.substr(1), is_digit));
-}
-
 // 数字だけで、桁があふれない値だけを返す。
 std::optional<std::uint64_t> parse_content_length(std::string_view text) {
   std::uint64_t value = 0;
