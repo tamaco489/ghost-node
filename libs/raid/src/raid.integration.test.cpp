@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <thread>
 #include <variant>
 
 #include "ghost/db/connection.hpp"
@@ -16,10 +15,9 @@ namespace ghost::raid {
 namespace {
 
 using namespace std::chrono_literals;
-using test_support::backend_pid;
+using test_support::blocks_until;
 using test_support::connect;
 using test_support::run;
-using test_support::wait_until_blocked;
 
 constexpr sim::Clock::TimePoint kNow =
     std::chrono::sys_days{2026y / 1 / 1} + 1ms;
@@ -154,18 +152,15 @@ TEST_F(RaidDatabaseTest, AttacksValueSetWhileWaitingForLock) {
   const auto holder = connection_->begin();
   holder->execute("SELECT 1 FROM raids WHERE id = 1 FOR UPDATE", {});
   std::variant<AttackResult, http::Error> result = http::Error{};
-  const auto other = connect();
-  const auto transaction = other->begin();
-  const auto pid = backend_pid(*transaction);
-  std::jthread attacker([&] {
-    result = attack(*transaction, 1, 7, 100, clock_, [] {});
-    transaction->commit();
-  });
-  EXPECT_TRUE(wait_until_blocked(pid));
-  static_cast<void>(
-      change_hp(*holder, 1, {.max_hp = 500, .current_hp = 300}, kNow));
-  holder->commit();
-  attacker.join();
+  EXPECT_TRUE(blocks_until(
+      [&](db::Transaction& transaction) {
+        result = attack(transaction, 1, 7, 100, clock_, [] {});
+      },
+      [&] {
+        static_cast<void>(
+            change_hp(*holder, 1, {.max_hp = 500, .current_hp = 300}, kNow));
+        holder->commit();
+      }));
   EXPECT_EQ(std::get<AttackResult>(result).current_hp, 200);
   EXPECT_EQ(integer("SELECT count(*) FROM raid_attacks"), 1);
 }

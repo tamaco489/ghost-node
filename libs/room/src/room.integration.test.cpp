@@ -3,17 +3,13 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <functional>
-#include <latch>
 #include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <string>
-#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -26,6 +22,7 @@
 #include "ghost/test_support/clock.hpp"
 #include "ghost/test_support/code_of.hpp"
 #include "ghost/test_support/database.hpp"
+#include "ghost/test_support/run_concurrently.hpp"
 #include "ghost/test_support/steps.hpp"
 
 namespace ghost::room {
@@ -35,6 +32,7 @@ using namespace std::chrono_literals;
 using test_support::code_of;
 using test_support::connect;
 using test_support::run;
+using test_support::run_concurrently;
 using test_support::run_steps;
 
 constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
@@ -213,30 +211,10 @@ TEST_F(RoomDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
 // 参加が 1 つの行を取り合っても、定員を超えず、人数と行数がずれないか
 TEST_F(RoomDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
   const std::int64_t id = create_id(kUsers, 8);
-  std::vector<std::string> codes(static_cast<std::size_t>(kJoiners));
-  std::latch ready(kJoiners);
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(static_cast<std::size_t>(kJoiners));
-    for (std::int64_t i = 0; i < kJoiners; ++i) {
-      threads.emplace_back([&, i] {
-        // 待ちに入ったあとで例外が出たときは、もう一度数えない
-        bool arrived = false;
-        try {
-          const auto connection = connect();
-          ready.arrive_and_wait();
-          arrived = true;
-          codes.at(static_cast<std::size_t>(i)) =
-              "ok:" + code_of(join_room(*connection, id, i + 1));
-        } catch (const std::exception& error) {
-          if (!arrived) {
-            ready.count_down();
-          }
-          codes.at(static_cast<std::size_t>(i)) = error.what();
-        }
+  const auto codes = run_concurrently(
+      kJoiners, [&](db::Connection& connection, std::int64_t i) {
+        return "ok:" + code_of(join_room(connection, id, i + 1));
       });
-    }
-  }
   std::map<std::string, int> counts;
   for (const std::string& code : codes) {
     ++counts[code];
@@ -253,34 +231,15 @@ TEST_F(RoomDatabaseTest, EntersOnlyOneRoomWhenJoinedAndCreatedConcurrently) {
   const std::int64_t second = create_id(kUsers, 8);
   for (std::int64_t user_id = 1; user_id <= 6; ++user_id) {
     SCOPED_TRACE(user_id);
-    std::vector<std::string> codes(3);
-    std::latch ready(3);
-    {
-      std::vector<std::jthread> threads;
-      threads.reserve(3);
-      for (std::size_t i = 0; i < 3; ++i) {
-        threads.emplace_back([&, i] {
-          // 待ちに入ったあとで例外が出たときは、もう一度数えない
-          bool arrived = false;
-          try {
-            const auto connection = connect();
-            ready.arrive_and_wait();
-            arrived = true;
-            const auto transaction = connection->begin();
-            auto result =
-                i == 2 ? create_room(*transaction, user_id, 4, kAddress, clock_)
-                       : join(*transaction, i == 0 ? first : second, user_id,
-                              clock_, [] {});
-            codes.at(i) = "ok:" + code_of(finish(*transaction, result));
-          } catch (const std::exception& error) {
-            if (!arrived) {
-              ready.count_down();
-            }
-            codes.at(i) = error.what();
-          }
+    const auto codes =
+        run_concurrently(3, [&](db::Connection& connection, std::int64_t i) {
+          const auto transaction = connection.begin();
+          auto result =
+              i == 2 ? create_room(*transaction, user_id, 4, kAddress, clock_)
+                     : join(*transaction, i == 0 ? first : second, user_id,
+                            clock_, [] {});
+          return "ok:" + code_of(finish(*transaction, result));
         });
-      }
-    }
     EXPECT_EQ(std::multiset<std::string>(codes.begin(), codes.end()),
               (std::multiset<std::string>{"ok:", "ok:already_in_room",
                                           "ok:already_in_room"}));
