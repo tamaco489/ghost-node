@@ -53,6 +53,7 @@ paths:
 - モジュールに割り当てられないファイルを変えた PR では、ASan の単体テストと結合テスト、TSan の単体テストを、すべて動かす。結合テストだけが読む `db/schema/` と `compose.yaml` では、結合テストだけをすべて動かす
 - `libs/app/` の `main.cpp` は、単体テストと結合テストのどれにも入らない。PR で必ずビルドするのは、サーバーのイメージのジョブだけなので、このジョブを PR から外さない
 - シナリオテストは、どの PR でも動かさない。`tests/scenario/` か `scripts/test-scenario.sh` を変えたときだけ、マージの前に手元で `just test-scenario` を動かす。ほかの変更による失敗は、`main` の実行で見つけて直す
+- `tests/api/`、`scripts/test-api.sh`、`docs/api/*.openapi.yaml` を変えたときは、マージの前に手元で `just test-api` を動かす
 
 ### ジョブの絞り込み
 

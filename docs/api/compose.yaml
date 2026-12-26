@@ -1,0 +1,40 @@
+# OpenAPI の定義をブラウザーで読むための Swagger UI。justfile の api-docs-up と api-docs-down から使う。
+# サーバーは CORS のヘッダーを返さず、画面から送っても応答を読めないので、送信のボタンを出さない
+name: ghost-node-api-docs
+
+services:
+  swagger-ui:
+    # DOC: https://github.com/swagger-api/swagger-ui/releases/tag/v5.36.0
+    image: swaggerapi/swagger-ui:v5.36.0@sha256:a6c9dae9b7bf7aa691ad8cf76574d0a9c3c8ce6e0d3946d6bb55acc36f24c4e5
+    # DOC: https://github.com/swagger-api/swagger-ui/blob/v5.36.0/docs/usage/configuration.md
+    environment:
+      URLS: >-
+        [{"url": "definitions/load.openapi.yaml", "name": "load"},
+        {"url": "definitions/admin.openapi.yaml", "name": "admin"}]
+      SUPPORTED_SUBMIT_METHODS: "[]"
+      # 定義を外部の検査のサービスに送らない
+      VALIDATOR_URL: none
+    volumes:
+      - type: bind
+        source: .
+        target: /usr/share/nginx/html/definitions
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:18081:8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:8080/definitions/load.openapi.yaml",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s

@@ -12,7 +12,7 @@ color: red
 ## 担当
 
 - 担当する: `Dockerfile`、`.dockerignore`、直下の `compose.yaml`、`scripts/db-*.sh`、`scripts/server-check.sh` と、それを呼ぶ `justfile` のレシピ
-- 担当しない: `tests/scenario/compose.yaml` と `db/schema/` (`cpp-maintainer`)、SQL の生成 (`go-maintainer`)、workflow (`gha-ci-maintainer`)
+- 担当しない: `tests/*/compose.yaml` と `db/schema/` (`cpp-maintainer`)、SQL の生成 (`go-maintainer`)、workflow (`gha-ci-maintainer`)
 - 担当する作業に必要なら、ほかの領域のファイルも直す。先にその領域の規約を読む
 
 ## 最初に読む規約

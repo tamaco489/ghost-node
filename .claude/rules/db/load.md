@@ -25,7 +25,7 @@ paths:
 4. 定義、データ、共有の表への写し、ユーザーの表の検査を、この順に 1 つのトランザクションで流す。定義もデータも、マスター、共有、ユーザーの順に並べる
 5. 確定したあとに、`VACUUM (ANALYZE)` を別の psql で流す
 
-- シナリオテストの使い捨ての DB にも、`scripts/test-scenario.sh` が `scripts/db-load.sh all` で入れる。手順を 2 つ持たない
+- シナリオテストと、API の定義との照合の使い捨ての DB にも、`scripts/test-scenario.sh` と `scripts/test-api.sh` が `scripts/db-load.sh all` で入れる。手順を 2 つ持たない
 - 手元以外の DB に入れるときは、投入先を環境変数 `COMPOSE_PROJECT_NAME`、`COMPOSE_FILE`、`COMPOSE_ENV_FILES` で渡す。渡し漏れると手元の DB の表を作り直すので、同じ環境変数で見える `db` のコンテナが、自分で起動したものであることを、呼ぶ側が先に確かめる
 - 流すファイルは、`db/schema/` と `db/generated/` で同じ名前にする。`master` は `master.sql` と `shared.sql`、`users` は `shared.sql` と `users.sql`、`all` は 3 つすべて
 - 共有の表 (`shared.sql`) は、どの対象でも作り直す。片方だけを投入したときの食い違いが残らないため
