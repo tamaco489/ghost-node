@@ -84,8 +84,8 @@ bool read_framing_header(const Header& header, FramingHeaders& framing) {
   return true;
 }
 
-// すべてのヘッダーを読んだあとに、本文を受けられない理由を返す。
-// 受けられるなら nullopt を返す。
+// すべてのヘッダーを読んだあとに、リクエストを断る理由を返す。
+// 断らないなら nullopt を返す。
 std::optional<ParseError> find_framing_error(const FramingHeaders& framing) {
   if (!framing.has_host ||
       (framing.has_transfer_encoding && framing.content_length)) {

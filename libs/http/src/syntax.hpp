@@ -22,8 +22,9 @@ template <std::integral T>
     return std::nullopt;
   }
   T value = 0;
-  const char* const end = text.data() + text.size();
-  const auto [parsed_end, error] = std::from_chars(text.data(), end, value);
+  const char* const begin = text.data();
+  const char* const end = begin + text.size();
+  const auto [parsed_end, error] = std::from_chars(begin, end, value);
   if (error != std::errc{} || parsed_end != end) {
     return std::nullopt;
   }
