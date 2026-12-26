@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# 重いコマンドを、Mac 全体で同時に 1 本だけ動かす。先の 1 本があれば、終わるまで待つ。
+# 重いコマンドを、Mac 全体で同時に 1 本だけ動かす。
+# 先の 1 本があれば、終わるまで待つ。
 # lockf がない環境 (CI の Linux) では、ロックを取らずにそのまま動かす。
-# justfile と verify.just の、ビルド、テスト、静的解析、SQL の生成と投入、サーバーの起動、測定のレシピから呼ぶ。
+# justfile と verify.just のレシピから呼ぶ。
+# 呼ぶレシピは、ビルド、テスト、静的解析、
+# SQL の生成と投入、サーバーの起動、測定。
 # 使い方: scripts/heavy.sh <コマンド> [引数 ...]
 set -euo pipefail
 
@@ -10,18 +13,21 @@ if [ "$#" -lt 1 ]; then
   exit 1
 fi
 
-# ロックを持つ処理の中から呼ばれたら、自分を待って止まらないように、そのまま動かす
+# ロックを持つ処理の中から呼ばれたら、そのまま動かす。
+# 自分を待って止まらないようにするため
 if [ -n "${GHOST_HEAVY_LOCK_HELD:-}" ] || ! command -v lockf > /dev/null; then
   exec "$@"
 fi
 
-# macOS がユーザーごとに用意する、本人だけが読み書きできる場所。環境変数で変わらないので、
-# どの worktree とシェルからも同じになる。TMPDIR はシェルによって違い、/tmp はほかのユーザーも書ける
+# macOS がユーザーごとに用意する、本人だけが読み書きできる場所。
+# 環境変数で変わらないので、どの worktree とシェルからも同じになる。
+# TMPDIR はシェルによって違い、/tmp はほかのユーザーも書ける
 # DOC: https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/confstr.3.html
 cache_dir="$(getconf DARWIN_USER_CACHE_DIR)"
 lock_file="${cache_dir%/}/ghost-node-heavy.lock"
 
-# 動いている処理の情報を、ロックのファイルから読んで表示する。読めなくても、待つことには影響しない
+# 動いている処理の情報を、ロックのファイルから読んで表示する。
+# 読めなくても、待つことには影響しない
 show_holder() {
   local pid="" started="" place="" running=""
   {
@@ -44,16 +50,19 @@ show_holder() {
   fi
 }
 
-# ロックは、開いたファイルに付く。このあと exec するコマンドと、その子が 9 番を引き継ぎ、
-# すべて終わると外れる。コマンドだけが強制終了されても、残った子が動く間は次を始めない
-# ファイルは消さない。消すと、待っている処理と新しい処理が、別のファイルをロックする
+# ロックは、開いたファイルに付く。
+# このあと exec するコマンドと、その子が 9 番を引き継ぎ、すべて終わると外れる。
+# コマンドだけが強制終了されても、残った子が動く間は次を始めない。
+# ファイルは消さない。
+# 消すと、待っている処理と新しい処理が、別のファイルをロックする
 exec 9>> "$lock_file"
 
 status=0
 lockf -s -t 0 9 || status=$?
 if [ "$status" -eq 75 ]; then
   show_holder
-  # lockf に待たせると、記述子を渡したときは、待つ間ずっと CPU を 1 コア使い切る。
+  # lockf に待たせると、CPU を 1 コア使い切る。
+  # 記述子を渡したときは、待つ間ずっとそうなる。
   # 自分で間を空けて試す。待っている処理が複数あるとき、始まる順番は決まらない
   while [ "$status" -eq 75 ]; do
     sleep 2
