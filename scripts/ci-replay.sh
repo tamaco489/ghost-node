@@ -2,7 +2,7 @@
 # マージ済みの PR に、今の選び方を当てはめる。
 # 今の選び方は、scripts/ci-changes.sh と scripts/ci-tidy.sh が持つ。
 # 動くジョブとテストを表示する。
-# clang-tidy と clang-query が検査する .cpp の数も表示する。
+# clang-tidy が検査する .cpp の数も表示する。
 # 選び方を変えたときに、手元で使う。
 # リポジトリの外の使い捨てのコピーで動かし、ビルドはしない。
 # 使い方: scripts/ci-replay.sh <マージコミット> ...

@@ -55,13 +55,17 @@ fmt:
 fmt-check:
     scripts/toolchain-run.sh scripts/format.sh check
 
-# C++ のコードを clang-tidy と clang-query で検査する
+# C++ のコードを clang-tidy で検査する
 tidy:
     scripts/heavy.sh scripts/toolchain-run.sh scripts/tidy.sh
 
-# PR で変えた .cpp と、変えたヘッダーのモジュールの .cpp を静的解析する (判定できないときは、すべて)
-tidy-pr:
-    scripts/heavy.sh scripts/ci-tidy.sh
+# PR で変えた .cpp と、変えたヘッダーのモジュールの .cpp を静的解析する (判定できないときは、すべて。"1/3" のように渡すと、3 つに分けた 1 つ目だけ)
+tidy-pr shard="":
+    scripts/heavy.sh scripts/ci-tidy.sh {{ quote(shard) }}
+
+# 範囲 for の寿命の検査が、誤りの形だけを見つけ、失敗にすべき場合に失敗するかを確かめる (.clang-tidy か clang のバージョンを変えたときに動かす)
+verify-range-for:
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/verify-range-for.sh
 
 # Go のコードの書式と lint を検査する
 [working-directory('tools/sqlgen')]

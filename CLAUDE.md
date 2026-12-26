@@ -7,22 +7,22 @@
 
 ## 前提
 
-| 項目         | 内容                                                                                                                                                                |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 言語         | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) は Go、API の定義を検査するスクリプトは Python 3.14 系                                                    |
-| ビルド       | CMake + Ninja。コンパイラーは Clang。コンパイルの結果は ccache で再利用する                                                                                         |
-| ライブラリ   | JSON は nlohmann/json、DB の接続は libpq                                                                                                                            |
-| 依存の入れ方 | libpq と libcurl は OS のパッケージ、残りは CMake の FetchContent                                                                                                   |
-| 通信         | HTTP/1.1 の REST と JSON                                                                                                                                            |
-| DB           | PostgreSQL 18.7                                                                                                                                                     |
-| 動かす環境   | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                                                                                                |
-| テスト       | GoogleTest。HTTP のクライアントは libcurl                                                                                                                           |
-| 検査         | C++ は clang-format と clang-tidy と clang-query、Go は golangci-lint、シェルは shellcheck、ワークフローは actionlint と zizmor、YAML は yamllint                   |
-| 負荷の測定   | 負荷の測定の道具は oha 1.17.0 と k6 2.4.0。どちらもコンテナで動かす                                                                                                 |
-| API の定義   | OpenAPI 3.1.2 を手で書く。形式の検査 (PR) は openapi-spec-validator 0.9.0、サーバーとの照合 (`main`) は Schemathesis 4.36.5、表示は Swagger UI 5.36.0 (コンテナ)    |
-| CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile のイメージを使う。Go は `setup-go` で入れる。ccache とイメージは `actions/cache` に残す。action は lockfile で固定する |
-| ポート       | 負荷用 18080、管理用 19090、Swagger UI 18081 (`127.0.0.1` だけで開く)                                                                                               |
-| コマンド     | `justfile` にまとめる                                                                                                                                               |
+| 項目         | 内容                                                                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 言語         | C++20。DB に入れる SQL を生成するツール (`tools/sqlgen/`) は Go、API の定義を検査するスクリプトは Python 3.14 系                                                                  |
+| ビルド       | CMake + Ninja。コンパイラーは Clang。コンパイルの結果は ccache で再利用する                                                                                                       |
+| ライブラリ   | JSON は nlohmann/json、DB の接続は libpq                                                                                                                                          |
+| 依存の入れ方 | libpq と libcurl は OS のパッケージ、残りは CMake の FetchContent                                                                                                                 |
+| 通信         | HTTP/1.1 の REST と JSON                                                                                                                                                          |
+| DB           | PostgreSQL 18.7                                                                                                                                                                   |
+| 動かす環境   | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                                                                                                              |
+| テスト       | GoogleTest。HTTP のクライアントは libcurl                                                                                                                                         |
+| 検査         | C++ は clang-format と clang-tidy (範囲 for の寿命も、`CustomChecks` で検査する)、Go は golangci-lint、シェルは shellcheck、ワークフローは actionlint と zizmor、YAML は yamllint |
+| 負荷の測定   | 負荷の測定の道具は oha 1.17.0 と k6 2.4.0。どちらもコンテナで動かす                                                                                                               |
+| API の定義   | OpenAPI 3.1.2 を手で書く。形式の検査 (PR) は openapi-spec-validator 0.9.0、サーバーとの照合 (`main`) は Schemathesis 4.36.5、表示は Swagger UI 5.36.0 (コンテナ)                  |
+| CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile のイメージを使う。Go は `setup-go` で入れる。ccache とイメージは `actions/cache` に残す。action は lockfile で固定する               |
+| ポート       | 負荷用 18080、管理用 19090、Swagger UI 18081 (`127.0.0.1` だけで開く)                                                                                                             |
+| コマンド     | `justfile` にまとめる                                                                                                                                                             |
 
 **この表にない技術は、まだ決まっていない。** 勝手に選ばず、ユーザーに確かめる。決まったらこの表を更新する。
 
@@ -41,7 +41,7 @@
 | `.claude/rules/code/comments.md`                | コードのコメントの書き方 (出典の `DOC:`)                    | 常に                                                                                                                                                             |
 | `.claude/rules/code/justfile.md`                | justfile とシェルの書き方                                   | 常に                                                                                                                                                             |
 | `.claude/rules/github/labels.md`                | ラベルの一覧                                                | 常に                                                                                                                                                             |
-| `.claude/rules/cpp/common.md`                   | C++ の寿命、資源、並行処理、時刻と乱数、エラー              | `libs/`、`tests/`、CMake の設定、`.clang-tidy`、`.clang-query`、`.clang-format`                                                                                  |
+| `.claude/rules/cpp/common.md`                   | C++ の寿命、資源、並行処理、時刻と乱数、エラー              | `libs/`、`tests/`、CMake の設定、`.clang-tidy`、`.clang-format`                                                                                                  |
 | `.claude/rules/cpp/network.md`                  | ソケット、イベントループ、HTTP                              | `libs/`                                                                                                                                                          |
 | `.claude/rules/cpp/postgresql.md`               | サーバーからの SQL、トランザクション、接続、時刻の渡し方    | `libs/`、`db/schema/`                                                                                                                                            |
 | `.claude/rules/cpp/test.md`                     | GoogleTest、libcurl、サニタイザー、API の定義との照合       | `tests/`、`libs/` の `*.test.cpp`、`libs/test_support/`、`scripts/test-*.sh`、`cmake/GhostUnitTest.cmake`                                                        |

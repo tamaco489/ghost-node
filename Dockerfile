@@ -25,15 +25,14 @@ RUN apt-get update \
     pkg-config \
     python3 \
   && rm -f /var/lib/apt/lists/*_* \
-  && ln -s /usr/bin/run-clang-tidy-22 /usr/local/bin/run-clang-tidy \
-  && ln -s /usr/bin/clang-query-22 /usr/local/bin/clang-query
+  && ln -s /usr/bin/clang-tidy-22 /usr/local/bin/clang-tidy \
+  && ln -s /usr/bin/run-clang-tidy-22 /usr/local/bin/run-clang-tidy
 # バージョンの付かない名前で呼べるようにする。
 # 例は、clang++、clang-format、llvm-symbolizer。
-# clang-tidy と clang-query だけは 22 を使う。
+# clang-tidy だけは 22 を使う。
 # 22 の clang-tidy はシステムヘッダーを解析しないので速い。
-# clang-query も 22 にするのは、clang-tidy とバージョンをそろえるため。
 # 依存で 22 のコンパイラーも入るが、使わない。
-# scripts/ が呼ぶ run-clang-tidy と clang-query は、上で 22 のものにつないでいる
+# scripts/ が呼ぶ clang-tidy と run-clang-tidy は、上で 22 のものにつないでいる
 # DOC: https://releases.llvm.org/22.1.0/tools/clang/tools/extra/docs/ReleaseNotes.html
 ENV PATH="/usr/lib/llvm-21/bin:${PATH}" \
   CC=clang \

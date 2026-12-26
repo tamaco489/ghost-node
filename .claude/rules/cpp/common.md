@@ -6,7 +6,6 @@ paths:
   - "CMakePresets.json"
   - "cmake/**/*"
   - ".clang-tidy"
-  - ".clang-query"
   - ".clang-format"
 ---
 
@@ -67,7 +66,7 @@ paths:
   for (const Item& x : result.items()) {}
   ```
 
-- この形は、`just tidy` の `clang-query` が `.clang-query` の条件で見つける。`const Item& x = foo().at(0);` のように参照の変数で受ける形、`->` を挟む形、一時オブジェクトを引数に取って参照を返す関数、4 段以上の呼び出し、参照を返す呼び出しの結果からメンバーを取る形 (`load().value().items`、`(*load()).items`)、波かっこで作った一時オブジェクトの `operator[]`、一時オブジェクトの `std::string` や `std::vector` から作った view を通して、切り出しや要素の取り出しをする形は見つからない
+- この形は、`.clang-tidy` の `CustomChecks` に書いた `custom-range-for-lifetime` が見つける。`const Item& x = foo().at(0);` のように参照の変数で受ける形、`->` を挟む形、一時オブジェクトを引数に取って参照を返す関数、4 段以上の呼び出し、参照を返す呼び出しの結果からメンバーを取る形 (`load().value().items`、`(*load()).items`)、波かっこで作った一時オブジェクトの `operator[]`、一時オブジェクトの `std::string` や `std::vector` から作った view を通して、切り出しや要素の取り出しをする形は見つからない
 
 - 別のスレッドや、あとで動く処理に渡すラムダで、ローカル変数を参照でキャプチャしない
 
@@ -138,10 +137,10 @@ paths:
 - `just build friend` のようにモジュールを渡すと、それと依存だけをビルドする。テストは含まない。省くと、すべてをビルドする
 - Mac では、`build/` のほかに `~/Library/Caches/ghost-node/ccache` にもコンパイルの結果を残し、すべての worktree で使い回す。道具のコンテナを使うほかのレシピも同じ
 - 手元の tidy は、`scripts/heavy.sh scripts/toolchain-run.sh scripts/tidy.sh libs/auth/src/auth.cpp` のように、変えた `.cpp` だけを渡す。ヘッダーを渡すと全体になるので、それを読む `.cpp` を渡す。`just tidy-pr` も、手元では全体になる
-- 書式は clang-format、静的解析は clang-tidy と clang-query (範囲 for の寿命) に任せる。どれも設定ファイルを直下に置き、バージョンは Dockerfile で決める
+- 書式は clang-format、静的解析は clang-tidy に任せる。範囲 for の寿命も、同じ解析の中で `CustomChecks` が調べる。どれも設定ファイルを直下に置き、バージョンは Dockerfile で決める
 - 警告は `-Wall -Wextra` に、少なくとも `-Wshadow`、`-Wconversion`、`-Wsign-conversion`、`-Wnon-virtual-dtor` を足す
 - clang-tidy の検査と、使わない関数の一覧は `.clang-tidy` に書く。足すときは、全体の時間を前後で比べる。`clang-analyzer-*` は、時間が 3 倍以上になるので足さない
-- `.clang-query` を変えたら、`just verify-range-for` で、誤りの形だけを見つけることを確かめる
+- `.clang-tidy` の `CustomChecks` か `scripts/tidy-*.sh` を変えたら、`just verify-range-for` で、誤りの形だけを見つけることを確かめる。`clang-tidy` を直接呼ばず、`scripts/tidy-clang.sh` を通す。引数の `--experimental-custom-checks` がないと、`CustomChecks` は警告もなく飛ばされる
 - clang-tidy の指摘を抑えるときは `NOLINTNEXTLINE(<チェック名>)` のように名前を書き、理由を付ける
 - `libs/`、`tests/`、CMake の設定を変えたら、`.claude/rules/cpp/test.md` の「検証」も実行する。サニタイザーの決まりもそこにある
 

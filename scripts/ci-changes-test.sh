@@ -30,7 +30,7 @@ export GITHUB_OUTPUT="$work/output" GITHUB_STEP_SUMMARY="$work/summary"
 git init --quiet
 mkdir -p scripts tests/scenario/support
 cp "$source_dir"/scripts/ci-{changes,tidy,lib}.sh scripts/
-# clang-tidy と clang-query は動かさず、渡されたファイルだけを見る
+# clang-tidy は動かさず、渡されたファイルだけを見る
 # shellcheck disable=SC2016 # $@ は、書き出したスクリプトが展開する
 printf '#!/usr/bin/env bash\nshift\necho "tidy: ${*:-すべて}"\n' > scripts/toolchain-run.sh
 chmod +x scripts/toolchain-run.sh
@@ -140,7 +140,7 @@ read_tidied() {
 # 今の HEAD で 2 つのスクリプトを動かし、期待と比べる。
 # $1: 名前
 # $2: 動くジョブとテスト
-# $3: clang-tidy と clang-query が検査するファイル
+# $3: clang-tidy が検査するファイル
 compare() {
   local status=0
   : > "$GITHUB_OUTPUT"
@@ -213,7 +213,7 @@ scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/
 # 期待の表。次の順に書く。
 #   名前
 #   動くジョブとテスト
-#   clang-tidy と clang-query が検査するファイル
+#   clang-tidy が検査するファイル
 #   変えるファイル
 
 # 機能の PR
@@ -320,7 +320,6 @@ check "Dockerfile" "cpp unit=all integration=all tsan=all image server_check" "�
 check ".dockerignore" "image server_check" "なし" .dockerignore
 check ".clang-tidy" "cpp yaml" "すべて" .clang-tidy
 check ".clang-format" "cpp yaml" "なし" .clang-format
-check ".clang-query" "cpp" "すべて" .clang-query
 
 # レシピ、スクリプト、workflow
 check "検証用のスクリプトと機能" "cpp unit=friend integration=friend image lint" "libs/friend/src/friend.cpp" \
@@ -329,7 +328,8 @@ check "検証用のレシピ" "ci" "なし" verify.just
 check "k6 の台本 (決済のタイムアウト)" "" "なし" scripts/verify-payment-timeout.js
 check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
 check "k6 の台本 (競合)" "" "なし" scripts/verify-contention.js
-check "clang-query の条件を確かめるコード" "" "なし" scripts/verify-range-for.cpp
+check "範囲 for の寿命の検査を確かめるコード" "cpp" "なし" scripts/verify-range-for.cpp
+check "範囲 for の寿命の検査を確かめるスクリプト" "cpp lint" "なし" scripts/verify-range-for.sh
 check "justfile" "$every" "すべて" justfile
 
 check "ジョブを選ぶスクリプト" "$every" "すべて" scripts/ci-changes.sh
@@ -343,7 +343,8 @@ check "道具のコンテナ" "cpp unit=all integration=all tsan=all lint" "す�
 check "ビルド" "unit=all integration=all tsan=all lint" "なし" scripts/build.sh
 check "重い処理のロック" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて" scripts/heavy.sh
 check "静的解析" "cpp lint" "すべて" scripts/tidy.sh
-check "clang-query の検査" "cpp lint" "すべて" scripts/tidy-query.sh
+check "静的解析の組の分け方" "cpp lint" "すべて" scripts/tidy-run.sh
+check "clang-tidy の引数" "cpp lint" "すべて" scripts/tidy-clang.sh
 check "書式" "cpp lint" "なし" scripts/format.sh
 
 check "テストの選び方" "unit=all integration=all tsan=all lint" "なし" scripts/test-labeled.sh
@@ -434,6 +435,28 @@ if ! grep --quiet --line-regexp --fixed-strings -- '- すべてのテスト: `a?
   echo "NG: 概要に、原因のファイルが安全な形で出ない" >&2
   cat "$GITHUB_STEP_SUMMARY" >&2
 fi
+
+# 組を渡しても、選び方は変わらず、組だけが scripts/tidy.sh に渡る。
+# $1: 名前、$2: scripts/tidy.sh に渡る引数
+check_shard() {
+  local output
+  output="$(scripts/ci-tidy.sh 2/3)"
+  total=$((total + 1))
+  if [ "${output##*tidy: }" != "$2" ]; then
+    failed=$((failed + 1))
+    printf 'NG: %s\n  期待: %s\n  結果: %s\n' "$1" "$2" "${output##*tidy: }" >&2
+  fi
+}
+check_shard "すべてを検査する PR の組" "--shard 2/3"
+git update-ref --no-deref HEAD "$base"
+git read-tree --reset -u "$base"
+echo "// x" >> libs/friend/src/friend.cpp
+commit_pull_request
+check_shard "一部だけを検査する PR の組" "--shard 2/3 libs/friend/src/friend.cpp"
+git update-ref --no-deref HEAD "$base"
+git read-tree --reset -u "$base"
+printf 'x\n' > new.txt
+commit_pull_request
 
 # PR とみなせないとき
 compare "PR のマージコミット" "cpp unit=all integration=all tsan=all image server_check go lint api" "すべて"
