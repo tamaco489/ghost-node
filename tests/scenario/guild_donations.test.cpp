@@ -164,7 +164,7 @@ TEST_F(GuildDonations, RejectsMissingGuildNonMemberAndShortage) {
 
 TEST_F(GuildDonations, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(
     load_client().send(donate_request(kUser, coins_body(1))).status, 200
   );
@@ -174,7 +174,7 @@ TEST_F(GuildDonations, WaitsByDefault) {
 TEST_F(GuildDonations, WaitsInLockEvenWhenRejected) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kDonateEndpoint, 100ms, 100ms));
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   std::vector<HttpRequest> requests;
   requests.reserve(3);
   for (std::int64_t i = 0; i < 3; ++i) {
@@ -182,7 +182,7 @@ TEST_F(GuildDonations, WaitsInLockEvenWhenRejected) {
       donate_request(kDonationUsers.first + i, coins_body(kInitialCoins + 1))
     );
   }
-  const auto results = send_together(requests);
+  const std::vector<SendResult> results = send_together(requests);
   EXPECT_GE(SteadyClock::now() - start, 300ms);
   EXPECT_EQ(
     count_outcomes(results), OutcomeCounts({{"422 insufficient_coins", 3}})

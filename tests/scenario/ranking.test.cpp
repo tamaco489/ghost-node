@@ -217,7 +217,7 @@ TEST_F(Ranking, AcceptsScoreOnlyFromStart) {
 
 TEST_F(Ranking, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  auto start = SteadyClock::now();
+  SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(load_client().send(score_request(kUser, 1)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 3ms);
   start = SteadyClock::now();
@@ -228,7 +228,7 @@ TEST_F(Ranking, WaitsByDefault) {
 TEST_F(Ranking, WaitsInLockEvenWhenConflict) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kScoreEndpoint, 100ms, 100ms));
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   std::vector<HttpRequest> requests;
   requests.reserve(3);
   for (std::int64_t i = 0; i < 3; ++i) {
@@ -248,7 +248,7 @@ TEST_F(Ranking, DoesNotWaitForInvalidRequests) {
   const auto expect_at_once =
     [&client](const HttpRequest& request, int status) {
       SCOPED_TRACE(status);
-      const auto start = SteadyClock::now();
+      const SteadyClock::time_point start = SteadyClock::now();
       EXPECT_EQ(client.send(request).status, status);
       EXPECT_LT(SteadyClock::now() - start, 200ms);
     };
@@ -264,7 +264,7 @@ TEST_F(Ranking, MissingEventDoesNotUseDatabaseFault) {
     ),
     200
   );
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   HttpClient client = load_client();
   EXPECT_EQ(client.send(score_request(kUser, -1, kRaid)).status, 400);
   EXPECT_TRUE(is_error(
@@ -435,7 +435,7 @@ TEST_F(Ranking, CachedTopIgnoresDatabaseFault) {
 TEST_F(Ranking, WaitsByDefaultForTopAggregation) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   HttpClient client = load_client();
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(client.send(top_request()).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }

@@ -94,9 +94,9 @@ TEST_F(SettingsHandler, ReturnsDefaults) {
 }
 
 TEST_F(SettingsHandler, ReturnsWhatChangingHandlersReturned) {
-  const auto clock = clock_handler(clock_);
-  const auto faults = fault_handler(injection_);
-  const auto latency = latency_handler(injection_);
+  const server::Handler clock = clock_handler(clock_);
+  const server::Handler faults = fault_handler(injection_);
+  const server::Handler latency = latency_handler(injection_);
 
   const nlohmann::json fixed =
     put(clock, R"({"mode":"fixed","now":"2030-01-02T09:00:00.123+09:00"})");
@@ -136,7 +136,7 @@ TEST_F(SettingsHandler, ReturnsWhatChangingHandlersReturned) {
 }
 
 TEST_F(SettingsHandler, ListsOnlyEndpointsDifferentFromDefaults) {
-  const auto latency = latency_handler(injection_);
+  const server::Handler latency = latency_handler(injection_);
   // 既定と同じ値を入れ直したものは、変えていないとみなす
   static_cast<void>(
     put(latency, R"({"endpoint":"GET /a","min_ms":2,"max_ms":3})")

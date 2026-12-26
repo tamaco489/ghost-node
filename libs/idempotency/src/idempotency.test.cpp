@@ -63,10 +63,11 @@ TEST(IdempotencyStartup, KeepsOtherDatabaseErrors) {
 
 TEST(IdempotencyRegistration, RejectsInvalidKeyWithoutDatabase) {
   FailingConnection connection("55P03");
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   for (const std::string& key : {std::string(), std::string("a b")}) {
     SCOPED_TRACE(key);
-    const auto result = register_key(*transaction, 1, key, {}, {});
+    const std::variant<Registration, http::Error> result =
+      register_key(*transaction, 1, key, {}, {});
     const auto* error = std::get_if<http::Error>(&result);
     ASSERT_NE(error, nullptr);
     EXPECT_EQ(error->status, 400);

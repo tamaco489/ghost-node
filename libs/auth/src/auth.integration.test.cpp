@@ -86,7 +86,7 @@ class AuthDatabaseTest : public ::testing::Test {
     const std::string& authorization,
     TimePoint now
   ) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     return authenticate(*transaction, &authorization, now);
   }
 
@@ -94,8 +94,9 @@ class AuthDatabaseTest : public ::testing::Test {
     std::int64_t user_id,
     TimePoint now
   ) {
-    const auto transaction = connection_->begin();
-    auto result = refresh(*transaction, user_id, now);
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    std::variant<RefreshedToken, http::Error> result =
+      refresh(*transaction, user_id, now);
     transaction->commit();
     return result;
   }
@@ -108,11 +109,13 @@ TEST_F(AuthDatabaseTest, AuthenticatesValidToken) {
   insert_user(1, kNow + 1ms, kFar);
   insert_user(kLargeId, kFar, kFar);
 
-  const auto small = authenticate_with("Bearer user-1", kNow);
+  const std::variant<std::int64_t, http::Error> small =
+    authenticate_with("Bearer user-1", kNow);
   ASSERT_EQ(error_code(small), "");
   EXPECT_EQ(std::get<std::int64_t>(small), 1);
 
-  const auto large = authenticate_with("bearer user-9000000000", kNow);
+  const std::variant<std::int64_t, http::Error> large =
+    authenticate_with("bearer user-9000000000", kNow);
   ASSERT_EQ(error_code(large), "");
   EXPECT_EQ(std::get<std::int64_t>(large), kLargeId);
 }
@@ -120,7 +123,7 @@ TEST_F(AuthDatabaseTest, AuthenticatesValidToken) {
 TEST_F(AuthDatabaseTest, RejectsMissingOrMalformedHeader) {
   insert_user(1, kFar, kFar);
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     EXPECT_EQ(
       error_code(authenticate(*transaction, nullptr, kNow)), "unauthorized"
     );
@@ -159,7 +162,8 @@ TEST_F(AuthDatabaseTest, RefreshedTokenExpiresAfterExactly24Hours) {
     insert_user(1, before, kFar);
     insert_user(2, before, kFar);
 
-    const auto result = refresh_and_commit(1, kNow);
+    const std::variant<RefreshedToken, http::Error> result =
+      refresh_and_commit(1, kNow);
     ASSERT_EQ(error_code(result), "");
     const auto& token = std::get<RefreshedToken>(result);
     EXPECT_EQ(token.access_token, "user-1");
@@ -223,7 +227,7 @@ TEST_F(AuthDatabaseTest, ExpiredRefreshTokenKeepsAccessToken) {
 TEST_F(AuthDatabaseTest, RefreshIsUndoneWithoutCommit) {
   insert_user(1, kNow, kFar);
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     EXPECT_EQ(error_code(refresh(*transaction, 1, kNow)), "");
   }
   EXPECT_TRUE(expirations(1).access == kNow);
@@ -231,7 +235,7 @@ TEST_F(AuthDatabaseTest, RefreshIsUndoneWithoutCommit) {
 
 TEST_F(AuthDatabaseTest, RefreshUsesExpirationChangedWhileWaiting) {
   insert_user(1, kFar, kFar);
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   ASSERT_TRUE(lock_user(*holder, 1));
   holder->execute(
     "UPDATE users SET refresh_token_expires_at = $1 WHERE id = 1", {kNow}
@@ -252,12 +256,12 @@ TEST_F(AuthDatabaseTest, RefreshUsesExpirationChangedWhileWaiting) {
 TEST_F(AuthDatabaseTest, LockUserWaitsForSameUserOnly) {
   insert_user(1, kFar, kFar);
   insert_user(2, kFar, kFar);
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   ASSERT_TRUE(lock_user(*holder, 1));
   {
     // 待たされると、lock_timeout で Error になる
-    const auto other = connect();
-    const auto transaction = other->begin();
+    const std::unique_ptr<db::Connection> other = connect();
+    const std::unique_ptr<db::Transaction> transaction = other->begin();
     EXPECT_TRUE(lock_user(*transaction, 2));
   }
 
@@ -270,14 +274,14 @@ TEST_F(AuthDatabaseTest, LockUserWaitsForSameUserOnly) {
 }
 
 TEST_F(AuthDatabaseTest, LockUserReportsUnknownUser) {
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   EXPECT_FALSE(lock_user(*transaction, 1));
 }
 
 TEST_F(AuthDatabaseTest, AuthenticationDoesNotWaitForLock) {
   insert_user(1, kFar, kFar);
-  const auto other = connect();
-  const auto holder = other->begin();
+  const std::unique_ptr<db::Connection> other = connect();
+  const std::unique_ptr<db::Transaction> holder = other->begin();
   ASSERT_TRUE(lock_user(*holder, 1));
   // 待たされると、lock_timeout で Error になる
   EXPECT_EQ(error_code(authenticate_with("Bearer user-1", kNow)), "");

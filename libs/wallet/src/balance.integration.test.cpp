@@ -93,7 +93,7 @@ TEST_F(BalanceDatabaseTest, RejectsExpiredTokenWithoutDelay) {
 
 TEST_F(BalanceDatabaseTest, FailsWithoutRow) {
   EXPECT_THROW(send(1), std::runtime_error);
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   EXPECT_THROW(
     change_balance(*transaction, 1, {.coins = 1}), std::runtime_error
   );

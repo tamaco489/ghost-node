@@ -95,13 +95,13 @@ class PresentsDatabaseTest : public ::testing::Test {
     const std::vector<NewPresent>& presents,
     std::int64_t user_id = kUser
   ) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     replace_presents(*transaction, user_id, presents, kNow);
     transaction->commit();
   }
 
   void set_slots(const std::vector<inventory::NewSlot>& slots) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     inventory::replace_slots(*transaction, kUser, slots, kNow - 1h);
     transaction->commit();
   }
@@ -109,7 +109,7 @@ class PresentsDatabaseTest : public ::testing::Test {
   // 枠のアイテムと数。item_id、item_uid の昇順に並べる
   std::vector<std::pair<std::int64_t, std::int32_t>> slots() {
     std::vector<std::pair<std::int64_t, std::int32_t>> slots;
-    for (const auto& slot :
+    for (const inventory::Slot& slot :
          inventory::read_slots(*connection_->begin(), kUser)) {
       slots.emplace_back(slot.item_id, slot.quantity);
     }
@@ -181,10 +181,10 @@ TEST_F(PresentsDatabaseTest, ListsNewestFirstWithoutExpired) {
   set_presents({coins(4), old, expired, almost});
   set_presents({coins(5)}, kOther);
 
-  const auto body = list("");
+  const nlohmann::json body = list("");
   ASSERT_EQ(body["data"].size(), 3U) << body;
   EXPECT_EQ(body["pagination"]["total_count"], 3);
-  auto first = body["data"][0];
+  nlohmann::json first = body["data"][0];
   EXPECT_TRUE(first["id"].is_number_integer());
   first.erase("id");
   EXPECT_EQ(
@@ -288,7 +288,7 @@ TEST_F(PresentsDatabaseTest, ReceivesOldest100AtOnce) {
   presents.front().created_at = kNow + 1s;
   presents.insert(presents.end(), 100, coins(1));
   set_presents(presents);
-  const auto first = receive();
+  const nlohmann::json first = receive();
   EXPECT_EQ(first["received_count"], 100);
   EXPECT_EQ(first["remaining_count"], 1);
   EXPECT_EQ(
@@ -310,7 +310,7 @@ TEST_F(PresentsDatabaseTest, DoesNotReceiveExpired) {
   NewPresent almost = coins(1);
   almost.expires_at = kNow + 1ms;
   set_presents({expired, almost});
-  const auto received = receive();
+  const nlohmann::json received = receive();
   EXPECT_EQ(received["received_count"], 1);
   EXPECT_EQ(received["remaining_count"], 0);
   EXPECT_EQ(balance().coins, 4);
@@ -348,12 +348,12 @@ TEST_F(PresentsDatabaseTest, ChecksExpiryAfterWaitingForLock) {
   NewPresent expiring = coins(10);
   expiring.expires_at = kNow + 1s;
   set_presents({coins(1), expiring});
-  const auto holder = connect();
-  auto locked = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
-  const auto worker = connect();
-  const auto pid = test_support::backend_pid(*worker->begin());
-  auto received =
+  const std::unique_ptr<db::Connection> worker = connect();
+  const std::int32_t pid = test_support::backend_pid(*worker->begin());
+  std::future<nlohmann::json> received =
     std::async(std::launch::async, [&] { return receive(*worker); });
   EXPECT_TRUE(test_support::wait_until_blocked(pid));
   clock_.set_fixed(kNow + 1s);

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
 #include <variant>
 #include <vector>
@@ -39,12 +40,14 @@ void expect_unauthorized(const http::Error& error) {
 
 TEST(AuthTest, RejectsMalformedTokenWithoutReadingDatabase) {
   FailingTransaction transaction;
-  const auto missing = authenticate(transaction, nullptr, kNow);
+  const std::variant<std::int64_t, http::Error> missing =
+    authenticate(transaction, nullptr, kNow);
   ASSERT_TRUE(std::holds_alternative<http::Error>(missing));
   ASSERT_NO_FATAL_FAILURE(expect_unauthorized(std::get<http::Error>(missing)));
 
   const std::string authorization = "Bearer user-01";
-  const auto malformed = authenticate(transaction, &authorization, kNow);
+  const std::variant<std::int64_t, http::Error> malformed =
+    authenticate(transaction, &authorization, kNow);
   ASSERT_TRUE(std::holds_alternative<http::Error>(malformed));
   ASSERT_NO_FATAL_FAILURE(
     expect_unauthorized(std::get<http::Error>(malformed))

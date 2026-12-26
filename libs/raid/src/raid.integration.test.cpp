@@ -48,8 +48,9 @@ class RaidDatabaseTest : public ::testing::Test {
     std::int64_t user_id,
     std::int64_t damage
   ) {
-    const auto transaction = connection_->begin();
-    auto result = attack(*transaction, id, user_id, damage, clock_, [] {});
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    std::variant<AttackResult, http::Error> result =
+      attack(*transaction, id, user_id, damage, clock_, [] {});
     transaction->commit();
     return result;
   }
@@ -65,7 +66,7 @@ class RaidDatabaseTest : public ::testing::Test {
 };
 
 TEST_F(RaidDatabaseTest, RecordsActualDamage) {
-  const auto result = attack_raid(1, 7, 300);
+  const std::variant<AttackResult, http::Error> result = attack_raid(1, 7, 300);
   EXPECT_EQ(std::get<AttackResult>(result).current_hp, 700);
   const db::Result saved = run(
     *connection_,
@@ -97,7 +98,7 @@ TEST_F(RaidDatabaseTest, DefeatsOnceAndRejectsFurtherAttacks) {
   EXPECT_TRUE(raid.rows.at(0).at(2).get<db::Timestamp>() == kLater);
   EXPECT_EQ(raid.rows.at(0).at(3).get<std::int64_t>(), 8);
 
-  const auto rejected = attack_raid(1, 9, 1);
+  const std::variant<AttackResult, http::Error> rejected = attack_raid(1, 9, 1);
   EXPECT_EQ(std::get<http::Error>(rejected).code, "raid_defeated");
   EXPECT_EQ(integer("SELECT count(*) FROM raid_attacks"), 2);
   EXPECT_EQ(
@@ -109,7 +110,7 @@ TEST_F(RaidDatabaseTest, DefeatsOnceAndRejectsFurtherAttacks) {
 TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
   ASSERT_EQ(std::get<AttackResult>(attack_raid(1, 7, 1000)).defeated, true);
 
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   const auto active = std::get<Raid>(
     change_hp(*transaction, 1, {.max_hp = 2000, .current_hp = 1500}, kLater)
   );
@@ -121,7 +122,8 @@ TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
   EXPECT_FALSE(active.defeated_by_user_id.has_value());
   EXPECT_EQ(integer("SELECT count(*) FROM raid_attacks"), 0);
 
-  const auto zero_transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> zero_transaction =
+    connection_->begin();
   const auto zero = std::get<Raid>(
     change_hp(*zero_transaction, 1, {.max_hp = 2000, .current_hp = 0}, kLater)
   );
@@ -130,7 +132,8 @@ TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
   EXPECT_TRUE(zero.defeated_at == kLater);
   EXPECT_FALSE(zero.defeated_by_user_id.has_value());
 
-  const auto missing_transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> missing_transaction =
+    connection_->begin();
   EXPECT_EQ(
     std::get<http::Error>(
       change_hp(*missing_transaction, 3, {.max_hp = 1, .current_hp = 1}, kLater)
@@ -148,7 +151,7 @@ TEST_F(RaidDatabaseTest, RestoresInitialValues) {
     "UPDATE raids SET max_hp = 9000, current_hp = 9000 WHERE id = 2"
   );
 
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   restore_raids(*transaction);
   transaction->commit();
 
@@ -166,7 +169,7 @@ TEST_F(RaidDatabaseTest, RestoresInitialValues) {
 // 攻撃が行のロックを待っている間に、管理 API の変更が先に確定する場合。
 // 変更したあとの値から減らすか
 TEST_F(RaidDatabaseTest, AttacksValueSetWhileWaitingForLock) {
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   holder->execute("SELECT 1 FROM raids WHERE id = 1 FOR UPDATE", {});
   std::variant<AttackResult, http::Error> result = http::Error{};
   EXPECT_TRUE(blocks_until(

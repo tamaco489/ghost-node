@@ -33,7 +33,7 @@ constexpr sim::Clock::TimePoint kNow =
 
 const std::string kEndpoint = "POST /v1/shop/paid-currency/purchases";
 
-constexpr auto kBody = R"({"product_id":"gems_120"})";
+constexpr const char* kBody = R"({"product_id":"gems_120"})";
 
 // 応答と、そこまでの待ち。
 struct Outcome {
@@ -178,8 +178,8 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
 };
 
 TEST_F(PaidCurrencyDatabaseTest, RejectsMissingUserWithoutRecord) {
-  const auto transaction = connection_->begin();
-  const auto result = grant_purchase(
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+  const std::variant<GrantedPurchase, http::Error> result = grant_purchase(
     *transaction, {.user_id = 3, .product_id = "gems_120", .paid_gems = 120},
     clock_
   );
@@ -252,7 +252,7 @@ TEST_F(PaidCurrencyDatabaseTest, DoesNotCallPaymentWhenResultIsKnown) {
   EXPECT_EQ(replayed.response.body, first.response.body);
   EXPECT_TRUE(replayed.waits.empty());
 
-  constexpr auto kUnknown = R"({"product_id":"gems_1"})";
+  constexpr const char* kUnknown = R"({"product_id":"gems_1"})";
   http::Request without_key = make_request("");
   without_key.headers.pop_back();
   struct Case {

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <exception>
+#include <memory>
 #include <stdexcept>
 #include <thread>
 
@@ -40,7 +41,7 @@ db::Result run(
   const std::string& sql,
   const std::vector<db::Value>& params
 ) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   db::Result result = transaction->execute(sql, params);
   transaction->commit();
   return result;
@@ -54,8 +55,9 @@ std::int32_t backend_pid(db::Transaction& transaction) {
 }
 
 ::testing::AssertionResult wait_until_blocked(std::int32_t pid) {
-  const auto observer = connect();
-  const auto deadline = std::chrono::steady_clock::now() + kBlockedLimit;
+  const std::unique_ptr<db::Connection> observer = connect();
+  const std::chrono::steady_clock::time_point deadline =
+    std::chrono::steady_clock::now() + kBlockedLimit;
   while (std::chrono::steady_clock::now() < deadline) {
     const db::Result result =
       run(*observer, "SELECT cardinality(pg_blocking_pids($1))", {pid});
@@ -73,8 +75,8 @@ std::int32_t backend_pid(db::Transaction& transaction) {
   const std::function<void(db::Transaction&)>& action,
   const std::function<void()>& release
 ) {
-  const auto waiting = connect();
-  const auto transaction = waiting->begin();
+  const std::unique_ptr<db::Connection> waiting = connect();
+  const std::unique_ptr<db::Transaction> transaction = waiting->begin();
   const std::int32_t pid = backend_pid(*transaction);
   std::string failure;
   std::jthread thread([&] {
@@ -85,7 +87,7 @@ std::int32_t backend_pid(db::Transaction& transaction) {
       failure = error.what();
     }
   });
-  auto blocked = wait_until_blocked(pid);
+  ::testing::AssertionResult blocked = wait_until_blocked(pid);
   release();
   thread.join();
   EXPECT_EQ(failure, "") << "ロックを待つ側の処理が、例外を投げた";

@@ -41,8 +41,9 @@ class ReservationDatabaseTest : public LimitedItemDatabaseTest {
     std::int64_t user_id,
     const std::function<void()>& wait_in_lock = [] {}
   ) {
-    const auto transaction = connection_->begin();
-    auto result = reserve(*transaction, id, user_id, clock_, wait_in_lock);
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    std::variant<Reservation, http::Error> result =
+      reserve(*transaction, id, user_id, clock_, wait_in_lock);
     transaction->commit();
     return result;
   }
@@ -78,7 +79,7 @@ class ReservationDatabaseTest : public LimitedItemDatabaseTest {
 };
 
 TEST_F(ReservationDatabaseTest, AddsReservationAndCount) {
-  const auto result = reserve_item(1, 7);
+  const ReserveResult result = reserve_item(1, 7);
   const auto& reservation = std::get<Reservation>(result);
   EXPECT_EQ(reservation.limited_item_id, 1);
   EXPECT_TRUE(reservation.reserved_at == clock_.time);
@@ -132,10 +133,10 @@ TEST_F(ReservationDatabaseTest, RejectsWithoutChange) {
 }
 
 TEST_F(ReservationDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
-  const auto other = connect();
+  const std::unique_ptr<db::Connection> other = connect();
   std::string sqlstate;
-  const auto result = reserve_item(1, 1, [&] {
-    const auto transaction = other->begin();
+  const ReserveResult result = reserve_item(1, 1, [&] {
+    const std::unique_ptr<db::Transaction> transaction = other->begin();
     try {
       transaction->execute(
         "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 1 "
@@ -156,7 +157,7 @@ TEST_F(ReservationDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
 // ロックを待つ間に確定した予約を、在庫にも、二重の予約の判定にも使うか
 TEST_F(ReservationDatabaseTest, SeesReservationCommittedWhileWaitingForLock) {
   set_stock_total(1);
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   add_reservation(*holder, 1, 1);
   std::string same_user;
   std::string other_user;
@@ -174,7 +175,7 @@ TEST_F(ReservationDatabaseTest, SeesReservationCommittedWhileWaitingForLock) {
 
 // 在庫の行をロックしない処理が足した予約とぶつかっても、例外にならないか
 TEST_F(ReservationDatabaseTest, ReportsUniqueConflictAsAlreadyReserved) {
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   holder->execute(
     "INSERT INTO limited_item_reservations "
     "(limited_item_id, user_id, reserved_at) VALUES (1, 1, $1)",
@@ -210,7 +211,7 @@ TEST_F(ReservationDatabaseTest, HandlesRequest) {
       std::get<server::Offload>(first.action).work(*connection_)();
     return std::get<http::Response>(last.action);
   };
-  const auto created = post();
+  const http::Response created = post();
   EXPECT_EQ(created.status, 201);
   EXPECT_EQ(
     nlohmann::json::parse(created.body)["reserved_at"],

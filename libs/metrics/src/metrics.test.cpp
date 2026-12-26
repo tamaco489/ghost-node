@@ -234,13 +234,13 @@ TEST(MetricsTest, BoundBelongsToItsBucket) {
 
 TEST(MetricsTest, BucketsAreCumulative) {
   Metrics metrics;
-  for (const auto& bound : kBounds) {
+  for (const Bound& bound : kBounds) {
     metrics.count_request("GET", "/items", 200, bound.value);
   }
   metrics.count_request("GET", "/items", 200, 1h);
   const std::string text = metrics.to_text({});
   int expected = 0;
-  for (const auto& bound : kBounds) {
+  for (const Bound& bound : kBounds) {
     SCOPED_TRACE(bound.le);
     ++expected;
     EXPECT_EQ(
@@ -264,7 +264,7 @@ TEST(MetricsTest, SumIsExact) {
     // double で足すと、1 ナノ秒が消える大きさ
     {1000000000s, 1ns, "1000000000.000000001"},
   };
-  for (const auto& test_case : cases) {
+  for (const Case& test_case : cases) {
     SCOPED_TRACE(test_case.expected);
     Metrics metrics;
     metrics.count_request("GET", "/items", 200, test_case.first);
@@ -275,13 +275,13 @@ TEST(MetricsTest, SumIsExact) {
 
 TEST(MetricsTest, UnknownMethodsShareOneSeries) {
   Metrics metrics;
-  for (const auto* method :
+  for (const char* method :
        {"GET", "POST", "PUT", "DELETE", "HEAD", "get", "GETX", "GE", ""}) {
     metrics.count_request(method, "/items", 200, 1ms);
   }
   const std::string text = metrics.to_text({});
   const std::string rest = R"(",endpoint="/items",status="200")";
-  for (const auto* method : {"GET", "POST", "PUT", "DELETE"}) {
+  for (const char* method : {"GET", "POST", "PUT", "DELETE"}) {
     SCOPED_TRACE(method);
     std::string labels = "method=\"";
     labels += method;
@@ -300,7 +300,7 @@ TEST(MetricsTest, SeparatesSeriesByEachLabel) {
   metrics.count_request("GET", "unmatched", 200, 1ms);
   metrics.count_request("GET", "/items", 404, 1ms);
   const std::string text = metrics.to_text({});
-  for (const auto* labels :
+  for (const char* labels :
        {R"(method="GET",endpoint="/items",status="200")",
         R"(method="PUT",endpoint="/items",status="200")",
         R"(method="GET",endpoint="unmatched",status="200")",

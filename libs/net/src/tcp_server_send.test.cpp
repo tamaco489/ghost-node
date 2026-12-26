@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -196,7 +197,7 @@ TEST(TcpServerSentTest, NotifiesWriteFromOutsideHandler) {
   // 2 回目は、知らせの中で処理中を外したので届く
   for (const std::size_t count : {1U, 2U}) {
     SCOPED_TRACE(count);
-    const auto id = handler.wait_received(count);
+    const std::optional<ConnectionId> id = handler.wait_received(count);
     ASSERT_TRUE(id);
     EXPECT_EQ(handler.sent_count(), count - 1);
     Clock::time_point before;
@@ -208,7 +209,7 @@ TEST(TcpServerSentTest, NotifiesWriteFromOutsideHandler) {
       after = Clock::now();
       writing = false;
     });
-    const auto sent_at = handler.wait_sent(count);
+    const Clock::time_point sent_at = handler.wait_sent(count);
     EXPECT_GE(sent_at, before);
     EXPECT_LE(sent_at, after);
   }
@@ -290,9 +291,9 @@ TEST(TcpServerSentTest, WaitsUntilSlowReaderTakesEverything) {
     thread.wait_turn();
     EXPECT_EQ(handler.sent_count(), count - 1);
 
-    const auto reading = Clock::now();
+    const Clock::time_point reading = Clock::now();
     EXPECT_TRUE(client.receive_exactly(response.size()) == response);
-    const auto sent_at = handler.wait_sent(count);
+    const Clock::time_point sent_at = handler.wait_sent(count);
     EXPECT_GE(sent_at, reading);
     if (request == "f") {
       // すべて届けてから、RST ではなく FIN で終える
@@ -371,9 +372,9 @@ TEST(TcpServerSentTest, NotifiesFinishedWriteBeforeHandlingLaterFin) {
     Client client;
     ASSERT_TRUE(client.connect(server));
     // 前の接続は閉じているので、送るまで増えない
-    const auto received = handler.received().size();
+    const std::size_t received = handler.received().size();
     ASSERT_TRUE(client.send("a"));
-    const auto id = handler.wait_received(received + 1);
+    const std::optional<ConnectionId> id = handler.wait_received(received + 1);
     ASSERT_TRUE(id);
     // タイマーの中で書くと、知らせる前に、次の回の通知を先に処理する。
     // その通知に、書いたあとの切断が届くようにする
@@ -387,7 +388,7 @@ TEST(TcpServerSentTest, NotifiesFinishedWriteBeforeHandlingLaterFin) {
       });
     });
     ++count;
-    const auto reason = handler.wait_closed(count);
+    const std::optional<CloseReason> reason = handler.wait_closed(count);
     EXPECT_TRUE(fin_arrived);
     EXPECT_EQ(
       reason,

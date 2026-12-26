@@ -104,7 +104,7 @@ TEST(StatusHandler, FailsBeforeReadOnlyForValidRequests) {
     injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
     sim::ChangeResult::kChanged
   );
-  const auto invalid_id = run_worker("0", &injection);
+  const HandlerResult invalid_id = run_worker("0", &injection);
   const auto& invalid_response =
     std::get<http::Response>(invalid_id.step.action);
   EXPECT_EQ(invalid_response.status, 400);
@@ -114,12 +114,12 @@ TEST(StatusHandler, FailsBeforeReadOnlyForValidRequests) {
   );
   EXPECT_EQ(invalid_id.events, Events({"authenticate"}));
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
-  const auto failed = run_worker("1", &injection);
+  const HandlerResult failed = run_worker("1", &injection);
   EXPECT_EQ(std::get<http::Response>(failed.step.action).status, 500);
   EXPECT_EQ(failed.events, Events({"authenticate"}));
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 0);
 
-  const auto succeeded = run_worker("1", &injection);
+  const HandlerResult succeeded = run_worker("1", &injection);
   EXPECT_EQ(succeeded.events, Events({"authenticate", "read", "commit"}));
   const server::Step last =
     std::get<server::Wait>(succeeded.step.action).next();

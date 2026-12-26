@@ -84,7 +84,7 @@ class Quests : public ScenarioTest {
   nlohmann::json owned() {
     nlohmann::json items = nlohmann::json::array();
     const nlohmann::json body = get("/v1/users/me/inventory");
-    for (const auto& slot : body.at("data")) {
+    for (const nlohmann::json& slot : body.at("data")) {
       items.push_back(
         {{"item_id", slot.at("item_id")}, {"quantity", slot.at("quantity")}}
       );
@@ -111,9 +111,9 @@ class Quests : public ScenarioTest {
 
   // 応答を受け取り終えるまでの時間。
   SteadyClock::duration time_of(const HttpRequest& request, int status) {
-    const auto start = SteadyClock::now();
+    const SteadyClock::time_point start = SteadyClock::now();
     const HttpResponse response = load_.send(request);
-    const auto elapsed = SteadyClock::now() - start;
+    const SteadyClock::duration elapsed = SteadyClock::now() - start;
     EXPECT_EQ(response.status, status) << response.body;
     return elapsed;
   }
@@ -136,9 +136,9 @@ TEST_F(Quests, StartsAndFinishes) {
   EXPECT_EQ(stamina(), 90);
   EXPECT_EQ(progress(), nlohmann::json::array({in_progress(kQuest)}));
 
-  const auto finished = send_ok("finish");
+  const nlohmann::json finished = send_ok("finish");
   EXPECT_EQ(finished.at("quest_id"), kQuest);
-  const auto& drops = finished.at("drops");
+  const nlohmann::json& drops = finished.at("drops");
   ASSERT_FALSE(drops.empty());
   EXPECT_EQ(drops.at(0).at("item_id"), kCertainItem);
   // 所持品は空だったので、手に入れた数と同じになる
@@ -164,7 +164,7 @@ TEST_F(Quests, RecordsTimeOfFinish) {
   send_ok("finish");
   const nlohmann::json inventory = get("/v1/users/me/inventory");
   EXPECT_FALSE(inventory.at("data").empty());
-  for (const auto& slot : inventory.at("data")) {
+  for (const nlohmann::json& slot : inventory.at("data")) {
     EXPECT_EQ(slot.at("acquired_at"), "2030-01-02T03:04:05.678Z") << slot;
   }
 }
@@ -179,7 +179,7 @@ TEST_F(Quests, SameSeedGivesSameDrops) {
     return drops;
   };
   ASSERT_NO_FATAL_FAILURE(set_seed(1));
-  const auto first = play_all();
+  const std::vector<nlohmann::json> first = play_all();
   EXPECT_NE(play_all(), first);
   ASSERT_NO_FATAL_FAILURE(set_seed(1));
   EXPECT_EQ(play_all(), first);
@@ -278,7 +278,7 @@ TEST_F(Quests, GrantsOnceWhenSentTogether) {
     EXPECT_EQ(stored("SELECT current FROM staminas"), 90);
     EXPECT_EQ(stored("SELECT count(*) FROM quest_progress"), 1);
 
-    const auto results =
+    const std::vector<SendResult> results =
       send_together(std::vector(kSenders, quest_request("finish")));
     EXPECT_EQ(
       count_outcomes(results),
@@ -289,7 +289,7 @@ TEST_F(Quests, GrantsOnceWhenSentTogether) {
       if (result.response.status == 200) {
         const nlohmann::json body = result.response.json();
         EXPECT_EQ(owned(), body.at("drops"));
-        for (const auto& drop : body.at("drops")) {
+        for (const nlohmann::json& drop : body.at("drops")) {
           dropped += drop.at("quantity").get<std::int64_t>();
         }
       }
@@ -305,7 +305,7 @@ TEST_F(Quests, GrantsOnceWhenSentTogether) {
 TEST_F(Quests, WaitsForInjectedDelayExceptInvalidRequest) {
   const std::string start = "POST /v1/quests/{quest_id}/start";
   const std::string finish = "POST /v1/quests/{quest_id}/finish";
-  constexpr auto kShort = 100ms;
+  constexpr std::chrono::milliseconds kShort = 100ms;
   ASSERT_NO_FATAL_FAILURE(set_latency(start, kShort));
   ASSERT_NO_FATAL_FAILURE(set_latency(finish, kShort));
   EXPECT_GE(time_of(quest_request("start"), 200), kShort);
@@ -315,7 +315,7 @@ TEST_F(Quests, WaitsForInjectedDelayExceptInvalidRequest) {
   ASSERT_NO_FATAL_FAILURE(set_stamina(0));
   EXPECT_GE(time_of(quest_request("start"), 422), kShort);
 
-  constexpr auto kLong = 5s;
+  constexpr std::chrono::seconds kLong = 5s;
   ASSERT_NO_FATAL_FAILURE(set_latency(start, kLong));
   ASSERT_NO_FATAL_FAILURE(set_latency(finish, kLong));
   for (const std::string action : {"start", "finish"}) {

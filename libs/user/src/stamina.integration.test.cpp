@@ -120,7 +120,7 @@ TEST_F(StaminaDatabaseTest, RejectsExpiredTokenWithoutDelay) {
 
 TEST_F(StaminaDatabaseTest, FailsWithoutRow) {
   EXPECT_THROW(send(1), std::runtime_error);
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   EXPECT_THROW(
     write_stamina(*transaction, 1, {.current = 1, .updated_at = kNow}),
     std::runtime_error

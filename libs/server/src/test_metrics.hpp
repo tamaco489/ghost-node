@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <map>
 #include <string>
 #include <string_view>
@@ -13,10 +14,10 @@ using Counts = std::map<std::string, int>;
 inline Counts request_counts(const std::string& metrics) {
   constexpr std::string_view kName = "\nghost_node_http_requests_total{";
   Counts counts;
-  for (auto at = metrics.find(kName); at != std::string::npos;
+  for (std::size_t at = metrics.find(kName); at != std::string::npos;
        at = metrics.find(kName, at + 1)) {
-    const auto begin = at + kName.size();
-    const auto end = metrics.find("} ", begin);
+    const std::size_t begin = at + kName.size();
+    const std::size_t end = metrics.find("} ", begin);
     counts[metrics.substr(begin, end - begin)] =
       std::stoi(metrics.substr(end + 2));
   }

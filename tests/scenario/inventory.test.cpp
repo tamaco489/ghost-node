@@ -99,11 +99,11 @@ TEST_F(Inventory, WaitsOnlyForSuccess) {
   ASSERT_NO_FATAL_FAILURE(
     set_latency("GET /v1/users/me/inventory", std::chrono::milliseconds{2000})
   );
-  const auto start = steady_clock::now();
+  const steady_clock::time_point start = steady_clock::now();
   EXPECT_EQ(send("?category=other").status, 400);
   EXPECT_EQ(send("", kExpiredUser).status, 401);
   EXPECT_LT(steady_clock::now() - start, kDelay);
-  const auto delayed = steady_clock::now();
+  const steady_clock::time_point delayed = steady_clock::now();
   EXPECT_EQ(send("").status, 200);
   EXPECT_GE(steady_clock::now() - delayed, kDelay);
 }

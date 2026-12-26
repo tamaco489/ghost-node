@@ -13,7 +13,7 @@ namespace ghost::scenario {
   const std::function<bool()>& done,
   std::chrono::milliseconds interval = std::chrono::milliseconds{1}
 ) {
-  const auto deadline =
+  const std::chrono::steady_clock::time_point deadline =
     std::chrono::steady_clock::now() + std::chrono::seconds{20};
   while (!done()) {
     if (std::chrono::steady_clock::now() >= deadline) {

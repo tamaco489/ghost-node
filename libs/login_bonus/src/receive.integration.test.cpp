@@ -79,7 +79,7 @@ class LoginBonusDatabaseTest : public ::testing::Test {
   }
 
   void set_state(const State& state) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     write_state(*transaction, kUser, state);
     transaction->commit();
   }
@@ -141,7 +141,7 @@ TEST_F(LoginBonusDatabaseTest, ReceivesOncePerDayInJapan) {
   EXPECT_EQ(receive_now(), body(2, {item}));
   EXPECT_EQ(receive_now(), body(2, {}));
 
-  const auto received = presents();
+  const std::vector<present::Present> received = presents();
   ASSERT_EQ(received.size(), 2U);
   EXPECT_EQ(
     present::to_json(received.at(0)),
@@ -221,8 +221,8 @@ TEST_F(LoginBonusDatabaseTest, KeepsDateAsCalendarDate) {
 
 TEST_F(LoginBonusDatabaseTest, AddsOnePresentWhenSentTogether) {
   constexpr std::size_t kSenders = 5;
-  const auto holder = connect();
-  auto locked = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
 
   // どれも、まだ受け取っていない状態を読んでから、ロックを待つ
@@ -249,7 +249,7 @@ TEST_F(LoginBonusDatabaseTest, AddsOnePresentWhenSentTogether) {
   locked->commit();
 
   int received = 0;
-  for (auto& result : results) {
+  for (std::future<nlohmann::json>& result : results) {
     const nlohmann::json response = result.get();
     EXPECT_EQ(response["consecutive_days"], 1);
     received += response["received"].get<bool>() ? 1 : 0;
@@ -260,12 +260,12 @@ TEST_F(LoginBonusDatabaseTest, AddsOnePresentWhenSentTogether) {
 
 TEST_F(LoginBonusDatabaseTest, ReadsDateAfterWaitingForLock) {
   clock_.set_fixed(kMidnight - 1ms);
-  const auto holder = connect();
-  auto locked = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
-  const auto worker = connect();
-  const auto pid = backend_pid(*worker->begin());
-  auto received =
+  const std::unique_ptr<db::Connection> worker = connect();
+  const std::int32_t pid = backend_pid(*worker->begin());
+  std::future<nlohmann::json> received =
     std::async(std::launch::async, [&] { return receive_on(*worker); });
   EXPECT_TRUE(wait_until_blocked(pid));
   clock_.set_fixed(kMidnight);

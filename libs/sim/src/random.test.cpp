@@ -39,7 +39,7 @@ TEST(RandomTest, MatchesExpectedValues) {
     {42, "latency:GET /v1/users/me", {8789, 3119, 4201, 426, 2192}},
     {43, "draw", {4668, 8729, 4755, 4256, 9883}},
   };
-  for (const auto& test_case : cases) {
+  for (const Case& test_case : cases) {
     SCOPED_TRACE(test_case.seed);
     SCOPED_TRACE(test_case.name);
     Random random(test_case.seed);
@@ -95,7 +95,7 @@ TEST(RandomTest, UniformRedrawsValuesThatWouldBias) {
     4554587692077302950, 1841971681978105245,
   };
   Random random(42);
-  for (const auto value : expected) {
+  for (const std::int64_t value : expected) {
     EXPECT_EQ(random.uniform(kDraw, 0, kCount - 1), value);
   }
 }
@@ -147,7 +147,7 @@ TEST(RandomTest, ConcurrentDrawsShareOneStream) {
   {
     std::vector<std::jthread> threads;
     threads.reserve(kThreads);
-    for (auto& result : results) {
+    for (std::vector<std::int64_t>& result : results) {
       threads.emplace_back([&random, &start, &result] {
         start.arrive_and_wait();
         result = take(random, kDraw, kDraws);
@@ -155,7 +155,7 @@ TEST(RandomTest, ConcurrentDrawsShareOneStream) {
     }
   }
   Values actual;
-  for (const auto& result : results) {
+  for (const std::vector<std::int64_t>& result : results) {
     actual.insert(actual.end(), result.begin(), result.end());
   }
   std::ranges::sort(actual);
@@ -184,7 +184,7 @@ TEST(RandomTest, ReseedsWhileDrawingAndAddingStreams) {
           // 名前を増やしていき、列の追加も同時に起こす
           const std::string added = "latency:" + std::to_string(n / 10);
           for (const std::string_view name : {kDraw, std::string_view(added)}) {
-            const auto value = random.uniform(name, 0, 9999);
+            const std::int64_t value = random.uniform(name, 0, 9999);
             if (value < 0 || value > 9999) {
               ++count;
             }

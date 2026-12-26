@@ -61,8 +61,9 @@ Started start(
   const server::Exchange& exchange = make_exchange(),
   std::int64_t user_id = 1
 ) {
-  const auto transaction = connection.begin();
-  auto result = register_key(*transaction, user_id, key, exchange, now);
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
+  std::variant<Registration, http::Error> result =
+    register_key(*transaction, user_id, key, exchange, now);
   if (!std::holds_alternative<http::Error>(result)) {
     transaction->commit();
   }
@@ -143,11 +144,12 @@ class IdempotencyDatabaseTest : public ::testing::Test {
 
 TEST_F(IdempotencyDatabaseTest, ReplaysSameBytesWithoutWork) {
   const Attempt attempt = attempt_of(start(*connection_, "k"));
-  const auto finished = run_registered(*connection_, attempt, level_up());
+  const std::variant<http::Response, http::Error> finished =
+    run_registered(*connection_, attempt, level_up());
   EXPECT_EQ(std::get<http::Response>(finished).status, 201);
   EXPECT_EQ(std::get<http::Response>(finished).body, kBody);
 
-  const auto again = start(*connection_, "k");
+  const Started again = start(*connection_, "k");
   ASSERT_EQ(outcome(again), "replayed");
   const auto& response =
     std::get<http::Response>(std::get<Registration>(again));
@@ -176,15 +178,15 @@ TEST_F(IdempotencyDatabaseTest, RejectsDifferentRequestBeforeInUse) {
   };
   const Attempt attempt = attempt_of(start(*connection_, "k"));
   EXPECT_EQ(outcome(start(*connection_, "k")), "409 idempotency_key_in_use");
-  for (const auto& other : others) {
+  for (const server::Exchange& other : others) {
     EXPECT_EQ(
       outcome(start(*connection_, "k", kNow, other)),
       "422 idempotency_key_mismatch"
     );
   }
   complete(attempt);
-  const auto before = records();
-  for (const auto& other : others) {
+  const std::vector<std::string> before = records();
+  for (const server::Exchange& other : others) {
     EXPECT_EQ(
       outcome(start(*connection_, "k", kNow, other)),
       "422 idempotency_key_mismatch"
@@ -199,7 +201,7 @@ TEST_F(IdempotencyDatabaseTest, ForgetsCompletedKeyAfterExactly24Hours) {
   EXPECT_EQ(outcome(start(*connection_, "k", kNow + 24h - 1ms)), "replayed");
 
   // 取り直すと、違うリクエストにも使え、期限も数え直す
-  const auto other = make_exchange("{ }");
+  const server::Exchange other = make_exchange("{ }");
   const Attempt second =
     attempt_of(start(*connection_, "k", kNow + 24h, other));
   EXPECT_NE(second.attempt_id, first.attempt_id);
@@ -224,7 +226,7 @@ TEST_F(IdempotencyDatabaseTest, KeepsUnfinishedKeyAfter24Hours) {
 
 TEST_F(IdempotencyDatabaseTest, SeparatesKeysOfUsers) {
   complete(attempt_of(start(*connection_, "k")));
-  const auto other = make_exchange("{ }");
+  const server::Exchange other = make_exchange("{ }");
   const Attempt attempt = attempt_of(start(*connection_, "k", kNow, other, 2));
   EXPECT_EQ(outcome(start(*connection_, "k")), "replayed");
   EXPECT_EQ(
@@ -249,7 +251,7 @@ TEST_F(IdempotencyDatabaseTest, OldAttemptCannotTouchNewRegistration) {
     }
     const Attempt new_attempt =
       attempt_of(start(*connection_, "k", kNow + 24h));
-    const auto before = records();
+    const std::vector<std::string> before = records();
     const std::int32_t level_before = level();
 
     EXPECT_THROW(
@@ -270,7 +272,7 @@ TEST_F(IdempotencyDatabaseTest, OldAttemptCannotTouchNewRegistration) {
 TEST_F(IdempotencyDatabaseTest, CompletedAttemptCannotRunOrBeReleased) {
   const Attempt attempt = attempt_of(start(*connection_, "k"));
   complete(attempt);
-  const auto before = records();
+  const std::vector<std::string> before = records();
   EXPECT_THROW(
     (void)run_registered(*connection_, attempt, level_up()), std::runtime_error
   );
@@ -281,13 +283,14 @@ TEST_F(IdempotencyDatabaseTest, CompletedAttemptCannotRunOrBeReleased) {
 
 TEST_F(IdempotencyDatabaseTest, UndoesWorkWhenRecordsAreClearedDuringWork) {
   const Attempt attempt = attempt_of(start(*connection_, "k"));
-  const auto admin = connect();
+  const std::unique_ptr<db::Connection> admin = connect();
   EXPECT_THROW(
     (void)run_registered(
       *connection_, attempt,
       [&](db::Transaction& transaction) {
-        auto result = level_up()(transaction);
-        const auto clearing = admin->begin();
+        std::variant<http::Response, http::Error> result =
+          level_up()(transaction);
+        const std::unique_ptr<db::Transaction> clearing = admin->begin();
         clear(*clearing);
         clearing->commit();
         return result;
@@ -301,7 +304,7 @@ TEST_F(IdempotencyDatabaseTest, UndoesWorkWhenRecordsAreClearedDuringWork) {
 
 TEST_F(IdempotencyDatabaseTest, FailedWorkCanBeRetriedWithSameKey) {
   struct Failure : std::exception {};
-  const auto result = run_registered(
+  const std::variant<http::Response, http::Error> result = run_registered(
     *connection_, attempt_of(start(*connection_, "k")),
     level_up(http::Error{.status = 409, .code = "sold_out", .message = "x"})
   );
@@ -437,7 +440,7 @@ TEST_F(IdempotencyDatabaseTest, FailedReleaseKeepsOriginalFailure) {
   struct Failure : std::exception {};
   const auto fault = LosingConnection::Fault::kSecondBegin;
   LosingConnection first(*connection_, fault);
-  const auto result = run_registered(
+  const std::variant<http::Response, http::Error> result = run_registered(
     first, attempt_of(start(*connection_, "a")),
     level_up(http::Error{.status = 409, .code = "sold_out", .message = "x"})
   );
@@ -459,7 +462,7 @@ TEST_F(IdempotencyDatabaseTest, FailedReleaseKeepsOriginalFailure) {
 
 TEST_F(IdempotencyDatabaseTest, StartupDiscardsOnlyUnfinishedRecords) {
   complete(attempt_of(start(*connection_, "completed")));
-  const auto completed = records();
+  const std::vector<std::string> completed = records();
   attempt_of(start(*connection_, "new"));
   attempt_of(start(*connection_, "old", kNow - 48h));
   ASSERT_EQ(records().size(), 3U);
@@ -470,14 +473,14 @@ TEST_F(IdempotencyDatabaseTest, StartupDiscardsOnlyUnfinishedRecords) {
 // 登録できなかったときも行をロックしているので、続けて読むまでに消えない
 TEST_F(IdempotencyDatabaseTest, LocksRecordEvenWhenNotRegistered) {
   complete(attempt_of(start(*connection_, "k")));
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   ASSERT_EQ(
     outcome(register_key(*transaction, 1, "k", make_exchange(), kNow)),
     "replayed"
   );
 
-  const auto other = connect();
-  const auto deleting = other->begin();
+  const std::unique_ptr<db::Connection> other = connect();
+  const std::unique_ptr<db::Transaction> deleting = other->begin();
   try {
     deleting->execute("SELECT 1 FROM idempotency_keys FOR UPDATE NOWAIT", {});
     FAIL() << "行がロックされていない";

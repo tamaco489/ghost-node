@@ -147,16 +147,17 @@ JoinResult run_join(const State& state) {
   Events events;
   const RecordingClock clock(events, kStart);
   FakeConnection connection(events, state);
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   events.clear();
-  const auto result = join(*transaction, kRoomId, kUserId, clock, [&events] {
-    events.emplace_back("wait");
-  });
+  const std::variant<Room, http::Error> result =
+    join(*transaction, kRoomId, kUserId, clock, [&events] {
+      events.emplace_back("wait");
+    });
   return {.code = code_of(result), .events = std::move(events)};
 }
 
 TEST(Join, WaitsAndReadsClockAfterLock) {
-  const auto result = run_join({});
+  const JoinResult result = run_join({});
   EXPECT_EQ(result.code, "");
   EXPECT_EQ(
     result.events, Events(
@@ -167,7 +168,7 @@ TEST(Join, WaitsAndReadsClockAfterLock) {
 }
 
 TEST(Join, WaitsBeforeEveryConflict) {
-  auto result = run_join({.member_count = 4, .in_room = true});
+  JoinResult result = run_join({.member_count = 4, .in_room = true});
   EXPECT_EQ(result.code, "already_in_room");
   EXPECT_EQ(result.events, Events({"lock", "wait", "clock", "find"}));
 
@@ -186,13 +187,13 @@ TEST(Join, WaitsBeforeEveryConflict) {
 TEST(ClearRooms, LocksRowsInIdOrderBeforeChanging) {
   Events events;
   FakeConnection connection(events, {});
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   clear_rooms(*transaction);
   EXPECT_EQ(events, Events({"begin", "lock-in-id-order", "update", "update"}));
 }
 
 TEST(Join, DoesNotWaitForUnknownRoom) {
-  const auto result = run_join({.has_room = false});
+  const JoinResult result = run_join({.has_room = false});
   EXPECT_EQ(result.code, "room_not_found");
   EXPECT_EQ(result.events, Events({"lock"}));
 }
@@ -299,7 +300,8 @@ class CreateHandler : public ::testing::Test {
 
 TEST_F(CreateHandler, WaitsForAllocationOutsideTransaction) {
   TestInjection injection(10ms);
-  const auto result = create({}, R"({"capacity":2})", &injection.injection);
+  const HandlerResult result =
+    create({}, R"({"capacity":2})", &injection.injection);
   EXPECT_EQ(result.response.status, 201);
   // 割り当てと DB の障害は、どちらもトランザクションを終えてから待つ。
   // 待つのはループのタイマー
@@ -311,7 +313,7 @@ TEST_F(CreateHandler, WaitsForAllocationOutsideTransaction) {
        "read", "members", "commit", "wait:10"}
     )
   );
-  const auto body = nlohmann::json::parse(result.response.body);
+  const nlohmann::json body = nlohmann::json::parse(result.response.body);
   EXPECT_EQ(body["id"], kRoomId);
   EXPECT_EQ(body["owner_user_id"], 1);
   EXPECT_EQ(body["server_address"], kAddress);
@@ -334,7 +336,7 @@ TEST_F(CreateHandler, ReadsCapacityWithDefault) {
   for (const std::string body :
        {R"({"capacity":1})", R"({"capacity":9})", "x"}) {
     SCOPED_TRACE(body);
-    const auto result = create({}, body);
+    const HandlerResult result = create({}, body);
     EXPECT_EQ(result.response.status, 400);
     EXPECT_EQ(
       nlohmann::json::parse(result.response.body)["error"]["code"],
@@ -348,7 +350,8 @@ TEST_F(CreateHandler, ReadsCapacityWithDefault) {
 
 TEST_F(CreateHandler, RejectsUserInRoomWithoutAllocation) {
   TestInjection injection(10ms);
-  const auto result = create({.in_room = true}, "", &injection.injection);
+  const HandlerResult result =
+    create({.in_room = true}, "", &injection.injection);
   EXPECT_EQ(result.response.status, 409);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body)["error"]["code"],
@@ -360,7 +363,7 @@ TEST_F(CreateHandler, RejectsUserInRoomWithoutAllocation) {
 }
 
 TEST_F(CreateHandler, RejectsExpiredTokenFirst) {
-  const auto result =
+  const HandlerResult result =
     create({.token_expires_at = kStart, .in_room = true}, "[]");
   EXPECT_EQ(result.response.status, 401);
   EXPECT_EQ(result.events, Events({"worker:general", "begin", "authenticate"}));
@@ -378,7 +381,7 @@ TEST_F(CreateHandler, ReturnsUnavailableWithoutCreatingWhenAllocationFails) {
     ),
     sim::ChangeResult::kChanged
   );
-  const auto failed = create({}, "", &injection.injection);
+  const HandlerResult failed = create({}, "", &injection.injection);
   EXPECT_EQ(failed.response.status, 503);
   EXPECT_EQ(
     nlohmann::json::parse(failed.response.body)["error"]["code"],
@@ -411,7 +414,7 @@ TEST_F(CreateHandler, FailsDatabaseOnlyForAllocatedRequests) {
   );
   EXPECT_EQ(injection.injection.fail_next(server::kDatabaseTarget), 1);
 
-  const auto failed = create({}, "", &injection.injection);
+  const HandlerResult failed = create({}, "", &injection.injection);
   EXPECT_EQ(failed.response.status, 500);
   // エンドポイントの遅延は待たない
   EXPECT_EQ(
@@ -425,7 +428,8 @@ TEST_F(CreateHandler, FailsDatabaseOnlyForAllocatedRequests) {
 
 TEST_F(CreateHandler, ReturnsConflictWhenUserJoinedDuringAllocation) {
   TestInjection injection(10ms);
-  const auto result = create({.has_conflict = true}, "", &injection.injection);
+  const HandlerResult result =
+    create({.has_conflict = true}, "", &injection.injection);
   EXPECT_EQ(result.response.status, 409);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body)["error"]["code"],
@@ -453,7 +457,7 @@ HandlerResult run_join_handler(
 }
 
 TEST(JoinHandler, RespondsWithStateRightAfterCommit) {
-  const auto result = run_join_handler({}, "7");
+  const HandlerResult result = run_join_handler({}, "7");
   EXPECT_EQ(result.response.status, 200);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body),
@@ -479,11 +483,11 @@ TEST(JoinHandler, RespondsWithStateRightAfterCommit) {
 }
 
 TEST(JoinHandler, ChecksTokenThenIdThenRoomThenConflict) {
-  const auto expired =
+  const HandlerResult expired =
     run_join_handler({.token_expires_at = kStart, .has_room = false}, "0");
   EXPECT_EQ(expired.response.status, 401);
 
-  const auto invalid_id = run_join_handler({.has_room = false}, "0");
+  const HandlerResult invalid_id = run_join_handler({.has_room = false}, "0");
   EXPECT_EQ(invalid_id.response.status, 400);
   EXPECT_EQ(
     nlohmann::json::parse(invalid_id.response.body)["error"]["code"],
@@ -492,7 +496,7 @@ TEST(JoinHandler, ChecksTokenThenIdThenRoomThenConflict) {
   EXPECT_EQ(
     invalid_id.events, Events({"worker:contention", "begin", "authenticate"})
   );
-  const auto missing = run_join_handler({.has_room = false}, "9");
+  const HandlerResult missing = run_join_handler({.has_room = false}, "9");
   EXPECT_EQ(missing.response.status, 404);
   EXPECT_EQ(
     nlohmann::json::parse(missing.response.body),
@@ -502,7 +506,7 @@ TEST(JoinHandler, ChecksTokenThenIdThenRoomThenConflict) {
     )
   );
 
-  const auto full = run_join_handler({.member_count = 4}, "7");
+  const HandlerResult full = run_join_handler({.member_count = 4}, "7");
   EXPECT_EQ(full.response.status, 409);
   EXPECT_EQ(
     nlohmann::json::parse(full.response.body)["error"]["code"], "room_full"
@@ -521,7 +525,7 @@ TEST(JoinHandler, FailsBeforeLockOnlyForValidRequests) {
     run_join_handler({}, "0", &injection.injection).response.status, 400
   );
   EXPECT_EQ(injection.injection.fail_next(server::kDatabaseTarget), 1);
-  const auto failed = run_join_handler({}, "7", &injection.injection);
+  const HandlerResult failed = run_join_handler({}, "7", &injection.injection);
   EXPECT_EQ(failed.response.status, 500);
   // 障害の遅延は、認証のトランザクションを終えてから待つ
   EXPECT_EQ(
@@ -535,13 +539,13 @@ TEST(JoinHandler, FailsBeforeLockOnlyForValidRequests) {
 
 TEST(RoomHandler, ReadsStateAndRejectsInvalidId) {
   const FixedClock clock;
-  const auto handler = room_handler(clock);
+  const server::Handler handler = room_handler(clock);
   const auto read = [&handler](const State& state, const std::string& id) {
     server::Exchange request;
     request.parameters = {{"room_id", id}};
     return run_handler(handler, state, std::move(request));
   };
-  const auto found = read({}, "7");
+  const HandlerResult found = read({}, "7");
   EXPECT_EQ(found.response.status, 200);
   EXPECT_EQ(
     nlohmann::json::parse(found.response.body)["server_address"], kAddress

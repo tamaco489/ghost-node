@@ -90,7 +90,7 @@ class Synthesis : public ScenarioTest {
     std::int64_t total = 0;
     // 範囲 for に直接書くと、応答がループの前に消える
     const nlohmann::json page = get("/v1/users/me/inventory?page_size=100");
-    for (const auto& slot : page.at("data")) {
+    for (const nlohmann::json& slot : page.at("data")) {
       if (slot.at("item_id") == item_id) {
         total += slot.at("quantity").get<std::int64_t>();
       }
@@ -124,7 +124,7 @@ class Synthesis : public ScenarioTest {
     );
     std::vector<std::string> summaries;
     summaries.reserve(count);
-    for (const auto& row : page.at("data")) {
+    for (const nlohmann::json& row : page.at("data")) {
       summaries.push_back(row.at("summary"));
     }
     return summaries;
@@ -190,7 +190,7 @@ TEST_F(Synthesis, SameSeedGivesSameResults) {
   ASSERT_NO_FATAL_FAILURE(give({.stones = 200, .coins = 100'000}));
   ASSERT_NO_FATAL_FAILURE(reseed(7));
   const nlohmann::json body = synthesize(bulk_request(20));
-  const auto success_count =
+  const std::ptrdiff_t success_count =
     std::count(results[0].begin(), results[0].end(), true);
   EXPECT_EQ(body.at("success_count"), success_count);
   EXPECT_EQ(body.at("failure_count"), 20 - success_count);
@@ -202,7 +202,8 @@ TEST_F(Synthesis, SameSeedGivesSameResults) {
   EXPECT_EQ(body.at("coins"), 0);
   EXPECT_EQ(owned(kSword), success_count);
   std::vector<std::string> expected;
-  for (auto it = results[0].rbegin(); it != results[0].rend(); ++it) {
+  for (std::vector<bool>::reverse_iterator it = results[0].rbegin();
+       it != results[0].rend(); ++it) {
     expected.emplace_back(
       *it ? "レシピ 1 の合成に成功した" : "レシピ 1 の合成に失敗した"
     );
@@ -228,7 +229,7 @@ TEST_F(Synthesis, RecordsTimeOfSynthesis) {
   const nlohmann::json body = synthesize(bulk_request(20));
   EXPECT_EQ(histories_at_synthesis(), before + 21);
   EXPECT_FALSE(body.at("items").empty());
-  for (const auto& item : body.at("items")) {
+  for (const nlohmann::json& item : body.at("items")) {
     EXPECT_EQ(item.at("acquired_at"), "2029-12-31T03:04:05.678Z") << item;
   }
 }
@@ -286,7 +287,7 @@ TEST_F(Synthesis, DoesNotOverspendWhenSentTogether) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(give({.stones = kStones, .coins = kCoins}));
     const std::int64_t histories = history_count();
-    const auto results =
+    const std::vector<SendResult> results =
       send_together(std::vector(kSenders, bulk_request(kCount)));
     EXPECT_EQ(
       count_outcomes(results),
@@ -329,12 +330,12 @@ TEST_F(Synthesis, WaitsOnlyFor200And422) {
     200
   );
   const auto elapsed = [this](const HttpRequest& request, int status) {
-    const auto start = SteadyClock::now();
+    const SteadyClock::time_point start = SteadyClock::now();
     EXPECT_EQ(load_.send(request).status, status);
     return SteadyClock::now() - start;
   };
   EXPECT_GE(elapsed(single_request(), 200), 300ms);
-  const auto two = elapsed(bulk_request(2), 200);
+  const SteadyClock::duration two = elapsed(bulk_request(2), 200);
   EXPECT_GE(two, 200ms);
   EXPECT_LT(two, 2000ms);
   // 素材が尽きても、同じように待つ
@@ -349,7 +350,7 @@ TEST_F(Synthesis, WaitsOnlyFor200And422) {
 TEST_F(Synthesis, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(give({.stones = 210, .coins = 1'000'000}));
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  auto start = SteadyClock::now();
+  SteadyClock::time_point start = SteadyClock::now();
   synthesize(single_request());
   EXPECT_GE(SteadyClock::now() - start, 50ms);
   start = SteadyClock::now();

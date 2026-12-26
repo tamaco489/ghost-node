@@ -135,15 +135,16 @@ class QuestsDatabaseTest : public ::testing::Test {
     const std::optional<Progress>& progress,
     std::int64_t user_id = kUser
   ) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     replace_progress(*transaction, user_id, progress);
     transaction->commit();
   }
 
   // 進行中のクエスト。なければ 0
   std::int64_t in_progress(std::int64_t user_id = kUser) {
-    const auto transaction = connection_->begin();
-    const auto progress = read_progress(*transaction, user_id);
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    const std::optional<Progress> progress =
+      read_progress(*transaction, user_id);
     return progress ? progress->quest_id : 0;
   }
 
@@ -316,7 +317,7 @@ TEST_F(QuestsDatabaseTest, CountsRecoveredStamina) {
   clock_.set_fixed(kNow + 199s);
   expect_error(start("10"), {422, "insufficient_stamina", true});
   clock_.set_fixed(kNow + 200s);
-  const auto started = json_of(start("10"));
+  const nlohmann::json started = json_of(start("10"));
   EXPECT_EQ(started["stamina"]["current"], 0);
   EXPECT_EQ(started["stamina"]["next_recover_at"], "2026-01-02T00:08:20.000Z");
 }
@@ -393,16 +394,16 @@ TEST_F(QuestsDatabaseTest, FailureKeepsProgressAndInventory) {
 }
 
 TEST_F(QuestsDatabaseTest, WaitsForOtherStartOfSameUser) {
-  const auto holder = connect();
-  auto first = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> first = holder->begin();
   ASSERT_TRUE(
     std::holds_alternative<Started>(
       start_quest(*first, kUser, *quests_.find(kCertain), clock_)
     )
   );
-  const auto worker = connect();
-  const auto pid = backend_pid(*worker->begin());
-  auto second =
+  const std::unique_ptr<db::Connection> worker = connect();
+  const std::int32_t pid = backend_pid(*worker->begin());
+  std::future<Reply> second =
     std::async(std::launch::async, [&] { return start("11", *worker); });
   EXPECT_TRUE(wait_until_blocked(pid));
   first->commit();
@@ -412,29 +413,29 @@ TEST_F(QuestsDatabaseTest, WaitsForOtherStartOfSameUser) {
 }
 
 TEST_F(QuestsDatabaseTest, StartReadsClockAfterWaitingForLock) {
-  const auto holder = connect();
-  auto locked = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
-  const auto worker = connect();
-  const auto pid = backend_pid(*worker->begin());
-  auto started =
+  const std::unique_ptr<db::Connection> worker = connect();
+  const std::int32_t pid = backend_pid(*worker->begin());
+  std::future<Reply> started =
     std::async(std::launch::async, [&] { return start("10", *worker); });
   EXPECT_TRUE(wait_until_blocked(pid));
   clock_.set_fixed(kNow + 200s);
   locked->commit();
-  const auto body = json_of(started.get());
+  const nlohmann::json body = json_of(started.get());
   EXPECT_EQ(body["stamina"]["current"], 41);
   EXPECT_EQ(body["started_at"], "2026-01-02T00:03:20.000Z");
 }
 
 TEST_F(QuestsDatabaseTest, FinishReadsClockAfterWaitingForLock) {
   set_progress(Progress{.quest_id = kCertain, .started_at = kNow});
-  const auto holder = connect();
-  auto locked = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
-  const auto worker = connect();
-  const auto pid = backend_pid(*worker->begin());
-  auto finished =
+  const std::unique_ptr<db::Connection> worker = connect();
+  const std::int32_t pid = backend_pid(*worker->begin());
+  std::future<Reply> finished =
     std::async(std::launch::async, [&] { return finish("10", *worker); });
   EXPECT_TRUE(wait_until_blocked(pid));
   clock_.set_fixed(kNow + 200s);

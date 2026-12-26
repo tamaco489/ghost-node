@@ -76,7 +76,8 @@ TEST_F(Events, WaitsForInjectedDelay) {
   ASSERT_NO_FATAL_FAILURE(
     set_latency("GET /v1/events", std::chrono::milliseconds{200})
   );
-  const auto start = std::chrono::steady_clock::now();
+  const std::chrono::steady_clock::time_point start =
+    std::chrono::steady_clock::now();
   EXPECT_EQ(client_.get("/v1/events").status, 200);
   EXPECT_GE(std::chrono::steady_clock::now() - start, kDelay);
 }

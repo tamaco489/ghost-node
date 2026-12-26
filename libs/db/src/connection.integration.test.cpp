@@ -23,7 +23,7 @@ using namespace std::chrono_literals;
 using SteadyClock = std::chrono::steady_clock;
 
 // 待ちが終わらないときに、テストを失敗させるまでの時間
-constexpr auto kGuard = 20s;
+constexpr std::chrono::seconds kGuard = 20s;
 
 std::string environment(const char* name) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
@@ -51,7 +51,7 @@ Result run(
   const std::string& sql,
   const std::vector<Value>& params
 ) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<Transaction> transaction = connection.begin();
   Result result = transaction->execute(sql, params);
   transaction->commit();
   return result;
@@ -107,7 +107,7 @@ class DatabaseTest : public ::testing::Test {
 
   // pid の接続が、ロックを待ち始めるまで待つ。
   [[nodiscard]] bool wait_until_blocked(std::int32_t pid) {
-    const auto deadline = SteadyClock::now() + kGuard;
+    const SteadyClock::time_point deadline = SteadyClock::now() + kGuard;
     while (SteadyClock::now() < deadline) {
       const Result result =
         run(*other_, "SELECT cardinality(pg_blocking_pids($1))", {pid});
@@ -125,7 +125,7 @@ class DatabaseTest : public ::testing::Test {
 
 TEST_F(DatabaseTest, ReadsWrittenValues) {
   const Timestamp time = std::chrono::sys_days{2026y / 1 / 2} + 3h + 4us;
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<Transaction> transaction = connection_->begin();
   const Result inserted = transaction->execute(
     "INSERT INTO items VALUES ($1, $2, $3, $4), ($5, $6, $7, $8)",
     {std::int64_t{9'000'000'000}, -7, "apple", time, std::int64_t{2},
@@ -166,7 +166,7 @@ TEST_F(DatabaseTest, TreatsSpecialCharactersAsValue) {
   for (const std::string value :
        {"'); DROP TABLE items; --", "a'b\"c;d\\e$1", "日本語\n", ""}) {
     SCOPED_TRACE(value);
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<Transaction> transaction = connection_->begin();
     transaction->execute(
       "INSERT INTO items (id, name) VALUES (1, $1)", {value}
     );
@@ -178,8 +178,8 @@ TEST_F(DatabaseTest, TreatsSpecialCharactersAsValue) {
 }
 
 TEST_F(DatabaseTest, RejectsNulCharacterInsteadOfTruncating) {
-  const auto transaction = connection_->begin();
-  const auto error = catch_error([&] {
+  const std::unique_ptr<Transaction> transaction = connection_->begin();
+  const Error error = catch_error([&] {
     transaction->execute("SELECT $1", {std::string("a\0b", 3)});
   });
   EXPECT_EQ(error.sqlstate(), "22021");
@@ -215,9 +215,9 @@ TEST_F(DatabaseTest, KeepsTimestampToMicrosecond) {
 
 TEST_F(DatabaseTest, RollsBackAfterFailure) {
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<Transaction> transaction = connection_->begin();
     transaction->execute("INSERT INTO items (id) VALUES (1)", {});
-    const auto error = catch_error([&] {
+    const Error error = catch_error([&] {
       transaction->execute("INSERT INTO items (id) VALUES (1)", {});
     });
     EXPECT_EQ(error.sqlstate(), "23505");
@@ -233,7 +233,7 @@ TEST_F(DatabaseTest, RollsBackWithoutCommit) {
   insert_item(1);
   std::int32_t pid = 0;
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<Transaction> transaction = connection_->begin();
     pid = backend_pid(*transaction);
     transaction->execute("UPDATE items SET quantity = 5 WHERE id = 1", {});
   }
@@ -247,7 +247,7 @@ TEST_F(DatabaseTest, RollsBackWithoutCommit) {
 
 TEST_F(DatabaseTest, CannotCommitAfterUnreadableResult) {
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<Transaction> transaction = connection_->begin();
     EXPECT_THROW(
       transaction->execute(
         "INSERT INTO items (id) VALUES (1) RETURNING true", {}
@@ -264,11 +264,11 @@ TEST_F(DatabaseTest, RollsBackWhenCommitFails) {
     *connection_,
     "ALTER TABLE items ADD UNIQUE (quantity) DEFERRABLE INITIALLY DEFERRED", {}
   );
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<Transaction> transaction = connection_->begin();
   transaction->execute(
     "INSERT INTO items (id, quantity) VALUES (1, 5), (2, 5)", {}
   );
-  const auto error = catch_error([&] { transaction->commit(); });
+  const Error error = catch_error([&] { transaction->commit(); });
   EXPECT_EQ(error.sqlstate(), "23505");
   EXPECT_FALSE(error.connection_lost());
   EXPECT_EQ(count_items(), 0);
@@ -276,7 +276,7 @@ TEST_F(DatabaseTest, RollsBackWhenCommitFails) {
 
 TEST_F(DatabaseTest, RejectsSqlThatEndsTransaction) {
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<Transaction> transaction = connection_->begin();
     EXPECT_THROW(transaction->execute("ROLLBACK", {}), std::logic_error);
   }
   EXPECT_EQ(count_items(), 0);
@@ -285,7 +285,7 @@ TEST_F(DatabaseTest, RejectsSqlThatEndsTransaction) {
 TEST_F(DatabaseTest, RejectsSqlThatChainsTransaction) {
   for (const std::string sql : {"COMMIT AND CHAIN", "ROLLBACK AND CHAIN"}) {
     SCOPED_TRACE(sql);
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<Transaction> transaction = connection_->begin();
     EXPECT_THROW(transaction->execute(sql, {}), std::logic_error);
     EXPECT_THROW(transaction->commit(), std::logic_error);
   }
@@ -293,19 +293,21 @@ TEST_F(DatabaseTest, RejectsSqlThatChainsTransaction) {
 
 TEST_F(DatabaseTest, TransactionOutlivesConnection) {
   {
-    const auto transaction = connect(make_options())->begin();
+    const std::unique_ptr<Transaction> transaction =
+      connect(make_options())->begin();
     transaction->execute("INSERT INTO items (id) VALUES (1)", {});
     transaction->commit();
   }
   {
-    const auto transaction = connect(make_options())->begin();
+    const std::unique_ptr<Transaction> transaction =
+      connect(make_options())->begin();
     transaction->execute("INSERT INTO items (id) VALUES (2)", {});
   }
   EXPECT_EQ(count_items(), 1);
 }
 
 TEST_F(DatabaseTest, RejectsNestedTransaction) {
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<Transaction> transaction = connection_->begin();
   EXPECT_THROW((void)connection_->begin(), std::logic_error);
   // 始められなかった begin は、先のトランザクションに影響しない
   transaction->execute("INSERT INTO items (id) VALUES (1)", {});
@@ -316,12 +318,12 @@ TEST_F(DatabaseTest, RejectsNestedTransaction) {
 TEST_F(DatabaseTest, WaitsForRowLock) {
   insert_item(1);
   const std::string lock = "SELECT quantity FROM items WHERE id = 1 FOR UPDATE";
-  const auto first = connection_->begin();
+  const std::unique_ptr<Transaction> first = connection_->begin();
   first->execute(lock, {});
   first->execute("UPDATE items SET quantity = 5 WHERE id = 1", {});
 
-  const auto waiting = connect(make_options());
-  const auto second = waiting->begin();
+  const std::unique_ptr<Connection> waiting = connect(make_options());
+  const std::unique_ptr<Transaction> second = waiting->begin();
   const std::int32_t pid = backend_pid(*second);
   std::optional<std::int32_t> quantity;
   std::string failure;
@@ -345,13 +347,13 @@ TEST_F(DatabaseTest, WaitsForRowLock) {
 TEST_F(DatabaseTest, FailsWhenLockTimesOut) {
   insert_item(1);
   const std::string lock = "SELECT id FROM items WHERE id = 1 FOR UPDATE";
-  const auto first = connection_->begin();
+  const std::unique_ptr<Transaction> first = connection_->begin();
   first->execute(lock, {});
 
-  const auto second = other_->begin();
-  const auto start = SteadyClock::now();
-  const auto error = catch_error([&] { second->execute(lock, {}); });
-  const auto elapsed = SteadyClock::now() - start;
+  const std::unique_ptr<Transaction> second = other_->begin();
+  const SteadyClock::time_point start = SteadyClock::now();
+  const Error error = catch_error([&] { second->execute(lock, {}); });
+  const SteadyClock::duration elapsed = SteadyClock::now() - start;
 
   EXPECT_EQ(error.sqlstate(), "55P03");
   EXPECT_FALSE(error.connection_lost());
@@ -380,19 +382,19 @@ TEST_F(DatabaseTest, ReconnectsAfterConnectionIsLostInTransaction) {
   const std::string insert = "INSERT INTO items (id) VALUES ($1)";
   std::int32_t lost_pid = 0;
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<Transaction> transaction = connection_->begin();
     expect_session_settings(*transaction);
     lost_pid = backend_pid(*transaction);
     transaction->execute(insert, {std::int64_t{1}});
     ASSERT_NO_FATAL_FAILURE(terminate(lost_pid));
 
-    const auto error =
+    const Error error =
       catch_error([&] { transaction->execute(insert, {std::int64_t{2}}); });
     EXPECT_TRUE(error.connection_lost());
     EXPECT_THROW(transaction->commit(), std::logic_error);
   }
 
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<Transaction> transaction = connection_->begin();
   EXPECT_NE(backend_pid(*transaction), lost_pid);
   expect_session_settings(*transaction);
   // 前の接続で用意した SQL も、用意し直して使える
@@ -404,13 +406,13 @@ TEST_F(DatabaseTest, ReconnectsAfterConnectionIsLostInTransaction) {
 TEST_F(DatabaseTest, ReconnectsAfterIdleConnectionIsLost) {
   std::int32_t pid = 0;
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<Transaction> transaction = connection_->begin();
     pid = backend_pid(*transaction);
     transaction->commit();
   }
   ASSERT_NO_FATAL_FAILURE(terminate(pid));
 
-  const auto error = catch_error([&] { (void)connection_->begin(); });
+  const Error error = catch_error([&] { (void)connection_->begin(); });
   EXPECT_TRUE(error.connection_lost());
 
   insert_item(1);
@@ -418,11 +420,11 @@ TEST_F(DatabaseTest, ReconnectsAfterIdleConnectionIsLost) {
 }
 
 TEST_F(DatabaseTest, ReportsConnectionLostDuringCommit) {
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<Transaction> transaction = connection_->begin();
   transaction->execute("INSERT INTO items (id) VALUES (1)", {});
   ASSERT_NO_FATAL_FAILURE(terminate(backend_pid(*transaction)));
 
-  const auto error = catch_error([&] { transaction->commit(); });
+  const Error error = catch_error([&] { transaction->commit(); });
   EXPECT_TRUE(error.connection_lost());
   EXPECT_NE(
     std::string_view(error.what()).find("分からない"), std::string_view::npos
@@ -445,10 +447,10 @@ TEST_F(DatabaseTest, PreparesEachStatementOnce) {
   };
   {
     // 取り消しても、用意したものは残る
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<Transaction> transaction = connection_->begin();
     transaction->execute(sql, {1});
   }
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<Transaction> transaction = connection_->begin();
   transaction->execute(sql, {2});
   EXPECT_EQ(count_prepared(*transaction), 1);
   // 引数の型が違えば、別に用意する
@@ -459,8 +461,8 @@ TEST_F(DatabaseTest, PreparesEachStatementOnce) {
 }
 
 TEST_F(DatabaseTest, HidesValuesInErrors) {
-  const auto transaction = connection_->begin();
-  const auto error = catch_error([&] {
+  const std::unique_ptr<Transaction> transaction = connection_->begin();
+  const Error error = catch_error([&] {
     transaction->execute("SELECT $1::int", {"secret-value"});
   });
   EXPECT_EQ(error.sqlstate(), "22P02");
@@ -497,7 +499,7 @@ TEST(ConnectTest, ReportsRejectionWithoutPassword) {
   wrong_database.database = "missing";
   for (const ConnectionOptions& options : {wrong_password, wrong_database}) {
     SCOPED_TRACE(options.database);
-    const auto error = catch_error([&] { (void)connect(options); });
+    const Error error = catch_error([&] { (void)connect(options); });
     EXPECT_TRUE(error.connection_lost());
     const std::string message = error.what();
     EXPECT_NE(message.find("サーバーに断られた"), std::string::npos) << message;

@@ -96,7 +96,7 @@ class Client {
   // 届かなければ false を返す。
   [[nodiscard]] bool shutdown_write() const {
     ::shutdown(fd_, SHUT_WR);
-    const auto limit = Clock::now() + kGuard;
+    const Clock::time_point limit = Clock::now() + kGuard;
     while (Clock::now() < limit) {
       tcp_info info{};
       socklen_t size = sizeof(info);
@@ -135,11 +135,11 @@ class Client {
     received.status = std::stoi(received.head.substr(9, 3));
 
     constexpr std::string_view kLength = "\r\nContent-Length: ";
-    const auto length_at = received.head.find(kLength);
+    const std::size_t length_at = received.head.find(kLength);
     if (!has_body || length_at == std::string::npos) {
       return received;
     }
-    const auto length =
+    const std::size_t length =
       std::stoul(received.head.substr(length_at + kLength.size()));
     while (buffer_.size() < length) {
       if (!receive_some()) {
@@ -200,7 +200,7 @@ inline std::string request(
 // ポートを OS に選ばせ、ワーカーを 1 本ずつにした設定。
 inline ServerOptions make_options() {
   ServerOptions options;
-  for (auto* port : {&options.load, &options.admin}) {
+  for (net::TcpServerOptions* port : {&options.load, &options.admin}) {
     port->address = "127.0.0.1";
     port->port = 0;
   }
@@ -215,7 +215,7 @@ inline sim::Injection::EndpointSpecs make_endpoint_specs(
   const Server::Router& router
 ) {
   sim::Injection::EndpointSpecs specs;
-  for (const auto& route : router.routes()) {
+  for (const router::RouteTable::RouteName& route : router.routes()) {
     specs[route.method + " " + route.pattern] = {
       .unit_delay_limit = sim::kMaxDelay
     };
@@ -314,7 +314,7 @@ class RunningServer {
 
   // 負荷用の接続がすべて閉じるのを待つ。閉じなければ false を返す。
   [[nodiscard]] bool wait_no_connections() const {
-    const auto limit = Clock::now() + kGuard;
+    const Clock::time_point limit = Clock::now() + kGuard;
     while (Clock::now() < limit) {
       if (server_.load_connections().open == 0) {
         return true;

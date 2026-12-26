@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -32,7 +33,8 @@ class FaultHandler : public ::testing::Test {
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   void expect_error(const std::string& body, const std::string& message) const {
     SCOPED_TRACE(body);
-    const auto before = injection_.settings();
+    const std::shared_ptr<const sim::InjectionSettings> before =
+      injection_.settings();
     const http::Response response = send_body(handler_, body);
     EXPECT_EQ(response.status, 400);
     EXPECT_EQ(error_code(response), "invalid_parameter");
@@ -92,21 +94,24 @@ TEST_F(FaultHandler, ChangesOnlyGivenFieldsAndReturnsState) {
 TEST_F(FaultHandler, ReturnsRemainingFailNext) {
   static_cast<void>(send_body(handler_, R"({"target":"plain","fail_next":3})"));
   static_cast<void>(injection_.decide_call(*injection_.settings(), "plain"));
-  const auto state =
+  const nlohmann::json state =
     nlohmann::json::parse(send_body(handler_, R"({"target":"plain"})").body);
   EXPECT_EQ(state["fail_next"], 2);
 }
 
 TEST_F(FaultHandler, RejectsInvalidValuesWithoutChange) {
-  constexpr auto kSum =
+  constexpr const char* kSum =
     "the sum of error_rate and timeout_rate must be at most 1";
-  constexpr auto kTarget = "target must be one of plain, timed";
-  constexpr auto kErrorRate = "error_rate must be a number from 0 to 1";
-  constexpr auto kTimeoutRate = "timeout_rate must be a number from 0 to 1";
-  constexpr auto kFailNext =
+  constexpr const char* kTarget = "target must be one of plain, timed";
+  constexpr const char* kErrorRate = "error_rate must be a number from 0 to 1";
+  constexpr const char* kTimeoutRate =
+    "timeout_rate must be a number from 0 to 1";
+  constexpr const char* kFailNext =
     "fail_next must be an integer from 0 to 1000000000";
-  constexpr auto kMin = "latency_ms: min must be an integer from 0 to 60000";
-  constexpr auto kMax = "latency_ms: max must be an integer from 0 to 60000";
+  constexpr const char* kMin =
+    "latency_ms: min must be an integer from 0 to 60000";
+  constexpr const char* kMax =
+    "latency_ms: max must be an integer from 0 to 60000";
 
   expect_error("", "request body is not valid JSON");
   expect_error("{}", "target is required");

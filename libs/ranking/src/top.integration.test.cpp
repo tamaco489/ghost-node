@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "ghost/test_support/clock.hpp"
@@ -34,7 +35,7 @@ class TopDatabaseTest : public RankingDatabaseTest {
 
   Top read(std::int64_t event_id) {
     const test_support::FixedClock clock{kStart + 7ms};
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     return read_top(*transaction, event_id, clock);
   }
 };

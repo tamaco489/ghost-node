@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -38,7 +39,7 @@ TEST(TcpServerTest, DropsLateResponseAndDoesNotWriteToReusedFd) {
   Client gone;
   ASSERT_TRUE(gone.connect(server));
   ASSERT_TRUE(gone.send("a"));
-  const auto old_id = handler.wait_received(1);
+  const std::optional<ConnectionId> old_id = handler.wait_received(1);
   ASSERT_TRUE(old_id);
   const int old_fd = gone.server_fd();
 
@@ -48,7 +49,7 @@ TEST(TcpServerTest, DropsLateResponseAndDoesNotWriteToReusedFd) {
   Client next;
   ASSERT_TRUE(next.connect(server));
   ASSERT_TRUE(next.send("b"));
-  const auto new_id = handler.wait_received(2);
+  const std::optional<ConnectionId> new_id = handler.wait_received(2);
   ASSERT_TRUE(new_id);
   // 同じ fd を引き継いだことを確かめる。違えば、このテストの意味がない
   ASSERT_EQ(next.server_fd(), old_fd);
@@ -216,7 +217,7 @@ TEST(TcpServerTest, HandlesDisconnectBeforePostedResponse) {
   Client client;
   ASSERT_TRUE(client.connect(server));
   ASSERT_TRUE(client.send("a"));
-  const auto id = handler.wait_received(1);
+  const std::optional<ConnectionId> id = handler.wait_received(1);
   ASSERT_TRUE(id);
 
   // 切断と、渡された処理が、同じ回に届くようにする
@@ -249,7 +250,7 @@ TEST(TcpServerTest, SurvivesWriteToResetConnection) {
     Client client;
     ASSERT_TRUE(client.connect(server));
     ASSERT_TRUE(client.send("a"));
-    const auto id = handler.wait_received(i);
+    const std::optional<ConnectionId> id = handler.wait_received(i);
     ASSERT_TRUE(id);
 
     bool fin_arrived = false;
@@ -333,7 +334,7 @@ TEST(TcpServerTest, FinishClosesAfterDrainTimeout) {
   const LoopThread thread(loop);
   Client client;
   ASSERT_TRUE(client.connect(server));
-  const auto start = Clock::now();
+  const Clock::time_point start = Clock::now();
   ASSERT_TRUE(client.send("a"));
   EXPECT_EQ(client.receive_exactly(3), "bye");
   EXPECT_EQ(client.wait_end(), 0);

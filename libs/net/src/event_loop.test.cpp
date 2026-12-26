@@ -95,7 +95,7 @@ TEST(EventLoopTest, CanRunAgainAfterStop) {
 TEST(EventLoopTest, RunsTimersInDeadlineOrderAndNotEarly) {
   EventLoop loop;
   std::vector<int> order;
-  const auto start = EventLoop::Clock::now();
+  const EventLoop::Clock::time_point start = EventLoop::Clock::now();
   EventLoop::Clock::duration elapsed{};
   loop.add_timer(milliseconds{30}, [&] {
     order.push_back(30);
@@ -127,7 +127,7 @@ TEST(EventLoopTest, WaitsForTimerWithoutSpinning) {
              usage.ru_utime.tv_usec + usage.ru_stime.tv_usec
            };
   };
-  const auto before = cpu_time();
+  const std::chrono::microseconds before = cpu_time();
   loop.run();
 
   EXPECT_LT(cpu_time() - before, milliseconds{100});

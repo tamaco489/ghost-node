@@ -160,7 +160,8 @@ TEST_F(UseItemDatabaseTest, RecoversStaminaAboveMaxAndRemovesEmptySlot) {
   EXPECT_EQ(quantity(1), 4);
   EXPECT_EQ(stamina(kUser), 100);
 
-  const auto last = nlohmann::json::parse(use("1", R"({"quantity":4})").body);
+  const nlohmann::json last =
+    nlohmann::json::parse(use("1", R"({"quantity":4})").body);
   EXPECT_EQ(last["remaining_quantity"], 0);
   EXPECT_EQ(last["stamina"]["current"], 140);
   EXPECT_EQ(
@@ -178,7 +179,8 @@ TEST_F(UseItemDatabaseTest, KeepsPartOfRecoveryInterval) {
   );
   // 400 秒で 1 回復し、残りの 100 秒を持ち越す
   clock_.set_fixed(kNow + 300s);
-  const auto used = nlohmann::json::parse(use("1", R"({"quantity":1})").body);
+  const nlohmann::json used =
+    nlohmann::json::parse(use("1", R"({"quantity":1})").body);
   EXPECT_EQ(used["stamina"]["current"], 61);
   EXPECT_EQ(used["stamina"]["next_recover_at"], "2026-01-02T00:08:20.000Z");
 }
@@ -237,23 +239,23 @@ TEST_F(UseItemDatabaseTest, FailureKeepsBothSlotAndStamina) {
 }
 
 TEST_F(UseItemDatabaseTest, WaitsForOtherUseOfSameUser) {
-  const auto holder = connect();
-  auto first = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> first = holder->begin();
   ASSERT_TRUE(
     std::holds_alternative<UsedItem>(
       use_item(*first, items_, kUser, 1, 3, clock_)
     )
   );
 
-  const auto worker = connect();
-  const auto pid = backend_pid(*worker->begin());
-  auto second = std::async(std::launch::async, [&] {
+  const std::unique_ptr<db::Connection> worker = connect();
+  const std::int32_t pid = backend_pid(*worker->begin());
+  std::future<std::string> second = std::async(std::launch::async, [&] {
     return use("1", R"({"quantity":2})", *worker).body;
   });
   EXPECT_TRUE(wait_until_blocked(pid));
   first->commit();
 
-  const auto used = nlohmann::json::parse(second.get());
+  const nlohmann::json used = nlohmann::json::parse(second.get());
   EXPECT_EQ(used["remaining_quantity"], 0) << used;
   EXPECT_EQ(used["stamina"]["current"], 140);
   EXPECT_EQ(quantity(1), 0);
@@ -265,12 +267,12 @@ TEST_F(UseItemDatabaseTest, RecoversForTimeSpentWaitingForLock) {
     "UPDATE staminas SET current = 50, updated_at = $2 WHERE user_id = $1",
     {kUser, kNow}
   );
-  const auto holder = connect();
-  auto locked = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> locked = holder->begin();
   locked->execute("SELECT id FROM users WHERE id = $1 FOR UPDATE", {kUser});
-  const auto worker = connect();
-  const auto pid = backend_pid(*worker->begin());
-  auto used = std::async(std::launch::async, [&] {
+  const std::unique_ptr<db::Connection> worker = connect();
+  const std::int32_t pid = backend_pid(*worker->begin());
+  std::future<std::string> used = std::async(std::launch::async, [&] {
     return use("1", R"({"quantity":1})", *worker).body;
   });
   EXPECT_TRUE(wait_until_blocked(pid));

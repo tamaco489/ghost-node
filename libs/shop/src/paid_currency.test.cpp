@@ -17,7 +17,7 @@ http::Request make_request(const std::string& body) {
 
 // Error の status と code。読めていれば空。
 std::string failure_of(const http::Request& request) {
-  const auto result = parse_order(request);
+  const std::variant<Order, http::Error> result = parse_order(request);
   const auto* error = std::get_if<http::Error>(&result);
   return error == nullptr ? ""
                           : std::to_string(error->status) + " " + error->code;
@@ -25,7 +25,7 @@ std::string failure_of(const http::Request& request) {
 
 // キーの形式と商品の有無は、あとで確かめるので、そのまま受け取る
 TEST(ParseOrder, ReadsKeyAndProduct) {
-  const auto result =
+  const std::variant<Order, http::Error> result =
     parse_order(make_request(R"({"product_id":"none","other":1})"));
   ASSERT_TRUE(std::holds_alternative<Order>(result));
   const auto& order = std::get<Order>(result);

@@ -40,7 +40,8 @@ HttpRequest request(std::int64_t user_id, std::int64_t target_user_id) {
 // 同時に送るテスト用の人の全員が、target_user_id に送る申請。
 std::vector<HttpRequest> requests_to(std::int64_t target_user_id) {
   std::vector<HttpRequest> requests;
-  for (auto id = kConcurrentUsers.first; id <= kConcurrentUsers.last; ++id) {
+  for (std::int64_t id = kConcurrentUsers.first; id <= kConcurrentUsers.last;
+       ++id) {
     requests.push_back(request(id, target_user_id));
   }
   return requests;
@@ -71,7 +72,7 @@ TEST_F(FriendRequest, RequestsOnceUntilReset) {
   const HttpResponse created = load_.send(request(kUser, kTarget));
   ASSERT_EQ(created.status, 201) << created.body;
   EXPECT_EQ(created.header("content-type"), "application/json");
-  const auto id = database_.integer(
+  const std::int64_t id = database_.integer(
     "SELECT id FROM friend_requests WHERE from_user_id = " +
     std::to_string(kUser) + " AND target_user_id = " + std::to_string(kTarget)
   );
@@ -114,7 +115,7 @@ TEST_F(FriendRequest, RejectsInvalidRequest) {
 TEST_F(FriendRequest, WaitsOnlyForCreationConflictAndLimit) {
   const auto elapsed =
     [this](const HttpRequest& sent, const std::string& outcome) {
-      const auto start = SteadyClock::now();
+      const SteadyClock::time_point start = SteadyClock::now();
       EXPECT_EQ(outcome_of(load_.send(sent)), outcome);
       return SteadyClock::now() - start;
     };
@@ -140,10 +141,10 @@ TEST_F(FriendRequest, WaitsOnlyForCreationConflictAndLimit) {
 
 TEST_F(FriendRequest, NeverExceedsLimitWithConcurrentUsers) {
   constexpr int kSenders = 100;
-  const auto friends = friends_of(database_, kTarget);
+  const std::int64_t friends = friends_of(database_, kTarget);
   ASSERT_LT(friends, kFriendLimit);
   const auto accepted = static_cast<int>(kFriendLimit - friends);
-  auto requests = requests_to(kTarget);
+  std::vector<HttpRequest> requests = requests_to(kTarget);
   requests.resize(kSenders);
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
@@ -164,8 +165,8 @@ TEST_F(FriendRequest, NeverExceedsLimitWithConcurrentUsers) {
 TEST_F(FriendRequest, AcceptsSimultaneousRequestsFromBothSides) {
   // 隣どうしの 10 組が、互いに申請する
   std::vector<HttpRequest> requests;
-  for (auto id = kFriendRequestUsers.first; id < kFriendRequestUsers.last;
-       id += 2) {
+  for (std::int64_t id = kFriendRequestUsers.first;
+       id < kFriendRequestUsers.last; id += 2) {
     requests.push_back(request(id, id + 1));
     requests.push_back(request(id + 1, id));
   }
@@ -181,8 +182,8 @@ TEST_F(FriendRequest, AcceptsSimultaneousRequestsFromBothSides) {
 
 TEST_F(FriendRequest, KeepsLimitWhenResetDuringLoad) {
   constexpr int kSenders = 500;
-  const auto friends = friends_of(database_, kTarget);
-  auto requests = requests_to(kTarget);
+  const std::int64_t friends = friends_of(database_, kTarget);
+  std::vector<HttpRequest> requests = requests_to(kTarget);
   requests.resize(kSenders);
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
@@ -202,7 +203,7 @@ TEST_F(FriendRequest, KeepsLimitWhenResetDuringLoad) {
 
     // 申請の最中に、1 回は消したか
     EXPECT_GE(resets, 1);
-    const auto received = requests_received_by(database_, kTarget);
+    const std::int64_t received = requests_received_by(database_, kTarget);
     EXPECT_LE(friends + received, kFriendLimit);
     EXPECT_GT(counts["201"], received);
     EXPECT_EQ(counts["201"] + counts["422 friend_limit_reached"], kSenders)

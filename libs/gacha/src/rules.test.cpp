@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -69,7 +70,7 @@ TEST(PayGems, UsesFreeGemsFirst) {
         Case{kMax, kMax, kMax, kMax - 300}}) {
     SCOPED_TRACE(test_case.paid);
     SCOPED_TRACE(test_case.free);
-    const auto after = pay_gems(
+    const std::optional<wallet::Balance> after = pay_gems(
       {.paid_gems = test_case.paid, .free_gems = test_case.free, .coins = 7},
       300
     );

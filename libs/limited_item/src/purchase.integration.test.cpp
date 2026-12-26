@@ -47,7 +47,7 @@ std::string code_of(const http::Response& response) {
 
 // SQL の失敗の SQLSTATE。成功すれば空。
 std::string sqlstate_of(db::Connection& connection, const std::string& sql) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   try {
     transaction->execute(sql, {});
   } catch (const db::Error& error) {
@@ -84,7 +84,7 @@ class PurchaseDatabaseTest : public LimitedItemDatabaseTest {
   }
 
   void reserve_item(std::int64_t id) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     add_reservation(*transaction, id, kUser);
     transaction->commit();
   }
@@ -94,8 +94,8 @@ class PurchaseDatabaseTest : public LimitedItemDatabaseTest {
     std::int64_t id,
     const std::function<void()>& wait_in_lock = [] {}
   ) {
-    const auto transaction = connection_->begin();
-    auto result =
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    std::variant<Purchase, http::Error> result =
       purchase(*transaction, items_, id, kUser, clock_, wait_in_lock);
     transaction->commit();
     return result;
@@ -170,7 +170,7 @@ class PurchaseDatabaseTest : public LimitedItemDatabaseTest {
 TEST_F(PurchaseDatabaseTest, WritesEverythingOfOnePurchase) {
   reserve_item(1);
   reserve_item(2);
-  const auto result = buy(1);
+  const PurchaseResult result = buy(1);
   const auto& purchased = std::get<Purchase>(result);
   EXPECT_EQ(purchased.limited_item_id, 1);
   EXPECT_EQ(purchased.item.item_id, 1001);
@@ -260,7 +260,7 @@ TEST_F(PurchaseDatabaseTest, RejectsWithoutChange) {
   // ほかの限定アイテムと、ほかのユーザーの予約では買えない
   reserve_item(2);
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     add_reservation(*transaction, 1, kOther);
     transaction->commit();
   }
@@ -275,10 +275,10 @@ TEST_F(PurchaseDatabaseTest, RejectsWithoutChange) {
 
 TEST_F(PurchaseDatabaseTest, HoldsOnlyStockLockWhileWaitingThenReadsClock) {
   reserve_item(1);
-  const auto other = connect();
+  const std::unique_ptr<db::Connection> other = connect();
   std::string stock;
   std::string user = "確かめていない";
-  const auto result = buy(1, [&] {
+  const PurchaseResult result = buy(1, [&] {
     stock = sqlstate_of(
       *other,
       "SELECT 1 FROM limited_item_stocks "
@@ -297,7 +297,7 @@ TEST_F(PurchaseDatabaseTest, HoldsOnlyStockLockWhileWaitingThenReadsClock) {
 // ロックを待つ間に確定した購入を、二重の購入の判定に使うか
 TEST_F(PurchaseDatabaseTest, SeesPurchaseCommittedWhileWaitingForStock) {
   reserve_item(1);
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   ASSERT_EQ(code_of(purchase(*holder, items_, 1, kUser, clock_, [] {})), "");
   std::string code;
   EXPECT_TRUE(blocks_until(
@@ -320,7 +320,7 @@ TEST_F(PurchaseDatabaseTest, SeesPurchaseCommittedWhileWaitingForStock) {
 // ユーザーの行を持つ処理が減らした残高で、足りるかを確かめるか
 TEST_F(PurchaseDatabaseTest, SeesBalanceCommittedWhileWaitingForUser) {
   reserve_item(1);
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   holder->execute("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", {kUser});
   holder->execute(
     "UPDATE wallets SET paid_gems = 99 WHERE user_id = $1", {kUser}
@@ -338,14 +338,14 @@ TEST_F(PurchaseDatabaseTest, SeesBalanceCommittedWhileWaitingForUser) {
 TEST_F(PurchaseDatabaseTest, ReplaysFirstResponseForSameKey) {
   reserve_item(1);
   reserve_item(2);
-  const auto first = post("1", "k");
+  const http::Response first = post("1", "k");
   ASSERT_EQ(first.status, 200) << first.body;
   const std::string after = state();
 
-  const auto again = post("1", "k");
+  const http::Response again = post("1", "k");
   EXPECT_EQ(again.status, 200);
   EXPECT_EQ(again.body, first.body);
-  const auto other_item = post("2", "k");
+  const http::Response other_item = post("2", "k");
   EXPECT_EQ(other_item.status, 422);
   EXPECT_EQ(code_of(other_item), "idempotency_key_mismatch");
   // キーがないか違えば、新しい購入になる
@@ -356,7 +356,7 @@ TEST_F(PurchaseDatabaseTest, ReplaysFirstResponseForSameKey) {
 }
 
 TEST_F(PurchaseDatabaseTest, RejectedKeyCanBeUsedAgain) {
-  const auto rejected = post("1", "k");
+  const http::Response rejected = post("1", "k");
   EXPECT_EQ(rejected.status, 409);
   EXPECT_EQ(code_of(rejected), "not_reserved");
   EXPECT_EQ(integer("SELECT count(*) FROM idempotency_keys"), 0);

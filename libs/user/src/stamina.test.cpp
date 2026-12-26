@@ -36,7 +36,7 @@ TEST(Stamina, StopsAtMax) {
   EXPECT_EQ(
     stamina_at(stored, kStart + 599'999ms).next_recover_at, kStart + 600s
   );
-  for (const auto now :
+  for (const sim::Clock::TimePoint now :
        {kStart + 600s, kStart + 900s,
         sim::Clock::TimePoint(std::chrono::sys_days{8999y / 12 / 31})}) {
     SCOPED_TRACE(sim::to_utc_text(now));
@@ -57,7 +57,7 @@ TEST(Stamina, StopsAtMaxAfterVeryLongTime) {
 
 TEST(Stamina, DoesNotRecoverFromMaxOrMore) {
   for (const std::int32_t current : {100, 101, 200, 1'000'000'000}) {
-    for (const auto elapsed : {-300s, 0s, 300s, 30'000s}) {
+    for (const std::chrono::seconds elapsed : {-300s, 0s, 300s, 30'000s}) {
       SCOPED_TRACE(current);
       SCOPED_TRACE(elapsed.count());
       const Stamina stamina = stamina_at(
@@ -70,7 +70,7 @@ TEST(Stamina, DoesNotRecoverFromMaxOrMore) {
 }
 
 TEST(Stamina, DoesNotDecreaseWhenClockGoesBack) {
-  for (const auto elapsed : {-1s, -300s, -300'000s}) {
+  for (const std::chrono::seconds elapsed : {-1s, -300s, -300'000s}) {
     SCOPED_TRACE(elapsed.count());
     const Stamina stamina =
       stamina_at({.current = 10, .updated_at = kStart}, kStart + elapsed);
@@ -95,7 +95,7 @@ TEST(Stamina, KeepsRemainderWhenWrittenBack) {
 }
 
 TEST(Stamina, DoesNotCarryOverTimeSpentAtMax) {
-  const auto now = kStart + 24h;
+  const sim::Clock::TimePoint now = kStart + 24h;
   // 初めから満タン、超えている、途中で満タンになった
   for (const std::int32_t current : {100, 105, 99}) {
     SCOPED_TRACE(current);

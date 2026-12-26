@@ -88,7 +88,7 @@ TEST_F(Reservation, ReservesOnce) {
   const HttpResponse created = client.send(request(kUser));
   ASSERT_EQ(created.status, 201) << created.body;
   EXPECT_EQ(created.header("content-type"), "application/json");
-  const auto id = database_.integer(
+  const std::int64_t id = database_.integer(
     "SELECT id FROM limited_item_reservations WHERE limited_item_id = 1 "
     "AND user_id = " +
     std::to_string(kUser)
@@ -138,7 +138,7 @@ TEST_F(Reservation, AcceptsOnlyFromStart) {
 TEST_F(Reservation, WaitsByDefault) {
   // ランキングのスコアは、1 万件を超える行を書くので戻さない
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(load_client().send(request(kUser)).status, 201);
   EXPECT_GE(SteadyClock::now() - start, 10ms);
 }
@@ -147,7 +147,7 @@ TEST_F(Reservation, WaitsInLockEvenWhenOutOfStock) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 100ms, 100ms));
   ASSERT_EQ(put_item(R"({"stock_total":1})"), 200);
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(
     count_outcomes(send_together(requests_from(concurrent_users(3)))),
     OutcomeCounts({{"201", 1}, {"409 out_of_stock", 2}})
@@ -157,7 +157,7 @@ TEST_F(Reservation, WaitsInLockEvenWhenOutOfStock) {
 
 TEST_F(Reservation, NeverOversellsToConcurrentUsers) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 1ms, 2ms));
-  const auto users = all_concurrent_users();
+  const std::vector<std::int64_t> users = all_concurrent_users();
   ASSERT_EQ(users.size(), 500);
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
@@ -182,7 +182,7 @@ TEST_F(Reservation, AcceptsOneOfTwoRequestsFromSameUser) {
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"limited_items"}));
-    const auto results = send_together(requests_from(users));
+    const std::vector<SendResult> results = send_together(requests_from(users));
     for (std::size_t i = 0; i < results.size(); i += 2) {
       SCOPED_TRACE(users.at(i));
       EXPECT_EQ(
@@ -206,7 +206,8 @@ TEST_F(Reservation, DoesNotBlockOtherEndpoints) {
     "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 1 FOR UPDATE"
   );
   // ワーカーの数より多くして、キューにも残す
-  const auto users = concurrent_users(kContentionWorkers + 4);
+  const std::vector<std::int64_t> users =
+    concurrent_users(kContentionWorkers + 4);
   ConcurrentRequests pending(requests_from(users));
   ASSERT_TRUE(wait_until([this] {
     return database_.integer(
@@ -254,7 +255,7 @@ TEST_F(Reservation, DoesNotBlockReadingItem) {
            ) >= kWaiting;
   }));
 
-  const auto before = reserved_count();
+  const std::int64_t before = reserved_count();
   HttpRequest read = request(kUser);
   read.method = "GET";
   read.path = "/v1/limited-items/1";

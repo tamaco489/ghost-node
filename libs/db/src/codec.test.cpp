@@ -55,10 +55,10 @@ TEST(CodecTest, RejectsWrongLength) {
 }
 
 TEST(CodecTest, RejectsTimestampOutOfRange) {
-  constexpr auto kInfinity = "\x7f\xff\xff\xff\xff\xff\xff\xff"sv;
-  constexpr auto kNegativeInfinity = "\x80\0\0\0\0\0\0\0"sv;
+  constexpr std::string_view kInfinity = "\x7f\xff\xff\xff\xff\xff\xff\xff"sv;
+  constexpr std::string_view kNegativeInfinity = "\x80\0\0\0\0\0\0\0"sv;
   // infinity ではないが、1970 年からの値に直すとあふれる
-  constexpr auto kTooLarge = "\x7f\xff\xff\xff\xff\xff\xff\xfe"sv;
+  constexpr std::string_view kTooLarge = "\x7f\xff\xff\xff\xff\xff\xff\xfe"sv;
   EXPECT_THROW((void)decode(kTimestamptzOid, kInfinity), ValueError);
   EXPECT_THROW((void)decode(kTimestamptzOid, kTooLarge), ValueError);
   EXPECT_THROW((void)decode(kTimestamptzOid, kNegativeInfinity), ValueError);

@@ -84,7 +84,8 @@ TEST_F(LimitedItem, WaitsForInjectedDelay) {
   ASSERT_NO_FATAL_FAILURE(
     set_latency("GET /v1/limited-items/{limited_item_id}", 200ms)
   );
-  const auto start = std::chrono::steady_clock::now();
+  const std::chrono::steady_clock::time_point start =
+    std::chrono::steady_clock::now();
   read(kUser);
   EXPECT_GE(std::chrono::steady_clock::now() - start, 200ms);
 }

@@ -79,8 +79,9 @@ class GuildDatabaseTest : public ::testing::Test {
     std::int64_t user_id,
     const std::function<void()>& wait_in_lock = [] {}
   ) {
-    const auto transaction = connection.begin();
-    auto result = join(*transaction, id, user_id, clock_, wait_in_lock);
+    const std::unique_ptr<db::Transaction> transaction = connection.begin();
+    std::variant<Membership, http::Error> result =
+      join(*transaction, id, user_id, clock_, wait_in_lock);
     transaction->commit();
     return result;
   }
@@ -118,7 +119,7 @@ class GuildDatabaseTest : public ::testing::Test {
 };
 
 TEST_F(GuildDatabaseTest, JoinsAndReadsState) {
-  const auto joined = join_guild(1, 7);
+  const std::variant<Membership, http::Error> joined = join_guild(1, 7);
   const auto& membership = std::get<Membership>(joined);
   EXPECT_EQ(membership.guild_id, 1);
   EXPECT_EQ(membership.member_count, 1);
@@ -128,8 +129,8 @@ TEST_F(GuildDatabaseTest, JoinsAndReadsState) {
   EXPECT_EQ(member_rows(1), 2);
   EXPECT_EQ(member_count(1), 2);
 
-  const auto transaction = connection_->begin();
-  const auto state = read_guild(*transaction, 1);
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+  const std::variant<Guild, http::Error> state = read_guild(*transaction, 1);
   const auto& guild = std::get<Guild>(state);
   EXPECT_EQ(guild.name, "first");
   EXPECT_EQ(guild.capacity, 30);
@@ -161,7 +162,7 @@ TEST_F(GuildDatabaseTest, ListsFirstHundredMembersInOrder) {
     "FROM generate_series(1, 150) AS i",
     {kStart}
   );
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   const auto guild = std::get<Guild>(read_guild(*transaction, 1));
   ASSERT_EQ(guild.members.size(), 100U);
   EXPECT_EQ(guild.members.front().user_id, 150);
@@ -184,18 +185,19 @@ TEST_F(GuildDatabaseTest, RejectsWithoutChange) {
 }
 
 TEST_F(GuildDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
-  const auto other = connect();
+  const std::unique_ptr<db::Connection> other = connect();
   std::string sqlstate;
-  const auto result = join_guild(*connection_, 1, 1, [&] {
-    const auto transaction = other->begin();
-    try {
-      transaction->execute(
-        "SELECT 1 FROM guilds WHERE id = 1 FOR UPDATE NOWAIT", {}
-      );
-    } catch (const db::Error& error) {
-      sqlstate = error.sqlstate();
-    }
-  });
+  const std::variant<Membership, http::Error> result =
+    join_guild(*connection_, 1, 1, [&] {
+      const std::unique_ptr<db::Transaction> transaction = other->begin();
+      try {
+        transaction->execute(
+          "SELECT 1 FROM guilds WHERE id = 1 FOR UPDATE NOWAIT", {}
+        );
+      } catch (const db::Error& error) {
+        sqlstate = error.sqlstate();
+      }
+    });
   EXPECT_EQ(code_of(result), "");
   // lock_not_available
   EXPECT_EQ(sqlstate, "55P03");
@@ -203,7 +205,7 @@ TEST_F(GuildDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
 
 // 加入が 1 つの行を取り合っても、人数と行数がずれないか
 TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
-  const auto codes =
+  const std::vector<std::string> codes =
     run_concurrently(kJoiners, [&](db::Connection& connection, std::int64_t i) {
       return "ok:" + code_of(join_guild(connection, 1, i + 1));
     });
@@ -235,8 +237,10 @@ TEST_F(GuildDatabaseTest, ReadsConsistentSnapshotWhileJoining) {
     const std::jthread reader([&](const std::stop_token& stop) {
       try {
         while (!stop.stop_requested()) {
-          const auto transaction = connection_->begin();
-          const auto state = read_guild(*transaction, 1);
+          const std::unique_ptr<db::Transaction> transaction =
+            connection_->begin();
+          const std::variant<Guild, http::Error> state =
+            read_guild(*transaction, 1);
           transaction->commit();
           const auto& guild = std::get<Guild>(state);
           if (guild.member_count > 0 && guild.member_count < kJoiners) {
@@ -274,7 +278,7 @@ TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
   run(*connection_, "UPDATE guilds SET capacity = 30 WHERE id = 2");
   for (std::int64_t user_id = 1; user_id <= 20; ++user_id) {
     SCOPED_TRACE(user_id);
-    const auto codes =
+    const std::vector<std::string> codes =
       run_concurrently(2, [&](db::Connection& connection, std::int64_t i) {
         return "ok:" + code_of(join_guild(connection, i + 1, user_id));
       });
@@ -292,12 +296,13 @@ TEST_F(GuildDatabaseTest, DonatesAndRejectsWithoutChange) {
   ASSERT_EQ(code_of(join_guild(1, 1)), "");
   const auto donate_as =
     [this](std::int64_t id, std::int64_t user_id, std::int64_t coins) {
-      const auto transaction = connection_->begin();
-      auto result = donate(*transaction, id, user_id, coins, [] {});
+      const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+      std::variant<Donation, http::Error> result =
+        donate(*transaction, id, user_id, coins, [] {});
       transaction->commit();
       return result;
     };
-  const auto donated = donate_as(1, 1, 300);
+  const std::variant<Donation, http::Error> donated = donate_as(1, 1, 300);
   const auto& donation = std::get<Donation>(donated);
   EXPECT_EQ(donation.shared_coins, 1000);
   EXPECT_EQ(donation.coins, 700);
@@ -319,12 +324,13 @@ TEST_F(GuildDatabaseTest, KeepsTotalsEqualWhenDonatedConcurrently) {
   }
   // 1 人 1000 コインのうち、600 ずつを 2 回寄付するので、2 回目は足りない
   const auto donate_600 = [](db::Connection& connection, std::int64_t user_id) {
-    const auto transaction = connection.begin();
-    const auto result = donate(*transaction, 1, user_id, 600, [] {});
+    const std::unique_ptr<db::Transaction> transaction = connection.begin();
+    const std::variant<Donation, http::Error> result =
+      donate(*transaction, 1, user_id, 600, [] {});
     transaction->commit();
     return code_of(result);
   };
-  const auto codes =
+  const std::vector<std::string> codes =
     run_concurrently(kJoiners, [&](db::Connection& connection, std::int64_t i) {
       // 呼ぶ順を決めるため、別の文で受ける
       const std::string first = donate_600(connection, i + 1);
@@ -352,7 +358,7 @@ TEST_F(GuildDatabaseTest, RestoresGuilds) {
   ASSERT_EQ(code_of(join_guild(2, 2)), "");
   run(*connection_, "UPDATE guilds SET shared_coins = 1");
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     restore_guilds(*transaction);
     transaction->commit();
   }
@@ -386,7 +392,7 @@ TEST_F(GuildDatabaseTest, HandlesRequest) {
     const server::Step last = std::get<server::Wait>(after_work.action).next();
     return std::get<http::Response>(last.action);
   };
-  const auto joined = post("1");
+  const http::Response joined = post("1");
   EXPECT_EQ(joined.status, 200);
   EXPECT_EQ(
     nlohmann::json::parse(joined.body)["joined_at"], "2026-01-01T00:00:00.001Z"

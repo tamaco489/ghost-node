@@ -133,7 +133,7 @@ TEST_F(AdminState, ChangesLimitedItemAndResetsIt) {
   );
   EXPECT_EQ(changed.status, 200);
   EXPECT_EQ(changed.header("content-type"), "application/json");
-  auto expected = kInitialItem;
+  nlohmann::json expected = kInitialItem;
   expected.update(
     {{"stock_total", 7},
      {"remaining", 7},
@@ -225,7 +225,7 @@ TEST_F(AdminState, ChangesLimitedItemsOfUser) {
         items.push_back(limited_item(1, status));
       }
       EXPECT_EQ(response.json().at("limited_items"), items);
-      auto expected = kInitialItem;
+      nlohmann::json expected = kInitialItem;
       expected.update(
         {{"reserved_count", reserved},
          {"sold_count", sold},
@@ -276,8 +276,8 @@ TEST_F(AdminState, RejectsLimitedItemsOfUserWithoutChange) {
   ASSERT_NO_FATAL_FAILURE(prepare_buyer(kPrice));
   ASSERT_EQ(put(admin_, kItemPath, R"({"stock_total":0})").status, 200);
   const nlohmann::json before = put(admin_, kUserPath, "{}").json();
-  const auto reserved = limited_item(1, "reserved");
-  const auto second = limited_item(2, "reserved");
+  const nlohmann::json reserved = limited_item(1, "reserved");
+  const nlohmann::json second = limited_item(2, "reserved");
 
   EXPECT_TRUE(
     is_error(put_limited_items({reserved, reserved}), 400, "invalid_parameter")

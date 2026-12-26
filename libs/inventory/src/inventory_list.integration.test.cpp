@@ -85,7 +85,7 @@ class InventoryListDatabaseTest : public ::testing::Test {
       .ids = {},
       .total_count = body.at("pagination").at("total_count").get<std::int64_t>()
     };
-    for (const auto& row : body.at("data")) {
+    for (const nlohmann::json& row : body.at("data")) {
       page.ids.push_back(row.at("item_uid").get<std::int64_t>());
     }
     return page;

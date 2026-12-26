@@ -33,7 +33,7 @@ TEST(ParseRfc3339Test, ReadsTimeAsUtcMilliseconds) {
          Case{"9999-12-31T23:59:59.999Z", "9999-12-31T23:59:59.999Z"},
        }) {
     SCOPED_TRACE(text);
-    const auto time = parse_rfc3339(text);
+    const std::optional<Clock::TimePoint> time = parse_rfc3339(text);
     EXPECT_EQ(time ? to_utc_text(*time) : "", expected);
   }
 }

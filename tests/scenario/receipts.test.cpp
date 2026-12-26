@@ -23,7 +23,7 @@ using SteadyClock = std::chrono::steady_clock;
 
 constexpr std::int64_t kUser = kReceiptUsers.first;
 
-constexpr auto kStoreErrors =
+constexpr const char* kStoreErrors =
   R"(ghost_node_fault_injections_total{target="store",kind="error"})";
 
 HttpRequest verify_request(
@@ -124,9 +124,9 @@ TEST_F(Receipts, StoreFailureIsCountedAndCanBeSentAgain) {
   ASSERT_NO_FATAL_FAILURE(change_store(
     {{"latency_ms", {{"min", 200}, {"max", 200}}}, {"fail_next", 1}}
   ));
-  const auto before = MetricsSnapshot(admin_).value(kStoreErrors);
+  const std::int64_t before = MetricsSnapshot(admin_).value(kStoreErrors);
   const HttpRequest request = verify_request("gems_600:a");
-  auto start = SteadyClock::now();
+  SteadyClock::time_point start = SteadyClock::now();
   EXPECT_TRUE(is_error(load_.send(request), 503, "store_unavailable"));
   EXPECT_GE(SteadyClock::now() - start, 200ms);
   EXPECT_EQ(paid_gems(), 5);

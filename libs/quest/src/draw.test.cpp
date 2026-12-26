@@ -31,7 +31,7 @@ std::vector<std::tuple<std::int64_t, std::int32_t>> draw(
   sim::Random& random
 ) {
   std::vector<std::tuple<std::int64_t, std::int32_t>> result;
-  const auto items = draw_items(drops, random);
+  const std::vector<DrawnItem> items = draw_items(drops, random);
   result.reserve(items.size());
   for (const DrawnItem& item : items) {
     result.emplace_back(item.item_id, item.quantity);
@@ -88,7 +88,8 @@ TEST(QuestDraw, RepeatsWithSameSeed) {
     }
     return results;
   };
-  const auto first = draw_all();
+  const std::vector<std::vector<std::tuple<std::int64_t, std::int32_t>>> first =
+    draw_all();
   EXPECT_NE(draw_all(), first);
   random.reseed(7);
   EXPECT_EQ(draw_all(), first);
@@ -106,8 +107,10 @@ TEST(QuestDraw, MissDoesNotShiftLaterResults) {
   sim::Random hitting(3);
   for (int i = 0; i < 20; ++i) {
     SCOPED_TRACE(i);
-    const auto missed = draw(miss, missing);
-    const auto both = draw(hit, hitting);
+    const std::vector<std::tuple<std::int64_t, std::int32_t>> missed =
+      draw(miss, missing);
+    const std::vector<std::tuple<std::int64_t, std::int32_t>> both =
+      draw(hit, hitting);
     ASSERT_EQ(missed.size(), 1U);
     ASSERT_EQ(both.size(), 2U);
     EXPECT_EQ(missed.at(0), both.at(1));

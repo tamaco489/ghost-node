@@ -72,7 +72,7 @@ class ItemUse : public ScenarioTest {
     std::int64_t user_id = kUser
   ) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
-    const auto slot =
+    const nlohmann::json slot =
       nlohmann::json({{"item_id", item_id}, {"quantity", quantity}});
     nlohmann::json user;
     change_user(user_id, {{"inventory", nlohmann::json::array({slot})}}, &user);
@@ -113,7 +113,7 @@ class ItemUse : public ScenarioTest {
 };
 
 TEST_F(ItemUse, UsesItemUntilSlotDisappears) {
-  const auto item_uid = give(kPotion, 12);
+  const nlohmann::json item_uid = give(kPotion, 12);
   EXPECT_EQ(slots().at(0).at("acquired_at"), "2030-01-01T00:00:00.000Z");
   const HttpResponse used = load_.send(use_request(item_uid, 11));
   ASSERT_EQ(used.status, 200) << used.body;
@@ -148,7 +148,7 @@ TEST_F(ItemUse, AddsToStaminaRecoveredUntilUse) {
   const nlohmann::json stamina_change = {
     {"stamina", {{"current", 95}, {"updated_at", "2030-01-01T00:00:00Z"}}}
   };
-  const auto item_uid = give(kPotion, 2);
+  const nlohmann::json item_uid = give(kPotion, 2);
 
   change_user(kUser, stamina_change);
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:04:59Z"));
@@ -164,7 +164,7 @@ TEST_F(ItemUse, AddsToStaminaRecoveredUntilUse) {
 }
 
 TEST_F(ItemUse, DiscardsSlot) {
-  const auto item_uid = give(kPotion, 12);
+  const nlohmann::json item_uid = give(kPotion, 12);
   const HttpResponse discarded = load_.send(discard_request(item_uid));
   EXPECT_EQ(discarded.status, 204);
   EXPECT_EQ(discarded.body, "");
@@ -176,8 +176,8 @@ TEST_F(ItemUse, DiscardsSlot) {
 }
 
 TEST_F(ItemUse, RejectsWithoutChange) {
-  const auto others = give(kPotion, 5, kOther);
-  const auto before = slots(kOther);
+  const nlohmann::json others = give(kPotion, 5, kOther);
+  const nlohmann::json before = slots(kOther);
   EXPECT_TRUE(
     is_error(load_.send(use_request(others, 1)), 404, "item_not_found")
   );
@@ -189,7 +189,7 @@ TEST_F(ItemUse, RejectsWithoutChange) {
   EXPECT_TRUE(is_error(
     load_.send(use_request(give(kWeapon, 1), 1)), 422, "item_not_usable"
   ));
-  const auto item_uid = give(kPotion, 5);
+  const nlohmann::json item_uid = give(kPotion, 5);
   EXPECT_TRUE(
     is_error(load_.send(use_request(item_uid, 6)), 422, "insufficient_quantity")
   );
@@ -216,7 +216,7 @@ TEST_F(ItemUse, NeverUsesMoreThanOwned) {
       kUser,
       {{"stamina", {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}}
     );
-    const auto item_uid = give(kPotion, 50);
+    const nlohmann::json item_uid = give(kPotion, 50);
     EXPECT_EQ(
       count_outcomes(send_together(std::vector(30, use_request(item_uid, 3)))),
       OutcomeCounts({{"200", 16}, {"422 insufficient_quantity", 14}})
@@ -235,10 +235,11 @@ TEST_F(ItemUse, DiscardsDuringUse) {
       kUser,
       {{"stamina", {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}}
     );
-    const auto item_uid = give(kPotion, 99);
-    auto requests = std::vector(20, use_request(item_uid, 1));
+    const nlohmann::json item_uid = give(kPotion, 99);
+    std::vector<HttpRequest> requests =
+      std::vector(20, use_request(item_uid, 1));
     requests.insert(requests.begin() + 10, discard_request(item_uid));
-    auto counts = count_outcomes(send_together(requests));
+    OutcomeCounts counts = count_outcomes(send_together(requests));
     EXPECT_EQ(counts["204"], 1);
     EXPECT_EQ(counts["200"] + counts["404 item_not_found"], 20)
       << nlohmann::json(counts);
@@ -250,7 +251,7 @@ TEST_F(ItemUse, DiscardsDuringUse) {
 }
 
 TEST_F(ItemUse, DatabaseFaultChangesNothing) {
-  const auto item_uid = give(kPotion, 5);
+  const nlohmann::json item_uid = give(kPotion, 5);
   for (const HttpRequest& request :
        {use_request(item_uid, 1), discard_request(item_uid)}) {
     SCOPED_TRACE(request.method);
@@ -266,15 +267,15 @@ TEST_F(ItemUse, DatabaseFaultChangesNothing) {
 TEST_F(ItemUse, WaitsForInjectedDelayExceptInvalidRequest) {
   const std::string use = "POST /v1/items/{item_uid}/use";
   const std::string discard = "DELETE /v1/users/me/inventory/{item_uid}";
-  const auto weapon = give(kWeapon, 1);
-  const auto item_uid = give(kPotion, 5);
+  const nlohmann::json weapon = give(kWeapon, 1);
+  const nlohmann::json item_uid = give(kPotion, 5);
 
   const auto time = [this](const HttpRequest& request, int status) {
-    const auto start = SteadyClock::now();
+    const SteadyClock::time_point start = SteadyClock::now();
     EXPECT_EQ(load_.send(request).status, status);
     return SteadyClock::now() - start;
   };
-  constexpr auto kShort = 100ms;
+  constexpr std::chrono::milliseconds kShort = 100ms;
   ASSERT_NO_FATAL_FAILURE(set_latency(use, kShort));
   ASSERT_NO_FATAL_FAILURE(set_latency(discard, kShort));
   EXPECT_GE(time(use_request(item_uid, 1), 200), kShort);
@@ -283,7 +284,7 @@ TEST_F(ItemUse, WaitsForInjectedDelayExceptInvalidRequest) {
   EXPECT_GE(time(discard_request(item_uid), 204), kShort);
   EXPECT_GE(time(discard_request(item_uid), 404), kShort);
 
-  constexpr auto kLong = 5s;
+  constexpr std::chrono::seconds kLong = 5s;
   ASSERT_NO_FATAL_FAILURE(set_latency(use, kLong));
   ASSERT_NO_FATAL_FAILURE(set_latency(discard, kLong));
   EXPECT_LT(time(use_request(item_uid, 0), 400), kLong);

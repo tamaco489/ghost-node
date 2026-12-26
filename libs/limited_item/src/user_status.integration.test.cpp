@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -39,16 +40,17 @@ class UserStatusDatabaseTest : public LimitedItemDatabaseTest {
     const std::vector<UserStatus>& items,
     sim::Clock::TimePoint now = kStart
   ) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     EXPECT_EQ(lock_stocks(*transaction, items), std::nullopt);
-    const auto error = change_user_statuses(*transaction, user_id, items, now);
+    const std::optional<http::Error> error =
+      change_user_statuses(*transaction, user_id, items, now);
     transaction->commit();
     return error ? error->code : "";
   }
 
   // 応答の形にした、予約済みか購入済みのもの。
   nlohmann::json items_of(std::int64_t user_id) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     nlohmann::json items = nlohmann::json::array();
     for (const UserStatus& item : read_user_statuses(*transaction, user_id)) {
       items.push_back(to_json(item));
@@ -64,7 +66,7 @@ class UserStatusDatabaseTest : public LimitedItemDatabaseTest {
     bool operator==(const State&) const = default;
   };
   State state(std::int64_t id) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     const auto status = std::get<Status>(read_status(*transaction, id, kUser));
     return {
       .reserved_count = status.item.reserved_count,
@@ -167,7 +169,7 @@ TEST_F(UserStatusDatabaseTest, RejectsReservationOverStockWithoutChange) {
   ASSERT_EQ(change(kOther, {{1, kReserved}}), "");
   set_stock_total(1, 1);
   set_stock_total(2, 1);
-  for (const auto status : {kReserved, kPurchased}) {
+  for (const ReservationStatus status : {kReserved, kPurchased}) {
     const std::string before = rows();
     // 変えられる 2 も、変えない
     EXPECT_EQ(change(kUser, {{2, kPurchased}, {1, status}}), "out_of_stock");
@@ -179,7 +181,7 @@ TEST_F(UserStatusDatabaseTest, RejectsReservationOverStockWithoutChange) {
 }
 
 TEST_F(UserStatusDatabaseTest, FindsMissingItem) {
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   EXPECT_EQ(lock_stocks(*transaction, {{3, kNone}, {1, kNone}}), 3);
   EXPECT_EQ(lock_stocks(*transaction, {}), std::nullopt);
 }
@@ -187,7 +189,7 @@ TEST_F(UserStatusDatabaseTest, FindsMissingItem) {
 // 1 を待っている間に、2 を先に取っていないか。
 // 先に取ると、1、2 の順に取る処理とデッドロックする
 TEST_F(UserStatusDatabaseTest, LocksItemsInOrderOfId) {
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   add_reservation(*holder, 1, kOther);
   EXPECT_TRUE(blocks_until(
     [](db::Transaction& transaction) {
@@ -209,14 +211,14 @@ TEST_F(UserStatusDatabaseTest, LocksItemsInOrderOfId) {
 // 在庫の判定に、待っている間に確定した予約数を使うか
 TEST_F(UserStatusDatabaseTest, UsesCountCommittedWhileWaiting) {
   set_stock_total(1, 1);
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   add_reservation(*holder, 1, kOther);
   std::string code;
   EXPECT_TRUE(blocks_until(
     [&](db::Transaction& transaction) {
       const std::vector<UserStatus> items{{1, kReserved}};
       EXPECT_EQ(lock_stocks(transaction, items), std::nullopt);
-      if (const auto error =
+      if (const std::optional<http::Error> error =
             change_user_statuses(transaction, kUser, items, kStart)) {
         code = error->code;
       }

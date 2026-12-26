@@ -107,7 +107,7 @@ TEST_F(Presents, ReadsEveryRowOnceAcrossPages) {
     );
     // 最後のページの次は、空になる
     EXPECT_EQ(body.at("data").empty(), page == 6);
-    for (const auto& row : body.at("data")) {
+    for (const nlohmann::json& row : body.at("data")) {
       keys.emplace_back(
         row.at("created_at").get<std::string>(),
         row.at("id").get<std::int64_t>()
@@ -157,7 +157,7 @@ TEST_F(Presents, ReceivesOnlyBeforeExpiration) {
 
   ASSERT_NO_FATAL_FAILURE(set_presents(repeat(present, 2)));
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59Z"));
-  auto start = SteadyClock::now();
+  SteadyClock::time_point start = SteadyClock::now();
   const nlohmann::json before = receive();
   EXPECT_GE(SteadyClock::now() - start, 2000ms);
   EXPECT_EQ(before.at("received_count"), 2);
@@ -218,7 +218,7 @@ TEST_F(Presents, ReceivesUpTo100AtOnce) {
     )
   );
   EXPECT_EQ(owned_coins(), 1490);
-  const auto slots = get("/v1/users/me/inventory").json().at("data");
+  const nlohmann::json slots = get("/v1/users/me/inventory").json().at("data");
   ASSERT_EQ(slots.size(), 1U);
   EXPECT_EQ(slots[0]["item_id"], kPotion);
   EXPECT_EQ(slots[0]["quantity"], 99);
@@ -253,7 +253,7 @@ TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(set_presents(repeat(coins(10), 150)));
-    const auto results =
+    const std::vector<SendResult> results =
       send_together(std::vector(kSenders, receive_request()));
     ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", kSenders}}));
     std::int64_t total = 0;
@@ -291,7 +291,7 @@ TEST_F(Presents, WaitsForInjectedDelayInProportionToCount) {
   );
   const auto elapsed = [this](const nlohmann::json& presents, int received) {
     set_presents(presents);
-    const auto start = SteadyClock::now();
+    const SteadyClock::time_point start = SteadyClock::now();
     EXPECT_EQ(receive().at("received_count"), received);
     return SteadyClock::now() - start;
   };
@@ -303,11 +303,11 @@ TEST_F(Presents, WaitsForInjectedDelayInProportionToCount) {
   for (int i = 0; i < 5; ++i) {
     presents.push_back(coins(1));
   }
-  const auto few = elapsed(presents, 5);
+  const SteadyClock::duration few = elapsed(presents, 5);
   EXPECT_GE(few, 100ms);
   EXPECT_LT(few, 2000ms);
   // 1 回で受け取る 100 件の分だけ待つ
-  const auto many = elapsed(repeat(coins(1), 150), 100);
+  const SteadyClock::duration many = elapsed(repeat(coins(1), 150), 100);
   EXPECT_GE(many, 2000ms);
   EXPECT_LT(many, 3000ms);
 }
@@ -315,7 +315,7 @@ TEST_F(Presents, WaitsForInjectedDelayInProportionToCount) {
 TEST_F(Presents, WaitsByDefaultPerPresent) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   ASSERT_NO_FATAL_FAILURE(set_presents(repeat(coins(1), 100)));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(receive().at("received_count"), 100);
   EXPECT_GE(SteadyClock::now() - start, 500ms);
 }

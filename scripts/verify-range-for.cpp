@@ -49,34 +49,34 @@ Plain make_plain();
 Mutable make_mutable();
 
 void bad() {
-  for (const auto& x : make_json().at(0)) {}              // NG
-  for (const auto& x : make_json()[0]) {}                 // NG
-  for (const auto& x : make_json().items()) {}            // NG
-  for (const auto& x : make_json().at(0).at(1)) {}        // NG
-  for (const auto& x : make_json().at(0).at(1).at(2)) {}  // NG
-  for (const auto& x : make_json().at(0)[1]) {}           // NG
-  for (const auto& x : make_holder().values()) {}         // NG
-  for (const auto& x : make_holder().text()) {}           // NG
-  for (const auto& x : make_holder().numbers()) {}        // NG
-  for (const auto& x : make_holder().text().substr(1)) {} // NG
-  for (const auto& x : make_plain()[0]) {}                // NG
-  for (const auto& x : make_mutable().at(0)) {}           // NG
-  for (const auto& x : make_mutable()[0]) {}              // NG
+  for (const Json& x : make_json().at(0)) {}              // NG
+  for (const Json& x : make_json()[0]) {}                 // NG
+  for (const int& x : make_json().items()) {}             // NG
+  for (const Json& x : make_json().at(0).at(1)) {}        // NG
+  for (const Json& x : make_json().at(0).at(1).at(2)) {}  // NG
+  for (const Json& x : make_json().at(0)[1]) {}           // NG
+  for (const int& x : make_holder().values()) {}          // NG
+  for (const char& x : make_holder().text()) {}           // NG
+  for (const int& x : make_holder().numbers()) {}         // NG
+  for (const char& x : make_holder().text().substr(1)) {} // NG
+  for (const int& x : make_plain()[0]) {}                 // NG
+  for (const int& x : make_mutable().at(0)) {}            // NG
+  for (const int& x : make_mutable()[0]) {}               // NG
 }
 
 void good(const std::string& s, const std::vector<int>& v) {
-  const auto json = make_json();
-  const auto holder = make_holder();
-  for (const auto& x : json.at(0)) {}           // OK
-  for (const auto& x : json[0]) {}              // OK
-  for (const auto& x : json.items()) {}         // OK
-  for (const auto& x : make_json()) {}          // OK
-  for (const auto& x : make_holder().copy()) {} // OK
-  for (const auto& x : make_holder().data) {}   // OK
-  for (const auto& x : holder.values()) {}      // OK
-  for (const auto& x : global_json().at(0)) {}  // OK
-  for (const auto& x : global_json()[0]) {}     // OK
-  for (const auto& x : std::string_view(s).substr(1)) {} // OK
-  for (const auto& x : std::span(v).subspan(1)) {}       // OK
-  for (const auto& x : std::span(v).first(1)) {}         // OK
+  const Json json = make_json();
+  const Holder holder = make_holder();
+  for (const Json& x : json.at(0)) {}           // OK
+  for (const Json& x : json[0]) {}              // OK
+  for (const int& x : json.items()) {}          // OK
+  for (const Json& x : make_json()) {}          // OK
+  for (const int& x : make_holder().copy()) {}  // OK
+  for (const int& x : make_holder().data) {}    // OK
+  for (const int& x : holder.values()) {}       // OK
+  for (const Json& x : global_json().at(0)) {}  // OK
+  for (const Json& x : global_json()[0]) {}     // OK
+  for (const char& x : std::string_view(s).substr(1)) {} // OK
+  for (const int& x : std::span(v).subspan(1)) {}        // OK
+  for (const int& x : std::span(v).first(1)) {}          // OK
 }

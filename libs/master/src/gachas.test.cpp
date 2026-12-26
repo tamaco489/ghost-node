@@ -54,7 +54,7 @@ TEST(MasterGachas, GuidesToLoadDataWhenDataIsMissing) {
     "ガチャのマスターの表 (gachas、gacha_items) がない。"
     "just db-load all でデータを入れてから、もう一度起動する"
   );
-  const auto time = at("2026-01-01T00:00:00Z");
+  const sim::Clock::TimePoint time = at("2026-01-01T00:00:00Z");
   for (const int probability : {9999, 10001}) {
     SCOPED_TRACE(probability);
     EXPECT_EQ(

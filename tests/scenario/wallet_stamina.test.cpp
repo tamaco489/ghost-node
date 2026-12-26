@@ -108,7 +108,8 @@ TEST_F(WalletStamina, WaitsForInjectedDelay) {
   for (const std::string& path : {kWallet, kStamina}) {
     SCOPED_TRACE(path);
     ASSERT_NO_FATAL_FAILURE(set_latency("GET " + path, kDelay));
-    const auto start = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point start =
+      std::chrono::steady_clock::now();
     EXPECT_EQ(get(path).status, 200);
     EXPECT_GE(std::chrono::steady_clock::now() - start, kDelay);
   }

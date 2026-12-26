@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <variant>
@@ -21,7 +22,7 @@ using test_support::run;
 class StatusDatabaseTest : public LimitedItemDatabaseTest {
  protected:
   void reserve(std::int64_t id, std::int64_t user_id) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     add_reservation(*transaction, id, user_id);
     transaction->commit();
   }
@@ -31,7 +32,7 @@ class StatusDatabaseTest : public LimitedItemDatabaseTest {
     std::int64_t id,
     std::int64_t user_id
   ) {
-    const auto transaction = connection.begin();
+    const std::unique_ptr<db::Transaction> transaction = connection.begin();
     const auto status =
       std::get<Status>(read_status(*transaction, id, user_id));
     return to_json(status.item, status.my_status);
@@ -82,15 +83,15 @@ TEST_F(StatusDatabaseTest, ReturnsCountsAndStatusOfUser) {
   EXPECT_EQ(read(1, 8), expected);
 
   // ほかの限定アイテムの予約とは関係しない
-  const auto other = read(2, 7);
+  const nlohmann::json other = read(2, 7);
   EXPECT_EQ(other["item_id"], 1002);
   EXPECT_EQ(other["reserved_count"], 0);
   EXPECT_EQ(other["my_status"], "none");
 }
 
 TEST_F(StatusDatabaseTest, ReturnsChangedValuesInsteadOfInitialValues) {
-  const auto transaction = connection_->begin();
-  const auto changed = change_stock(
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+  const std::variant<LimitedItem, http::Error> changed = change_stock(
     *transaction, 1,
     {.stock_total = 5,
      .price_paid_gems = 1,
@@ -102,8 +103,9 @@ TEST_F(StatusDatabaseTest, ReturnsChangedValuesInsteadOfInitialValues) {
 }
 
 TEST_F(StatusDatabaseTest, RejectsUnknownItem) {
-  const auto transaction = connection_->begin();
-  const auto result = read_status(*transaction, 3, 7);
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+  const std::variant<Status, http::Error> result =
+    read_status(*transaction, 3, 7);
   const auto* error = std::get_if<http::Error>(&result);
   ASSERT_NE(error, nullptr);
   EXPECT_EQ(error->status, 404);
@@ -112,10 +114,10 @@ TEST_F(StatusDatabaseTest, RejectsUnknownItem) {
 
 // ロックを待つと、lock_timeout の例外で失敗する
 TEST_F(StatusDatabaseTest, ReturnsCommittedValuesWhileReservationHoldsLock) {
-  const auto before = read(1, 7);
-  const auto holder = connection_->begin();
+  const nlohmann::json before = read(1, 7);
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   add_reservation(*holder, 1, 7);
-  const auto other = connect();
+  const std::unique_ptr<db::Connection> other = connect();
   EXPECT_EQ(read(*other, 1, 7), before);
   holder->commit();
   EXPECT_EQ(read(*other, 1, 7)["my_status"], "reserved");

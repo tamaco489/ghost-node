@@ -230,7 +230,7 @@ TEST_F(Raid, ResetRestoresRaids) {
 TEST_F(Raid, WaitsByDefault) {
   // 始めの初期化のあとに、遅延は 0 になっている
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(load_client().send(attack_request(kUser, 1)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 5ms);
 }
@@ -238,7 +238,7 @@ TEST_F(Raid, WaitsByDefault) {
 TEST_F(Raid, WaitsInLockWhenDefeated) {
   ASSERT_EQ(put_hp(10, 0).status, 200);
   ASSERT_NO_FATAL_FAILURE(set_latency(kAttackEndpoint, 100ms, 100ms));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(
     count_outcomes(send_together(attack_requests(concurrent_users(3), 1))),
     OutcomeCounts({{"409 raid_defeated", 3}})
@@ -254,7 +254,7 @@ TEST_F(Raid, SumsDamageToHpLostWhenAttackedConcurrently) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
     ASSERT_EQ(put_hp(kHp, kHp).status, 200);
-    const auto results =
+    const std::vector<SendResult> results =
       send_together(attack_requests(concurrent_users(500), 100));
     ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", 500}}));
     const std::int64_t dealt = damage_dealt(results);
@@ -272,7 +272,7 @@ TEST_F(Raid, DefeatsExactlyOnceWhenHpRunsOut) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
     ASSERT_EQ(put_hp(kHp, kHp).status, 200);
-    const auto results =
+    const std::vector<SendResult> results =
       send_together(attack_requests(concurrent_users(500), 100));
     EXPECT_EQ(
       count_outcomes(results),
@@ -308,7 +308,7 @@ TEST_F(Raid, KeepsDamageEqualWhenHpSetDuringAttacks) {
       }
       return attacks.done();
     }));
-    const auto& results = attacks.wait();
+    const std::vector<SendResult>& results = attacks.wait();
     ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", 500}}));
     EXPECT_EQ(damage_dealt(results), 500 * 100);
     // 最後に設定したあとの攻撃だけが、記録に残る

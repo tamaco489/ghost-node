@@ -41,7 +41,7 @@ class ClockHandler : public ::testing::Test {
   // 400 を返し、時刻が変わらないかを確かめる
   void expect_rejected(const std::string& body) const {
     SCOPED_TRACE(body);
-    const auto before = clock_.now();
+    const sim::Clock::TimePoint before = clock_.now();
     const http::Response response = send(body);
     EXPECT_EQ(response.status, 400);
     EXPECT_EQ(error_code(response), "invalid_parameter");

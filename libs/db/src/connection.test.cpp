@@ -80,12 +80,20 @@ TEST(ConnectTest, RejectsMissingOptions) {
     change(options);
     EXPECT_THROW((void)connect(options), std::invalid_argument);
   };
-  expect_rejected("host", [](auto& options) { options.host = ""; });
-  expect_rejected("port", [](auto& options) { options.port = 0; });
-  expect_rejected("user", [](auto& options) { options.user = ""; });
-  expect_rejected("password", [](auto& options) { options.password = ""; });
-  expect_rejected("database", [](auto& options) { options.database = ""; });
-  expect_rejected("connect_timeout", [](auto& options) {
+  expect_rejected("host", [](ConnectionOptions& options) {
+    options.host = "";
+  });
+  expect_rejected("port", [](ConnectionOptions& options) { options.port = 0; });
+  expect_rejected("user", [](ConnectionOptions& options) {
+    options.user = "";
+  });
+  expect_rejected("password", [](ConnectionOptions& options) {
+    options.password = "";
+  });
+  expect_rejected("database", [](ConnectionOptions& options) {
+    options.database = "";
+  });
+  expect_rejected("connect_timeout", [](ConnectionOptions& options) {
     options.connect_timeout = std::chrono::seconds{0};
   });
 }
@@ -105,9 +113,11 @@ TEST(ConnectTest, GivesUpWhenServerDoesNotRespond) {
   options.port = server.port();
   options.connect_timeout = std::chrono::seconds{2};
 
-  const auto start = std::chrono::steady_clock::now();
+  const std::chrono::steady_clock::time_point start =
+    std::chrono::steady_clock::now();
   expect_connect_failure(options, "時間内に応答がない");
-  const auto elapsed = std::chrono::steady_clock::now() - start;
+  const std::chrono::steady_clock::duration elapsed =
+    std::chrono::steady_clock::now() - start;
 
   // libpq は、上限より少し早く諦めることがある
   EXPECT_GE(elapsed, options.connect_timeout - std::chrono::milliseconds{100});

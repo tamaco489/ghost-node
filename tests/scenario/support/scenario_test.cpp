@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <initializer_list>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
@@ -14,7 +15,7 @@ namespace ghost::scenario {
 namespace {
 
 // 負荷用のすべてのエンドポイント。足したら、ここにも足す
-constexpr auto kLoadEndpoints = {
+constexpr std::initializer_list<const char*> kLoadEndpoints = {
   "GET /v1/health",
   "GET /v1/master/version",
   "GET /v1/master/items",
@@ -60,7 +61,7 @@ constexpr auto kLoadEndpoints = {
 
 // 遅延が件数に比例するもの。
 // ほかのエンドポイントに per_unit_ms を送ると、400 になる
-constexpr auto kProportionalEndpoints = {
+constexpr std::initializer_list<const char*> kProportionalEndpoints = {
   "GET /v1/users/me/histories",
   "POST /v1/presents/receive-all",
   "POST /v1/synthesis/bulk",

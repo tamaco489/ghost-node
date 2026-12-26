@@ -30,7 +30,7 @@ std::string repeat(std::string_view text, std::size_t count) {
 
 // 誤りの文章。誤りがなければ空
 std::string error_message(const JsonBody& body, UnknownFields unknown_fields) {
-  const auto error = body.finish(unknown_fields);
+  const std::optional<Error> error = body.finish(unknown_fields);
   if (!error) {
     return "";
   }
@@ -391,7 +391,7 @@ TEST(JsonBodyTest, KeepsFirstError) {
 TEST(JsonBodyTest, ShortensLongNamesInMessages) {
   const std::string name(100'000, 'n');
   const std::string field = "\"" + name + "\":1";
-  const auto unknown =
+  const std::string unknown =
     error_message(JsonBody("{" + field + "}"), UnknownFields::kReject);
   EXPECT_NE(unknown, "");
   EXPECT_LT(unknown.size(), 200U);

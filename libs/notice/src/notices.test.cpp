@@ -71,7 +71,7 @@ class FakeClock final : public sim::Clock {
 };
 
 sim::Clock::TimePoint at(const std::string& text) {
-  const auto time = sim::parse_rfc3339(text);
+  const std::optional<sim::Clock::TimePoint> time = sim::parse_rfc3339(text);
   if (!time) {
     throw std::invalid_argument(text);
   }

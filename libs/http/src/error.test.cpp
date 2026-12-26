@@ -12,7 +12,7 @@ namespace ghost::http {
 namespace {
 
 TEST(ErrorResponseTest, HasCodeAndMessageInBody) {
-  const auto response = error_response(
+  const Response response = error_response(
     {.status = 405,
      .code = "method_not_allowed",
      .message = "not \"allowed\"",
@@ -106,10 +106,10 @@ TEST(ErrorResponseTest, ConvertsEveryParseError) {
        }) {
     SCOPED_TRACE(code);
     RequestParser parser;
-    const auto output = parser.parse(input);
+    const ParseOutput output = parser.parse(input);
     ASSERT_TRUE(std::holds_alternative<ParseError>(output.result));
-    const auto error = to_error(std::get<ParseError>(output.result));
-    const auto response = error_response(error);
+    const Error error = to_error(std::get<ParseError>(output.result));
+    const Response response = error_response(error);
     EXPECT_EQ(response.status, status);
     EXPECT_FALSE(response.keep_alive);
     EXPECT_EQ(response.content_type, "application/json");

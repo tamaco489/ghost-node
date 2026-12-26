@@ -42,8 +42,9 @@ class FriendRequestDatabaseTest : public ::testing::Test {
 
   // 申請して確定する。
   RequestResult request(std::int64_t user_id, std::int64_t target_user_id) {
-    const auto transaction = connection_->begin();
-    auto result = request_friend(*transaction, user_id, target_user_id, clock_);
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    std::variant<FriendRequest, http::Error> result =
+      request_friend(*transaction, user_id, target_user_id, clock_);
     transaction->commit();
     return result;
   }
@@ -75,7 +76,7 @@ class FriendRequestDatabaseTest : public ::testing::Test {
 };
 
 TEST_F(FriendRequestDatabaseTest, AddsRequest) {
-  const auto result = request(1, 2);
+  const RequestResult result = request(1, 2);
   const auto& added = std::get<FriendRequest>(result);
   EXPECT_EQ(added.target_user_id, 2);
   EXPECT_TRUE(added.created_at == kNow);
@@ -131,7 +132,7 @@ TEST_F(FriendRequestDatabaseTest, LimitsFriendsAndReceivedRequests) {
 // ロックを待つ間に確定した申請を、二重の申請にも、上限の判定にも使うか
 TEST_F(FriendRequestDatabaseTest, SeesRequestCommittedWhileWaitingForLock) {
   add_friends(1, 2, 50);
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   ASSERT_EQ(code_of(request_friend(*holder, 60, 1, clock_)), "");
   std::string same_user;
   std::string other_user;
@@ -149,10 +150,10 @@ TEST_F(FriendRequestDatabaseTest, SeesRequestCommittedWhileWaitingForLock) {
 
 // 申請する側の行もロックすると、互いへの申請がデッドロックする
 TEST_F(FriendRequestDatabaseTest, DoesNotBlockRequestInOppositeDirection) {
-  const auto first = connection_->begin();
+  const std::unique_ptr<db::Transaction> first = connection_->begin();
   ASSERT_EQ(code_of(request_friend(*first, 1, 2, clock_)), "");
-  const auto other = connect();
-  const auto second = other->begin();
+  const std::unique_ptr<db::Connection> other = connect();
+  const std::unique_ptr<db::Transaction> second = other->begin();
   // 待つと、lock_timeout で例外になる
   EXPECT_EQ(code_of(request_friend(*second, 2, 1, clock_)), "");
   second->commit();
@@ -165,7 +166,7 @@ TEST_F(FriendRequestDatabaseTest, ClearsRequestsAndKeepsFriendships) {
   ASSERT_EQ(code_of(request(60, 1)), "");
   ASSERT_EQ(code_of(request(1, 60)), "");
   ASSERT_EQ(code_of(request(61, 1)), "friend_limit_reached");
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   clear_friend_requests(*transaction);
   transaction->commit();
   EXPECT_EQ(count("friend_requests"), 0);
@@ -176,10 +177,10 @@ TEST_F(FriendRequestDatabaseTest, ClearsRequestsAndKeepsFriendships) {
 // 処理中の申請があっても待たず、その申請は残るか
 TEST_F(FriendRequestDatabaseTest, ClearDoesNotWaitForPendingRequest) {
   ASSERT_EQ(code_of(request(3, 2)), "");
-  const auto pending = connection_->begin();
+  const std::unique_ptr<db::Transaction> pending = connection_->begin();
   ASSERT_EQ(code_of(request_friend(*pending, 1, 2, clock_)), "");
-  const auto other = connect();
-  const auto clearing = other->begin();
+  const std::unique_ptr<db::Connection> other = connect();
+  const std::unique_ptr<db::Transaction> clearing = other->begin();
   // 待つと、lock_timeout で例外になる
   EXPECT_NO_THROW(clear_friend_requests(*clearing));
   clearing->commit();

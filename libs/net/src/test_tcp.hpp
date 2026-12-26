@@ -128,7 +128,7 @@ class RecordingHandler : public ConnectionHandler {
     const std::scoped_lock lock(mutex_);
     std::vector<std::string> data;
     data.reserve(received_.size());
-    for (const auto& entry : received_) {
+    for (const std::pair<ConnectionId, std::string>& entry : received_) {
       data.push_back(entry.second);
     }
     return data;
@@ -272,7 +272,8 @@ class Client {
     constexpr std::size_t kChunk = std::size_t{64} * 1024;
     std::string data;
     while (data.size() < size) {
-      const auto part = receive_some(std::min(kChunk, size - data.size()));
+      const std::optional<std::string> part =
+        receive_some(std::min(kChunk, size - data.size()));
       if (!part || part->empty()) {
         break;
       }
@@ -302,7 +303,7 @@ class Client {
   // shutdown_write の FIN が、サーバー側のソケットに届くのを待つ。
   // 届かなければ false を返す。
   [[nodiscard]] bool wait_fin_acknowledged() {
-    const auto start = Clock::now();
+    const Clock::time_point start = Clock::now();
     while (Clock::now() - start < kGuard) {
       tcp_info info{};
       socklen_t size = sizeof(info);

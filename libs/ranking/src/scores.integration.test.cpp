@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
@@ -47,15 +48,15 @@ class ScoresDatabaseTest : public RankingDatabaseTest {
     std::int64_t score,
     const std::function<void()>& wait_in_lock = [] {}
   ) {
-    const auto transaction = connection_->begin();
-    auto result =
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    std::variant<ScoreSubmission, http::Error> result =
       submit_score(*transaction, kEvent, user_id, score, clock_, wait_in_lock);
     transaction->commit();
     return result;
   }
 
   MyRank rank_of(std::int64_t user_id, std::int64_t event_id = 1) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     return read_my_rank(*transaction, event_id, user_id);
   }
 
@@ -134,10 +135,10 @@ TEST_F(ScoresDatabaseTest, AcceptsFromStartUntilJustBeforeEnd) {
 }
 
 TEST_F(ScoresDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
-  const auto other = connect();
+  const std::unique_ptr<db::Connection> other = connect();
   std::string sqlstate;
-  const auto result = submit(1, 10, [&] {
-    const auto transaction = other->begin();
+  const SubmitResult result = submit(1, 10, [&] {
+    const std::unique_ptr<db::Transaction> transaction = other->begin();
     try {
       transaction->execute(
         "SELECT 1 FROM ranking_events WHERE event_id = 1 FOR UPDATE NOWAIT", {}
@@ -156,7 +157,7 @@ TEST_F(ScoresDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
 
 // ロックを待つ間に確定した、同じ人のスコアを、判定に使うか
 TEST_F(ScoresDatabaseTest, KeepsHighestScoreOfSameUserSentConcurrently) {
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   holder->execute(
     "SELECT 1 FROM ranking_events WHERE event_id = 1 FOR UPDATE", {}
   );
@@ -168,7 +169,7 @@ TEST_F(ScoresDatabaseTest, KeepsHighestScoreOfSameUserSentConcurrently) {
   std::optional<bool> updated;
   EXPECT_TRUE(blocks_until(
     [&](db::Transaction& transaction) {
-      const auto result =
+      const std::variant<ScoreSubmission, http::Error> result =
         submit_score(transaction, kEvent, 1, 50, clock_, [] {});
       updated = std::get<ScoreSubmission>(result).updated;
     },
@@ -236,7 +237,7 @@ TEST_F(ScoresDatabaseTest, RestoresInitialScores) {
   ASSERT_EQ(code_of(submit(10, 400)), "");
   ASSERT_EQ(code_of(submit(30, 1)), "");
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     restore_scores(*transaction);
     transaction->commit();
   }

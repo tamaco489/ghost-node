@@ -68,7 +68,7 @@ class Histories : public ScenarioTest {
 
   // 1 件送り、200 が届くまでの時間を返す。
   steady_clock::duration elapsed(std::int64_t page) {
-    const auto start = steady_clock::now();
+    const steady_clock::time_point start = steady_clock::now();
     EXPECT_EQ(send("?page=" + std::to_string(page)).status, 200);
     return steady_clock::now() - start;
   }
@@ -126,7 +126,7 @@ TEST_F(Histories, WaitsForInjectedDelayInProportionToPageNumber) {
 TEST_F(Histories, WaitsOnlyForSuccess) {
   constexpr milliseconds kDelay{2000};
   change_latency({{"min_ms", 2000}, {"max_ms", 2000}});
-  const auto start = steady_clock::now();
+  const steady_clock::time_point start = steady_clock::now();
   EXPECT_EQ(send("?type=other").status, 400);
   EXPECT_EQ(send("", kExpiredUser).status, 401);
   EXPECT_LT(steady_clock::now() - start, kDelay);

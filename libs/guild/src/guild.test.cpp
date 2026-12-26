@@ -142,8 +142,8 @@ JoinResult run_join(const State& state) {
   Events events;
   const RecordingClock clock(events, kStart);
   FakeConnection connection(events, state);
-  const auto transaction = connection.begin();
-  const auto result =
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
+  const std::variant<Membership, http::Error> result =
     join(*transaction, 1, 2, clock, [&events] { events.emplace_back("wait"); });
   const auto* error = std::get_if<http::Error>(&result);
   return {
@@ -152,7 +152,7 @@ JoinResult run_join(const State& state) {
 }
 
 TEST(Join, WaitsAndReadsClockAfterLock) {
-  const auto result = run_join({});
+  const JoinResult result = run_join({});
   EXPECT_EQ(result.code, "");
   EXPECT_EQ(
     result.events, Events({"lock", "wait", "clock", "find", "insert", "update"})
@@ -160,7 +160,7 @@ TEST(Join, WaitsAndReadsClockAfterLock) {
 }
 
 TEST(Join, WaitsBeforeEveryConflict) {
-  auto result = run_join({.member_count = 30, .in_guild = true});
+  JoinResult result = run_join({.member_count = 30, .in_guild = true});
   EXPECT_EQ(result.code, "already_in_guild");
   EXPECT_EQ(result.events, Events({"lock", "wait", "clock", "find"}));
 
@@ -177,13 +177,13 @@ TEST(Join, WaitsBeforeEveryConflict) {
 TEST(RestoreGuilds, LocksRowsInIdOrderBeforeChanging) {
   Events events;
   FakeConnection connection(events, {});
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   restore_guilds(*transaction);
   EXPECT_EQ(events, Events({"lock-in-id-order", "update", "update"}));
 }
 
 TEST(Join, DoesNotWaitForUnknownGuild) {
-  const auto result = run_join({.has_guild = false});
+  const JoinResult result = run_join({.has_guild = false});
   EXPECT_EQ(result.code, "guild_not_found");
   EXPECT_EQ(result.events, Events({"lock"}));
 }
@@ -212,7 +212,7 @@ HandlerResult run_join_handler(const State& state, const std::string& id) {
 }
 
 TEST(JoinHandler, RespondsRightAfterCommit) {
-  const auto result = run_join_handler({}, "1");
+  const HandlerResult result = run_join_handler({}, "1");
   EXPECT_EQ(result.response.status, 200);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body),
@@ -232,19 +232,19 @@ TEST(JoinHandler, RespondsRightAfterCommit) {
 }
 
 TEST(JoinHandler, ChecksTokenThenIdThenGuildThenConflict) {
-  const auto expired =
+  const HandlerResult expired =
     run_join_handler({.token_expires_at = kStart, .has_guild = false}, "0");
   EXPECT_EQ(expired.response.status, 401);
   EXPECT_EQ(expired.events, Events({"clock", "authenticate"}));
 
-  const auto invalid_id = run_join_handler({.has_guild = false}, "0");
+  const HandlerResult invalid_id = run_join_handler({.has_guild = false}, "0");
   EXPECT_EQ(invalid_id.response.status, 400);
   EXPECT_EQ(
     nlohmann::json::parse(invalid_id.response.body)["error"]["code"],
     "invalid_parameter"
   );
   EXPECT_EQ(invalid_id.events, Events({"clock", "authenticate"}));
-  const auto missing = run_join_handler({.has_guild = false}, "7");
+  const HandlerResult missing = run_join_handler({.has_guild = false}, "7");
   EXPECT_EQ(missing.response.status, 404);
   EXPECT_EQ(
     nlohmann::json::parse(missing.response.body),
@@ -254,7 +254,7 @@ TEST(JoinHandler, ChecksTokenThenIdThenGuildThenConflict) {
     )
   );
 
-  const auto full = run_join_handler({.member_count = 30}, "1");
+  const HandlerResult full = run_join_handler({.member_count = 30}, "1");
   EXPECT_EQ(full.response.status, 409);
   EXPECT_EQ(
     nlohmann::json::parse(full.response.body)["error"]["code"], "guild_full"
@@ -274,10 +274,10 @@ DonateResult run_donate(const State& state, std::int64_t coins) {
   Events events;
   const RecordingClock clock(events, kStart);
   FakeConnection connection(events, state);
-  const auto transaction = connection.begin();
-  const auto result = donate(*transaction, 1, 2, coins, [&events] {
-    events.emplace_back("wait");
-  });
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
+  const std::variant<Donation, http::Error> result = donate(
+    *transaction, 1, 2, coins, [&events] { events.emplace_back("wait"); }
+  );
   const auto* error = std::get_if<http::Error>(&result);
   return {
     .code = error == nullptr ? "" : error->code, .events = std::move(events)
@@ -285,7 +285,7 @@ DonateResult run_donate(const State& state, std::int64_t coins) {
 }
 
 TEST(Donate, LocksGuildThenWaitsThenLocksUser) {
-  const auto result = run_donate({}, 30);
+  const DonateResult result = run_donate({}, 30);
   EXPECT_EQ(result.code, "");
   EXPECT_EQ(
     result.events,
@@ -296,7 +296,7 @@ TEST(Donate, LocksGuildThenWaitsThenLocksUser) {
 }
 
 TEST(Donate, WaitsBeforeEveryConflict) {
-  auto result = run_donate({.is_member = false}, 30);
+  DonateResult result = run_donate({.is_member = false}, 30);
   EXPECT_EQ(result.code, "not_a_member");
   EXPECT_EQ(result.events, Events({"lock", "wait", "member"}));
 
@@ -308,7 +308,7 @@ TEST(Donate, WaitsBeforeEveryConflict) {
 }
 
 TEST(Donate, DoesNotWaitForUnknownGuild) {
-  const auto result = run_donate({.has_guild = false}, 30);
+  const DonateResult result = run_donate({.has_guild = false}, 30);
   EXPECT_EQ(result.code, "guild_not_found");
   EXPECT_EQ(result.events, Events({"lock"}));
 }
@@ -344,7 +344,7 @@ HandlerResult run_donate_handler(
 }
 
 TEST(DonateHandler, RespondsRightAfterCommit) {
-  const auto result = run_donate_handler({}, "1", R"({"coins":30})");
+  const HandlerResult result = run_donate_handler({}, "1", R"({"coins":30})");
   EXPECT_EQ(result.response.status, 200);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body), nlohmann::json(
@@ -360,7 +360,7 @@ TEST(DonateHandler, RejectsInvalidRequestAfterAuthentication) {
   for (const std::string body :
        {R"({"coins":0})", R"({"coins":1000001})", R"({})", "x"}) {
     SCOPED_TRACE(body);
-    const auto result = run_donate_handler({}, "1", body);
+    const HandlerResult result = run_donate_handler({}, "1", body);
     EXPECT_EQ(result.response.status, 400);
     EXPECT_EQ(
       nlohmann::json::parse(result.response.body)["error"]["code"],
@@ -377,8 +377,9 @@ TEST(DonateHandler, RejectsInvalidRequestAfterAuthentication) {
 }
 
 TEST(DonateHandler, IgnoresUnknownFields) {
-  const auto expected = run_donate_handler({}, "1", R"({"coins":30})");
-  const auto actual = run_donate_handler({}, "1", R"({"coins":30,"extra":1})");
+  const HandlerResult expected = run_donate_handler({}, "1", R"({"coins":30})");
+  const HandlerResult actual =
+    run_donate_handler({}, "1", R"({"coins":30,"extra":1})");
   EXPECT_EQ(expected.response.status, 200);
   EXPECT_EQ(actual.response.status, expected.response.status);
   EXPECT_EQ(actual.response.body, expected.response.body);
@@ -399,7 +400,8 @@ TEST(DonateHandler, FailsBeforeLockOnlyForValidRequests) {
     400
   );
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
-  const auto failed = run_donate_handler({}, "1", R"({"coins":1})", &injection);
+  const HandlerResult failed =
+    run_donate_handler({}, "1", R"({"coins":1})", &injection);
   EXPECT_EQ(failed.response.status, 500);
   EXPECT_EQ(failed.events, Events({"clock", "authenticate"}));
   EXPECT_EQ(

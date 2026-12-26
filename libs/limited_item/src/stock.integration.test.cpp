@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
@@ -25,7 +26,7 @@ class StockDatabaseTest : public LimitedItemDatabaseTest {
  protected:
   // 予約を 3 つ足し、そのうち 1 つを購入済みにする。
   void add_records(std::int64_t id) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     for (const std::int64_t user_id : {1, 2, 3}) {
       add_reservation(*transaction, id, user_id);
     }
@@ -46,14 +47,15 @@ class StockDatabaseTest : public LimitedItemDatabaseTest {
     std::int64_t id,
     const StockChange& change
   ) {
-    const auto transaction = connection_->begin();
-    auto result = change_stock(*transaction, id, change);
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    std::variant<LimitedItem, http::Error> result =
+      change_stock(*transaction, id, change);
     transaction->commit();
     return result;
   }
 
   void restore() {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     restore_stocks(*transaction);
     transaction->commit();
   }
@@ -70,9 +72,10 @@ class StockDatabaseTest : public LimitedItemDatabaseTest {
     int status,
     const std::string& code
   ) {
-    const auto before = state(1);
-    const auto records = count_reservations(1);
-    const auto result = this->change(id, change);
+    const nlohmann::json before = state(1);
+    const std::int64_t records = count_reservations(1);
+    const std::variant<LimitedItem, http::Error> result =
+      this->change(id, change);
     const auto* error = std::get_if<http::Error>(&result);
     ASSERT_NE(error, nullptr);
     EXPECT_EQ(error->status, status);
@@ -85,8 +88,8 @@ class StockDatabaseTest : public LimitedItemDatabaseTest {
 
 TEST_F(StockDatabaseTest, ChangesOnlyGivenFields) {
   add_records(1);
-  const auto other = state(2);
-  auto expected = state(1);
+  const nlohmann::json other = state(2);
+  nlohmann::json expected = state(1);
   EXPECT_EQ(
     expected, nlohmann::json(
                 {{"id", 1},
@@ -178,7 +181,8 @@ TEST_F(StockDatabaseTest, ClearsRecordsOfOneItem) {
   add_records(1);
   add_records(2);
   // 消す前の予約数の 3 より小さくできる
-  const auto result = change(1, {.stock_total = 0, .clear_records = true});
+  const std::variant<LimitedItem, http::Error> result =
+    change(1, {.stock_total = 0, .clear_records = true});
   const auto& item = std::get<LimitedItem>(result);
   EXPECT_EQ(item.stock_total, 0);
   EXPECT_EQ(item.reserved_count, 0);
@@ -219,8 +223,8 @@ TEST_F(StockDatabaseTest, RejectsStockBelowReservedCount) {
 }
 
 TEST_F(StockDatabaseTest, RestoresInitialValuesOfAllItems) {
-  const auto first = state(1);
-  const auto second = state(2);
+  const nlohmann::json first = state(1);
+  const nlohmann::json second = state(2);
   for (const std::int64_t id : {1, 2}) {
     add_records(id);
     change(
@@ -254,7 +258,7 @@ TEST_F(StockDatabaseTest, RemovesReservationCommittedWhileWaiting) {
   };
   for (std::size_t i = 0; i < actions.size(); ++i) {
     SCOPED_TRACE(i);
-    const auto holder = connection_->begin();
+    const std::unique_ptr<db::Transaction> holder = connection_->begin();
     add_reservation(*holder, 1, 1);
     EXPECT_TRUE(blocks_until(actions.at(i), [&] { holder->commit(); }));
     EXPECT_EQ(count_reservations(1), 0);
@@ -265,12 +269,13 @@ TEST_F(StockDatabaseTest, RemovesReservationCommittedWhileWaiting) {
 
 // 在庫の判定に、待っている間に確定した予約数を使うか
 TEST_F(StockDatabaseTest, ComparesStockWithCountCommittedWhileWaiting) {
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   add_reservation(*holder, 1, 1);
   std::string code;
   EXPECT_TRUE(blocks_until(
     [&](db::Transaction& transaction) {
-      const auto result = change_stock(transaction, 1, {.stock_total = 0});
+      const std::variant<LimitedItem, http::Error> result =
+        change_stock(transaction, 1, {.stock_total = 0});
       if (const auto* error = std::get_if<http::Error>(&result)) {
         code = error->code;
       }
@@ -284,7 +289,7 @@ TEST_F(StockDatabaseTest, ComparesStockWithCountCommittedWhileWaiting) {
 // 1 を待っている間に、2 を先に取っていないか。
 // 先に取ると、1、2 の順に取る処理とデッドロックする
 TEST_F(StockDatabaseTest, LocksItemsInOrderOfId) {
-  const auto holder = connection_->begin();
+  const std::unique_ptr<db::Transaction> holder = connection_->begin();
   add_reservation(*holder, 1, 1);
   EXPECT_TRUE(blocks_until(restore_stocks, [&] {
     EXPECT_NO_THROW(holder->execute(
