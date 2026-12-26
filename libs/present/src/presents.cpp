@@ -42,8 +42,8 @@ Present to_present(const db::Row& row) {
                                    : std::nullopt};
 }
 
-std::int64_t count_unexpired(db::Transaction& transaction,
-                             std::int64_t user_id, sim::Clock::TimePoint now) {
+std::int64_t count_unexpired(db::Transaction& transaction, std::int64_t user_id,
+                             sim::Clock::TimePoint now) {
   return transaction
       .execute(
           "SELECT count(*) FROM presents WHERE user_id = $1 "
