@@ -8,15 +8,16 @@ How the server starts up, how to load the data, and how to use the recipes that 
 
 All of them run on macOS. The durations are rough. "Local DB and server" means the data loaded with `just db-load` and the server started with `just server-up`.
 
-| Recipe                        | What it checks                                       | Duration        | Local DB and server                                                                                                                                                                                                  | Details                                                             |
-| ----------------------------- | ---------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `just verify-latency`         | Range and distribution of the injected latency       | 5 to 8 minutes  | DB unchanged. The server is recreated if the sources or other inputs changed. Clock, random, and latency settings are reset                                                                                          | [Checking the delays](#checking-the-delays)                         |
-| `just verify-connections`     | Connection reuse, disconnects, limits, and timeouts  | 2.5 minutes     | DB unchanged. The server is recreated if the sources or other inputs changed. Latency settings are reset                                                                                                             | [Checking how connections behave](#checking-how-connections-behave) |
-| `just verify-ranking-latency` | The two latency peaks of the top ranking list        | 3.5 minutes     | DB unchanged. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are reset                                                                                   | [Load API](../api/load.md#contention-and-example-requests)          |
-| `just verify-fault-rate`      | Rates and counts of the injected errors and timeouts | About 2 minutes | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Admin API](../api/admin.md#settings-and-responses)                 |
-| `just verify-db-load`         | Repeated loading and failed loading                  | About 2 minutes | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Loading the data](#loading-the-data)                               |
-| `just verify-user-data`       | Number and distribution of users in the data         | About 1 minute  | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Loading the data](#loading-the-data)                               |
-| `just verify-payment-timeout` | Time until the payment timeout (504) is returned     | About 3 minutes | Purchase records and history of user 191 remain, and all `Idempotency-Key` records are deleted. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are reset | [Load API](../api/load.md#endpoints)                                |
+| Recipe                        | What it checks                                       | Duration         | Local DB and server                                                                                                                                                                                                  | Details                                                             |
+| ----------------------------- | ---------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `just verify-latency`         | Range and distribution of the injected latency       | 5 to 8 minutes   | DB unchanged. The server is recreated if the sources or other inputs changed. Clock, random, and latency settings are reset                                                                                          | [Checking the delays](#checking-the-delays)                         |
+| `just verify-connections`     | Connection reuse, disconnects, limits, and timeouts  | 2.5 minutes      | DB unchanged. The server is recreated if the sources or other inputs changed. Latency settings are reset                                                                                                             | [Checking how connections behave](#checking-how-connections-behave) |
+| `just verify-ranking-latency` | The two latency peaks of the top ranking list        | 3.5 minutes      | DB unchanged. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are reset                                                                                   | [Load API](../api/load.md#contention-and-example-requests)          |
+| `just verify-fault-rate`      | Rates and counts of the injected errors and timeouts | About 2 minutes  | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Admin API](../api/admin.md#settings-and-responses)                 |
+| `just verify-db-load`         | Repeated loading and failed loading                  | About 2 minutes  | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Loading the data](#loading-the-data)                               |
+| `just verify-user-data`       | Number and distribution of users in the data         | About 1 minute   | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Loading the data](#loading-the-data)                               |
+| `just verify-payment-timeout` | Time until the payment timeout (504) is returned     | About 3 minutes  | Purchase records and history of user 191 remain, and all `Idempotency-Key` records are deleted. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are reset | [Load API](../api/load.md#endpoints)                                |
+| `just verify-default-latency` | Ranges of the default latency of 12 endpoints        | About 12 minutes | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Checking the default delays](#checking-the-default-delays)         |
 
 ### Sending from the Mac
 
@@ -71,6 +72,29 @@ just verify-latency
 It first builds the server from the current source and starts it. If the source or other inputs have changed, the running server is recreated, so open connections are dropped and settings changed through `/admin/`, such as faults, return to their initial state. When it ends, even if you stop it partway, the clock, random number, and latency settings return to their initial state. The data does not change.
 
 The check takes 5 to 8 minutes. During the check, do not run other heavy work or send requests to the server from elsewhere. The results are kept in `tmp/logs/verify-latency/`.
+
+## Checking the default delays
+
+This checks that the default delays of 12 endpoints on the load port, with the settings left unchanged, are within the ranges given in [Load API](../api/load.md) and [Admin API](../api/admin.md). Run it on macOS. It also uses the local Go to generate the SQL.
+
+```sh
+just verify-default-latency
+```
+
+Before measuring, it uses the admin API to check that the default values are the same as the specified values. Then, for each endpoint, it sends requests one at a time in turn to compare the following three. It sends 40 requests of each for endpoints whose default is a range, and 100 of each for endpoints whose default is a single value. The state before each request is recreated every time.
+
+- The default, unchanged. Only the error and timeout rates of the payment gateway and the store are set to 0
+- The delay set to 0
+- A control: a fixed delay as long as the specified maximum
+
+The exit code is 1 if any of the following does not hold.
+
+- **Minimum**: no response is earlier than the specified minimum
+- **Upper limit**: no response is later than "the specified maximum + the maximum with the delay set to 0 + the timer lateness". The timer lateness is the maximum of the control minus the configured length and the median with the delay set to 0; the largest among the 12 endpoints is used. If it is more than 15 milliseconds, 15 milliseconds is used
+- **Median**: for endpoints whose default is a single value, the medians of the default and the control differ by no more than ±5 milliseconds. For every endpoint, the median of the control minus the median with the delay set to 0 is at most the configured length + 15 milliseconds
+- **Response**: the status and the body are as expected
+
+It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The check is expected to take about 12 minutes. During the check, do not run other heavy work or let the Mac sleep. If other heavy work is running or the Mac sleeps, the exit code is 1. The results are kept in `tmp/logs/verify-default-latency/`.
 
 ## Checking how connections behave
 

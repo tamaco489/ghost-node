@@ -38,6 +38,10 @@ verify-payment-timeout:
 _verify-payment-timeout: _server-up
     scripts/verify-payment-timeout.sh
 
+# 使い捨ての PostgreSQL とサーバーを起動し、負荷用の 12 の API の既定の遅延が仕様の範囲に出るかを確かめる (手元の Go も使う。全体で 12 分ほどかかる見込みで、測る間はほかの重い処理を動かさない)
+verify-default-latency:
+    scripts/heavy.sh scripts/verify-default-latency.sh
+
 # サーバーをビルドして起動し、接続の使い回し、切断、上限、期限の動きと /metrics の接続の数を確かめる (先に just db-load all でデータを入れておく。2 分半ほどかかり、その間はほかの重い処理を動かさず、負荷用のポートにつながない)
 verify-connections:
     scripts/heavy.sh just _verify-connections
