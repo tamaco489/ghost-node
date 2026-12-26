@@ -15,6 +15,7 @@
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/inventory/discard.hpp"
+#include "ghost/master/items.hpp"
 #include "ghost/test_support/clock.hpp"
 #include "ghost/test_support/database.hpp"
 
@@ -30,6 +31,9 @@ using test_support::wait_until_blocked;
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 2};
 constexpr std::int64_t kUser = 9'000'000'000;
 constexpr std::int64_t kOther = 1;
+
+constexpr std::int64_t kSword = 1001;
+constexpr std::int64_t kPotion = 4001;
 
 // 1 つの枠の、番号、アイテム、数。
 using Row = std::vector<std::int64_t>;
@@ -218,6 +222,40 @@ TEST_F(SlotsDatabaseTest, WaitsForLockOfUserBeforeDiscard) {
   EXPECT_TRUE(wait_until_blocked(pid));
   locked->commit();
   EXPECT_EQ(discarded.get(), 204);
+}
+
+TEST_F(SlotsDatabaseTest, GrantReturnsSlotsAfterChange) {
+  // kUser の枠がない状態から始める
+  run(*connection_, "DELETE FROM inventories WHERE user_id = $1", {kUser});
+  run(*connection_, "TRUNCATE items");
+  run(*connection_,
+      "INSERT INTO items "
+      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+      "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
+      "(4001, '水薬', 'consumable', 1, 99, 10)");
+  const master::Items items(*connection_);
+  const auto transaction = connection_->begin();
+  const auto grant = [&](std::int64_t item_id, std::int64_t quantity) {
+    return grant_item(*transaction, kUser, item_id, *items.find(item_id),
+                      quantity, kNow);
+  };
+  const auto swords = grant(kSword, 2);
+  EXPECT_EQ(swords.added, 2);
+  ASSERT_EQ(swords.slots.size(), 2U);
+  EXPECT_LT(swords.slots[0].item_uid, swords.slots[1].item_uid);
+
+  const auto created = grant(kPotion, 98);
+  EXPECT_EQ(created.added, 98);
+  const auto full = grant(kPotion, 2);
+  EXPECT_EQ(full.added, 1);
+  ASSERT_EQ(full.slots.size(), 1U);
+  EXPECT_EQ(full.slots[0].item_uid, created.slots.at(0).item_uid);
+  EXPECT_EQ(full.slots[0].quantity, 99);
+  const auto none = grant(kPotion, 1);
+  EXPECT_EQ(none.added, 0);
+  ASSERT_EQ(none.slots.size(), 1U);
+  EXPECT_EQ(none.slots[0].quantity, 99);
+  EXPECT_THROW(grant(kPotion, 0), std::invalid_argument);
 }
 
 }  // namespace

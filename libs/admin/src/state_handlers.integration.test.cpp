@@ -95,26 +95,22 @@ class StateHandlersDatabaseTest : public ::testing::Test {
                       *connection_);
   }
 
-  std::int64_t friend_requests() {
-    return connection_->begin()
-        ->execute("SELECT count(*) FROM friend_requests", {})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
-  }
-
-  std::int64_t receipts() {
-    return connection_->begin()
-        ->execute("SELECT count(*) FROM receipts", {})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+  // 1 行 1 列の整数を返す SQL を流す。
+  std::int64_t integer(const std::string& sql) {
+    return run(*connection_, sql).rows.at(0).at(0).get<std::int64_t>();
   }
 
   const master::Items items_ = make_items();
   const master::Quests quests_ = make_quests();
   const sim::SystemClock clock_;
   std::unique_ptr<db::Connection> connection_ = connect();
+  // 時刻を固定するテストと、reset が使う
+  sim::AdjustableClock adjustable_clock_{clock_};
+  sim::Random random_;
+  sim::Injection injection_{random_, {}, {}};
+  ranking::TopCache ranking_cache_;
+  const server::Handler reset_ =
+      reset_handler(adjustable_clock_, random_, injection_, ranking_cache_);
 };
 
 nlohmann::json json_of(const http::Response& response) {
@@ -301,12 +297,7 @@ TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
   EXPECT_EQ(json_of(put_user("1", "{}")), changed);
   EXPECT_EQ(json_of(put_user("1", R"({"presents":[]})"))["presents"],
             nlohmann::json::array());
-  EXPECT_EQ(connection_->begin()
-                ->execute("SELECT count(*) FROM presents WHERE user_id = 1", {})
-                .rows.at(0)
-                .at(0)
-                .get<std::int64_t>(),
-            0);
+  EXPECT_EQ(integer("SELECT count(*) FROM presents WHERE user_id = 1"), 0);
   EXPECT_EQ(json_of(put_user("2", "{}")), other);
 }
 
@@ -501,10 +492,8 @@ TEST_F(StateHandlersDatabaseTest, MissingRowChangesNothing) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  clock.set_fixed(kStart);
-  const auto handler = token_list_handler(clock);
+  adjustable_clock_.set_fixed(kStart);
+  const auto handler = token_list_handler(adjustable_clock_);
   const auto get = [&](const std::string& query) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.query = query;
@@ -526,7 +515,7 @@ TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
   EXPECT_EQ(second["data"].at(0)["user_id"], 2);
   EXPECT_TRUE(get("page=3&page_size=1")["data"].empty());
 
-  clock.set_fixed(kEnd);
+  adjustable_clock_.set_fixed(kEnd);
   EXPECT_TRUE(get("status=valid")["data"].empty());
 }
 
@@ -539,12 +528,6 @@ TEST_F(StateHandlersDatabaseTest, ReportsUnknownUser) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetClearsIdempotencyKeysOnlyWhenChosen) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  sim::Random random;
-  sim::Injection injection(random, {}, {});
-  ranking::TopCache ranking_cache;
-  const auto reset = reset_handler(clock, random, injection, ranking_cache);
   const auto count_after = [&](const std::string& body) {
     run(*connection_,
         "INSERT INTO idempotency_keys (user_id, key, endpoint, request_hash, "
@@ -553,41 +536,27 @@ TEST_F(StateHandlersDatabaseTest, ResetClearsIdempotencyKeysOnlyWhenChosen) {
         "(1, 'b', 'POST /a', repeat('0', 64), 'completed', 200, '{}', $1) "
         "ON CONFLICT DO NOTHING",
         {kStart});
-    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
-    const auto transaction = connection_->begin();
-    return transaction->execute("SELECT key FROM idempotency_keys", {})
-        .rows.size();
+    EXPECT_EQ(run_to_end(reset_(make_exchange(body)), *connection_).status,
+              204);
+    return integer("SELECT count(*) FROM idempotency_keys");
   };
-  EXPECT_EQ(count_after(R"({"targets":["limited_items"]})"), 2U);
-  EXPECT_EQ(count_after(R"({"targets":["idempotency"]})"), 0U);
-  EXPECT_EQ(count_after(""), 0U);
+  EXPECT_EQ(count_after(R"({"targets":["limited_items"]})"), 2);
+  EXPECT_EQ(count_after(R"({"targets":["idempotency"]})"), 0);
+  EXPECT_EQ(count_after(""), 0);
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetRestoresLimitedItems) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  sim::Random random;
-  sim::Injection injection(random, {}, {});
-  ranking::TopCache ranking_cache;
-  const auto reset = reset_handler(clock, random, injection, ranking_cache);
-
   auto expected = json_of(put_item("1", "{}"));
   expected.update({{"reserved_count", 0}, {"remaining", 10}});
   json_of(put_item("1", R"({"stock_total":5,"price_paid_gems":1,)"
                         R"("sale_ends_at":"2028-01-01T00:00:00Z"})"));
   const http::Response response =
-      run_to_end(reset(make_exchange("")), *connection_);
+      run_to_end(reset_(make_exchange("")), *connection_);
   EXPECT_EQ(response.status, 204);
   EXPECT_EQ(json_of(put_item("1", "{}")), expected);
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  sim::Random random;
-  sim::Injection injection(random, {}, {});
-  ranking::TopCache ranking_cache;
-  const auto reset = reset_handler(clock, random, injection, ranking_cache);
   const auto before = json_of(put_item("1", "{}"));
   for (const std::string body : {R"({"targets":["friend_requests"]})", ""}) {
     SCOPED_TRACE(body);
@@ -596,8 +565,9 @@ TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
         "(from_user_id, target_user_id, status, created_at) "
         "VALUES (1, 2, 'pending', $1), (2, 1, 'pending', $1)",
         {kStart});
-    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
-    EXPECT_EQ(friend_requests(), 0);
+    EXPECT_EQ(run_to_end(reset_(make_exchange(body)), *connection_).status,
+              204);
+    EXPECT_EQ(integer("SELECT count(*) FROM friend_requests"), 0);
     if (!body.empty()) {
       EXPECT_EQ(json_of(put_item("1", "{}")), before);
     }
@@ -605,12 +575,6 @@ TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetDeletesReceipts) {
-  const sim::SystemClock system_clock;
-  sim::AdjustableClock clock(system_clock);
-  sim::Random random;
-  sim::Injection injection(random, {}, {});
-  ranking::TopCache ranking_cache;
-  const auto reset = reset_handler(clock, random, injection, ranking_cache);
   auto expected = json_of(put_user("1", "{}"));
   for (const std::string body : {R"({"targets":["receipts"]})", ""}) {
     SCOPED_TRACE(body);
@@ -623,8 +587,9 @@ TEST_F(StateHandlersDatabaseTest, ResetDeletesReceipts) {
         "granted_paid_gems, verified_at) "
         "VALUES ('apple', 'gems_120:a', 1, 'gems_120', 120, $1)",
         {kStart});
-    EXPECT_EQ(run_to_end(reset(make_exchange(body)), *connection_).status, 204);
-    EXPECT_EQ(receipts(), 0);
+    EXPECT_EQ(run_to_end(reset_(make_exchange(body)), *connection_).status,
+              204);
+    EXPECT_EQ(integer("SELECT count(*) FROM receipts"), 0);
     EXPECT_EQ(json_of(put_user("1", "{}")), expected);
   }
 }
