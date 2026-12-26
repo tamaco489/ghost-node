@@ -13,6 +13,8 @@ name: ci-cpp
 #   - PR では、変えたファイルを読まないジョブを if で飛ばす。
 #     飛ばしたジョブは、必須のチェックでは成功の扱いになる
 #   - PR のテストは、変えたモジュールと、それに依存するモジュールだけにする
+#   - CI の動かし方のスクリプトだけを変えた PR では、
+#     小さいモジュールで、動くことだけを確かめる
 #   - 文書だけの push では、main でも、文書を読まないジョブを飛ばす
 #   - 選んだものと、すべてを動かす原因は、Select C++ jobs の概要に出る
 #   - シナリオテストと Release のビルドは、main だけで動かす。
@@ -272,6 +274,15 @@ jobs:
           MODULES: ${{ needs.changes.outputs.integration_modules }}
         run: just test-db "$MODULES"
 
+      # PR が早く使えるように、シナリオテストの前に保存する。
+      # PR はシナリオテストをビルドしないので、その分は残さなくてよい
+      - name: Save the ccache
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: build/.ccache
+          key: ccache-asan-${{ github.sha }}
+
       - name: Run scenario tests against the server
         if: github.event_name == 'push'
         run: just test-scenario
@@ -280,13 +291,6 @@ jobs:
       - name: Check the server against the API definitions
         if: github.event_name == 'push'
         run: just test-api
-
-      - name: Save the ccache
-        if: ${{ !cancelled() && github.event_name == 'push' }}
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: build/.ccache
-          key: ccache-asan-${{ github.sha }}
 
   test-tsan:
     name: Unit tests (TSan)
@@ -342,16 +346,18 @@ jobs:
           MODULES: ${{ needs.changes.outputs.tsan_modules }}
         run: just test-unit-tsan "$MODULES"
 
-      - name: Run scenario tests against the server
-        if: github.event_name == 'push'
-        run: just test-scenario-tsan
-
+      # PR が早く使えるように、シナリオテストの前に保存する。
+      # PR はシナリオテストをビルドしないので、その分は残さなくてよい
       - name: Save the ccache
         if: ${{ !cancelled() && github.event_name == 'push' }}
         uses: actions/cache/save@v6.1.0
         with:
           path: build/.ccache
           key: ccache-tsan-${{ github.sha }}
+
+      - name: Run scenario tests against the server
+        if: github.event_name == 'push'
+        run: just test-scenario-tsan
 
   build:
     name: Release build

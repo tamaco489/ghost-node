@@ -5,7 +5,8 @@
 # 「<モジュール>:test」は、そのモジュール自身のテストだけにする。
 # 依存するモジュールのテストは除く。
 # 依存は、CMake が作った Ninja のビルドのグラフから求める。
-# 次のときは、すべてを動かす。
+# 次のときは、そのラベルのテストをすべて動かす。
+#   モジュールを渡さないとき
 #   グラフにないモジュールを渡したとき
 #   グラフを読めないとき
 # ビルドの道具が入ったコンテナの中で呼ぶ。
@@ -28,18 +29,44 @@ label="$2"
 selection="${3:-}"
 read -r -a modules <<< "${selection//$'\n'/ }"
 
+cmake --preset "$preset"
+build_dir="build/$preset"
+
+# ラベル $label のテストのターゲット。
+# ghost_tests.txt は、cmake/GhostUnitTest.cmake が書く。
+# 1 行が「<ラベル> <ターゲット>」
+tests="$(awk -v label="$label" '$1 == label { print $2 }' "$build_dir/ghost_tests.txt")"
+if [ -z "$tests" ]; then
+  echo "ラベル $label のテストが、1 つも登録されていない" >&2
+  exit 1
+fi
+mapfile -t candidates <<< "$tests"
+
+# 渡したターゲットをビルドし、そのテストが CTest に登録されたかを確かめる。
+# 登録されないテストには、ラベルが付かない。
+# -L で選ぶと、失敗せずに外れてしまう
+build_tests() {
+  local target labels
+  scripts/build.sh "$preset" "$@"
+  labels="$(ctest --preset "$preset" -L "^$label\$" --print-labels)"
+  for target in "$@"; do
+    if ! grep --quiet --line-regexp -- " *$target" <<< "$labels"; then
+      echo "ビルドしたのに、CTest に登録されていないテスト: $target" >&2
+      exit 1
+    fi
+  done
+}
+
+# ほかのラベルのテストはビルドしない。シナリオテストなどが当たる
 run_all() {
-  echo "すべてのテストを動かす: $1"
-  scripts/build.sh "$preset"
+  echo "ラベル $label のテスト ${#candidates[@]} 個を、すべて動かす: $1"
+  build_tests "${candidates[@]}"
   exec ctest --preset "$preset" -L "^$label\$"
 }
 
 if [ "${#modules[@]}" -eq 0 ]; then
   run_all "モジュールの指定がない"
 fi
-
-cmake --preset "$preset"
-build_dir="build/$preset"
 
 # パイプや <() で読むと、失敗が 0 件に見えるので、変数に入れてから使う
 if ! sources="$(ninja -C "$build_dir" -t inputs all)"; then
@@ -51,14 +78,6 @@ for module in "${modules[@]}"; do
   fi
 done
 
-# ghost_tests.txt は、cmake/GhostUnitTest.cmake が書く。
-# 1 行が「<ラベル> <ターゲット>」
-tests="$(awk -v label="$label" '$1 == label { print $2 }' "$build_dir/ghost_tests.txt")"
-if [ -z "$tests" ]; then
-  echo "ラベル $label のテストが、1 つも登録されていない" >&2
-  exit 1
-fi
-mapfile -t candidates <<< "$tests"
 # 1 行が「<テストのターゲット><タブ><入力のファイル>」
 if ! inputs="$(ninja -C "$build_dir" -t multi-inputs "${candidates[@]}")"; then
   run_all "テストの依存を求められない"
@@ -91,7 +110,7 @@ fi
 echo "動かすテスト (${#candidates[@]} 個のうち ${#selected[@]} 個):"
 printf -- '- %s\n' "${selected[@]}"
 
-scripts/build.sh "$preset" "${selected[@]}"
+build_tests "${selected[@]}"
 # ビルドしていないテストも、CTest に <ターゲット>_NOT_BUILT として残る。
 # それにはラベルがない。
 # ターゲットの名前のラベルで選び、選んでいないテストを除く。

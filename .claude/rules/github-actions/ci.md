@@ -56,6 +56,8 @@ paths:
 - 右の列は、文書だけの push を除く (「ジョブの絞り込み」)
 - PR で動かしてよいのは、変えたもので結果が変わりうる検査だけ。それ以外は `main` に回す
 - モジュールに割り当てられないファイルを変えた PR では、ASan の単体テストと結合テスト、TSan の単体テストを、すべて動かす。結合テストだけが読む `db/schema/` と `compose.yaml` では、結合テストだけをすべて動かす
+- CI の動かし方だけを決めるファイル (`scripts/ci-lib.sh` の `is_ci_runner`) を変え、C++ のコード、ビルドの設定、テストが読むほかのファイルを変えていない PR では、小さいモジュールのテストと、1 つの `.cpp` の静的解析で、動くことだけを確かめる。すべてを動かして初めて分かる誤りは、`main` の実行で見つける
+- `is_ci_runner` にファイルを足すのは、その上のコメントの条件に当てはまるときだけにする。迷うものは足さない
 - `libs/app/` の `main.cpp` は、単体テストと結合テストのどれにも入らない。PR で必ずビルドするのは、サーバーのイメージのジョブだけなので、このジョブを PR から外さない
 - シナリオテストは、どの PR でも動かさない。重いので手元で流すことも求めず、`main` の実行で確かめる。失敗は、`main` の実行の結果を見て、原因の変更を出した担当が直す。原因を調べるときは、手元で `just test-scenario` (TSan の失敗は `just test-scenario-tsan`) を流してよい
 - `tests/api/`、`scripts/test-api.sh`、`docs/api/*.openapi.yaml` を変えたときは、マージの前に手元で `just test-api` を動かす
@@ -77,7 +79,7 @@ paths:
 - テストの範囲は、`scripts/ci-changes.sh` がテストの種類ごとに `unit_modules` などに書き、`just test-unit "$MODULES"` のように渡して絞る。空なら、すべてを動かす
 - テストと、`src/` の `test_` で始まるヘッダーだけを変えたモジュールは `<モジュール>:test` と書き、依存するモジュールのテストを動かさない。名前の決まりは `.claude/rules/cpp/test.md` にある
 - 依存するモジュールを手で並べない。`scripts/test-labeled.sh` が、CMake の作ったビルドのグラフから、変えたモジュールのコードをリンクするテストを `ninja -t multi-inputs` で選ぶ
-- `libs/<モジュール>/` の外のファイルは、読まないと分かっているものを除いて、すべてのテストを動かす
+- `libs/<モジュール>/` の外のファイルは、読まないと分かっているものと、`is_ci_runner` のファイルを除いて、すべてのテストを動かす
 - PR の clang-tidy は、変えた `.cpp` と、変えたヘッダーや `CMakeLists.txt` と同じモジュールの `.cpp` を検査する (`scripts/ci-tidy.sh`)。同じモジュールの `.cpp` が読まないヘッダーなら、実際に読む `.cpp` も検査する。`.clang-tidy`、直下の `CMakeLists.txt`、`cmake/`、`Dockerfile` などを変えた PR と、差分が分からないときは、すべてを検査する
 
 ### テスト
@@ -112,6 +114,7 @@ paths:
 ### キャッシュ
 
 - ccache と道具のイメージを保存するのは `main` への push だけにし、PR は `actions/cache/restore` で読むだけにする。PR ごとに保存すると、10 GB の枠から `main` のキャッシュが追い出される
+- ccache は、`main` でも、PR が動かすテストの直後に保存する。シナリオテストと API の照合のあとにすると、その間の PR が古いキャッシュを使う。シナリオテストのビルドの結果は残らず、`main` で毎回コンパイルする
 - 同じキーは上書きできない。ccache のキャッシュは、キーの末尾に `github.sha` を付け、`restore-keys` で前のものを拾う
 - ccache のキャッシュは、サニタイザーの種類ごとにキーを分ける。大きさの上限は `scripts/toolchain-run.sh` で決める
 - ccache を Dockerfile の `RUN --mount=type=cache` に置かない。既定では GitHub Actions のキャッシュに残らず、毎回空になる

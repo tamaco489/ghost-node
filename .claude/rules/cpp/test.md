@@ -101,7 +101,7 @@ paths:
 | API の定義との照合 (ASan)  | `just test-api`       | `build/`、`db/generated/`、`tmp/logs/test-api/` |
 
 - シナリオテストは `just test-scenario` (ASan と UBSan) と `just test-scenario-tsan` (TSan) で流せるが、手元で流すことは求めず、`main` の CI で確かめる (`.claude/rules/github-actions/ci.md`)
-- `just test-unit "auth friend"` のようにモジュールを渡すと、それをリンクするテストだけをビルドして動かす。`auth:test` と書くと、`auth` 自身のテストだけにする。`test-unit-tsan` と `test-db` も同じ。省くと、すべてを動かす。ないモジュールの名前を渡しても、すべてを動かすので、打ち間違いに気を付ける
+- `just test-unit "auth friend"` のようにモジュールを渡すと、それをリンクするテストだけをビルドして動かす。`auth:test` と書くと、`auth` 自身のテストだけにする。`test-unit-tsan` と `test-db` も同じ。省くと、単体テストか結合テストのうち、そのレシピのものをすべて動かす。シナリオテストはビルドしない。ないモジュールの名前を渡しても、すべてを動かすので、打ち間違いに気を付ける
 - 手元では、まず `just test-unit "auth:test"` のように、変えたモジュールのテストだけを動かす。公開ヘッダーや振る舞いを変え、使う側も確かめたいときだけ `:test` を外す。土台のモジュール (`http`、`db` など) で外すと、ほぼすべてをビルドするので、使う側は CI で確かめる
 - PR の CI の TSan は、`server`、`sim`、`db` のほかのモジュールだけを変えたときは動かない。ほかのモジュールで、ロック、atomic、スレッドを使うコードを変えたら、手元で `just test-unit-tsan "<モジュール>:test"` を流す
 - `just test-api` は PR の CI で動かない。応答や定義を変えたら、`just test-api "POST /v1/rooms"` のように、変えたエンドポイントに絞って手元で流す。全体を流す条件は `.claude/rules/github-actions/ci.md` と `.claude/rules/container/docker.md` に従う
