@@ -30,6 +30,14 @@ verify-db-load:
 verify-user-data:
     scripts/heavy.sh scripts/verify-user-data.sh
 
+# サーバーをビルドして起動し、購入の API の決済のタイムアウトが 3 秒で返るかを確かめる (先に just db-load all でデータを入れておく。3 分ほどかかり、測る間はほかの重い処理を動かさない。DB に購入の記録と履歴が 1 行ずつ残る)
+verify-payment-timeout:
+    scripts/heavy.sh just _verify-payment-timeout
+
+# verify-payment-timeout の中身。1 つのロックで包む理由は _verify-latency と同じ
+_verify-payment-timeout: _server-up
+    scripts/verify-payment-timeout.sh
+
 # サーバーをビルドして起動し、接続の使い回し、切断、上限、期限の動きと /metrics の接続の数を確かめる (先に just db-load all でデータを入れておく。2 分半ほどかかり、その間はほかの重い処理を動かさず、負荷用のポートにつながない)
 verify-connections:
     scripts/heavy.sh just _verify-connections

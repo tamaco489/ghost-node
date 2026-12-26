@@ -97,6 +97,8 @@ The three endpoints for quests also use the same authentication and 401 response
 
 The draws are decided by the seed of `PUT /admin/random` and the order in which quests are finished. Sending requests one at a time in the same order with the same seed gives the same materials every time. Rejected requests and requests that fail by the `database` fault do not shift the results. When requests are sent at the same time, which request gets which result is not fixed, and the total of the materials can also change.
 
+On macOS, `just verify-payment-timeout` checks that the purchase endpoint turns a payment timeout into a 504 after 3 seconds, and that other requests do not slow down while it waits. It takes about 3 minutes. The client, k6, runs in a container, so you do not need to install it; its image is downloaded on the first run. `jq` is required on the Mac to read its output. The clock, random numbers, latency, and faults return to their initial state before the check and at the end. All idempotency records are deleted, including those of other users. The balance of user 191 is restored, but one purchase record and one history row remain. The results are kept in `tmp/logs/verify-payment-timeout/`. During the check, do not run other heavy work or connect to the load port from elsewhere.
+
 ## Contention and example requests
 
 `POST /v1/auth/token/refresh` takes the refresh token in the body, without `Authorization`. It shortens access token expirations, which are in 2099 for valid tokens in the loaded data, to 24 hours from now. Load the data again after a load test that includes refreshes.
