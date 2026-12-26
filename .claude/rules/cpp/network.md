@@ -16,7 +16,7 @@ HTTP の解析は `libs/http` に自作する。解析を変えたら、「リ�
 
 ### ルーティング
 
-- エンドポイントの登録 (`load.add` と `admin.add`) は、`libs/app/src/main.cpp` だけに書く。`just api-check` が、このファイルだけを読んで API の定義と比べるため
+- サーバーが公開するエンドポイントの登録 (`load.add` と `admin.add`) は、`libs/app/src/main.cpp` だけに書く (テスト用の登録は除く)。`just api-check` が、このファイルだけを読んで API の定義と比べるため
 
 ### イベントループ
 
