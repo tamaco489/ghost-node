@@ -1,6 +1,5 @@
 #include "ghost/net/tcp_server.hpp"
 
-#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -10,12 +9,13 @@
 #include <cerrno>
 #include <optional>
 #include <stdexcept>
-#include <system_error>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "event_loop_impl.hpp"
+#include "listener.hpp"
+#include "socket.hpp"
 #include "unique_fd.hpp"
 
 namespace ghost::net {
@@ -23,18 +23,10 @@ namespace {
 
 using Duration = EventLoop::Clock::duration;
 
-// 1 回に読む量、書く量、受け付ける数の上限。1 つの相手にかかりきりにならない
-// ようにする。残りは、レベルトリガーなので次の回に続ける
+// 1 回に読む量と書く量の上限。1 つの相手にかかりきりにならないようにする。
+// 残りは、レベルトリガーなので次の回に続ける
 constexpr std::size_t kReadChunk = std::size_t{64} * 1024;
 constexpr std::size_t kWriteChunk = std::size_t{256} * 1024;
-constexpr int kMaxAcceptsPerEvent = 64;
-
-// fd などが足りないときに、受け付けを止める時間
-constexpr Duration kAcceptPause = std::chrono::milliseconds{100};
-
-[[noreturn]] void throw_errno(const char* what) {
-  throw std::system_error(errno, std::system_category(), what);
-}
 
 void validate(const TcpServerOptions& options) {
   if (options.max_connections == 0 || options.max_receive_buffer == 0 ||
@@ -46,47 +38,6 @@ void validate(const TcpServerOptions& options) {
       Duration::zero()) {
     throw std::invalid_argument("期限は 0 より大きくする");
   }
-}
-
-void enable_option(const UniqueFd& fd, int level, int name) {
-  const int on = 1;
-  if (::setsockopt(fd.get(), level, name, &on, sizeof(on)) != 0) {
-    throw_errno("setsockopt");
-  }
-}
-
-UniqueFd listen_on(const TcpServerOptions& options) {
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_port = htons(options.port);
-  if (::inet_pton(AF_INET, options.address.c_str(), &address.sin_addr) != 1) {
-    throw std::invalid_argument("IPv4 のアドレスではない");
-  }
-
-  UniqueFd fd(::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
-  if (!fd) {
-    throw_errno("socket");
-  }
-  // 再起動のときに、前の接続の TIME_WAIT が残っていても待ち受けられるようにする
-  enable_option(fd, SOL_SOCKET, SO_REUSEADDR);
-  if (::bind(fd.get(), reinterpret_cast<const sockaddr*>(&address),
-             sizeof(address)) != 0) {
-    throw_errno("bind");
-  }
-  if (::listen(fd.get(), SOMAXCONN) != 0) {
-    throw_errno("listen");
-  }
-  return fd;
-}
-
-std::uint16_t local_port(const UniqueFd& fd) {
-  sockaddr_in address{};
-  socklen_t size = sizeof(address);
-  if (::getsockname(fd.get(), reinterpret_cast<sockaddr*>(&address), &size) !=
-      0) {
-    throw_errno("getsockname");
-  }
-  return ntohs(address.sin_port);
 }
 
 // 接続の今の段階。段階ごとに 1 つの期限を持つ。
@@ -170,14 +121,12 @@ class TcpServer::Impl final : public IoHandler {
       : loop_(loop),
         options_(options),
         handler_(handler),
-        listener_(listen_on(options)),
-        port_(local_port(listener_)),
-        chunk_(kReadChunk) {
-    listener_watch_ = loop_.watch(listener_, EPOLLIN, *this);
-  }
+        listener_(loop, options.address, options.port,
+                  [this](UniqueFd fd) { add_connection(std::move(fd)); }),
+        chunk_(kReadChunk) {}
 
   ~Impl() override {
-    stop_accepting();
+    listener_.stop();
     while (!connections_.empty()) {
       close_connection(*connections_.begin()->second);
     }
@@ -188,19 +137,17 @@ class TcpServer::Impl final : public IoHandler {
   Impl(Impl&&) = delete;
   Impl& operator=(Impl&&) = delete;
 
-  [[nodiscard]] std::uint16_t port() const { return port_; }
+  [[nodiscard]] std::uint16_t port() const { return listener_.port(); }
 
   [[nodiscard]] TcpServerStats stats() const {
     return {.open = open_.load(std::memory_order_relaxed),
             .accepted = accepted_.load(std::memory_order_relaxed),
             .rejected = rejected_.load(std::memory_order_relaxed),
-            .accept_paused = accept_paused_.load(std::memory_order_relaxed)};
+            .accept_paused = listener_.pause_count()};
   }
 
   void on_io(WatchId id, std::uint32_t events) override {
-    if (id == listener_watch_) {
-      accept_connections();
-    } else if (Connection* connection = find(id)) {
+    if (Connection* connection = find(id)) {
       handle_connection(*connection, events);
     }
   }
@@ -245,8 +192,8 @@ class TcpServer::Impl final : public IoHandler {
       connection->finishing = true;
       connection->processing = false;
       connection->partial = false;
-      // on_receive に渡したデータを指していることがあるので、消さずに
-      // 使い終えたことにする
+      // 消さずに、使い終えたことにする。
+      // on_receive に渡したデータを指していることがあるため
       connection->consumed = connection->received.size();
       settle(*connection);
     }
@@ -261,7 +208,7 @@ class TcpServer::Impl final : public IoHandler {
 
   void begin_shutdown() {
     shutting_down_ = true;
-    stop_accepting();
+    listener_.stop();
     for (const auto& [id, connection] : connections_) {
       settle(*connection);
     }
@@ -274,56 +221,6 @@ class TcpServer::Impl final : public IoHandler {
   }
   Connection* find(ConnectionId id) {
     return find(WatchId{static_cast<std::uint64_t>(id)});
-  }
-
-  void stop_accepting() {
-    loop_.cancel_timer(accept_resume_);
-    if (listener_) {
-      loop_.unwatch(listener_, listener_watch_);
-      listener_.reset();
-    }
-  }
-
-  // DOC: https://man7.org/linux/man-pages/man2/accept4.2.html
-  void accept_connections() {
-    for (int i = 0; i < kMaxAcceptsPerEvent; ++i) {
-      UniqueFd fd(::accept4(listener_.get(), nullptr, nullptr,
-                            SOCK_NONBLOCK | SOCK_CLOEXEC));
-      if (fd) {
-        add_connection(std::move(fd));
-        continue;
-      }
-      switch (errno) {
-        case EAGAIN:
-          return;
-        // この接続だけの失敗なので、次の接続に進む
-        case EINTR:
-        case ECONNABORTED:
-        case EPERM:
-        case ENETDOWN:
-        case EPROTO:
-        case ENOPROTOOPT:
-        case EHOSTDOWN:
-        case ENONET:
-        case EHOSTUNREACH:
-        case EOPNOTSUPP:
-        case ENETUNREACH:
-          continue;
-        // EMFILE、ENFILE、ENOBUFS、ENOMEM など。接続が待ち行列に残り、
-        // レベルトリガーの通知が続くので、しばらく監視を外す
-        default:
-          pause_accepting();
-          return;
-      }
-    }
-  }
-
-  void pause_accepting() {
-    accept_paused_.fetch_add(1, std::memory_order_relaxed);
-    loop_.rewatch(listener_, listener_watch_, 0);
-    accept_resume_ = loop_.add_timer(kAcceptPause, [this] {
-      loop_.rewatch(listener_, listener_watch_, EPOLLIN);
-    });
   }
 
   void add_connection(UniqueFd fd) {
@@ -346,8 +243,8 @@ class TcpServer::Impl final : public IoHandler {
   }
 
   void handle_connection(Connection& connection, std::uint32_t events) {
-    // 前の回までに書き終えた分を先に知らせる。このあとで切断に気づいても、
-    // 書き終える前に切れたことにはならない
+    // 前の回までに書き終えた分を先に知らせる。
+    // このあとで切断に気づいても、書き終える前に切れたことにはならない
     notify_sent(connection);
     if (!connection.is_open()) {
       return;
@@ -413,8 +310,9 @@ class TcpServer::Impl final : public IoHandler {
   // 書き終えた分があれば知らせる。
   void notify_sent(Connection& connection) {
     // 書く前に FIN を受けていれば、間に合っていない。このあとの通知で閉じる。
-    // 送信側だけを閉じて応答を待つ相手には、わざと対応しない。続けて届いた
-    // リクエストがあっても、上の層は知らせを待ったままなので、次に進まない
+    // 送信側だけを閉じて応答を待つ相手には、わざと対応しない。
+    // 続けて届いたリクエストがあっても、次に進まない。
+    // 上の層が、知らせを待ったままになるため
     if (!connection.sent_at || connection.read_after_fin) {
       return;
     }
@@ -472,9 +370,11 @@ class TcpServer::Impl final : public IoHandler {
       return WriteResult::kTooLarge;
     }
     connection.sent_at.reset();
-    std::size_t sent = 0;
-    if (connection.unsent_size() == 0 &&
-        !send_some(connection.fd, data, sent)) {
+    // 送信待ちがあれば、今は書かずに、その後ろに足す
+    const auto sent = connection.unsent_size() == 0
+                          ? send_some(connection.fd, data)
+                          : std::optional<std::size_t>{0};
+    if (!sent) {
       // 上の層の呼び出しの途中なので、閉じるのも知らせるのもあとにする
       connection.send_failed = true;
       schedule_advance(connection);
@@ -482,7 +382,7 @@ class TcpServer::Impl final : public IoHandler {
     }
     connection.unsent.erase(0, connection.sent);
     connection.sent = 0;
-    connection.unsent.append(data.substr(sent));
+    connection.unsent.append(data.substr(*sent));
     if (connection.unsent_size() == 0) {
       connection.sent_at = EventLoop::Clock::now();
       // on_receive の途中なら、戻ったあとに deliver が知らせる
@@ -495,13 +395,13 @@ class TcpServer::Impl final : public IoHandler {
 
   // 覚えておいた分の続きを書く。続けられなければ false を返す。
   static bool flush(Connection& connection) {
-    std::size_t sent = 0;
-    if (!send_some(connection.fd,
-                   std::string_view(connection.unsent).substr(connection.sent),
-                   sent)) {
+    const auto sent =
+        send_some(connection.fd,
+                  std::string_view(connection.unsent).substr(connection.sent));
+    if (!sent) {
       return false;
     }
-    connection.sent += sent;
+    connection.sent += *sent;
     if (connection.unsent_size() == 0) {
       connection.unsent.clear();
       connection.sent = 0;
@@ -510,25 +410,29 @@ class TcpServer::Impl final : public IoHandler {
     return true;
   }
 
-  // 今書ける分を kWriteChunk まで書き、書いた量を sent に入れる。残りは、
-  // 書けるという通知を待って続ける。
-  // 続けられなければ false を返す。
-  static bool send_some(const UniqueFd& fd, std::string_view data,
-                        std::size_t& sent) {
+  // 今書ける分を kWriteChunk まで書き、書いた量を返す。
+  // 残りは、書けるという通知を待って続ける。
+  // 続けられなければ nullopt を返す。
+  static std::optional<std::size_t> send_some(const UniqueFd& fd,
+                                              std::string_view data) {
     data = data.substr(0, kWriteChunk);
+    std::size_t sent = 0;
     while (sent < data.size()) {
       // DOC: https://man7.org/linux/man-pages/man2/send.2.html
       const ssize_t size = ::send(fd.get(), data.data() + sent,
                                   data.size() - sent, MSG_NOSIGNAL);
       if (size >= 0) {
         sent += static_cast<std::size_t>(size);
-      } else if (errno == EAGAIN) {
-        return true;
-      } else if (errno != EINTR) {
-        return false;
+        continue;
+      }
+      if (errno == EAGAIN) {
+        return sent;
+      }
+      if (errno != EINTR) {
+        return std::nullopt;
       }
     }
-    return true;
+    return sent;
   }
 
   // 接続の状態が変わったあとに呼び、監視する通知と期限を合わせる。
@@ -652,8 +556,8 @@ class TcpServer::Impl final : public IoHandler {
     handler_.on_close(id, reason);
   }
 
-  // fd はすぐに閉じる。connection は、呼び出し元がまだ使うので、
-  // 今の回が終わってから解放する。
+  // fd はすぐに閉じる。
+  // connection は、呼び出し元がまだ使うので、今の回が終わってから解放する。
   void close_connection(Connection& connection) {
     loop_.cancel_timer(connection.deadline);
     loop_.cancel_timer(connection.advance);
@@ -668,10 +572,7 @@ class TcpServer::Impl final : public IoHandler {
   const TcpServerOptions options_;
   ConnectionHandler& handler_;
 
-  UniqueFd listener_;
-  const std::uint16_t port_;
-  WatchId listener_watch_{};
-  TimerId accept_resume_;
+  Listener listener_;
   bool shutting_down_ = false;
 
   std::unordered_map<WatchId, std::shared_ptr<Connection>> connections_;
@@ -682,7 +583,6 @@ class TcpServer::Impl final : public IoHandler {
   std::atomic<std::uint64_t> open_ = 0;
   std::atomic<std::uint64_t> accepted_ = 0;
   std::atomic<std::uint64_t> rejected_ = 0;
-  std::atomic<std::uint64_t> accept_paused_ = 0;
 };
 
 TcpServer::TcpServer(EventLoop& loop, const TcpServerOptions& options,

@@ -13,7 +13,8 @@ import (
 // FileName は、マスターの SQL のファイル名。
 const FileName = "master.sql"
 
-// Output は、マスターの SQL のファイルを返す。version は、CSV の中身から作ったバージョン。
+// Output は、マスターの SQL のファイルを返す。
+// version は、CSV の中身から作ったバージョン。
 func Output(data schema.Dataset, version, outputDir string) sqlfile.File {
 	return sqlfile.File{
 		Path:  filepath.Join(outputDir, FileName),

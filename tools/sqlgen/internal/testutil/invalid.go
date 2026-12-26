@@ -12,7 +12,8 @@ type InvalidCase struct {
 	Want  []string
 }
 
-// RunInvalidCases は、書き換えた CSV ごとに、check が Want の誤りだけを返すことを確かめる。
+// RunInvalidCases は、書き換えた CSV ごとに、
+// check が Want の誤りだけを返すことを確かめる。
 func RunInvalidCases(t *testing.T, check func(masterDir string) error, cases map[string]InvalidCase) {
 	t.Helper()
 	for name, c := range cases {
@@ -22,7 +23,8 @@ func RunInvalidCases(t *testing.T, check func(masterDir string) error, cases map
 	}
 }
 
-// AssertRejected は、check が masterDir に対して want の誤りだけを返すことを確かめる。
+// AssertRejected は、check が masterDir に対して、
+// want の誤りだけを返すことを確かめる。
 func AssertRejected(t *testing.T, check func(masterDir string) error, masterDir string, want []string) {
 	t.Helper()
 	err := check(masterDir)

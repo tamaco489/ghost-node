@@ -7,6 +7,30 @@
 namespace ghost::server {
 namespace {
 
+// 組ごとの配列の添え字。
+std::size_t index_of(WorkerGroup group) {
+  return static_cast<std::size_t>(group);
+}
+
+// 組を足して書き忘れると、コンパイラーの警告で見つかる。
+const WorkerGroupOptions& options_of(const ServerOptions& options,
+                                     WorkerGroup group) {
+  switch (group) {
+    case WorkerGroup::kGeneral:
+      return options.general_workers;
+    case WorkerGroup::kContention:
+      return options.contention_workers;
+    case WorkerGroup::kAdmin:
+      return options.admin_workers;
+  }
+}
+
+WorkerPool make_pool(const ServerOptions& options,
+                     WorkerConnections& connections, WorkerGroup group) {
+  return {std::move(connections.at(index_of(group))),
+          options_of(options, group).max_queue};
+}
+
 Connections open_connections(const WorkerGroupOptions& options,
                              const Server::Connect& connect) {
   Connections connections;
@@ -91,24 +115,24 @@ void WorkerPool::work(const std::stop_token& stop, db::Connection& connection) {
 
 WorkerConnections open_connections(const ServerOptions& options,
                                    const Server::Connect& connect) {
-  return {open_connections(options.general_workers, connect),
-          open_connections(options.contention_workers, connect),
-          open_connections(options.admin_workers, connect)};
+  WorkerConnections connections;
+  for (const WorkerGroup group :
+       {WorkerGroup::kGeneral, WorkerGroup::kContention, WorkerGroup::kAdmin}) {
+    connections.at(index_of(group)) =
+        open_connections(options_of(options, group), connect);
+  }
+  return connections;
 }
 
 WorkerGroups::WorkerGroups(const ServerOptions& options,
                            WorkerConnections connections)
-    : pools_{WorkerPool(std::move(connections[0]),
-                        options.general_workers.max_queue),
-             WorkerPool(std::move(connections[1]),
-                        options.contention_workers.max_queue),
-             WorkerPool(std::move(connections[2]),
-                        options.admin_workers.max_queue)} {}
+    : pools_{make_pool(options, connections, WorkerGroup::kGeneral),
+             make_pool(options, connections, WorkerGroup::kContention),
+             make_pool(options, connections, WorkerGroup::kAdmin)} {}
 
 bool WorkerGroups::try_submit(WorkerGroup group, WorkerPool::Job job,
                               Admission admission) {
-  return pools_.at(static_cast<std::size_t>(group))
-      .try_submit(std::move(job), admission);
+  return pools_.at(index_of(group)).try_submit(std::move(job), admission);
 }
 
 void WorkerGroups::request_stop() {

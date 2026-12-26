@@ -1,24 +1,17 @@
 #include "ghost/http/id.hpp"
 
-#include <charconv>
 #include <format>
-#include <system_error>
+
+#include "syntax.hpp"
 
 namespace ghost::http {
 
 std::optional<std::int64_t> parse_id(std::string_view text) {
-  // from_chars は、負の数と先頭の 0 を読めてしまう
-  if (text.empty() || text.front() < '1' || text.front() > '9') {
+  // 先頭の 0 を断る。1 以上でない 0 そのものも、ここで外れる
+  if (text.starts_with('0')) {
     return std::nullopt;
   }
-  std::int64_t id = 0;
-  const char* const begin = text.data();
-  const char* const end = begin + text.size();
-  const auto [parsed_end, error] = std::from_chars(begin, end, id);
-  if (error != std::errc{} || parsed_end != end) {
-    return std::nullopt;
-  }
-  return id;
+  return parse_digits<std::int64_t>(text);
 }
 
 Error invalid_id(std::string_view name) {

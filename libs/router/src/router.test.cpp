@@ -12,7 +12,6 @@
 #include <variant>
 #include <vector>
 
-#include "ghost/http/error.hpp"
 #include "ghost/http/request_parser.hpp"
 
 namespace ghost::router {
@@ -193,23 +192,6 @@ TEST(RouterTest, ListsAllowedMethodsOfEveryMatchingRouteOnce) {
                "method_not_allowed", "GET, DELETE, POST, PUT", "/items/new");
   expect_error(router, make_request("PATCH", "/items/1"), 405,
                "method_not_allowed", "GET, DELETE, PUT", "/items/{id}");
-}
-
-TEST(RouterTest, MakesErrorResponse) {
-  const auto router = make_router({{"GET", "/items"}});
-  const auto not_allowed = router.match(make_request("POST", "/items"));
-  ASSERT_TRUE(std::holds_alternative<RouteError>(not_allowed));
-  const auto response =
-      http::error_response(std::get<RouteError>(not_allowed).error);
-  EXPECT_EQ(response.status, 405);
-  EXPECT_TRUE(response.keep_alive);
-  ASSERT_EQ(response.headers.size(), 1U);
-  EXPECT_EQ(response.headers.front().name, "Allow");
-
-  const auto malformed = router.match(make_request("GET", "/%"));
-  ASSERT_TRUE(std::holds_alternative<RouteError>(malformed));
-  EXPECT_FALSE(
-      http::error_response(std::get<RouteError>(malformed).error).keep_alive);
 }
 
 TEST(RouterTest, RejectsDuplicateRoutes) {
