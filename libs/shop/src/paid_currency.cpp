@@ -1,5 +1,6 @@
 #include "ghost/shop/paid_currency.hpp"
 
+#include <optional>
 #include <utility>
 
 #include "ghost/auth/auth.hpp"

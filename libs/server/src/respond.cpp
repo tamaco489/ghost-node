@@ -1,5 +1,6 @@
 #include "ghost/server/respond.hpp"
 
+#include <optional>
 #include <thread>
 
 #include "ghost/http/id.hpp"

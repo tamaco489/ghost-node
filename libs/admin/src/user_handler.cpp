@@ -203,8 +203,9 @@ std::variant<UserChange, http::Error> to_change(
   if (auto* error = std::get_if<http::Error>(&quest_in_progress)) {
     return std::move(*error);
   }
-  std::variant<std::vector<limited_item::UserStatus>, http::Error>
-    limited_items = to_user_items(input.limited_items);
+  using LimitedItems =
+    std::variant<std::vector<limited_item::UserStatus>, http::Error>;
+  LimitedItems limited_items = to_user_items(input.limited_items);
   if (auto* error = std::get_if<http::Error>(&limited_items)) {
     return std::move(*error);
   }

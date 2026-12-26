@@ -13,7 +13,7 @@ struct TimerId {
   std::chrono::steady_clock::time_point deadline;
   std::uint64_t sequence = 0;
 
-  auto operator<=>(const TimerId&) const = default;
+  std::strong_ordering operator<=>(const TimerId&) const = default;
 };
 
 // 1 本のスレッドで動く、epoll のイベントループ。

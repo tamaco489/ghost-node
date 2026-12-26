@@ -289,14 +289,15 @@ template <typename Validate, typename Work, typename Then>
   Work work,
   Then then
 ) {
-  using Result = detail::ResultOf<Work, detail::ArgumentsOf<Validate>>;
+  using Arguments = detail::ArgumentsOf<Validate>;
+  using Result = detail::ResultOf<Work, Arguments>;
   return server::on_worker(
     group,
     [exchange = std::move(exchange), &clock, validate = std::move(validate),
      work = std::move(work)](db::Connection& connection) mutable -> Result {
       const std::unique_ptr<db::Transaction> transaction = connection.begin();
-      std::variant<detail::Checked<detail::ArgumentsOf<Validate>>, http::Error>
-        checked = detail::check(*transaction, *exchange, clock, validate);
+      std::variant<detail::Checked<Arguments>, http::Error> checked =
+        detail::check(*transaction, *exchange, clock, validate);
       if (auto* error = std::get_if<http::Error>(&checked)) {
         return std::move(*error);
       }
