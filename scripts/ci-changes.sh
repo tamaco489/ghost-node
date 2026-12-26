@@ -179,7 +179,8 @@ select_for() {
     scripts/format.sh | scripts/tidy.sh | scripts/tidy-query.sh | scripts/build.sh) ;;
     scripts/toolchain-run.sh) ;;
     scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh | scripts/test-*.sh) ;;
-    tools/sqlgen/*_test.go | tools/sqlgen/testdata/*) ;;
+    tools/sqlgen/*_test.go | tools/sqlgen/testdata/* | tools/sqlgen/internal/*/testdata/*) ;;
+    tools/sqlgen/internal/testutil/*) ;;
     # イメージのビルドだけが読む
     libs/* | cmake/* | CMakeLists.txt | CMakePresets.json) image=true ;;
     *)
