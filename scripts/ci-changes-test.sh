@@ -353,7 +353,7 @@ check "当てはめのスクリプト" "ci lint" "なし" scripts/ci-replay.sh
 check "PR の静的解析" "cpp ci lint" "$smoke_tidy" scripts/ci-tidy.sh
 check "道具のイメージの保存" "cpp $smoke ci lint" "$smoke_tidy" scripts/ci-toolchain-image.sh
 
-check "道具のコンテナ" "cpp $smoke lint" "$smoke_tidy" scripts/toolchain-run.sh
+check "道具のコンテナ" "cpp unit=all integration=all tsan=all lint" "すべて" scripts/toolchain-run.sh
 check "ビルド" "$smoke lint" "なし" scripts/build.sh
 check "重い処理のロック" "cpp $smoke image server_check go lint" "$smoke_tidy" scripts/heavy.sh
 check "静的解析" "cpp lint" "すべて" scripts/tidy.sh
@@ -368,38 +368,41 @@ check "定義とサーバーの照合の起動" "lint" "なし" scripts/test-api
 
 # CI の動かし方のファイルのほかも変えた PR。
 # C++ のコードかビルドの設定が混ざれば、すべてを動かす
-check "ビルドと道具のコンテナと文書" "cpp $smoke lint" "$smoke_tidy" \
-  scripts/build.sh scripts/toolchain-run.sh docs/README.md .claude/rules/cpp/test.md
+check "ビルドと道具のイメージの保存と文書" "cpp $smoke ci lint" "$smoke_tidy" \
+  scripts/build.sh scripts/ci-toolchain-image.sh docs/README.md .claude/rules/cpp/test.md
 check "ビルドと、ジョブを選ぶスクリプト" "$smoke ci lint" "なし" scripts/build.sh scripts/ci-changes.sh
-check "道具のコンテナと Go" "cpp $smoke image server_check go lint" "$smoke_tidy" \
-  scripts/toolchain-run.sh tools/sqlgen/main.go
-check "道具のコンテナと書式の設定" "cpp $smoke lint yaml" "$smoke_tidy" scripts/toolchain-run.sh .clang-format
-check "道具のコンテナと静的解析の設定" "cpp $smoke lint yaml" "すべて" scripts/toolchain-run.sh .clang-tidy
-check "道具のコンテナと機能" "cpp unit=all integration=all tsan=all image lint" "すべて" \
-  scripts/toolchain-run.sh libs/friend/src/friend.cpp
+check "道具のイメージの保存と Go" "cpp $smoke image server_check ci go lint" "$smoke_tidy" \
+  scripts/ci-toolchain-image.sh tools/sqlgen/main.go
+check "道具のイメージの保存と書式の設定" "cpp $smoke ci lint yaml" "$smoke_tidy" scripts/ci-toolchain-image.sh .clang-format
+check "道具のイメージの保存と静的解析の設定" "cpp $smoke ci lint yaml" "すべて" scripts/ci-toolchain-image.sh .clang-tidy
+check "道具のイメージの保存と機能" "cpp unit=all integration=all tsan=all image ci lint" "すべて" \
+  scripts/ci-toolchain-image.sh libs/friend/src/friend.cpp
 check "ビルドとモジュールのテスト" "cpp unit=all integration=all tsan=all lint" "libs/auth/src/auth.test.cpp" \
   scripts/build.sh libs/auth/src/auth.test.cpp
-check "道具のコンテナと、消した .cpp" "cpp unit=all integration=all tsan=all image lint" "すべて" \
-  scripts/toolchain-run.sh -libs/friend/src/friend.cpp
-check "道具のコンテナとシナリオテスト" "cpp unit=all integration=all tsan=all lint" "すべて" \
-  scripts/toolchain-run.sh tests/scenario/health.test.cpp
-check "道具のコンテナと、シナリオテストの Compose" "cpp $smoke lint yaml" "$smoke_tidy" \
-  scripts/toolchain-run.sh tests/scenario/compose.yaml
-check "道具のコンテナと cmake/" "cpp unit=all integration=all tsan=all image lint" "すべて" \
-  scripts/toolchain-run.sh cmake/a.cmake
-check "道具のコンテナと CMakePresets.json" "cpp unit=all integration=all tsan=all image lint" "すべて" \
-  scripts/toolchain-run.sh CMakePresets.json
-check "道具のコンテナと Dockerfile" "cpp unit=all integration=all tsan=all image server_check lint" "すべて" \
-  scripts/toolchain-run.sh Dockerfile
-check "道具のコンテナと、テーブルの定義" "cpp unit=all integration=all tsan=all image server_check go lint" "$smoke_tidy" \
-  scripts/toolchain-run.sh db/schema/01_users.sql
-check "道具のコンテナと、テストの選び方" "cpp unit=all integration=all tsan=all lint" "$smoke_tidy" \
-  scripts/toolchain-run.sh scripts/test-labeled.sh
-check "道具のコンテナと、結合テストの起動" "cpp unit=all integration=all tsan=all lint" "$smoke_tidy" \
-  scripts/toolchain-run.sh scripts/test-db.sh
-check "道具のコンテナと静的解析" "cpp $smoke lint" "すべて" scripts/toolchain-run.sh scripts/tidy.sh
+check "道具のイメージの保存と、消した .cpp" "cpp unit=all integration=all tsan=all image ci lint" "すべて" \
+  scripts/ci-toolchain-image.sh -libs/friend/src/friend.cpp
+check "道具のイメージの保存とシナリオテスト" "cpp unit=all integration=all tsan=all ci lint" "すべて" \
+  scripts/ci-toolchain-image.sh tests/scenario/health.test.cpp
+check "道具のイメージの保存と、シナリオテストの Compose" "cpp $smoke ci lint yaml" "$smoke_tidy" \
+  scripts/ci-toolchain-image.sh tests/scenario/compose.yaml
+check "道具のイメージの保存と cmake/" "cpp unit=all integration=all tsan=all image ci lint" "すべて" \
+  scripts/ci-toolchain-image.sh cmake/a.cmake
+check "道具のイメージの保存と CMakePresets.json" "cpp unit=all integration=all tsan=all image ci lint" "すべて" \
+  scripts/ci-toolchain-image.sh CMakePresets.json
+check "道具のイメージの保存と Dockerfile" "cpp unit=all integration=all tsan=all image server_check ci lint" "すべて" \
+  scripts/ci-toolchain-image.sh Dockerfile
+check "道具のイメージの保存と、テーブルの定義" "cpp unit=all integration=all tsan=all image server_check ci go lint" "$smoke_tidy" \
+  scripts/ci-toolchain-image.sh db/schema/01_users.sql
+check "道具のイメージの保存と、テストの選び方" "cpp unit=all integration=all tsan=all ci lint" "$smoke_tidy" \
+  scripts/ci-toolchain-image.sh scripts/test-labeled.sh
+check "道具のイメージの保存と、結合テストの起動" "cpp unit=all integration=all tsan=all ci lint" "$smoke_tidy" \
+  scripts/ci-toolchain-image.sh scripts/test-db.sh
+check "道具のイメージの保存と静的解析" "cpp $smoke ci lint" "すべて" scripts/ci-toolchain-image.sh scripts/tidy.sh
 check "action の固定と ci-cpp" "cpp unit=all integration=all tsan=all image server_check ci go lint api yaml" "すべて" \
   .github/workflows/actions.lock .github/workflows/ci-cpp.yaml
+# 道具のコンテナは、テストの実行環境を決めるので、すべてを動かす
+check "ビルドと道具のコンテナ" "cpp unit=all integration=all tsan=all lint" "すべて" \
+  scripts/build.sh scripts/toolchain-run.sh
 
 check "サーバーの確認" "image server_check lint" "なし" scripts/server-check.sh
 check "PostgreSQL の起動" "image server_check lint" "なし" scripts/db-up.sh
@@ -499,7 +502,7 @@ check_without_smoke_target() {
   rm -f "$1"
   git add --all
   base="$(git commit-tree -m base "$(git write-tree)")"
-  echo "# x" >> scripts/toolchain-run.sh
+  echo "# x" >> scripts/ci-toolchain-image.sh
   commit_pull_request
   compare "$1 がない" "$2" "$3"
   base="$original"
@@ -507,10 +510,10 @@ check_without_smoke_target() {
   git read-tree --reset -u "$base"
 }
 check_without_smoke_target libs/metrics/src/metrics.test.cpp \
-  "cpp unit=all integration=all tsan=all lint" "$smoke_tidy"
+  "cpp unit=all integration=all tsan=all ci lint" "$smoke_tidy"
 check_without_smoke_target libs/db/src/connection.integration.test.cpp \
-  "cpp unit=all integration=all tsan=all lint" "$smoke_tidy"
-check_without_smoke_target libs/metrics/src/metrics.cpp "cpp $smoke lint" "すべて"
+  "cpp unit=all integration=all tsan=all ci lint" "$smoke_tidy"
+check_without_smoke_target libs/metrics/src/metrics.cpp "cpp $smoke ci lint" "すべて"
 
 # 組を渡しても、選び方は変わらず、組だけが scripts/tidy.sh に渡る。
 # $1: 名前、$2: scripts/tidy.sh に渡る引数

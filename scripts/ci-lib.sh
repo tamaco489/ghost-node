@@ -69,7 +69,11 @@ is_document() {
 # 入れてよいのは、次の両方に当てはまるもの。
 #   コンパイルの設定、検査の中身、結果の判定を決めない
 #   少しだけ動かすときも、すべてを動かすときと同じ所を通る
+# scripts/build.sh は、ターゲットを省く所と --modules の所を main だけが通る。
+# そこの誤りは、PR では見逃す
 # 次のものは入れない。
+#   scripts/toolchain-run.sh: 接続数の上限など、テストの実行環境を決める。
+#     小さいモジュールは、その影響を受けない
 #   scripts/test-labeled.sh: すべてを動かすときだけ通る所がある
 #   scripts/test-db.sh: 小さいモジュールが使わない DB も用意する
 #   scripts/tidy*.sh: 静的解析の中身を変えうる
@@ -77,7 +81,7 @@ is_document() {
 is_ci_runner() {
   case "$1" in
     justfile | .github/workflows/actions.lock) return 0 ;;
-    scripts/build.sh | scripts/toolchain-run.sh | scripts/heavy.sh) return 0 ;;
+    scripts/build.sh | scripts/heavy.sh) return 0 ;;
     scripts/ci-toolchain-image.sh | scripts/install-just.sh) return 0 ;;
     # 選び方は、期待の表で確かめる
     scripts/ci-tidy.sh | scripts/ci-lib.sh) return 0 ;;

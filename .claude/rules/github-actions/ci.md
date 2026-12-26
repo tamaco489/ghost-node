@@ -79,7 +79,7 @@ paths:
 - テストの範囲は、`scripts/ci-changes.sh` がテストの種類ごとに `unit_modules` などに書き、`just test-unit "$MODULES"` のように渡して絞る。空なら、すべてを動かす
 - テストと、`src/` の `test_` で始まるヘッダーだけを変えたモジュールは `<モジュール>:test` と書き、依存するモジュールのテストを動かさない。名前の決まりは `.claude/rules/cpp/test.md` にある
 - 依存するモジュールを手で並べない。`scripts/test-labeled.sh` が、CMake の作ったビルドのグラフから、変えたモジュールのコードをリンクするテストを `ninja -t multi-inputs` で選ぶ
-- `libs/<モジュール>/` の外のファイルは、読まないと分かっているものを除いて、すべてのテストを動かす
+- `libs/<モジュール>/` の外のファイルは、読まないと分かっているものと、`is_ci_runner` のファイルを除いて、すべてのテストを動かす
 - PR の clang-tidy は、変えた `.cpp` と、変えたヘッダーや `CMakeLists.txt` と同じモジュールの `.cpp` を検査する (`scripts/ci-tidy.sh`)。同じモジュールの `.cpp` が読まないヘッダーなら、実際に読む `.cpp` も検査する。`.clang-tidy`、直下の `CMakeLists.txt`、`cmake/`、`Dockerfile` などを変えた PR と、差分が分からないときは、すべてを検査する
 
 ### テスト
