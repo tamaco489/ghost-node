@@ -13,6 +13,7 @@
 #include "ghost/http/pagination.hpp"
 #include "ghost/http/query.hpp"
 #include "ghost/present/presents.hpp"
+#include "present_row.hpp"
 
 namespace ghost::present {
 namespace {
@@ -34,10 +35,8 @@ std::variant<http::Response, http::Error> read_page(
     db::Transaction& transaction, const auth::Authenticated& caller,
     const http::PageRequest& page) {
   // 件数と行の間にほかのトランザクションが行を増減すると、件数がずれうる
-  const db::Result count = transaction.execute(
-      "SELECT count(*) FROM presents WHERE user_id = $1 "
-      "AND received_at IS NULL AND (expires_at IS NULL OR expires_at > $2)",
-      {caller.user_id, caller.now});
+  const std::int64_t count =
+      count_unexpired(transaction, caller.user_id, caller.now);
 
   nlohmann::json data = nlohmann::json::array();
   // 64 ビットの整数を超える位置は、最後のページを超えているので読まない
@@ -56,8 +55,7 @@ std::variant<http::Response, http::Error> read_page(
     }
   }
   return http::json_response(
-      200, http::make_page_body(std::move(data), page,
-                                count.rows.at(0).at(0).get<std::int64_t>()));
+      200, http::make_page_body(std::move(data), page, count));
 }
 
 }  // namespace
