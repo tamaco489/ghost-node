@@ -6,7 +6,6 @@
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -27,10 +26,11 @@
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "ghost/wallet/balance.hpp"
-#include "limited_item_change.hpp"
-#include "login_bonus_change.hpp"
-#include "present_change.hpp"
-#include "quest_change.hpp"
+#include "user_inventory_change.hpp"
+#include "user_limited_item_change.hpp"
+#include "user_login_bonus_change.hpp"
+#include "user_present_change.hpp"
+#include "user_quest_change.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -76,30 +76,6 @@ struct UserState {
 };
 
 using UserResult = std::variant<UserState, http::Error>;
-
-// 数が正しいかを確かめる。マスターにないアイテムは、ユーザーがいない 404 を
-// 先に返すため、ここでは誤りにしない。
-std::optional<http::Error> check_slots(
-    const std::vector<inventory::NewSlot>& slots, const master::Items& items) {
-  std::set<std::int64_t> stacked;
-  for (const inventory::NewSlot& slot : slots) {
-    const master::Item* item = items.find(slot.item_id);
-    if (item == nullptr) {
-      continue;
-    }
-    const std::string name = "item " + std::to_string(slot.item_id);
-    if (slot.quantity > item->max_stack) {
-      return http::invalid_parameter("inventory: quantity of " + name +
-                                     " must be at most " +
-                                     std::to_string(item->max_stack));
-    }
-    if (item->max_stack > 1 && !stacked.insert(slot.item_id).second) {
-      return http::invalid_parameter("inventory: " + name +
-                                     " is stackable and must appear once");
-    }
-  }
-  return std::nullopt;
-}
 
 // マスターにないアイテムかクエストを 1 つ、エラーの文章に入れる形で返す。
 // なければ nullopt。
@@ -154,17 +130,7 @@ std::variant<UserChange, http::Error> parse_change(
             fields.required_integer("current", 0, kMaxStaminaCurrent);
         stamina_text = fields.required_string("updated_at");
       });
-  std::vector<inventory::NewSlot> slots;
-  const bool has_inventory = body.optional_objects(
-      "inventory", http::UnknownFields::kReject,
-      [&slots](http::JsonBody& fields) {
-        const auto item_id = fields.required_integer(
-            "item_id", 1, std::numeric_limits<std::int64_t>::max());
-        const auto quantity = fields.required_integer(
-            "quantity", 1, std::numeric_limits<std::int32_t>::max());
-        slots.push_back({.item_id = item_id,
-                         .quantity = static_cast<std::int32_t>(quantity)});
-      });
+  const auto slots = read_inventory(body);
   const auto present_inputs = read_presents(body);
   const auto bonus_input = read_login_bonus(body);
   const auto quest_input = read_quest(body);
@@ -172,7 +138,8 @@ std::variant<UserChange, http::Error> parse_change(
   if (auto error = body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
-  if (auto error = check_slots(slots, items)) {
+  if (auto error = check_slots(
+          slots.value_or(std::vector<inventory::NewSlot>()), items)) {
     return *std::move(error);
   }
   auto presents = to_new_presents(
@@ -222,9 +189,7 @@ std::variant<UserChange, http::Error> parse_change(
     change.stamina = {.current = static_cast<std::int32_t>(stamina_current),
                       .updated_at = *updated_at};
   }
-  if (has_inventory) {
-    change.inventory = std::move(slots);
-  }
+  change.inventory = slots;
   if (present_inputs) {
     change.presents = std::get<0>(std::move(presents));
   }

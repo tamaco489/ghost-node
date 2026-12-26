@@ -7,19 +7,20 @@ ghost_add_library(
   src/date_time.cpp
   src/fault_handler.cpp
   src/latency_handler.cpp
-  src/limited_item_change.cpp
+  src/user_limited_item_change.cpp
   src/limited_item_handler.cpp
-  src/login_bonus_change.cpp
+  src/user_login_bonus_change.cpp
   src/metrics_handler.cpp
-  src/present_change.cpp
-  src/quest_change.cpp
+  src/user_present_change.cpp
+  src/user_quest_change.cpp
   src/raid_handler.cpp
   src/random_handler.cpp
   src/reset_handler.cpp
   src/settings_handler.cpp
   src/settings_json.cpp
   src/token_list_handler.cpp
-  src/user_handler.cpp)
+  src/user_handler.cpp
+  src/user_inventory_change.cpp)
 target_link_libraries(
   ghost_admin
   PUBLIC ghost::master
