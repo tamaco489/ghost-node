@@ -1,25 +1,36 @@
 #!/usr/bin/env bash
-# 接続の使い回し、切断、上限、期限の動きと、/metrics の接続の数が、実際の接続と合うかを確かめる。
-# 動いているサーバーに、同じネットワークのコンテナから、bash の /dev/tcp で送る。Mac のホストから
-# 送ると、Docker の中継が接続を受けるので、上限の動きが見えない。送る側は、サーバーと同じイメージの
-# bash で scripts/verify-connections-client.sh を動かす。
-#   1. 1 本で 100 回送ったときと、Connection: close を付けて 100 回送ったときの、累計の増え方
-#   2. 50 本を、何も送らず、リクエストの途中、応答を待つ間に切ったときの、開いている数の戻り方
+# 接続の使い回し、切断、上限、期限の動きを確かめる。
+# /metrics の接続の数が、実際の接続と合うかも確かめる。
+# 動いているサーバーに、同じネットワークのコンテナから送る。
+# 送るのは bash の /dev/tcp。
+# Mac のホストから送ると、Docker の中継が接続を受ける。
+# そのため、上限の動きが見えない。
+# 送る側は、scripts/verify-connections-client.sh。
+# サーバーと同じイメージの bash で動かす。
+#   1. 1 本で 100 回送ったときと、
+#      Connection: close を付けて 100 回送ったときの、累計の増え方
+#   2. 50 本を、何も送らず、リクエストの途中、応答を待つ間に切ったときの、
+#      開いている数の戻り方
 #   3. 4100 本を開いたときの、開いている数と断った数
-#   4. 500 件の一覧の本文と応答の時間、2 件を一度に書き込んだときの応答の順番、400 のあとの接続
+#   4. 500 件の一覧の本文と応答の時間、2 件を一度に書き込んだときの応答の順番、
+#      400 のあとの接続
 #   5. 120 秒何も送らない接続が閉じること。1〜4 と並べて待つ
-# 2 分半ほどかかる。始める前にほかの重い処理を見つけたら、確かめずに 1 で終わる。終わりに
-# 見つけたら、合格にせず、1 で終わる。負荷用のポートにほかの接続があるときも、1 で終わる。
-# ただし、just から呼ぶと、先に just _server-up が動く。サーバーを作り直すときは、ほかの接続も、
-# 変えてあった設定も、この確認の前に消える。使っている人を守れるのは、直接呼ぶときと、作り直しがないとき。
+# 2 分半ほどかかる。
+# 始める前にほかの重い処理を見つけたら、確かめずに 1 で終わる。
+# 終わりに見つけたら、合格にせず、1 で終わる。
+# 負荷用のポートにほかの接続があるときも、1 で終わる。
+# ただし、just から呼ぶと、先に just _server-up が動く。
+# サーバーを作り直すと、ほかの接続も、変えてあった設定も、この確認の前に消える。
+# 使っている人を守れるのは、直接呼ぶときと、作り直しがないとき。
 # 遅延の設定は、始める前と、終わったときと、途中で止めたときに、初期状態に戻す。
-# DB は変えない。結果とまとめ (summary.md) は tmp/logs/verify-connections/<日時>/ に残す。
+# DB は変えない。
+# 結果とまとめ (summary.md) は tmp/logs/verify-connections/<日時>/ に残す。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを確かめる。
 # verify.just の verify-connections から呼ぶ。
 # 使い方: scripts/verify-connections.sh
 set -euo pipefail
 
-# ほかの処理の CPU がこの割合 (1 コアで 100) 以上なら、重い処理が動いているとみなす
+# ほかの処理の CPU がこの割合 (1 コアで 100) 以上なら、重い処理とみなす
 readonly busy_container_percent=50
 readonly busy_process_percent=100
 
@@ -37,7 +48,8 @@ reset_latency() {
 }
 
 # サーバーと DB のほかに動いているものの CPU を load.txt に足す。$1: いつ見たか
-# 重い処理があれば、その名前を busy に入れる。まとめは公開するので、名前は load.txt に書かない
+# 重い処理があれば、その名前を busy に入れる。
+# まとめは公開するので、名前は load.txt に書かない
 sample_load() {
   local own toolchain containers container_cpu processes process_cpu load
   # /workspace は、ビルドとテストの道具のコンテナがリポジトリをマウントする場所
@@ -46,8 +58,9 @@ sample_load() {
   docker stats --no-stream --format '{{.ID}} {{.CPUPerc}} {{.Name}}' > "$dir/stats.txt"
   containers="$(awk -v own="$own" 'index(own, $1) == 0 { sub(/%/, "", $2); print $2, $3 }' "$dir/stats.txt")"
   container_cpu="$(awk '{ sum += $1 } END { printf "%.1f", sum }' <<< "$containers")"
-  # 1 回目の値は起動してからの平均なので、2 回目を使う。イメージのビルドは docker stats に
-  # 出ないが、Docker の仮想マシンのプロセスの CPU に出る
+  # 1 回目の値は起動してからの平均なので、2 回目を使う。
+  # イメージのビルドは docker stats に出ない。
+  # Docker の仮想マシンのプロセスの CPU には出る
   top -l 2 -s 2 -n 5 -o cpu -stats cpu,command > "$dir/top.txt"
   processes="$(awk '$1 == "%CPU" { header++; next } header == 2 && NF' "$dir/top.txt")"
   process_cpu="$(awk 'NR == 1 { print $1 }' <<< "$processes")"
@@ -111,7 +124,8 @@ write_summary() {
   awk '/^- /' "$dir/client.txt"
 }
 
-# 負荷用のポートに接続があれば、何も変えずに 1 で終わる。使っている人の遅延の設定を消さないため
+# 負荷用のポートに接続があれば、何も変えずに 1 で終わる。
+# 使っている人の遅延の設定を消さないため
 require_no_connections() {
   local open
   curl --disable --silent --show-error --fail --noproxy '*' --max-time 5 \
@@ -123,8 +137,10 @@ require_no_connections() {
   fi
 }
 
-# 送る側のコンテナを消す。なくても失敗にしない。残っていないかは、require_client_removed で見る
-# docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+# 送る側のコンテナを消す。なくても失敗にしない。
+# 残っていないかは、require_client_removed で見る
+# docker は INT を自分で受ける。
+# ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
 # プロセスのグループを分け、届かせない
 remove_client() {
   set -m
@@ -133,7 +149,8 @@ remove_client() {
   wait "$!" || true
 }
 
-# 送る側のコンテナが残っているか、残っていないことを確かめられなければ、名前を出して 1 を返す
+# 送る側のコンテナが残っていれば、名前を出して 1 を返す。
+# 残っていないことを確かめられないときも同じ
 require_client_removed() {
   local list_status=0
   set -m
@@ -146,8 +163,9 @@ require_client_removed() {
   fi
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
+# 片付けの途中で、画面に 1 行出す。出せなくても続ける。
+# 出せなかった行は bash に残り、次に書くファイルに混ざる。
+# サブシェルで出して、これを防ぐ
 show() {
   (echo "$1" 2> /dev/null) || true
 }
@@ -155,18 +173,22 @@ show() {
 cleanup() {
   local status=$? deadline
   # 片付けの途中で止められると、遅延の設定とコンテナが残る
-  # 出力を tee に渡していると、Ctrl-C で tee も終わり、画面に出すだけで SIGPIPE が届くので、これも無視する
+  # 出力を tee に渡していると、Ctrl-C で tee も終わる。
+  # すると、画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM PIPE
-  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  # 止まる前に出せなかった行が、bash に残っていることがある。
+  # 次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
-  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  # bash 3.2 は、未定義の変数で止まると、
+  # 終了コードを 0 にして EXIT の trap を動かす
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     status=1
   fi
   # 送る側が動いていると、戻したあとに、また遅延を変えることがある
   remove_client
   if [ -n "$client" ]; then
-    # コンテナを作る途中だと、1 回目の削除は空振りする。docker run が終わるまで繰り返す
+    # コンテナを作る途中だと、1 回目の削除は空振りする。
+    # docker run が終わるまで繰り返す
     deadline=$((SECONDS + 30))
     while kill -0 "$client" 2> /dev/null; do
       remove_client
@@ -218,7 +240,8 @@ main() {
   touch "$dir/failures.txt"
   admin_address="$(docker compose port server 19090)"
   server="$(docker compose ps --quiet server)"
-  # 直接呼ぶと、作業ツリーと違うソースから作ったサーバーを確かめうるので、動いているものを記録する
+  # 直接呼ぶと、作業ツリーと違うソースから作ったサーバーを確かめうる。
+  # 動いているものを記録する
   server_image="$(docker inspect --format '{{.Image}}' "$server")"
   server_image_created="$(docker image inspect --format '{{.Created}}' "$server_image")" || server_image_created=不明
   network="$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$server" | head -n 1)"
@@ -253,8 +276,9 @@ main() {
   wait "$client" || client_status=$?
   client=""
 
-  # 送る側は、値が合わなくても 0 で終わるので、表の行の「不合格」を読む。verify-connections-client.sh の
-  # row の形か言葉を変えたら、ここも直す。直さないと、不合格を見落とし、合格になる
+  # 送る側は、値が合わなくても 0 で終わるので、表の行の「不合格」を読む。
+  # verify-connections-client.sh の row の形か言葉を変えたら、ここも直す。
+  # 直さないと、不合格を見落とし、合格になる
   awk '/ 不合格 [|]$/' "$dir/client.txt" | sed 's/^| //; s/ | 不合格 |$//; s/ | /: 期待 /; s/ | /、実際 /' > "$dir/failures.txt"
   if [ "$client_status" -ne 0 ]; then
     echo "送る側が途中で終わった (終了コード ${client_status})。残りは確かめていない" >> "$dir/failures.txt"

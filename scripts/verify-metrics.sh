@@ -1,23 +1,35 @@
 #!/usr/bin/env bash
-# GET /metrics の件数、時間、注入した失敗の数、接続の累計が、送ったリクエストと一致するかを確かめる。
-# PostgreSQL とサーバー (release のビルド) を起動し、同じネットワークのコンテナの oha から、件数を決めて
-# 送る。送る前と後の /metrics の差が、送った側の件数と 1 件でも違えば不合格にする。接続の累計は、
-# 送り方から決まる本数と比べる。
+# GET /metrics の値が、送ったリクエストと一致するかを確かめる。
+# 見るのは、件数、時間、注入した失敗の数、接続の累計。
+# PostgreSQL とサーバー (release のビルド) を起動する。
+# 同じネットワークのコンテナの oha から、件数を決めて送る。
+# 送る前と後の /metrics の差が、送った側の件数と 1 件でも違えば不合格にする。
+# 接続の累計は、送り方から決まる本数と比べる。
 #   1. 200、304、400、401、404 を混ぜて、1 件ずつ送る
 #   2. 100 並列で 10 万件送る
 #   3. 1 件ずつ送り、平均の時間を、注入なしと 100ms の固定で比べる
 #   4. 遅延を 50〜150ms にし、区間ごとの件数を確かめる
-#   5. database、store、room_allocator の障害の数を、受け取った 500 と 503 の数と比べる
-#   6. 管理 API を呼んでも増えないことと、処理の途中で時刻を変えても時間が乱れないことを確かめる
-#   7. 途中で切った 10 件が 499、パスの壊れた % が other と unmatched の 400 で数えられることを確かめる
-# 7 だけは、Mac のホストの curl で送る。oha では、1 件ずつ切ることと、壊れた % を送ることができない。
-# 起動のあと、2 分ほどかかる。ほかの重い処理が動いていたら、測らずに 1 で終わる。
+#   5. database、store、room_allocator の障害の数を確かめる。
+#      受け取った 500 と 503 の数と比べる
+#   6. 管理 API を呼んでも増えないことを確かめる。
+#      処理の途中で時刻を変えても、時間が乱れないことも確かめる
+#   7. 途中で切った 10 件が、499 で数えられることを確かめる。
+#      パスの壊れた % が、other と unmatched の 400 で数えられることも確かめる
+# 7 だけは、Mac のホストの curl で送る。
+# oha では、1 件ずつ切ることと、壊れた % を送ることができない。
+# 起動のあと、2 分ほどかかる。
+# ほかの重い処理が動いていたら、測らずに 1 で終わる。
 # 測っている間に、負荷用のポートにほかから送ると、その件数もずれとして出る。
-# 時刻、乱数、遅延、障害の設定は、始める前と終わりに初期状態に戻す。DB のデータは変えない。
-# 起動したコンテナは、終わったときと、途中で止めたときに消す。始める前から動いていたものは残すが、
-# サーバーは、この作業ツリーのイメージで作り直し、設定も初期状態に戻す。前のイメージと設定には戻さない。
-# 生の値、サーバーのログ、まとめ (summary.md) は tmp/logs/verify-metrics/<日時>/ に残す。
-# Mac で動かす。先に just db-load all でデータを入れておく。user-1 がルームにいると、5 が不合格になる。
+# 時刻、乱数、遅延、障害の設定は、始める前と終わりに初期状態に戻す。
+# DB のデータは変えない。
+# 起動したコンテナは、終わったときと、途中で止めたときに消す。
+# 始める前から動いていたものは残す。
+# ただし、サーバーは、この作業ツリーのイメージで作り直す。設定も初期状態に戻す。
+# 前のイメージと設定には戻さない。
+# 生の値、サーバーのログ、まとめ (summary.md) を残す。
+# 場所は tmp/logs/verify-metrics/<日時>/。
+# Mac で動かす。先に just db-load all でデータを入れておく。
+# user-1 がルームにいると、5 が不合格になる。
 # verify.just の verify-metrics から呼ぶ。
 # 使い方: scripts/verify-metrics.sh
 # jq の式の中の $ は、jq が展開する
@@ -33,13 +45,15 @@ readonly item_route='/v1/master/items/{item_id}'
 
 # 送った件数がそろうまで待つ上限 (秒)
 readonly count_timeout=10
-# 50〜150ms の 1000 件のうち、0.05〜0.1 秒と 0.1〜0.15 秒の区間に入る件数の合格の範囲。
-# 101 通りから一様に選ぶので、どちらも平均 495 件、標準偏差 16 件になる。ちょうど 150ms を
-# 選んだ件 (平均 10 件) は、応答を書く時間が足されて、次の区間に入る
+# 50〜150ms の 1000 件のうち、次の区間に入る件数の合格の範囲。
+# 区間は、0.05〜0.1 秒と 0.1〜0.15 秒。
+# 101 通りから一様に選ぶので、どちらも平均 495 件、標準偏差 16 件になる。
+# ちょうど 150ms を選んだ件 (平均 10 件) は、次の区間に入る。
+# 応答を書く時間が足されるため
 readonly half_min=420
 readonly half_max=570
 readonly over_max=50
-# ほかの処理の CPU がこの割合 (1 コアで 100) 以上なら、重い処理が動いているとみなす
+# ほかの処理の CPU がこの割合 (1 コアで 100) 以上なら、重い処理とみなす
 readonly busy_container_percent=50
 readonly busy_process_percent=100
 
@@ -55,7 +69,8 @@ pause() {
   wait "$!"
 }
 
-# 管理 API に、メソッド $1、パス $2、本文 $3 を送り、ステータスが $4 かを確かめる
+# 管理 API に、メソッド $1、パス $2、本文 $3 を送る。
+# ステータスが $4 かを確かめる
 admin() {
   local status
   status="$(curl --disable --silent --show-error --noproxy '*' --max-time 5 \
@@ -113,9 +128,12 @@ total_increase() {
     END { printf "%d\n", sum }' part=before "$1" part=after "$2"
 }
 
-# 期待する件数のファイル $1 と、/metrics の $2 と $3 の差を、すべての系列で比べる
+# 期待する件数のファイル $1 と、/metrics の $2 と $3 の差を比べる。
+# すべての系列を見る
 # 期待と実際のどちらかだけにある系列も出す。前になかった系列は 0 とみなす
-# 出す行は「requests GET パス ステータス 期待 実際 ok か ng」か「faults 対象 種類 期待 実際 ok か ng」か
+# 出す行は、次の 3 つのどれか
+# 「requests GET パス ステータス 期待 実際 ok か ng」
+# 「faults 対象 種類 期待 実際 ok か ng」
 # 「connections accepted 期待 実際 ok か ng」
 compare_counts() {
   awk '
@@ -133,8 +151,9 @@ compare_counts() {
     }' part=expected "$1" part=before "$2" part=after "$3" | LC_ALL=C sort
 }
 
-# /metrics のファイル $1 の中で、ヒストグラムの _count と +Inf の区間が、requests_total と同じで、
-# 区間の累計が減らないかを、すべての系列で確かめる。違う系列だけを出す
+# /metrics のファイル $1 の中で、次のことを、すべての系列で確かめる。
+# ヒストグラムの _count と +Inf の区間が、requests_total と同じか。
+# 区間の累計が減らないか。違う系列だけを出す
 find_histogram_errors() {
   awk '
     # 名前とラベルに分け、le を除いたラベルで、同じ系列の値をまとめる
@@ -178,8 +197,9 @@ expect() {
 }
 
 # 送った件数が /metrics にそろうのを待ち、差を比べる
-# サーバーは、応答を書き終えたあとに数える。相手が切ったリクエストは、注入した遅延が終わってから
-# 数えるので、すぐに取ると足りないことがある
+# サーバーは、応答を書き終えたあとに数える。
+# 相手が切ったリクエストは、注入した遅延が終わってから数える。
+# すぐに取ると足りないことがある
 finish_stage() {
   local expected actual deadline key errors
   expected="$(awk '$1 == "requests" { sum += $NF } END { printf "%d", sum }' "$stage.expected.txt")"
@@ -216,11 +236,14 @@ finish_stage() {
   fi
 }
 
-# パス $2 に、oha のコンテナから $3 件を $4 並列で送る。裏で動かすので、続けて wait_oha で待つ
+# パス $2 に、oha のコンテナから $3 件を $4 並列で送る。
+# 裏で動かすので、続けて wait_oha で待つ
 # $1: 出力の名前。続き: oha の引数
-# 時間ではなく件数を指定する。時間で止めると、oha が途中でやめた件を、サーバーだけが数えることがある
-# 開く接続は、並列数と件数の少ないほうになる。oha は、次を送る前に切れていた接続を、エラーにせずに
-# つなぎ直すので、サーバーが使い回しの接続を閉じたことは、接続の累計にだけ出る
+# 時間ではなく件数を指定する。
+# 時間で止めると、oha が途中でやめた件を、サーバーだけが数えることがある
+# 開く接続は、並列数と件数の少ないほうになる。
+# oha は、次を送る前に切れていた接続を、エラーにせずにつなぎ直す。
+# サーバーが使い回しの接続を閉じたことは、接続の累計にだけ出る
 # DOC: https://github.com/hatoo/oha/blob/v1.17.0/src/client.rs
 start_oha() {
   local output="$stage.$1" path="$2" count="$3" concurrency="$4"
@@ -232,7 +255,8 @@ start_oha() {
   tool=$!
 }
 
-# oha が終わるのを待ち、受け取った件数を $stage.$1.status.txt に「ステータス 件数」で残す
+# oha が終わるのを待ち、受け取った件数を「ステータス 件数」で残す。
+# 残す先は $stage.$1.status.txt
 # $2: 送った件数
 wait_oha() {
   local output="$stage.$1" status
@@ -245,7 +269,8 @@ wait_oha() {
   read_oha "$output.json" "$2" > "$output.status.txt"
 }
 
-# oha の出力 $1 から、ステータスごとの件数を出す。送信の失敗があるか、合計が $2 件でなければ、失敗する
+# oha の出力 $1 から、ステータスごとの件数を出す。
+# 送信の失敗があるか、合計が $2 件でなければ、失敗する
 # 空のファイルを jq にそのまま読ませると、何も出さずに成功するので、input で読む
 # DOC: https://github.com/hatoo/oha/blob/v1.17.0/schema.json
 read_oha() {
@@ -279,8 +304,8 @@ check_received() {
   fi
 }
 
-# 系列 (パスの形 $1、GET の 200) の、区間の累計、合計、件数の差を $stage.histogram.txt に
-# 「区切り 差」で残す
+# 系列 (パスの形 $1、GET の 200) の、区間の累計、合計、件数の差を残す。
+# 「区切り 差」の形で、$stage.histogram.txt に書く
 write_histogram() {
   awk -v labels="{method=\"GET\",endpoint=\"$1\",status=\"200\"" '
     index($1, "ghost_node_http_request_duration_seconds_") != 1 || index($1, labels) == 0 { next }
@@ -312,7 +337,8 @@ count_between() {
 
 # サーバーの平均 (_sum / _count) を、出力の名前 $1 の oha の平均と比べる
 # $2: 差の上限 (ミリ秒)。空なら、値を残すだけで判定しない
-# サーバーは、最初のバイトを読んでから応答を書き終えるまでを測るので、oha より短くなる
+# サーバーは、最初のバイトを読んでから応答を書き終えるまでを測る。
+# oha より短くなる
 judge_mean() {
   local sum count client result
   sum="$(histogram_value sum)"
@@ -350,7 +376,8 @@ judge_halves() {
   fi
 }
 
-# 200、304、400、401、404 を混ぜて送る。件数をすべて変え、系列の取り違えも見つける
+# 200、304、400、401、404 を混ぜて送る。
+# 件数をすべて変え、系列の取り違えも見つける
 verify_mixed() {
   local round
   begin_stage mixed
@@ -390,7 +417,8 @@ measure_items() {
 
 verify_parallel() {
   measure_items parallel 100000 100
-  # 並列に送ると、oha の値には、サーバーが読むまでの待ちが入る。サーバーの値と違うので、判定しない
+  # 並列に送ると、oha の値には、サーバーが読むまでの待ちが入る。
+  # サーバーの値と違うので、判定しない
   judge_mean oha ""
 }
 
@@ -433,8 +461,10 @@ verify_faults() {
   expect faults database error "$failed"
   finish_stage
 
-  # 決めた回数だけ失敗させる。件数が少なく、すぐに応答すると、oha が一部の接続を開く前に送り終える
-  # ことがあるので、成功と失敗の両方に掛かる遅延を付け、10 本すべてを使わせる
+  # 決めた回数だけ失敗させる。
+  # 件数が少なく、すぐに応答すると、
+  # oha が一部の接続を開く前に送り終えることがある。
+  # 成功と失敗の両方に掛かる遅延を付け、10 本すべてを使わせる
   admin PUT /admin/faults '{"target":"database","latency_ms":{"min":10,"max":10},"error_rate":0,"fail_next":25}' 200
   begin_stage database-next
   run_oha oha /v1/users/me 100 10 -H 'Authorization: Bearer user-1'
@@ -488,7 +518,8 @@ verify_admin() {
   finish_stage
 }
 
-# 100ms の処理の途中で、時刻を進め、実時間に戻す。時間の値は 100ms より長く、oha の平均と合うはず
+# 100ms の処理の途中で、時刻を進め、実時間に戻す。
+# 時間の値は 100ms より長く、oha の平均と合うはず
 verify_clock() {
   local i deadline on_time
   set_item_latency 100 100
@@ -538,7 +569,8 @@ verify_aborted() {
     status=0
     result="$(curl --disable --silent --noproxy '*' --connect-timeout 5 --max-time 0.3 --output /dev/null \
       --write-out '%{http_code} %{time_pretransfer}' "http://$load_address$item_path")" || status=$?
-    # 28 は時間切れ。送り始めた時間が 0 なら、送る前に切れているので、切った件数に入れない
+    # 28 は時間切れ。
+    # 送り始めた時間が 0 なら、送る前に切れているので、切った件数に入れない
     if [ "$status" -ne 28 ] || [[ "$result" != "000 "* ]] || [[ "$result" =~ \ 0[.]0+$ ]]; then
       echo "aborted の $i 件目を、応答の前に切れなかった (curl の終了コード ${status}、ステータスと送り始めた秒数 $result)" >&2
       exit 1
@@ -571,7 +603,8 @@ verify_broken_percent() {
   finish_stage
 }
 
-# 測るサーバーと DB のほかに動いている重い処理を busy に、load average などを load.txt に残す。$1: いつ見たか
+# 測るサーバーと DB のほかに動いている重い処理を busy に入れる。
+# load average などは load.txt に残す。$1: いつ見たか
 # まとめは公開するので、コンテナとプロセスの名前は、まとめに書かない
 sample_load() {
   local own toolchain containers container_cpu process_cpu
@@ -580,8 +613,9 @@ sample_load() {
   own="$(docker compose ps --quiet | paste -s -d , -)"
   docker stats --no-stream --format '{{.ID}} {{.CPUPerc}} {{.Name}}' > "$dir/stats.txt"
   containers="$(awk -v own="$own" 'index(own, $1) == 0 { sub(/%/, "", $2); print $2, $3 }' "$dir/stats.txt")"
-  # 1 回目の値は起動してからの平均なので、2 回目を使う。イメージのビルドは docker stats に
-  # 出ないが、Docker の仮想マシンのプロセスの CPU に出る
+  # 1 回目の値は起動してからの平均なので、2 回目を使う。
+  # イメージのビルドは docker stats に出ない。
+  # Docker の仮想マシンのプロセスの CPU には出る
   top -l 2 -s 2 -n 10 -o cpu -stats cpu,command > "$dir/top.txt"
   container_cpu="$(awk 'NF { sum += $1 } END { printf "%.1f", sum }' <<< "$containers")"
   process_cpu="$(awk '$1 == "%CPU" { header++; next } header == 2 && NF && !found { print $1; found = 1 }' "$dir/top.txt")"
@@ -661,7 +695,8 @@ write_summary() {
 }
 
 # 片付けの docker を動かす。$1: 出力を足すファイル。続き: docker の引数
-# docker は INT を自分で受けるので、こちらで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+# docker は INT を自分で受ける。
+# こちらで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
 # プロセスのグループを分け、届かせない
 run_detached_docker() {
   local output="$1"
@@ -672,21 +707,24 @@ run_detached_docker() {
   wait "$!"
 }
 
-# 片付けの途中で、画面に 1 行出す。サブシェルで出すのは、出せなかった行が bash に残り、次に書く
-# ファイルに混ざるため
+# 片付けの途中で、画面に 1 行出す。
+# 出せなかった行は bash に残り、次に書くファイルに混ざる。
+# サブシェルで出して、これを防ぐ
 show() {
   (echo "$1" 2> /dev/null) >&2
 }
 
 cleanup() {
   local status=$? log="$dir/cleanup.log" failed=false pid
-  # 出力を tee に渡しているときに Ctrl-C で止めると、tee が先に終わり、書き込みで SIGPIPE を受ける。
+  # 出力を tee に渡しているときに Ctrl-C で止めると、tee が先に終わる。
+  # すると、書き込みで SIGPIPE を受ける。
   # 書き込みの失敗でも途中で終わらないようにし、コマンドの出力はファイルに残す
   trap '' INT TERM HUP PIPE
   set +e
   # 止まる前に出せなかった行が bash に残っていれば、捨てる
   echo -n > /dev/null
-  # oha は SIGTERM では終わらないことがあり、docker run を先に止めようとすると待ち続ける
+  # oha は SIGTERM では終わらないことがある。
+  # docker run を先に止めようとすると、待ち続ける
   run_detached_docker "$log" rm --force "$tool_name"
   for pid in $(jobs -pr); do
     kill -TERM "$pid" 2>> "$log"
@@ -712,7 +750,8 @@ cleanup() {
     failed=true
     show "起動した DB のコンテナを消せない。just db-down で消す: $log"
   fi
-  # macOS の bash 3.2 では、変数の誤りで止まると、ここに 0 で来る。最後まで進んだときだけ 0 にする
+  # macOS の bash 3.2 では、変数の誤りで止まると、ここに 0 で来る。
+  # 最後まで進んだときだけ 0 にする
   if [ "$status" -eq 0 ] && { [ "$failed" = true ] || [ "$passed" = false ]; }; then
     status=1
   fi

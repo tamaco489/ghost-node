@@ -1,33 +1,44 @@
 #!/usr/bin/env bash
-# 管理 API で設定した遅延が、外から測っても設定どおりの範囲と分布で出るかを確かめる。
-# 動いているサーバーの GET /v1/master/items/{item_id} に、curl で 1 件ずつ順に送る。
-#   1. 注入なし 1000 件、100ms の固定 200 件、50〜150ms 1000 件を同じシードで 2 回、の順に測る
-#   2. 固定と 50〜150ms の範囲、10ms ごとの分布、同じシードの 2 回の並び、/metrics の値を確かめる
+# 管理 API で設定した遅延が、設定どおりの範囲と分布で出るかを確かめる。
+# 外から測る。
+# 動いているサーバーに、curl で 1 件ずつ順に送る。
+# 送る先は GET /v1/master/items/{item_id}。
+#   1. 注入なし 1000 件、100ms の固定 200 件、50〜150ms 1000 件の順に測る。
+#      50〜150ms は、同じシードで 2 回測る
+#   2. 固定と 50〜150ms の範囲、10ms ごとの分布、同じシードの 2 回の並び、
+#      /metrics の値を確かめる
 #   3. 分布だけが外れたら、別のシードで 1 回だけ測り直す
-# 5 分から 8 分かかる。ほかの重い処理が動いていると、値がずれる。始める前に見つけたら、測らずに
-# 1 で終わる。始めたあとに見つけたら、最後まで測るが、合格にせず、1 で終わる。
-# 時刻、乱数、遅延の設定は、始める前と、終わったときと、途中で止めたときに、初期状態に戻す。
-# DB は変えない。生の値とまとめ (summary.md) は tmp/logs/verify-latency/<日時>/ に残す。
+# 5 分から 8 分かかる。ほかの重い処理が動いていると、値がずれる。
+# 始める前に見つけたら、測らずに 1 で終わる。
+# 始めたあとに見つけたら、最後まで測るが、合格にせず、1 で終わる。
+# 時刻、乱数、遅延の設定は、初期状態に戻す。
+# 戻すのは、始める前と、終わったときと、途中で止めたとき。
+# DB は変えない。
+# 生の値とまとめ (summary.md) は tmp/logs/verify-latency/<日時>/ に残す。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを測る。
 # verify.just の verify-latency から呼ぶ。
-# 環境変数 VERIFY_LATENCY_COUNT で、すべての測定の件数を変えられる。このスクリプトの動きを見る
-# ためのもので、変えたときは合格にせず、必ず 1 で終わる。
+# 環境変数 VERIFY_LATENCY_COUNT で、すべての測定の件数を変えられる。
+# このスクリプトの動きを見るためのもの。
+# 変えたときは合格にせず、必ず 1 で終わる。
 # 使い方: scripts/verify-latency.sh
 #
-# 次の 6 本が、このファイルを source で読み、測らずに関数だけを使う。関数、変数、出力の形を変える前に、
-# それぞれが使うものを見る。source の上のコメントに、使う関数を並べてある。
-#   verify-default-latency.sh、verify-fault-rate.sh、verify-payment-timeout.sh、verify-per-unit-latency.sh、
-#   verify-ranking-latency.sh、verify-same-seed.sh
+# 次の 6 本が、このファイルを source で読み、測らずに関数だけを使う。
+# 関数、変数、出力の形を変える前に、それぞれが使うものを見る。
+# source の上のコメントに、使う関数を並べてある。
+#   verify-default-latency.sh、verify-fault-rate.sh、verify-payment-timeout.sh、
+#   verify-per-unit-latency.sh、verify-ranking-latency.sh、verify-same-seed.sh
 # main と decide_verdict は、6 本のそれぞれが、自分のものに置き換える。
-# readonly の名前は、読んだ側の local でも使えない (bash 3.2 では、代入で失敗する)。一般的な名前を付けない。
+# readonly の名前は、読んだ側の local でも使えない。
+# bash 3.2 では、代入で失敗する。一般的な名前を付けない。
 set -euo pipefail
 
 readonly measured_endpoint='GET /v1/master/items/{item_id}'
 readonly measured_labels='{method="GET",endpoint="/v1/master/items/{item_id}",status="200"'
-# 1 区間の件数の合格の範囲。101 通りから一様に選ぶので、1000 件なら 1 区間は平均 99 件になる
+# 1 区間の件数の合格の範囲。
+# 101 通りから一様に選ぶので、1000 件なら 1 区間は平均 99 件になる
 readonly bin_min=72
 readonly bin_max=128
-# ほかの処理の CPU がこの割合 (1 コアで 100) 以上なら、重い処理が動いているとみなす
+# ほかの処理の CPU がこの割合 (1 コアで 100) 以上なら、重い処理とみなす
 readonly busy_container_percent=50
 readonly busy_process_percent=100
 
@@ -37,7 +48,8 @@ fail() {
   echo "$1" >> "$dir/failures.txt"
 }
 
-# 管理 API に、メソッド $1、パス $2、本文 $3 を送り、ステータスが $4 かを確かめる
+# 管理 API に、メソッド $1、パス $2、本文 $3 を送る。
+# ステータスが $4 かを確かめる
 admin() {
   local status
   status="$(curl --disable --silent --show-error --noproxy '*' --max-time 5 \
@@ -68,16 +80,19 @@ fetch_metrics() {
     --output "$1" "http://$admin_address/metrics"
 }
 
-# 測るサーバーと DB のほかに動いているものの CPU を load.txt に足す。$1: いつ見たか
-# 重い処理があれば、その名前を busy に入れる。まとめは公開するので、名前は load.txt に書かない
+# 測るサーバーと DB のほかに動いているものの CPU を load.txt に足す。
+# $1: いつ見たか
+# 重い処理があれば、その名前を busy に入れる。
+# まとめは公開するので、名前は load.txt に書かない
 sample_load() {
   local own containers container_cpu processes process_cpu load
   own="$(docker compose ps --quiet | paste -s -d , -)"
   docker stats --no-stream --format '{{.ID}} {{.CPUPerc}} {{.Name}}' > "$dir/stats.txt"
   containers="$(awk -v own="$own" 'index(own, $1) == 0 { sub(/%/, "", $2); print $2, $3 }' "$dir/stats.txt")"
   container_cpu="$(awk '{ sum += $1 } END { printf "%.1f", sum }' <<< "$containers")"
-  # 1 回目の値は起動してからの平均なので、2 回目を使う。イメージのビルドは docker stats に
-  # 出ないが、Docker の仮想マシンのプロセスの CPU に出る
+  # 1 回目の値は起動してからの平均なので、2 回目を使う。
+  # イメージのビルドは docker stats に出ない。
+  # Docker の仮想マシンのプロセスの CPU には出る
   top -l 2 -s 2 -n 5 -o cpu -stats cpu,command > "$dir/top.txt"
   processes="$(awk '$1 == "%CPU" { header++; next } header == 2 && NF' "$dir/top.txt")"
   process_cpu="$(awk 'NR == 1 { print $1 }' <<< "$processes")"
@@ -95,7 +110,8 @@ sample_load() {
   echo "| $1 | $load | $container_cpu% | $process_cpu% | $([ -n "$busy" ] && echo あり || echo なし) |" >> "$dir/load.txt"
 }
 
-# $2 件を順に送り、測った値を $1.txt に「番号 ミリ秒」で残す。前後の /metrics も取る
+# $2 件を順に送り、測った値を $1.txt に「番号 ミリ秒」で残す。
+# 前後の /metrics も取る
 measure() {
   local i result status
   sample_load "$1 の前"
@@ -123,7 +139,8 @@ measure() {
   fetch_metrics "$dir/$1.after.prom"
 }
 
-# 値のファイル $1 の、件数、最小、p50、p99、最大、平均を出す。百分位は、小さい順の ceil(p × N) 番目
+# 値のファイル $1 の、件数、最小、p50、p99、最大、平均を出す。
+# 百分位は、小さい順の ceil(p × N) 番目
 stats() {
   LC_ALL=C sort -n -k 2,2 "$1" | awk '
     { value[NR] = $2; sum += $2 }
@@ -133,7 +150,8 @@ stats() {
     }'
 }
 
-# $1.txt のすべての値が、注入した遅延の最小 $2 以上、最大 $3 + 注入なしの最大 $4 以下かを確かめる
+# $1.txt のすべての値が、次の範囲に入るかを確かめる。
+# 注入した遅延の最小 $2 以上、最大 $3 + 注入なしの最大 $4 以下
 # $5: 同じシードのもう 1 回 (なければ空)。補正しない値で比べる
 judge_bounds() {
   local outside
@@ -157,7 +175,8 @@ judge_bounds() {
 # 50〜150ms で測った $1.txt の分布を確かめる。$2: 補正
 # 外れたときは、測り直せるように、fail を呼ばずに bins_ok を false にする
 judge_bins() {
-  # 注入は整数の ms なので、0.5 を足さないと、区間の境の値が、わずかなずれで隣に入る
+  # 注入は整数の ms なので、0.5 を足す。
+  # 足さないと、区間の境の値が、わずかなずれで隣に入る
   awk -v correction="$2" -v low="$bin_min" -v high="$bin_max" '
     { bin = ($2 - correction + 0.5) / 10; if (bin < 5) under++; else if (bin >= 16) over++; else count[int(bin)]++ }
     END {
@@ -191,11 +210,13 @@ judge_order() {
 }
 
 # $1 の測定の前後の /metrics の差を、curl の値と比べる。$2: 注入なしの p50
-# サーバーは、最初のバイトを読んでから応答を書き終えるまでを測るので、中継の分だけ短くなる
+# サーバーは、最初のバイトを読んでから応答を書き終えるまでを測る。
+# 中継の分だけ短くなる
 judge_metrics() {
   local sent curl_mean count mean result
   read -r sent _ _ _ _ curl_mean <<< "$(stats "$dir/$1.txt")"
-  # 「le 件数の差」の行と、count と sum の差の行にする。前になかった系列は 0 とみなす
+  # 「le 件数の差」の行と、count と sum の差の行にする。
+  # 前になかった系列は 0 とみなす
   awk -v labels="$measured_labels" '
     index($0, "ghost_node_http_request_duration_seconds_") != 1 || index($0, labels) == 0 { next }
     {
@@ -229,8 +250,9 @@ judge_metrics() {
 }
 
 # 個人の情報 (ホスト名、ユーザー名、IP) と、ほかのコンテナの名前は書かない
-# 「送る場所」の行は verify-fault-rate.sh と verify-payment-timeout.sh が、「curl」の行は
-# verify-payment-timeout.sh が、行の見出しで見つけて書き換える。見出しを変えたら、一緒に直す
+# 次の行は、ほかのスクリプトが、行の見出しで見つけて書き換える。
+# 「送る場所」は verify-fault-rate.sh と verify-payment-timeout.sh、
+# 「curl」は verify-payment-timeout.sh。見出しを変えたら、一緒に直す
 write_conditions() {
   local header=libs/server/include/ghost/server/server.hpp changes
   changes="$(git status --porcelain | awk '{ printf "%s%s", (NR > 1 ? "、" : ""), $NF }')"
@@ -305,20 +327,24 @@ write_summary() {
   cat "$dir/buckets-table.txt"
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
+# 片付けの途中で、画面に 1 行出す。出せなくても続ける。
+# 出せなかった行は bash に残り、次に書くファイルに混ざる。
+# サブシェルで出して、これを防ぐ
 show() {
   (echo "$1" 2> /dev/null) || true
 }
 
 cleanup() {
   local status=$?
-  # 片付けの途中で止められると、遅延の設定が残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
-  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  # 片付けの途中で止められると、遅延の設定が残る。
+  # 出力を tee に渡していると、Ctrl-C で tee も終わる。
+  # すると、画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM PIPE
-  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  # 止まる前に出せなかった行が、bash に残っていることがある。
+  # 次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
-  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  # bash 3.2 は、未定義の変数で止まると、
+  # 終了コードを 0 にして EXIT の trap を動かす
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     show "最後まで測らずに終わったので、失敗にする" >&2
     status=1
@@ -381,7 +407,8 @@ main() {
   touch "$dir/metrics-table.txt" "$dir/buckets-table.txt"
   load_address="$(docker compose port server 18080)"
   admin_address="$(docker compose port server 19090)"
-  # 直接呼ぶと、作業ツリーと違うソースから作ったサーバーを測りうるので、動いているものを記録する
+  # 直接呼ぶと、作業ツリーと違うソースから作ったサーバーを測りうる。
+  # 動いているものを記録する
   server_image="$(docker inspect --format '{{.Image}}' "$(docker compose ps --quiet server)")"
   server_image_created="$(docker image inspect --format '{{.Created}}' "$server_image")" || server_image_created=不明
 

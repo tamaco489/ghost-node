@@ -1,26 +1,41 @@
 #!/usr/bin/env bash
-# oha で測った百分位と、待ち時間の数え落とし (coordinated omission) が、設定した遅延と /metrics の
-# 平均の時間から計算した期待値と合うかを確かめる。PostgreSQL とサーバー (release のビルド) を起動し、
-# 同じネットワークのコンテナの oha から、GET /v1/master/items/{item_id} に、件数を決めて送る。
+# oha で測った百分位と、待ち時間の数え落とし (coordinated omission) を確かめる。
+# 設定した遅延と /metrics の平均の時間から計算した期待値と比べる。
+# PostgreSQL とサーバー (release のビルド) を起動する。
+# 同じネットワークのコンテナの oha から、件数を決めて送る。
+# 送る先は GET /v1/master/items/{item_id}。
 #   1. 百分位: 遅延を 50〜150ms にし、接続 100 本で、間を空けずに 6 万件送る
-#   2. 数え落とし: 遅延を 10ms にし、毎秒 100 件を接続 10 本で 6000 件送る。始めて 20 秒後から
-#      2 秒だけ 1000ms にする
-#   3. 限界を超えたときの遅れ: 遅延を 100ms にし、毎秒 200 件を接続 10 本で 6000 件送る。期待値は、
-#      同じ測定の間の /metrics の、1 件の平均の時間から計算する。その前に、限界より少ない毎秒 50 件で
-#      送り、oha の p50 が設定した遅延と合うかを確かめる
-# 2 と 3 は、予定の時刻から測る (--latency-correction あり) 場合と、送った時刻から測る (なし) 場合の
-# 2 回ずつ送る。1 は送る予定の時刻がなく、--latency-correction が無視されるので、1 回だけ送る。
-# 合格は、百分位と全体の時間が、期待値から 5% か 2ms の大きいほう以内。2 と 3 を送った時刻から測り直した
-# 百分位には、この幅を当てない。そのうち 2 の p99 だけは、2 つの測り方を見分けられたことを確かめるため、100ms 未満かを見る。
-# 次のときも合格にしない: 200 以外の応答、送信の失敗、件数の不足、/metrics の増分との違い、接続の
-# つなぎ直し、遅延を変えた時間のずれ、測定の前後に見つけたほかの重い処理。測定の途中だけ動いた処理は見つけられない。
-# 3 の平均が 100ms より短ければ、測り直さずに不合格にする。105ms を超えたら、oha の合否は決めずに、
-# その測定だけを 1 回測り直す。2 回目も超えたら、合格にせず、1 で終わる。
-# 起動のあと 6 分半ほど、測り直すと最大で 9 分ほどかかる。ほかの重い処理が動いていたら、測らずに 1 で終わる。
-# 時刻、乱数、遅延、障害の設定は、始める前と終わりに初期状態に戻す。DB のデータは変えない。
-# 起動したコンテナは、終わったときと、途中で止めたときに消す。始める前から動いていたものは残すが、
-# サーバーは、この作業ツリーのイメージで作り直し、設定も初期状態に戻す。前のイメージと設定には戻さない。
-# 生の値、サーバーのログ、まとめ (summary.md) は tmp/logs/verify-expected-values/<日時>/ に残す。
+#   2. 数え落とし: 遅延を 10ms にし、毎秒 100 件を接続 10 本で 6000 件送る。
+#      始めて 20 秒後から 2 秒だけ 1000ms にする
+#   3. 限界を超えたときの遅れ: 遅延を 100ms にし、毎秒 200 件を送る。
+#      接続 10 本で 6000 件。
+#      期待値は、同じ測定の間の /metrics の、1 件の平均の時間から計算する。
+#      その前に、限界より少ない毎秒 50 件で送る。
+#      oha の p50 が設定した遅延と合うかを確かめる
+# 2 と 3 は、測り方を変えて 2 回ずつ送る。
+# 予定の時刻から測る (--latency-correction あり) 場合と、
+# 送った時刻から測る (なし) 場合。
+# 1 は送る予定の時刻がなく、--latency-correction が無視される。1 回だけ送る。
+# 合格は、百分位と全体の時間が、期待値から 5% か 2ms の大きいほう以内。
+# 2 と 3 を送った時刻から測り直した百分位には、この幅を当てない。
+# そのうち 2 の p99 だけは、100ms 未満かを見る。
+# 2 つの測り方を見分けられたことを確かめるため。
+# 次のときも合格にしない: 200 以外の応答、送信の失敗、件数の不足、
+# /metrics の増分との違い、接続のつなぎ直し、遅延を変えた時間のずれ、
+# 測定の前後に見つけたほかの重い処理。測定の途中だけ動いた処理は見つけられない。
+# 3 の平均が 100ms より短ければ、測り直さずに不合格にする。
+# 105ms を超えたら、oha の合否は決めずに、その測定だけを 1 回測り直す。
+# 2 回目も超えたら、合格にせず、1 で終わる。
+# 起動のあと 6 分半ほど、測り直すと最大で 9 分ほどかかる。
+# ほかの重い処理が動いていたら、測らずに 1 で終わる。
+# 時刻、乱数、遅延、障害の設定は、始める前と終わりに初期状態に戻す。
+# DB のデータは変えない。
+# 起動したコンテナは、終わったときと、途中で止めたときに消す。
+# 始める前から動いていたものは残す。
+# ただし、サーバーは、この作業ツリーのイメージで作り直す。設定も初期状態に戻す。
+# 前のイメージと設定には戻さない。
+# 生の値、サーバーのログ、まとめ (summary.md) を残す。
+# 場所は tmp/logs/verify-expected-values/<日時>/。
 # Mac で動かす。先に just db-load all でデータを入れておく。
 # verify.just の verify-expected-values から呼ぶ。
 # 使い方: scripts/verify-expected-values.sh
@@ -38,27 +53,35 @@ readonly item_route='/v1/master/items/{item_id}'
 # 期待値から外れてよい幅。割合 (%) とミリ秒の、大きいほうを使う
 readonly tolerance_percent=5
 readonly tolerance_ms=2
-# 数え落としの確認で、送った時刻から測った p99 の上限 (ミリ秒)。この値未満なら合格
-# 送った時刻からなら 10ms ほど、予定の時刻からなら 1400ms ほどになるので、その間に置き、どちらの
-# 測り方かだけを見分ける。検証の計画に上限はなく、仮の値で、測った値を見て決める。不合格を合格に
-# するために広げない
+# 数え落としの確認で、送った時刻から測った p99 の上限 (ミリ秒)。
+# この値未満なら合格
+# 送った時刻からなら 10ms ほど、予定の時刻からなら 1400ms ほどになる。
+# その間に置き、どちらの測り方かだけを見分ける。
+# 検証の計画に上限はなく、仮の値で、測った値を見て決める。
+# 不合格を合格にするために広げない
 readonly sent_p99_limit_ms=100
 # 限界を超えたときの確認で設定する遅延と、/metrics の 1 件の平均の上限 (ミリ秒)
-# タイマーは早く起きないので、設定した遅延より短ければ、サーバーか /metrics の誤りになる
-# タイマーの遅れだけで、平均が 3〜6ms 長くなることがある。上限を超えると、サーバーと環境のどちらが
-# 遅いのかを分けられないので、期待値の元にしない。不合格を合格にするために広げない
-# 範囲の中なら、どちらが遅いのかは分けずに合格にする。サーバーが 5ms まで遅くなっても見つけられない
+# タイマーは早く起きない。
+# 設定した遅延より短ければ、サーバーか /metrics の誤りになる
+# タイマーの遅れだけで、平均が 3〜6ms 長くなることがある。
+# 上限を超えると、サーバーと環境のどちらが遅いのかを分けられない。
+# そのときは、期待値の元にしない。不合格を合格にするために広げない
+# 範囲の中なら、どちらが遅いのかは分けずに合格にする。
+# サーバーが 5ms まで遅くなっても見つけられない
 readonly overload_latency_ms=100
 readonly overload_mean_limit_ms=105
 # 送った件数が /metrics にそろうまで待つ上限 (秒)
 readonly count_timeout=10
 
-# 数え落としの確認で送る件数、1 秒に送る件数、接続の数。simulate_switch は、ここから計算する
-# 期待値の 1400ms と 1900ms、slow_min と slow_max は、この値から決めた数なので、変えたら計算し直す
+# 数え落としの確認で送る件数、1 秒に送る件数、接続の数。
+# simulate_switch は、ここから計算する
+# 期待値の 1400ms と 1900ms、slow_min と slow_max は、この値から決めた数。
+# 変えたら計算し直す
 readonly omission_count=6000
 readonly omission_rate=100
 readonly omission_connections=10
-# 限界を超えたときの確認で送る件数、1 秒に送る件数、接続の数。期待値も、ここから計算する
+# 限界を超えたときの確認で送る件数、1 秒に送る件数、接続の数。
+# 期待値も、ここから計算する
 readonly overload_count=6000
 readonly overload_rate=200
 readonly overload_connections=10
@@ -66,16 +89,20 @@ readonly overload_connections=10
 # 数え落としの確認で、遅延を変えるまでの時間と、変えておく時間 (秒)
 readonly switch_after=20
 readonly switch_seconds=2
-# 遅延を戻す呼び出しを早める時間 (秒)。プロセスの起動が遅れても、2 秒を大きく超えないようにする
-# 10 本の接続は 2 秒後まですべて塞がっていて、1.2〜2.0 秒のどこで戻しても、結果は変わらない
+# 遅延を戻す呼び出しを早める時間 (秒)。
+# プロセスの起動が遅れても、2 秒を大きく超えないようにする
+# 10 本の接続は、2 秒後まですべて塞がっている。
+# 1.2〜2.0 秒のどこで戻しても、結果は変わらない
 readonly switch_overhead=0.15
-# 1000ms 待つ件数の範囲。変えている間に、10 本の接続が 2 件ずつ受けるので、20 件になる。
-# 2 秒を超えると、10ms ごとに 1 件ずつ、次の 1000ms を受ける接続が増える。3 件までなら p99 は
-# 30ms ほどしか変わらない。6 件になると、p99.9 が約 2800ms に跳ぶ
+# 1000ms 待つ件数の範囲。
+# 変えている間に、10 本の接続が 2 件ずつ受けるので、20 件になる。
+# 2 秒を超えると、10ms ごとに 1 件ずつ、次の 1000ms を受ける接続が増える。
+# 3 件までなら p99 は 30ms ほどしか変わらない。
+# 6 件になると、p99.9 が約 2800ms に跳ぶ
 readonly slow_min=20
 readonly slow_max=23
 
-# ほかの処理の CPU がこの割合 (1 コアで 100) 以上なら、重い処理が動いているとみなす
+# ほかの処理の CPU がこの割合 (1 コアで 100) 以上なら、重い処理とみなす
 readonly busy_container_percent=50
 readonly busy_process_percent=100
 
@@ -85,7 +112,8 @@ fail() {
   echo "$1" >> "$dir/failures.txt"
 }
 
-# oha の合否を決められない理由を出して、残りの確認を続ける。不合格とは分けて、まとめに出す
+# oha の合否を決められない理由を出して、残りの確認を続ける。
+# 不合格とは分けて、まとめに出す
 leave_undecided() {
   echo "決められない: $1" >&2
   echo "$1" >> "$dir/undecided.txt"
@@ -102,7 +130,8 @@ now() {
   jq --null-input now
 }
 
-# 管理 API に、メソッド $1、パス $2、本文 $3 を送り、ステータスが $4 かを確かめる
+# 管理 API に、メソッド $1、パス $2、本文 $3 を送る。
+# ステータスが $4 かを確かめる
 admin() {
   local status
   status="$(curl --disable --silent --show-error --noproxy '*' --max-time 5 \
@@ -146,8 +175,9 @@ fetch_metrics() {
   check_metrics "$1"
 }
 
-# /metrics の 2 つのファイル $1 と $2 の間に増えた件数を、増えた系列ごとに
-# 「メソッド パス ステータス 件数」で出す。前になかった系列は 0 とみなす
+# /metrics の 2 つのファイル $1 と $2 の間に増えた件数を出す。
+# 増えた系列ごとに、「メソッド パス ステータス 件数」の形にする。
+# 前になかった系列は 0 とみなす
 request_increases() {
   awk '
     index($1, "ghost_node_http_requests_total{") != 1 { next }
@@ -164,7 +194,8 @@ accepted_increase() {
     END { printf "%d\n", accepted["after"] - accepted["before"] }' part=before "$1" part=after "$2"
 }
 
-# アイテムの API の 200 のうち、0.5 秒より長くかかった件数の増分を出す。$1 と $2: /metrics のファイル
+# アイテムの API の 200 のうち、0.5 秒より長くかかった件数の増分を出す。
+# $1 と $2: /metrics のファイル
 slow_increase() {
   awk -v labels="{method=\"GET\",endpoint=\"$item_route\",status=\"200\"" '
     index($1, labels) == 0 { next }
@@ -176,7 +207,8 @@ slow_increase() {
     }' part=before "$1" part=after "$2"
 }
 
-# アイテムの API の 200 の、1 件の平均の時間 (ミリ秒) を、sum と count の増分から出す
+# アイテムの API の 200 の、1 件の平均の時間 (ミリ秒) を出す。
+# sum と count の増分から計算する
 # $1 と $2: /metrics のファイル。前になかった系列は 0 とみなす
 item_mean_ms() {
   awk -v labels="{method=\"GET\",endpoint=\"$item_route\",status=\"200\"}" '
@@ -191,7 +223,8 @@ item_mean_ms() {
 
 # 測定 $1 を始め、oha を裏で動かす。続けて finish_stage で待つ
 # $1: 名前、$2: 件数、$3: 接続の数。続き: oha の引数
-# 時間ではなく件数を指定する。時間で止めると、oha が途中でやめた件を、サーバーだけが数えることがある
+# 時間ではなく件数を指定する。
+# 時間で止めると、oha が途中でやめた件を、サーバーだけが数えることがある
 # -t がないと、サーバーが応答しないときに、終わらずに待ち続ける
 start_stage() {
   stage="$dir/$1"
@@ -225,8 +258,9 @@ wait_sending() {
   done
 }
 
-# oha が終わるのを待ち、すべて 200 か、件数が送った数と /metrics の増分の両方と合うか、接続を
-# つなぎ直していないかを確かめる
+# oha が終わるのを待ち、次のことを確かめる。
+# すべて 200 か、件数が送った数と /metrics の増分の両方と合うか、
+# 接続をつなぎ直していないか
 finish_stage() {
   local status problem expected actual total deadline accepted
   wait "$tool" || {
@@ -236,7 +270,8 @@ finish_stage() {
     exit "$status"
   }
 
-  # 空のファイルを jq にそのまま読ませると、何も出さずに成功するので、input で読む
+  # 空のファイルを jq にそのまま読ませると、何も出さずに成功する。
+  # そこで、input で読む
   # DOC: https://github.com/hatoo/oha/blob/v1.17.0/schema.json
   problem="$(jq --null-input --raw-output --argjson count "$stage_count" '
     input
@@ -268,12 +303,16 @@ finish_stage() {
     fail "$stage_name の /metrics の増分が、送った件数と違う (送った側: ${expected}、/metrics: ${actual:-なし})"
   fi
 
-  # oha は、次を送る前に接続が切れていると、つなぎ直してから送り、失敗に数えない。つなぎ直しの時間は
-  # 百分位に混ざるので、受け付けた接続の数で見つける
-  # 送る側は接続の数だけあり、それぞれが、最初の 1 件を送るときにつなぐ。どの測定でも、すべてが
-  # 1 件は送るので、つなぎ直しがなければ、接続の数と等しくなる
-  # - -q なし: 残りの件数を、送る側が 1 件ずつ取る。最初の応答を待つ間に、ほかのすべてが取る
-  # - -q あり: 送る側は、待ち始めた順に 1 件ずつ受け取り、送り終えると列の最後に並ぶ
+  # oha は、次を送る前に接続が切れていると、つなぎ直してから送る。
+  # 失敗には数えない。
+  # つなぎ直しの時間は百分位に混ざるので、受け付けた接続の数で見つける
+  # 送る側は接続の数だけあり、それぞれが、最初の 1 件を送るときにつなぐ。
+  # どの測定でも、すべてが 1 件は送る。
+  # つなぎ直しがなければ、接続の数と等しくなる
+  # - -q なし: 残りの件数を、送る側が 1 件ずつ取る。
+  #   最初の応答を待つ間に、ほかのすべてが取る
+  # - -q あり: 送る側は、待ち始めた順に 1 件ずつ受け取る。
+  #   送り終えると列の最後に並ぶ
   # DOC: https://github.com/hatoo/oha/blob/v1.17.0/src/client.rs
   # DOC: https://docs.rs/crate/kanal/0.1.1/source/src/internal.rs
   accepted="$(accepted_increase "$stage.before.prom" "$stage.after.prom")"
@@ -305,7 +344,8 @@ write_measured() {
   echo "$row" >> "$dir/measured-table.txt"
 }
 
-# 今の測定の $1 (p50 など) が、$2〜$3 ミリ秒の期待値から、決めた幅の中にあるかを確かめる
+# 今の測定の $1 (p50 など) を、$2〜$3 ミリ秒の期待値と比べる。
+# 決めた幅の中にあるかを確かめる
 judge() {
   local value verdict low high
   value="$(measured_ms "$1")"
@@ -334,8 +374,9 @@ judge_sent_p99() {
   echo "| $stage_name | p99 | 10 ほど | $sent_p99_limit_ms 未満 | $value | $verdict |" >> "$dir/judge-table.txt"
 }
 
-# 50〜150ms の 101 通りから一様に選ぶ。149ms 以下は 100 / 101 = 99.01% で、p99 の位置に近いので、
-# p99 は、乱数の偏りで 149ms にも 150ms にもなる
+# 50〜150ms の 101 通りから一様に選ぶ。
+# 149ms 以下は 100 / 101 = 99.01% で、p99 の位置に近い。
+# そのため、p99 は、乱数の偏りで 149ms にも 150ms にもなる
 verify_percentiles() {
   set_item_latency 50 150
   admin PUT /admin/random '{"seed":1}' 204
@@ -347,7 +388,8 @@ verify_percentiles() {
 }
 
 # 遅延を 1000ms に変え、2 秒後に戻す。呼び出しの前と後の時刻を残す
-# 設定は、リクエストが届いたときのものが、最後まで使われる。戻す前に届いた件は、戻したあとも待つ
+# 設定は、リクエストが届いたときのものが、最後まで使われる。
+# 戻す前に届いた件は、戻したあとも待つ
 switch_latency() {
   local started on_before on_after off_before off_after rest
   wait_sending
@@ -367,8 +409,10 @@ switch_latency() {
     'BEGIN { printf "%.3f %.3f %.3f\n", a - start, c - b, d - a }')"
 }
 
-# 遅延を $1 秒だけ 1000ms にしたときの、予定の時刻から測った p99、p99.9 (ミリ秒) と、1000ms 待つ件数を
-# 計算する。$2: 変えてから、次のリクエストの予定までの時間 (秒)。10ms ごとに送るので、0〜0.01
+# 遅延を $1 秒だけ 1000ms にしたときの値を計算する。
+# 計算するのは、予定の時刻から測った p99、p99.9 (ミリ秒) と、1000ms 待つ件数。
+# $2: 変えてから、次のリクエストの予定までの時間 (秒)。
+# 10ms ごとに送るので、0〜0.01
 # 届いた順に、いちばん早く空く接続で送る。送ったときの遅延を、最後まで使う
 simulate_switch() {
   awk -v seconds="$1" -v phase="$2" -v after="$switch_after" -v total="$omission_count" \
@@ -384,7 +428,8 @@ simulate_switch() {
       printf "%.3f %d\n", (free[first] - planned) * 1000, count
     }
   }' | LC_ALL=C sort -n | awk -v total="$omission_count" '
-    # 百分位の位置は、measured_ms のコメントと同じ。NR は 1 から数えるので、1 を足す
+    # 百分位の位置は、measured_ms のコメントと同じ。
+    # NR は 1 から数えるので、1 を足す
     BEGIN { p99_row = int(total * 99 / 100) + 1; p999_row = int(total * 999 / 1000) + 1 }
     # 1000ms 待った件数の累計は、並べ替えたあとの最大を使う
     { if ($2 > count) count = $2 }
@@ -393,7 +438,8 @@ simulate_switch() {
     END { printf "%.0f %.0f %d\n", p99, p999, count }'
 }
 
-# 遅延を変えた時間のずれと、それが p99 と p99.9 に与える幅を表に残し、ずれが大きければ合格にしない
+# 遅延を変えた時間のずれと、それが p99 と p99.9 に与える幅を表に残す。
+# ずれが大きければ合格にしない
 judge_switch() {
   local start shortest longest slow seconds phase
   read -r start shortest longest <<< "$switch_row"
@@ -414,8 +460,10 @@ judge_switch() {
   fi
 }
 
-# 変えたあとに届いた 20 件が 1000ms 待ち、ほかの件は、空く接続を待つ。待ちは、予定の時刻から測ったとき
-# だけに出る。送った時刻から測ると、遅いのは 6000 件のうち 20 件だけなので、p99 は 10ms ほどになる
+# 変えたあとに届いた 20 件が 1000ms 待ち、ほかの件は、空く接続を待つ。
+# 待ちは、予定の時刻から測ったときだけに出る。
+# 送った時刻から測ると、遅いのは 6000 件のうち 20 件だけになる。
+# p99 は 10ms ほどになる
 verify_omission() {
   set_item_latency 10 10
   start_stage omission-corrected "$omission_count" "$omission_connections" -q "$omission_rate" --latency-correction
@@ -432,19 +480,23 @@ verify_omission() {
   judge_sent_p99
 }
 
-# 毎秒 200 件を接続 10 本で 6000 件送り、/metrics の 1 件の平均が範囲の中なら、期待値を overload_p50、
-# overload_p99、overload_total (ミリ秒) に入れ、overload_decided を true にする。上限を超えたら、
-# 1 回だけ測り直す
-# 平均は、この測定の前と後の /metrics の差から出すので、ほかの測定の件は入らない。499 などの、200
-# 以外の件が 1 件でもあれば、finish_stage が不合格にする
+# 毎秒 200 件を接続 10 本で 6000 件送る。
+# /metrics の 1 件の平均が範囲の中なら、期待値を計算し、
+# overload_decided を true にする。
+# 期待値は、overload_p50、overload_p99、overload_total (ミリ秒) に入れる。
+# 上限を超えたら、1 回だけ測り直す
+# 平均は、この測定の前と後の /metrics の差から出す。ほかの測定の件は入らない。
+# 499 などの、200 以外の件が 1 件でもあれば、finish_stage が不合格にする
 # $1: 名前。続き: oha の引数
-# 接続 10 本では、1 秒に 10 ÷ L 件しか終わらない。k 番目の件は、L ÷ 10 秒ごとに終わり、1 ÷ 200 秒
-# ごとに予定されるので、遅れは k × (L ÷ 10 − 1 ÷ 200) 秒になる
+# 接続 10 本では、1 秒に 10 ÷ L 件しか終わらない。
+# k 番目の件は、L ÷ 10 秒ごとに終わり、1 ÷ 200 秒ごとに予定される。
+# 遅れは k × (L ÷ 10 − 1 ÷ 200) 秒になる
 measure_overload() {
   local name="$1" attempt mean verdict
   shift
   overload_decided=false
-  # 1 回目に見つけた重い処理は、ほかの測定にも重なったかもしれないので、測り直しても合格にしない
+  # 1 回目に見つけた重い処理は、ほかの測定にも重なったかもしれない。
+  # 測り直しても合格にしない
   for attempt in "$name" "$name-retry"; do
     start_stage "$attempt" "$overload_count" "$overload_connections" -q "$overload_rate" "$@"
     finish_stage
@@ -494,7 +546,8 @@ verify_overload() {
   fi
 }
 
-# 測るサーバーと DB のほかに動いている重い処理を busy に、load average などを load.txt に残す。$1: いつ見たか
+# 測るサーバーと DB のほかに動いている重い処理を busy に入れる。
+# load average などは load.txt に残す。$1: いつ見たか
 # 一度でもあれば、disturbed を true にする
 # まとめは公開するので、コンテナとプロセスの名前は、まとめに書かない
 sample_load() {
@@ -504,8 +557,9 @@ sample_load() {
   own="$(docker compose ps --quiet | paste -s -d , -)"
   docker stats --no-stream --format '{{.ID}} {{.CPUPerc}} {{.Name}}' > "$dir/stats.txt"
   containers="$(awk -v own="$own" 'index(own, $1) == 0 { sub(/%/, "", $2); print $2, $3 }' "$dir/stats.txt")"
-  # 1 回目の値は起動してからの平均なので、2 回目を使う。イメージのビルドは docker stats に
-  # 出ないが、Docker の仮想マシンのプロセスの CPU に出る
+  # 1 回目の値は起動してからの平均なので、2 回目を使う。
+  # イメージのビルドは docker stats に出ない。
+  # Docker の仮想マシンのプロセスの CPU には出る
   top -l 2 -s 2 -n 10 -o cpu -stats cpu,command > "$dir/top.txt"
   container_cpu="$(awk 'NF { sum += $1 } END { printf "%.1f", sum }' <<< "$containers")"
   process_cpu="$(awk '$1 == "%CPU" { header++; next } header == 2 && NF && !found { print $1; found = 1 }' "$dir/top.txt")"
@@ -606,7 +660,8 @@ write_summary() {
 }
 
 # 片付けの docker を動かす。$1: 出力を足すファイル。続き: docker の引数
-# docker は INT を自分で受けるので、こちらで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+# docker は INT を自分で受ける。
+# こちらで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
 # プロセスのグループを分け、届かせない
 run_detached_docker() {
   local output="$1"
@@ -617,21 +672,24 @@ run_detached_docker() {
   wait "$!"
 }
 
-# 片付けの途中で、画面に 1 行出す。サブシェルで出すのは、出せなかった行が bash に残り、次に書く
-# ファイルに混ざるため
+# 片付けの途中で、画面に 1 行出す。
+# 出せなかった行は bash に残り、次に書くファイルに混ざる。
+# サブシェルで出して、これを防ぐ
 show() {
   (echo "$1" 2> /dev/null) >&2
 }
 
 cleanup() {
   local status=$? log="$dir/cleanup.log" failed=false pid
-  # 出力を tee に渡しているときに Ctrl-C で止めると、tee が先に終わり、書き込みで SIGPIPE を受ける。
+  # 出力を tee に渡しているときに Ctrl-C で止めると、tee が先に終わる。
+  # すると、書き込みで SIGPIPE を受ける。
   # 書き込みの失敗でも途中で終わらないようにし、コマンドの出力はファイルに残す
   trap '' INT TERM HUP PIPE
   set +e
   # 止まる前に出せなかった行が bash に残っていれば、捨てる
   echo -n > /dev/null
-  # oha は SIGTERM では終わらないことがあり、docker run を先に止めようとすると待ち続ける
+  # oha は SIGTERM では終わらないことがある。
+  # docker run を先に止めようとすると、待ち続ける
   run_detached_docker "$log" rm --force "$tool_name"
   for pid in $(jobs -pr); do
     kill -TERM "$pid" 2>> "$log"
@@ -657,7 +715,8 @@ cleanup() {
     failed=true
     show "起動した DB のコンテナを消せない。just db-down で消す: $log"
   fi
-  # macOS の bash 3.2 では、変数の誤りで止まると、ここに 0 で来る。最後まで進んだときだけ 0 にする
+  # macOS の bash 3.2 では、変数の誤りで止まると、ここに 0 で来る。
+  # 最後まで進んだときだけ 0 にする
   if [ "$status" -eq 0 ] && { [ "$failed" = true ] || [ "$passed" = false ]; }; then
     status=1
   fi

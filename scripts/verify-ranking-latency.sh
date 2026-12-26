@@ -1,39 +1,49 @@
 #!/usr/bin/env bash
-# ランキングの上位の一覧の遅延が、キャッシュを返す速い応答と、集計し直す遅い応答の二山に分かれるかを
-# 確かめる。動いているサーバーの GET /v1/rankings/{event_id} に、curl で送る。
-#   1. 1 秒に 10 件ほどを 1500 件続けて送り、遅い応答の間隔、割合、分布、2 つの山の
-#      位置と、集計した時刻の古さを確かめる
+# ランキングの上位の一覧の遅延が、二山に分かれるかを確かめる。
+# キャッシュを返す速い応答と、集計し直す遅い応答がある。
+# 動いているサーバーの GET /v1/rankings/{event_id} に、curl で送る。
+#   1. 1 秒に 10 件ほどを 1500 件続けて送る。
+#      遅い応答の間隔、割合、分布、2 つの山の位置と、
+#      集計した時刻の古さを確かめる
 #   2. キャッシュが切れた直後に 20 件を同時に送り、待つのが 1 件だけかを確かめる
-# 3 分半ほどかかる。始める前にほかの重い処理を見つけたら、測らずに 1 で終わる。始めたあとに
-# 見つけたら、最後まで測るが、合格にせず、1 で終わる。
-# 時刻、乱数、遅延、障害の設定は、始める前と、終わったときと、途中で止めたときに、初期状態に戻す。
+# 3 分半ほどかかる。始める前にほかの重い処理を見つけたら、測らずに 1 で終わる。
+# 始めたあとに見つけたら、最後まで測るが、合格にせず、1 で終わる。
+# 時刻、乱数、遅延、障害の設定は、初期状態に戻す。
+# 戻すのは、始める前と、終わったときと、途中で止めたとき。
 # DB は変えない。スコアが初期の値と違うときは、測らずに 1 で終わる。
-# 生の値とまとめ (summary.md) は tmp/logs/verify-ranking-latency/<日時>/ に残す。
+# 生の値とまとめ (summary.md) を残す。
+# 場所は tmp/logs/verify-ranking-latency/<日時>/。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを測る。
 # verify.just の verify-ranking-latency から呼ぶ。
 # 使い方: scripts/verify-ranking-latency.sh
 set -euo pipefail
 
-# admin、sample_load、write_conditions、stats、fail、cleanup を使う。リポジトリの直下にも移る
+# admin、sample_load、write_conditions、stats、fail、cleanup を使う。
+# リポジトリの直下にも移る
 # shellcheck source=scripts/verify-latency.sh
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
 readonly event_id=1
 readonly steady_count=1500
 readonly burst_count=20
-# 速い応答の上限と、遅い応答の下限 (ms)。下限は、注入する遅延の既定の値。この間に値があれば不合格
+# 速い応答の上限と、遅い応答の下限 (ms)。下限は、注入する遅延の既定の値。
+# この間に値があれば不合格
 readonly fast_max_ms=50
 readonly slow_min_ms=300
-# 山の位置の上限 (ms)。速い山は p50、遅い山は最大で見る。山が 2 つに分かれていても、どちらかが
-# 全体に遅ければ不合格にする。速い応答は 3ms 前後、遅い応答は注入する 300ms に集計の SQL の時間を
-# 足した値になるので、ほかの処理による揺れの余裕を足して決めた。不合格を合格にするために広げない
+# 山の位置の上限 (ms)。速い山は p50、遅い山は最大で見る。
+# 山が 2 つに分かれていても、どちらかが全体に遅ければ不合格にする。
+# 速い応答は 3ms 前後になる。
+# 遅い応答は、注入する 300ms に集計の SQL の時間を足した値になる。
+# これに、ほかの処理による揺れの余裕を足して決めた。
+# 不合格を合格にするために広げない
 readonly fast_p50_max_ms=10
 readonly slow_max_ms=400
 # キャッシュの期限と、遅い応答の間隔の上限 (秒)
 readonly lifetime=30
 readonly interval_max=30.6
 
-# awk で使う関数。seconds は、UTC の日時 (2026-01-02T03:04:05.678Z) を 1970 年からの秒にする
+# awk で使う関数。
+# seconds は、UTC の日時 (2026-01-02T03:04:05.678Z) を 1970 年からの秒にする
 # macOS の awk には mktime がない
 # DOC: https://howardhinnant.github.io/date_algorithms.html#days_from_civil
 # shellcheck disable=SC2016 # $ は awk が読む
@@ -53,7 +63,8 @@ reset_settings() {
   admin POST /admin/reset '{"targets":["clock","random","latency","faults"]}' 204
 }
 
-# 初期のスコアと違う行があれば、測らない。スコアを変えると、集計の時間の条件が変わる
+# 初期のスコアと違う行があれば、測らない。
+# スコアを変えると、集計の時間の条件が変わる
 require_initial_scores() {
   local changed
   read -r participants changed <<< "$(docker compose exec -T db psql --no-psqlrc -v ON_ERROR_STOP=1 \
@@ -70,16 +81,20 @@ require_initial_scores() {
   fi
 }
 
-# 裏で送ったものが終わるのを待ってから、設定を戻す。待つのは、curl の --max-time の 5 秒まで
+# 裏で送ったものが終わるのを待ってから、設定を戻す。
+# 待つのは、curl の --max-time の 5 秒まで
 # 待たないと、終わったあとも送信が残り、重い処理のロックも外れない
 finish() {
   local status=$?
-  # 片付けの途中で止められると、設定が残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
-  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  # 片付けの途中で止められると、設定が残る。
+  # 出力を tee に渡していると、Ctrl-C で tee も終わる。
+  # すると、画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM PIPE
-  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  # 止まる前に出せなかった行が、bash に残っていることがある。
+  # 次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
-  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  # bash 3.2 は、未定義の変数で止まると、
+  # 終了コードを 0 にして EXIT の trap を動かす
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     status=1
   fi
@@ -91,8 +106,10 @@ finish() {
   cleanup
 }
 
-# 1 件を送り、$1.raw.txt に「番号 送る前の時刻 受けたあとの時刻 curl の終了コード ステータス
-# 送る直前 最初のバイト 集計した時刻」を足す。本文が途中で切れても、ステータスは 200 になる
+# 1 件を送り、$1.raw.txt に 1 行足す。空白で区切り、次の順に書く。
+# 番号、送る前の時刻、受けたあとの時刻、curl の終了コード、ステータス、
+# 送る直前、最初のバイト、集計した時刻。
+# 本文が途中で切れても、ステータスは 200 になる
 # $2: 番号。失敗しても止めず、判定で数える
 send_one() {
   local started ended result code=0 aggregated_at=-
@@ -109,9 +126,12 @@ send_one() {
   echo "$2 $started $ended $code ${result##*$'\n'} $aggregated_at" >> "$dir/$1.raw.txt"
 }
 
-# $1.raw.txt を番号の順に並べ、最後まで読めた 200 の応答だけを $1.rows.txt に
-# 「番号 送る前の時刻 受けたあとの時刻 ミリ秒 集計した時刻」で書く。時刻は 1970 年からの秒
-# ほかの応答は $1.errors.txt に書く。$1.txt は stats に渡す「番号 ミリ秒」。$2: 送った件数
+# $1.raw.txt を番号の順に並べ、
+# 最後まで読めた 200 の応答だけを $1.rows.txt に書く。
+# 形は「番号 送る前の時刻 受けたあとの時刻 ミリ秒 集計した時刻」。
+# 時刻は 1970 年からの秒
+# ほかの応答は $1.errors.txt に書く。$1.txt は stats に渡す「番号 ミリ秒」。
+# $2: 送った件数
 convert() {
   local errors received
   : > "$dir/$1.errors.txt"
@@ -130,7 +150,8 @@ convert() {
   fi
 }
 
-# サーバーの時計が Mac の時計よりどれだけ進んでいるかを、「差 誤差の上限」の秒で出す
+# サーバーの時計が Mac の時計よりどれだけ進んでいるかを、秒で出す。
+# 形は「差 誤差の上限」
 # Docker の仮想マシンの時計は、Mac の時計とずれることがある
 clock_offset() {
   local before after state
@@ -167,8 +188,10 @@ judge_gap() {
   fi
 }
 
-# steady の 2 つの山の位置を確かめる。「速い山の p50 遅い山の最大」を peaks.txt に書く。山に値が
-# なければ - にし、不合格にする。burst は 20 件を同時に送るので、混み合う分が入り、使わない
+# steady の 2 つの山の位置を確かめる。
+# 「速い山の p50 遅い山の最大」を peaks.txt に書く。
+# 山に値がなければ - にし、不合格にする。
+# burst は 20 件を同時に送るので、混み合う分が入り、使わない
 judge_peaks() {
   local fast slow
   LC_ALL=C sort -n -k 2,2 "$dir/steady.txt" | awk -v low="$fast_max_ms" -v high="$slow_min_ms" '
@@ -184,9 +207,11 @@ judge_peaks() {
   fi
 }
 
-# steady の遅い応答を slow.txt に「番号 ミリ秒 集計した時刻 前との間隔 送る間隔 待つ間に送った件数」で
-# 書き、間隔、件数、集計の回数を確かめる。$1: 始める前にキャッシュにあった、集計した時刻
-# 間隔は、サーバーが集計した時刻で比べる。送った時刻は、curl の起動の時間でずれるため、参考にする
+# steady の遅い応答を slow.txt に書き、間隔、件数、集計の回数を確かめる。
+# 形は「番号 ミリ秒 集計した時刻 前との間隔 送る間隔 待つ間に送った件数」。
+# $1: 始める前にキャッシュにあった、集計した時刻
+# 間隔は、サーバーが集計した時刻で比べる。
+# 送った時刻は、curl の起動の時間でずれるため、参考にする
 judge_slow() {
   local line
   awk -v slow="$slow_min_ms" '
@@ -201,7 +226,9 @@ judge_slow() {
           (i > 1 ? sprintf("%.3f", start[row[i]] - start[row[i - 1]]) : "-"), (row[i] < NR ? during : "-")
       }
     }' "$dir/steady.rows.txt" > "$dir/slow.txt"
-  # 「件数 全体の件数 送った秒数 1 秒の件数 送る間隔の最大 件数の下限 件数の上限」
+  # 空白で区切り、次の順に出す。
+  # 件数、全体の件数、送った秒数、1 秒の件数、送る間隔の最大、件数の下限、
+  # 件数の上限
   awk -v life="$lifetime" -v max="$interval_max" '
     FILENAME == ARGV[1] { slow++; next }
     { if (n++) { gap = $2 - last; if (gap > most) most = gap } else first = $2; last = $2 }
@@ -232,12 +259,15 @@ judge_slow() {
 }
 
 # 受けたときに、集計した時刻が古すぎないかを確かめる。$1: 時計の差、$2: 差の誤差
-# 上限は、期限と、遅い応答の時間の最大に、次の 2 つを足す。どちらも、サーバーが正しくても古く見える分
-#   送る間隔の最大: 集計は、切れたあとの最初の 1 件が届いてから始まる。届くまでの分だけ始まりが遅れ、
+# 上限は、期限と、遅い応答の時間の最大に、次の 2 つを足す。
+# どちらも、サーバーが正しくても古く見える分
+#   送る間隔の最大: 集計は、切れたあとの最初の 1 件が届いてから始まる。
+#     届くまでの分だけ、始まりが遅れる。
 #     集計を待つ間に返る前のキャッシュも、その分だけ古くなる
-#   時計の差の誤差: 受けた時刻は Mac、集計した時刻はサーバーの時計で、差は、往復の時間の分だけ
-#     正しく測れない。測る間に差が変わった分も入る
-# 「最大の古さ 番号 上限 送る間隔を足さない上限 それを超えた件数」を age.txt に書く
+#   時計の差の誤差: 受けた時刻は Mac、集計した時刻はサーバーの時計で測る。
+#     差は、往復の時間の分だけ正しく測れない。測る間に差が変わった分も入る
+# 次の形で age.txt に書く。
+# 「最大の古さ 番号 上限 送る間隔を足さない上限 それを超えた件数」
 judge_age() {
   local oldest number limit
   awk -v offset="$1" -v error="$2" -v life="$lifetime" -v slow="$slow_min_ms" '
@@ -258,8 +288,11 @@ judge_age() {
   fi
 }
 
-# 同時に送った burst のうち、待ったのが集計し直した 1 件だけかを確かめる。$1: 切れた集計の時刻
-# 「待った件数 新しい集計を返した件数 切れた集計を返した件数 送り始めの幅 集計し直した件数」を burst-result.txt に書く
+# 同時に送った burst のうち、待ったのが集計し直した 1 件だけかを確かめる。
+# $1: 切れた集計の時刻
+# burst-result.txt に、空白で区切り、次の順に書く。
+# 待った件数、新しい集計を返した件数、切れた集計を返した件数、送り始めの幅、
+# 集計し直した件数
 judge_burst() {
   local waited fresh stale aggregated
   awk -v old="$1" -v low="$fast_max_ms" -v high="$slow_min_ms" '
@@ -281,7 +314,9 @@ judge_burst() {
   fi
 }
 
-# まとめを書く。$1: 判定、$2 と $3: 時計の差と誤差、$4: burst を送り始めたときの、切れてからの秒数
+# まとめを書く。
+# $1: 判定、$2 と $3: 時計の差と誤差、$4: burst を送り始めたときの、
+# 切れてからの秒数
 write_summary() {
   local name
   echo "## 判定"
@@ -378,7 +413,8 @@ main() {
   mkdir -p "$dir"
   load_address="$(docker compose port server 18080)"
   admin_address="$(docker compose port server 19090)"
-  # 直接呼ぶと、作業ツリーと違うソースから作ったサーバーを測りうるので、動いているものを記録する
+  # 直接呼ぶと、作業ツリーと違うソースから作ったサーバーを測りうる。
+  # 動いているものを記録する
   server_image="$(docker inspect --format '{{.Image}}' "$(docker compose ps --quiet server)")"
   server_image_created="$(docker image inspect --format '{{.Created}}' "$server_image")" || server_image_created=不明
 
@@ -400,7 +436,8 @@ main() {
   clock="$(clock_offset)"
   read -r offset error <<< "$clock"
 
-  # キャッシュがないと、集計の終わりを待つ応答が 2 つの山の間に入るので、先に 1 件で作る
+  # キャッシュがないと、集計の終わりを待つ応答が 2 つの山の間に入る。
+  # そのため、先に 1 件で作る
   send_one warmup 1
   convert warmup 1
   first_at="$(awk '{ print $5 }' "$dir/warmup.rows.txt")"
