@@ -264,11 +264,11 @@ HandlerResult run_handler(const State& state, const HandlerRequest& request,
                               : "general");
       server::Step next = offload->work(connection)();
       step = std::move(next);
-    } else {
-      events.emplace_back("timer");
-      server::Step next = std::get<server::Wait>(step.action).next();
-      step = std::move(next);
+      continue;
     }
+    events.emplace_back("timer");
+    server::Step next = std::get<server::Wait>(step.action).next();
+    step = std::move(next);
   }
   return {.response = std::get<http::Response>(step.action),
           .events = std::move(events)};

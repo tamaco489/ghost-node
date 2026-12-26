@@ -56,6 +56,19 @@ bool take_one(std::atomic<std::int64_t>& remaining) {
   return false;
 }
 
+// 引いた値 1 つを、エラーとタイムアウトの率で分ける。
+// forced なら、引いた値によらずエラーにする。
+CallResult choose_result(bool forced, const TargetSettings& settings,
+                         double drawn) {
+  if (forced || drawn < settings.error_rate) {
+    return CallResult::kError;
+  }
+  if (drawn < settings.error_rate + settings.timeout_rate) {
+    return CallResult::kTimeout;
+  }
+  return CallResult::kSuccess;
+}
+
 template <typename Map>
 auto& find_known(Map& map, std::string_view name) {
   const auto found = map.find(name);
@@ -152,13 +165,7 @@ CallDecision Injection::decide_call(const InjectionSettings& settings,
   // タイムアウトになる呼び出しでも、残りの回数は減らす
   const bool forced = take_one(known.fail_next);
 
-  CallResult result = CallResult::kSuccess;
-  if (forced || drawn < current.error_rate) {
-    result = CallResult::kError;
-  } else if (drawn < current.error_rate + current.timeout_rate) {
-    result = CallResult::kTimeout;
-  }
-
+  const CallResult result = choose_result(forced, current, drawn);
   const std::optional<milliseconds>& timeout = known.spec.timeout;
   if (timeout && (result == CallResult::kTimeout || selected >= *timeout)) {
     return {.result = CallResult::kTimeout, .delay = *timeout};
