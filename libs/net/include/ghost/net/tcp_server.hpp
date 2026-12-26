@@ -68,8 +68,9 @@ enum class CloseReason : std::uint8_t {
 struct ReceiveResult {
   // data の先頭から使ったバイト数。使わなかった分は貯めておく
   std::size_t used = 0;
-  // まだデータの途中か。true の間は、使わなかった分がなくても、続きを
-  // 待っているものとして、アイドルではなく受信の期限をかける
+  // まだデータの途中か。
+  // true の間は、使わなかった分がなくても、続きを待っているものとする。
+  // アイドルではなく、受信の期限をかける
   bool partial = false;
 };
 
@@ -96,24 +97,26 @@ class ConnectionHandler {
 
   // まだ使っていないデータを、先頭からすべて渡す。
   // 1 バイト以上使って残りがあれば、続けてもう一度呼ばれる。
-  // 1 バイトも使わなければ、新しいデータが届くまで呼ばれない。この中で
-  // set_processing を true から false に戻しても同じ。
+  // 1 バイトも使わなければ、新しいデータが届くまで呼ばれない。
+  // この中で set_processing を true から false に戻しても同じ。
   // data は、戻るまでの間だけ使える。
   virtual ReceiveResult on_receive(ConnectionId id, std::string_view data) = 0;
 
-  // write か finish が引き受けた分を、すべてソケットに書き終え、送信待ちが
-  // なくなったあとに呼ばれる。sent_at は、最後のバイトを書いた時刻。
+  // write か finish が引き受けた分を、すべてソケットに書き終え、
+  // 送信待ちがなくなったあとに呼ばれる。
+  // sent_at は、最後のバイトを書いた時刻。
   //
-  // - TcpServer の関数の中から呼ばれることはない。on_receive の中で書いた
-  //   ときは、on_receive から戻ったあとに呼ばれる
+  // - TcpServer の関数の中から呼ばれることはない。
+  //   on_receive の中で書いたときは、on_receive から戻ったあとに呼ばれる
   // - 呼ばれる前に何度か書くと、まとめて 1 回になる
-  // - 書き終えた分の知らせは、その接続の次の on_receive と on_close より先に
-  //   届く。on_sent の中で書いた分だけは、この順番を約束しない
-  // - finish のときも同じ。相手が閉じるのは待たない。送信側を閉じる前に呼ばれる
-  //   ことも、閉じたあとに呼ばれることもある
-  // - 書き終える前に接続が閉じるときと、書き終える前に相手の FIN を受けて
-  //   いたときは、呼ばれず、on_close だけが呼ばれる。close で閉じたときは、
-  //   どちらも呼ばれない
+  // - 書き終えた分の知らせは、
+  //   その接続の次の on_receive と on_close より先に届く。
+  //   on_sent の中で書いた分だけは、この順番を約束しない
+  // - finish のときも同じ。相手が閉じるのは待たない。
+  //   送信側を閉じる前に呼ばれることも、閉じたあとに呼ばれることもある
+  // - 書き終える前に接続が閉じるときは、呼ばれず、on_close だけが呼ばれる。
+  //   書き終える前に相手の FIN を受けていたときも同じ。
+  //   close で閉じたときは、どちらも呼ばれない
   virtual void on_sent(ConnectionId id,
                        std::chrono::steady_clock::time_point sent_at) = 0;
 
@@ -124,12 +127,14 @@ class ConnectionHandler {
 
 // 1 つのポートで受け付け、接続の読み書きと期限を扱う。
 //
-// 同じ EventLoop に、複数を載せられる。stats のほかは、ループのスレッドか、
-// ループが動いていないときにだけ呼ぶ (作るときと壊すときも同じ)。
+// 同じ EventLoop に、複数を載せられる。
+// stats のほかは、ループのスレッドか、ループが動いていないときにだけ呼ぶ。
+// 作るときと壊すときも同じ。
 // loop と handler は、これより長く生きている必要がある。
 class TcpServer {
  public:
-  // 待ち受けを始める。設定の誤りは std::invalid_argument、
+  // 待ち受けを始める。
+  // 設定の誤りは std::invalid_argument を投げる。
   // 待ち受けの失敗は std::system_error を投げる。
   TcpServer(EventLoop& loop, const TcpServerOptions& options,
             ConnectionHandler& handler);
@@ -148,9 +153,10 @@ class TcpServer {
   [[nodiscard]] TcpServerStats stats() const;
 
   // 処理中かどうかを変える。処理中は、期限を適用せず、on_receive を呼ばない。
-  // 応答は write で書き、そのあとで false に戻す。書き終えてから次のデータを
-  // 受けたいときは、on_sent の中で戻す。on_receive の外で戻すと、残っている
-  // データを、前に渡した分も含めて on_receive に渡す。
+  // 応答は write で書き、そのあとで false に戻す。
+  // 書き終えてから次のデータを受けたいときは、on_sent の中で戻す。
+  // on_receive の外で戻すと、残っているデータを on_receive に渡す。
+  // 渡すデータには、前に渡した分も含む。
   void set_processing(ConnectionId id, bool processing);
 
   // データを書く。書ききれない分は覚えておき、書けるようになってから続ける。
@@ -163,8 +169,9 @@ class TcpServer {
   // 何も書かずに、すぐ閉じる。書ききれていない分も捨てる。
   void close(ConnectionId id);
 
-  // 受け付けを止め、アイドルの接続を閉じる。処理中、送受信中、データの途中の接続は、
-  // アイドルになったときに閉じる。すべて閉じると、stats().open が 0 になる。
+  // 受け付けを止め、アイドルの接続を閉じる。
+  // 処理中、送受信中、データの途中の接続は、アイドルになったときに閉じる。
+  // すべて閉じると、stats().open が 0 になる。
   void begin_shutdown();
 
  private:

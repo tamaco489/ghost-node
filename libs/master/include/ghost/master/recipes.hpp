@@ -25,16 +25,18 @@ struct Recipe {
   std::vector<RecipeMaterial> materials;
 };
 
-// 合成のレシピのマスター。起動のときに 1 回だけ読み、あとは変わらないので、
-// 複数のスレッドから同時に読める。DB を変えたら、サーバーを再起動して読み直す。
+// 合成のレシピのマスター。
+// 起動のときに 1 回だけ読み、あとは変わらない。
+// 複数のスレッドから同時に読める。
+// DB を変えたら、サーバーを再起動して読み直す。
 class Recipes {
  public:
-  // recipes と recipe_materials の表をすべて読む。戻ったあとは、connection を
-  // 使わない。
+  // recipes と recipe_materials の表をすべて読む。
+  // 戻ったあとは、connection を使わない。
   //
-  // 表がないときと 1 件もないときは、データの入れ方を案内する
-  // std::runtime_error を投げる。ほかの DB の失敗では ghost::db::Error を
-  // そのまま投げる。
+  // 表がないときと 1 件もないときは、
+  // データの入れ方を案内する std::runtime_error を投げる。
+  // ほかの DB の失敗では ghost::db::Error をそのまま投げる。
   explicit Recipes(db::Connection& connection);
 
   // レシピがなければ nullptr。指す先は、この Recipes を壊すまで変わらない。

@@ -181,8 +181,8 @@ std::unique_ptr<db::Connection> unused_connection() {
       db::Error("DB を使ってはいけない", "", false));
 }
 
-// 遅延を設定した本物のサーバー。待つのはサーバーなので、処理だけでは
-// 確かめられない。
+// 遅延を設定した本物のサーバー。
+// 待つのはサーバーなので、処理だけでは確かめられない。
 class DelayedServer {
  public:
   explicit DelayedServer(milliseconds delay)

@@ -32,20 +32,23 @@ struct Gacha {
   std::vector<GachaItem> items;
 };
 
-// ガチャのマスター。起動のときに 1 回だけ読み、あとは変わらないので、複数の
-// スレッドから同時に読める。DB を変えたら、サーバーを再起動して読み直す。
+// ガチャのマスター。
+// 起動のときに 1 回だけ読み、あとは変わらない。
+// 複数のスレッドから同時に読める。
+// DB を変えたら、サーバーを再起動して読み直す。
 class Gachas {
  public:
-  // gachas と gacha_items の表をすべて読む。戻ったあとは、connection を
-  // 使わない。
+  // gachas と gacha_items の表をすべて読む。
+  // 戻ったあとは、connection を使わない。
   //
-  // 表がないとき、1 件もないときと、確率の合計が合わないガチャがあるときは、
-  // データの入れ方を案内する std::runtime_error を投げる。ほかの DB の失敗では
-  // ghost::db::Error をそのまま投げる。
+  // 表がないとき、1 件もないとき、確率の合計が合わないガチャがあるときは、
+  // データの入れ方を案内する std::runtime_error を投げる。
+  // ほかの DB の失敗では ghost::db::Error をそのまま投げる。
   explicit Gachas(db::Connection& connection);
 
-  // 開催前と終了済みのものも返す。ガチャがなければ nullptr。指す先は、この
-  // Gachas を壊すまで変わらない。
+  // 開催前と終了済みのものも返す。
+  // ガチャがなければ nullptr。
+  // 指す先は、この Gachas を壊すまで変わらない。
   [[nodiscard]] const Gacha* find(std::int64_t id) const;
 
  private:
