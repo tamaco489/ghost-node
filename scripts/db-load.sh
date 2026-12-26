@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # 投入用の SQL を生成し、テーブルを作り直して、PostgreSQL にデータを入れる。
-# SQL の誤りや、ユーザーの表とマスターの食い違いで失敗したときは、DB を変えない。最後の VACUUM だけが失敗したときは、データは入っている。
-# Ctrl-C などで途中で止めたときは、コンテナの中の psql が動き続け、確定することがある。もう一度流せばよい。
+# SQL の誤りや、ユーザーの表とマスターの食い違いで失敗したら、DB を変えない。
+# 最後の VACUUM だけが失敗したときは、データは入っている。
+# Ctrl-C などで途中で止めると、コンテナの中の psql が動き続け、
+# 確定することがある。もう一度流せばよい。
 # justfile の db-load と、scripts/test-scenario.sh、scripts/test-api.sh から呼ぶ。
-# 投入先は、環境変数 COMPOSE_PROJECT_NAME、COMPOSE_FILE、COMPOSE_ENV_FILES で変わる。渡さなければ、手元の DB になる。
+# 使い捨ての DB を使う scripts/verify-*.sh も呼ぶ。
+# 投入先は、環境変数 COMPOSE_PROJECT_NAME、COMPOSE_FILE、
+# COMPOSE_ENV_FILES で変わる。渡さなければ、手元の DB になる。
 # 使い方: scripts/db-load.sh <master|users|all>
 #   master  マスターと、共有の表を作り直す。ユーザーの表は変えない。加入やスコアなどは、初期状態に戻る
 #   users   ユーザーと、共有の表を作り直す。マスターの表は変えない
@@ -17,7 +21,8 @@ if [ "$#" -ne 1 ]; then
   exit 1
 fi
 
-# schemas と data は流す順に並べる。kept_schema は、作り直さないが、あることを前提にする表の定義
+# schemas と data は流す順に並べる。
+# kept_schema は、作り直さないが、あることを前提にする表の定義
 target="$1"
 case "$target" in
   master)
@@ -63,9 +68,12 @@ require_server_stopped() {
   done <<<"$servers"
 }
 
-# ユーザーの表が指すマスターの ID がすべてあり、所持品の数量と枠の数がマスターに合うかを数え、外れたら失敗する SQL を出す
-# 外部キーを張らないので、片方だけを作り直したときの食い違いは、ここでしか見つからない
-# ranking_initial_scores は、写しで作る ranking_events と比べる。種類が ranking でないイベントも見つけるため
+# ユーザーの表とマスターの食い違いを数え、あれば失敗する SQL を出す。
+# 見るのは、指すマスターの ID があるかと、所持品の数量と枠の数が合うか。
+# 外部キーを張らないので、片方だけを作り直したときの食い違いは、
+# ここでしか見つからない。
+# ranking_initial_scores は、写しで作る ranking_events と比べる。
+# 種類が ranking でないイベントも見つけるため
 check_user_tables_sql() {
   cat <<'SQL'
 DO $$
@@ -118,7 +126,8 @@ require_server_stopped
 # 2. SQL を生成する
 scripts/db-gen.sh
 
-# 流す一覧に足し忘れたファイルを、黙って飛ばさない。作り直さない側のファイルは、流さなくてよい
+# 流す一覧に足し忘れたファイルを、黙って飛ばさない。
+# 作り直さない側のファイルは、流さなくてよい
 files=("${schemas[@]}" "${data[@]}")
 for path in db/schema/*.sql db/generated/*.sql; do
   file="${path#db/}"
@@ -166,7 +175,9 @@ if [ -n "$kept_schema" ]; then
   fi
 fi
 
-# 4. 定義、データ、共有の表への写し、ユーザーの表の検査を、1 つのトランザクションで流す。続きの番号は、生成した SQL が合わせる
+# 4. 定義、データ、共有の表への写し、ユーザーの表の検査を流す。
+# 1 つのトランザクションにまとめる。
+# 続きの番号は、生成した SQL が合わせる
 load=(-c "SET LOCAL lock_timeout = '5s'" -c 'SET LOCAL client_min_messages = warning')
 for file in "${files[@]}"; do
   load+=(-f "/sql/$file")
@@ -192,8 +203,10 @@ require_server_stopped
   exit "$status"
 }
 
-# 5. 不要な行を片付け、統計を取る。流さないと、自動の VACUUM が負荷テストに重なり、実行計画も悪くなる
-# 作り直すたびに、表の定義を持つカタログにも不要な行が溜まるので、表を絞らず DB 全体に流す
+# 5. 不要な行を片付け、統計を取る。
+# 流さないと、自動の VACUUM が負荷テストに重なり、実行計画も悪くなる。
+# 作り直すたびに、表の定義を持つカタログにも不要な行が溜まるので、
+# 表を絞らず DB 全体に流す
 "${psql[@]}" -c "SET lock_timeout = '5s'" -c 'VACUUM (ANALYZE)' </dev/null || {
   status=$?
   echo "データは入ったが、VACUUM (ANALYZE) に失敗した。もう一度 just db-load $target を実行する" >&2

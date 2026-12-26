@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # ビルドの道具が入ったコンテナの中で、コマンドを実行する。
 # リポジトリをマウントするので、ビルドの出力は手元の build/ に残る。
-# justfile の build、test-unit、test-unit-tsan、fmt、fmt-check、tidy、verify.just の verify-range-for と、
-# scripts/test-db.sh、scripts/test-scenario.sh、scripts/test-api.sh、scripts/ci-tidy.sh (レシピ tidy-pr) から呼ぶ。
+# 呼び出し元は、次のレシピとスクリプト。
+#   justfile の build、test-unit、test-unit-tsan、fmt、fmt-check、tidy
+#   verify.just の verify-range-for
+#   scripts/test-db.sh
+#   scripts/test-scenario.sh
+#   scripts/test-api.sh
+#   scripts/ci-tidy.sh (レシピ tidy-pr)
 # 使い方: scripts/toolchain-run.sh [--network <ネットワーク>] [--env <環境変数の名前>]... [--image-id-file <ファイル>] <コマンド> [引数 ...]
 set -euo pipefail
 
@@ -12,7 +17,8 @@ options=(--rm --init)
 image_id_file=""
 while [ "$#" -ge 2 ]; do
   case "$1" in
-    # 使うイメージの ID を書き出す。タグは、ほかの作業用のコピーのビルドで入れ替わりうる
+    # 使うイメージの ID を書き出す。
+    # タグは、ほかの作業用のコピーのビルドで入れ替わりうる
     --image-id-file) image_id_file="$2" ;;
     --network) options+=(--network "$2") ;;
     --env)
@@ -38,10 +44,12 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 iidfile="$(mktemp)"
 trap 'rm -f "$iidfile"' EXIT
 
-# 使うイメージの ID を image に入れる。$() で受けると、中のビルドが失敗しても続くので、変数で返す
+# 使うイメージの ID を image に入れる。
+# $() で受けると、中のビルドが失敗しても続くので、変数で返す
 set_image() {
-  # GHOST_TOOLCHAIN_PREBUILT は、CI がキャッシュからイメージを読み込んだときに
-  # scripts/ci-toolchain-image.sh が立てる。イメージがなければ、ここで失敗する
+  # CI では、キャッシュから読み込んだイメージを使う。
+  # GHOST_TOOLCHAIN_PREBUILT は、scripts/ci-toolchain-image.sh が立てる。
+  # イメージがなければ、ここで失敗する
   if [ -n "${GHOST_TOOLCHAIN_PREBUILT:-}" ]; then
     image="$(docker image inspect --format '{{.Id}}' ghost-node-toolchain:local)"
     return 0
@@ -55,17 +63,20 @@ if [ -n "$image_id_file" ]; then
   echo "$image" > "$image_id_file"
 fi
 
-# 手元の Mac では、ビルド、clang-tidy、clang-query がすべてのコアを使わないように、並列数を抑える。
+# 手元の Mac では、すべてのコアを使わないように、並列数を抑える。
+# ビルド、clang-tidy、clang-query に効く。
 # CI の Linux では渡さず、コアの数に任せる
 # DOC: https://cmake.org/cmake/help/latest/envvar/CMAKE_BUILD_PARALLEL_LEVEL.html
 if [ "$(uname -s)" = Darwin ]; then
   options+=(--env CMAKE_BUILD_PARALLEL_LEVEL=6)
 fi
 
-# 手元のユーザーで動かし、build/ の持ち主が root になるのを防ぐ
-# nofile: シナリオテストは 500 本の接続を同時に開く。Docker の既定が 1024 のことがある
+# 手元のユーザーで動かし、build/ の持ち主が root になるのを防ぐ。
+# nofile: シナリオテストは 500 本の接続を同時に開く。
+# Docker の既定が 1024 のことがある
 # DOC: https://docs.docker.com/engine/release-notes/29/
-# ccache: コンパイルの結果を build/.ccache に残す。CI は、このディレクトリをキャッシュする。
+# ccache: コンパイルの結果を build/.ccache に残す。
+# CI は、このディレクトリをキャッシュする。
 # 大きさの上限は、GitHub Actions のキャッシュの枠に合わせて小さくする
 # DOC: https://cmake.org/cmake/help/v4.2/envvar/CMAKE_LANG_COMPILER_LAUNCHER.html
 # DOC: https://ccache.dev/manual/latest.html

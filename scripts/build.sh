@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# CMake のプリセットを指定してビルドする。ターゲットを省くと、すべてをビルドする。
-# justfile の build と、scripts/test-labeled.sh、scripts/test-scenario.sh、scripts/test-api.sh から、
+# CMake のプリセットを指定してビルドする。
+# ターゲットを省くと、すべてをビルドする。
 # ビルドの道具が入ったコンテナの中で呼ぶ。
+# 呼び出し元は、justfile の build と、次のスクリプト。
+#   scripts/test-labeled.sh
+#   scripts/test-scenario.sh
+#   scripts/test-api.sh
 # 使い方: scripts/build.sh <プリセット> [ターゲット ...]
 set -euo pipefail
 

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# scripts/ci-changes.sh と scripts/ci-tidy.sh が選ぶジョブ、テスト、検査するファイルを、期待の表と比べる。
-# 余計に動くときも、足りないときも失敗にする。使い捨ての git リポジトリで動かし、ビルドはしない。
-# ジョブ、レシピ、スクリプト、共有のファイルを足したら、下の表にも 1 行足す。scripts/ と
-# .github/workflows/ のファイルは、それだけを変える行がなければ失敗にする。
+# scripts/ci-changes.sh と scripts/ci-tidy.sh の選び方を、期待の表と比べる。
+# 比べるのは、選ばれるジョブ、テスト、検査するファイル。
+# 余計に動くときも、足りないときも失敗にする。
+# 使い捨ての git リポジトリで動かし、ビルドはしない。
+# ジョブ、レシピ、スクリプト、共有のファイルを足したら、下の表にも 1 行足す。
+# scripts/ と .github/workflows/ のファイルには、それだけを変える行が要る。
+# なければ失敗にする。
 # justfile の ci-changes-test から呼ぶ。
 # 使い方: scripts/ci-changes-test.sh
 set -euo pipefail
@@ -39,7 +42,8 @@ for module in admin app auth db friend server sim; do
   echo "add_subdirectory($module)" >> libs/CMakeLists.txt
 done
 touch tests/scenario/{main,health.test}.cpp tests/scenario/support/client.cpp
-# 今あるスクリプトと workflow は、中身を空にして置く。ないと、変えたときに、足したファイルとして数える
+# 今あるスクリプトと workflow は、中身を空にして置く。
+# ないと、変えたときに、足したファイルとして数える
 listed="$(git -C "$source_dir" ls-files --cached --others --exclude-standard -- scripts .github/workflows)"
 while IFS= read -r path; do
   mkdir -p "$(dirname "$path")"
@@ -82,7 +86,8 @@ read_output() {
   value="$(sed -n "s/^$1=//p" "$GITHUB_OUTPUT")"
 }
 
-# true の項目だけを、空白区切りで actual に入れる。テストは「unit=<モジュール>,...」か「unit=all」にする
+# true の項目だけを、空白区切りで actual に入れる。
+# テストは「unit=<モジュール>,...」か「unit=all」にする
 read_jobs() {
   local key asan=false expected_asan=false modules
   actual=""
@@ -126,7 +131,9 @@ read_tidied() {
   tidied="${output##*tidy: }"
 }
 
-# 今の HEAD で 2 つのスクリプトを動かし、期待と比べる。$1: 名前、$2: 動くジョブとテスト、
+# 今の HEAD で 2 つのスクリプトを動かし、期待と比べる。
+# $1: 名前
+# $2: 動くジョブとテスト
 # $3: clang-tidy と clang-query が検査するファイル
 compare() {
   local status=0
@@ -159,8 +166,12 @@ commit_pull_request() {
   git update-ref --no-deref HEAD "$merge"
 }
 
-# ファイルを変えた PR のマージコミットを作って比べる。$1 から $3 は compare と同じ。
-# 残りは変えるファイル: <パス> (1 行足す)、<パス>+=<足す行>、-<パス> (消す)
+# ファイルを変えた PR のマージコミットを作って比べる。
+# $1 から $3 は compare と同じ。
+# 残りは変えるファイルで、次のどれかの形で書く。
+#   <パス>              1 行足す
+#   <パス>+=<足す行>    その行を足す
+#   -<パス>             消す
 check() {
   local name="$1" jobs="$2" tidy="$3" change path line
   shift 3
@@ -193,7 +204,11 @@ every="cpp unit=all integration=all tsan=all image server_check ci go lint api y
 every_but_yaml="${every% yaml}"
 scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/support/client.cpp"
 
-# 期待の表。名前、動くジョブとテスト、clang-tidy と clang-query が検査するファイル、変えるファイルの順に書く
+# 期待の表。次の順に書く。
+#   名前
+#   動くジョブとテスト
+#   clang-tidy と clang-query が検査するファイル
+#   変えるファイル
 
 # 機能の PR
 check "新しいモジュールを足す機能" \
@@ -356,7 +371,9 @@ check "PR のひな形" "" "なし" .github/PULL_REQUEST_TEMPLATE/a.txt
 check "足したスクリプト" "$every_but_yaml" "すべて" scripts/new.sh
 check "足した workflow" "ci lint yaml" "なし" .github/workflows/claude-new.yaml
 
-# 表に行がないファイルを見つける。検証用のシェルは、上の 1 つで代表する。k6 の台本 (verify-*.js) などは 1 本ずつ書く
+# 表に行がないファイルを見つける。
+# 検証用のシェルは、上の 1 つで代表する。
+# k6 の台本 (verify-*.js) などは 1 本ずつ書く
 while IFS= read -r path; do
   case "$path" in
     scripts/verify-*.sh) continue ;;

@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # PR の差分と、変えたファイルの分類の、共通の関数。
-# scripts/ci-changes.sh と scripts/ci-tidy.sh が、リポジトリの直下に移ってから読み込む。
+# scripts/ci-changes.sh と scripts/ci-tidy.sh が読み込む。
+# 読み込む前に、リポジトリの直下に移っておく。
 # 使い方: source scripts/ci-lib.sh
 
 # 変えたファイルのパスを、NUL 区切りでファイル $1 に書く。
@@ -10,16 +11,19 @@ write_changed_files() {
   git diff --name-only --no-renames -z 'HEAD^1' HEAD > "$1"
 }
 
-# ログと概要に出せる形のパスを printable に入れる。パスは外から来る値なので、改行や Markdown、
-# workflow のコマンドとして読まれる文字を ? に変える
+# ログと概要に出せる形のパスを printable に入れる。
+# パスは外から来る値なので、特別な意味に読まれる文字を ? に変える。
+# 改行、Markdown、workflow のコマンドになる文字が当たる
 set_printable() {
   local LC_ALL=C pattern='[^A-Za-z0-9_./-]'
   # shellcheck disable=SC2034 # 読み込んだ側が使う
   printable="${1//$pattern/?}"
 }
 
-# libs/CMakeLists.txt の差分を調べ、add_subdirectory(<モジュール>) の行だけを変えていれば、
-# そのモジュールを空白区切りで listed_modules に入れる。ほかの行も変えていれば、空にする。
+# libs/CMakeLists.txt の差分を調べ、結果を listed_modules に入れる。
+# add_subdirectory(<モジュール>) の行だけの変更なら、そのモジュールを入れる。
+# 複数あれば、空白で区切る。
+# ほかの行も変えていれば、空にする。
 # コメントと空行の変更は数えない
 set_listed_modules() {
   local diff line in_hunk=false
@@ -43,9 +47,14 @@ set_listed_modules() {
   done <<< "$diff"
 }
 
-# ファイル $1 が、C++ と Go のどのジョブも読まない、文書、ひな形、Claude の設定などなら 0 を返す。
-# この中にも、シェルの検査、API の定義の検査、YAML の検査が読むものはある (.claude/ の *.sh、
-# docs/api/ の定義など)。それらを選ぶ関数では、先に当ててから使う。case の * は / にも当たる
+# ファイル $1 が、C++ と Go のどのジョブも読まないものなら 0 を返す。
+# 文書、ひな形、Claude の設定などが当たる。
+# この中にも、ほかの検査が読むものはある。
+#   シェルの検査: .claude/ の *.sh など
+#   API の定義の検査: docs/api/ の定義
+#   YAML の検査: .github/ISSUE_TEMPLATE/ の *.yml など
+# それらを選ぶ関数では、先に当ててから使う。
+# case の * は / にも当たる
 is_document() {
   case "$1" in
     *.md | docs/* | .claude/* | .gitignore | .env.example) return 0 ;;

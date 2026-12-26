@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# PR で変えたファイルから、CI のどのジョブとテストを動かすかを選び、$GITHUB_OUTPUT に書く。
-# 選んだものと、テストをすべて動かす原因のファイルを、実行の概要 ($GITHUB_STEP_SUMMARY) に出す。
-# PR 以外のイベントと、差分を PR の変更とみなせないときは、すべてを動かす。
+# PR で変えたファイルから、CI のどのジョブとテストを動かすかを選ぶ。
+# 結果は $GITHUB_OUTPUT に書く。
+# 実行の概要 ($GITHUB_STEP_SUMMARY) には、次の 2 つを出す。
+#   選んだもの
+#   テストをすべて動かす原因のファイル
+# PR 以外のイベントでは、すべてを動かす。
+# 差分を PR の変更とみなせないときも、すべてを動かす。
 # .github/workflows/ の ci-cpp.yaml、ci-go.yaml、ci-lint.yaml から呼ぶ。
-# scripts/ci-changes-test.sh と scripts/ci-replay.sh も、選び方を確かめるために呼ぶ。
+# 選び方を確かめるために、次のスクリプトも呼ぶ。
+#   scripts/ci-changes-test.sh
+#   scripts/ci-replay.sh
 # 選び方を変えたら、scripts/ci-changes-test.sh の期待の表も直す。
 # 使い方: scripts/ci-changes.sh
 set -euo pipefail
@@ -17,13 +23,17 @@ cd "$(dirname "$0")/.."
 # shellcheck source=scripts/ci-lib.sh
 source scripts/ci-lib.sh
 
-# true か false。cpp: ci-cpp の lint (C++ の書式と静的解析)
-# unit、integration、tsan: ci-cpp の ASan の単体テスト、ASan の結合テスト、TSan の単体テスト
-# image: ci-cpp の containers。server_check が false なら、サーバーのイメージのビルドだけにする
-# ci: ci-cpp の selection
-# go: ci-go の lint、test、generate
-# lint: ci-lint の lint (シェルと workflow の静的解析)
-# api: ci-lint の api
+# どれも true か false。
+# cpp: ci-cpp の lint (C++ の書式と静的解析)。
+# unit: ci-cpp の ASan の単体テスト。
+# integration: ci-cpp の ASan の結合テスト。
+# tsan: ci-cpp の TSan の単体テスト。
+# image: ci-cpp の containers。
+# server_check: false なら、containers はサーバーのイメージのビルドだけにする。
+# ci: ci-cpp の selection。
+# go: ci-go の lint、test、generate。
+# lint: ci-lint の lint (シェルと workflow の静的解析)。
+# api: ci-lint の api。
 # yaml: ci-lint の yaml
 cpp=false
 unit=false
@@ -71,7 +81,8 @@ select_all_tests() {
   all_tsan=true
 }
 
-# 変えたファイル $1 で結果が変わりうるテストを選ぶ。モジュールに割り当てられなければ、すべてを選ぶ
+# 変えたファイル $1 で結果が変わりうるテストを選ぶ。
+# モジュールに割り当てられなければ、すべてを選ぶ
 select_tests() {
   local module
   case "$1" in
@@ -113,9 +124,11 @@ select_tests() {
 }
 
 # 変えたファイル $1 を読むかもしれないジョブを true にする。
-# 並べるのは、ジョブが読まないと分かっているファイル。どこにもないファイルは、
-# YAML の検査 (yaml) と、選び方の確認 (ci) を除くすべてのジョブを動かす。
-# ジョブや、ジョブが読むファイルを足したら、この一覧を見直す。case の * は / にも当たる
+# 並べるのは、ジョブが読まないと分かっているファイル。
+# どこにもないファイルは、ほぼすべてのジョブを動かす。
+# 動かさないのは、YAML の検査 (yaml) と、選び方の確認 (ci) だけ。
+# ジョブや、ジョブが読むファイルを足したら、この一覧を見直す。
+# case の * は / にも当たる
 select_for() {
   select_shell_lint "$1"
   select_api "$1"
@@ -134,7 +147,8 @@ select_for() {
 
   # 選び方と、justfile を読めるかの確認
   case "$1" in
-    # verify.just には、PR と main への push で動く CI が呼ばないレシピだけを置く。
+    # verify.just には、CI が呼ばないレシピだけを置く。
+    # ここでの CI は、PR と main への push で動くもの。
     # ci-same-seed.yaml は、手動でだけ動く
     scripts/ci-changes-test.sh | scripts/ci-replay.sh | verify.just | \
       .github/workflows/ci-lint.yaml | .github/workflows/ci-same-seed.yaml)
@@ -207,7 +221,8 @@ select_shell_lint() {
 
 # API の定義の検査が読むかもしれないファイルなら、api を true にする
 select_api() {
-  # 定義は docs/ にあるので、文書より先に当てる。main.cpp は、エンドポイントの登録を定義と比べる
+  # 定義は docs/ にあるので、文書より先に当てる。
+  # main.cpp は、エンドポイントの登録を定義と比べる
   case "$1" in
     docs/api/*.openapi.yaml | libs/app/src/main.cpp)
       api=true
@@ -233,8 +248,10 @@ select_api() {
   esac
 }
 
-# YAML の検査が読むファイルなら、yaml を true にする。対象は名前で決まり、ほかに読むものも増えないので、
-# この関数だけは、読むファイルを並べる。scripts/yaml-lint.sh が読むものを足したら、ここにも足す
+# YAML の検査が読むファイルなら、yaml を true にする。
+# 対象は名前で決まり、ほかに読むものも増えない。
+# そのため、この関数だけは、読むファイルを並べる。
+# scripts/yaml-lint.sh が読むものを足したら、ここにも足す
 select_yaml() {
   case "$1" in
     # .yamllint.yaml と workflow も当たる
@@ -254,7 +271,8 @@ select_from_diff() {
     return 0
   fi
 
-  # パイプや <() で読むと、git diff が失敗しても 0 件に見えるので、ファイルに書いてから読む
+  # ファイルに書いてから読む。
+  # パイプや <() で読むと、git diff が失敗しても 0 件に見える
   changed_file="$(mktemp)"
   trap 'rm -f "$changed_file"' EXIT
   write_changed_files "$changed_file"
@@ -267,7 +285,8 @@ select_from_diff() {
     select_for "$path"
   done < "$changed_file"
 
-  # 足したスクリプトと workflow の行が期待の表にあるかを、main に入る前に確かめる
+  # 足したスクリプトと workflow の行が、期待の表にあるかを確かめる。
+  # main に入る前に見つけるため
   added="$(git diff --name-only --no-renames --diff-filter=A 'HEAD^1' HEAD -- \
     scripts .github/workflows ':(exclude)scripts/verify-*.sh')"
   if [ -n "$added" ]; then
@@ -279,9 +298,12 @@ select_from_diff() {
   fi
 }
 
-# テストに渡すモジュールを target_modules に入れる。空なら、すべてを動かす。
-# $1 が true ならすべて。$2 があれば、その中のモジュールだけにする。
-# 「<モジュール>:test」は、そのモジュールのテストだけを動かし、依存する側を動かさない
+# テストに渡すモジュールを target_modules に入れる。
+# 空なら、すべてを動かす。
+# $1 が true ならすべて。
+# $2 があれば、その中のモジュールだけにする。
+# 「<モジュール>:test」は、そのモジュールのテストだけを動かす。
+# 依存する側は動かさない
 set_target_modules() {
   local module
   target_modules=""
