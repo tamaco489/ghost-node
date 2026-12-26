@@ -99,7 +99,8 @@ server::Step allocate(const server::ExchangePtr& exchange,
                       const sim::Clock& clock, sim::Random& random,
                       const Creation& creation) {
   const sim::CallDecision allocation = exchange->take_call(kAllocatorTarget);
-  // 割り当ての結果によらず引き、失敗の率を変えても、番号の列がずれないようにする
+  // 割り当ての結果によらず引き、
+  // 失敗の率を変えても、番号の列がずれないようにする
   std::string address =
       server_address(random.uniform(kServerStream, 1, kGameServers));
   return server::Wait{

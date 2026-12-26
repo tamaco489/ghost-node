@@ -164,8 +164,8 @@ TEST_F(UserStatusDatabaseTest, FindsMissingItem) {
   EXPECT_EQ(lock_stocks(*transaction, {}), std::nullopt);
 }
 
-// 1 を待っている間に、2 を先に取っていないか。先に取ると、1、2 の順に取る
-// 処理とデッドロックする
+// 1 を待っている間に、2 を先に取っていないか。
+// 先に取ると、1、2 の順に取る処理とデッドロックする
 TEST_F(UserStatusDatabaseTest, LocksItemsInOrderOfId) {
   const auto holder = connection_->begin();
   add_reservation(*holder, 1, kOther);

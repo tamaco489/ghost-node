@@ -79,8 +79,8 @@ std::variant<Raid, http::Error> change_hp(db::Transaction& transaction,
   if (locked.rows.empty()) {
     return not_found(id);
   }
-  // ロックのあとの別の文で消す。1 つの文にまとめると、ロックを待っている間に
-  // 確定した攻撃の記録が残る
+  // ロックのあとの別の文で消す。
+  // 1 つの文にまとめると、ロックを待っている間に確定した攻撃の記録が残る
   transaction.execute("DELETE FROM raid_attacks WHERE raid_id = $1", {id});
   const bool defeated = change.current_hp == 0;
   const std::optional<db::Timestamp> defeated_at =
@@ -94,8 +94,8 @@ std::variant<Raid, http::Error> change_hp(db::Transaction& transaction,
 }
 
 void restore_raids(db::Transaction& transaction) {
-  // UPDATE だけでは、行をロックする順番を決められない。番号の順にそろえ、
-  // ほかの処理とのデッドロックを防ぐ
+  // UPDATE だけでは、行をロックする順番を決められない。
+  // 番号の順にそろえ、ほかの処理とのデッドロックを防ぐ
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
   transaction.execute("SELECT id FROM raids ORDER BY id FOR UPDATE", {});
   // すべてのレイドの行をロックしたので、処理中の攻撃はもうない

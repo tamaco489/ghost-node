@@ -35,7 +35,8 @@ constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
 
 constexpr std::int64_t kUsers = 100;
-// 同時に参加するスレッドの数。1 本ずつ接続するので、
+// 同時に参加するスレッドの数。
+// 1 本ずつ接続するので、
 // PostgreSQL の既定の max_connections (100) より十分に少なくする
 constexpr std::int64_t kJoiners = 40;
 

@@ -44,8 +44,9 @@ http::Response to_response(const AttackResult& result) {
 
 }  // namespace
 
-// id、user_id、damage を取り違えると、単体テストと結合テストで残り HP か
-// 攻撃の記録が合わなくなるので、型を分けない
+// id、user_id、damage を取り違えると、
+// 単体テストと結合テストで残り HP か攻撃の記録が合わなくなる。
+// そのため、型を分けない
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
 std::variant<AttackResult, http::Error> attack(
     db::Transaction& transaction, std::int64_t id, std::int64_t user_id,

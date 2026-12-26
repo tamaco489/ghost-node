@@ -110,7 +110,8 @@ std::optional<http::Error> change_user_statuses(
   std::vector<Change> changes;
   changes.reserve(items.size());
   for (const UserStatus& item : items) {
-    // 在庫の行をロックしたあとの別の文なので、待っている間に確定した予約も読める
+    // 在庫の行をロックしたあとの別の文なので、
+    // 待っている間に確定した予約も読める
     // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
     const db::Result result = transaction.execute(
         "SELECT stock.stock_total, stock.reserved_count, reservation.id, "
