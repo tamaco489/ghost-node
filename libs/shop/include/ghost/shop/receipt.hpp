@@ -37,13 +37,13 @@ struct Receipt {
 // レシートを使用済みとして記録し、有償ジェムを足して、足したあとの残高を返す。
 // 渡されたトランザクションの中で SQL を流すだけで、確定しない。
 //
-// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。clock は、
-// ロックを取ったあとに 1 回だけ読む。
+// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。
+// clock は、ロックを取ったあとに 1 回だけ読む。
 //
 // 次のときは、何も変えずに Error を返す。
 // - ユーザーがいない: 401 の unauthorized
-// - 使用済み: 409 の receipt_already_used。同じレシートがほかで処理されて
-//   いれば、確定するまで待ってから決める
+// - 使用済み: 409 の receipt_already_used。
+//   同じレシートがほかで処理されていれば、確定するまで待ってから決める
 [[nodiscard]] std::variant<wallet::Balance, http::Error> use_receipt(
     db::Transaction& transaction, std::int64_t user_id, const Receipt& receipt,
     const sim::Clock& clock);
