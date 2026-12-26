@@ -84,8 +84,10 @@ TEST(TokenTest, RejectsOtherForms) {
   }
 }
 
-TEST(TokenTest, MakesAccessTokenThatCanBeRead) {
+TEST(TokenTest, MakesTokensThatCanBeRead) {
   EXPECT_EQ(make_access_token(1020), "user-1020");
+  EXPECT_EQ(make_refresh_token(1020), "refresh-1020");
+  EXPECT_EQ(parse_refresh_token(make_refresh_token(1020)), 1020);
   EXPECT_EQ(parse_authorization("Bearer " + make_access_token(1020)), 1020);
 }
 
