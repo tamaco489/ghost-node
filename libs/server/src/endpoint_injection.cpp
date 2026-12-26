@@ -1,12 +1,9 @@
 #include "ghost/server/endpoint_injection.hpp"
 
-#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
-
-#include "ghost/server/handler.hpp"
 
 namespace ghost::server {
 
@@ -27,10 +24,6 @@ bool EndpointInjection::is_reset() {
   return reset_ ? *reset_ : decide(0).reset;
 }
 
-sim::CallDecision EndpointInjection::take_database_fault() {
-  return take_call(kDatabaseTarget);
-}
-
 sim::CallDecision EndpointInjection::take_call(std::string_view target) {
   if (called_.contains(target)) {
     throw std::logic_error(
@@ -46,35 +39,12 @@ sim::CallDecision EndpointInjection::take_call(std::string_view target) {
   return decision;
 }
 
-bool EndpointInjection::has_database_error() const {
-  return std::ranges::any_of(failed_calls_, [](const FailedCall& failed) {
-    return failed.target == kDatabaseTarget &&
-           failed.result == sim::CallResult::kError;
-  });
-}
-
 sim::EndpointDecision EndpointInjection::decide(std::int64_t units) {
   // units が負なら、引く前に例外が出る
   const sim::EndpointDecision decision =
       injection_.decide_endpoint(*settings_, endpoint_, units);
   reset_ = decision.reset;
   return decision;
-}
-
-std::chrono::milliseconds Exchange::take_delay(std::int64_t units) const {
-  return injection ? injection->take_delay(units)
-                   : std::chrono::milliseconds::zero();
-}
-
-sim::CallDecision Exchange::take_database_fault() const {
-  return take_call(kDatabaseTarget);
-}
-
-sim::CallDecision Exchange::take_call(std::string_view target) const {
-  return injection
-             ? injection->take_call(target)
-             : sim::CallDecision{.result = sim::CallResult::kSuccess,
-                                 .delay = std::chrono::milliseconds::zero()};
 }
 
 }  // namespace ghost::server

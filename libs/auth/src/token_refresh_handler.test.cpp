@@ -26,8 +26,9 @@ class FixedClock final : public sim::Clock {
   [[nodiscard]] TimePoint now() const override { return kNow; }
 };
 
-// 起きたことを順に記録する接続。どの SQL にも、リフレッシュトークンの期限だけの
-// 1 行を返し、値がなければ 1 行も返さない。
+// 起きたことを順に記録する接続。
+// どの SQL にも、リフレッシュトークンの期限だけの 1 行を返す。
+// 値がなければ 1 行も返さない。
 class RecordingConnection final : public db::Connection {
  public:
   explicit RecordingConnection(std::optional<TimePoint> expires_at)
@@ -89,8 +90,8 @@ class TokenRefreshHandlerTest : public ::testing::Test {
     return token_refresh_handler(clock_)(exchange);
   }
 
-  // ワーカーの処理と待ちを経た応答を返す。どちらかを経ていなければ、例外で
-  // テストが失敗する。
+  // ワーカーの処理と待ちを経た応答を返す。
+  // どちらかを経ていなければ、例外でテストが失敗する。
   http::Response respond_after_wait(RecordingConnection& connection) {
     const server::Step first = start(R"({"refresh_token":"refresh-123"})");
     const auto& offload = std::get<server::Offload>(first.action);

@@ -17,7 +17,9 @@
 #include <thread>
 #include <utility>
 
+#include "ghost/db/connection.hpp"
 #include "ghost/metrics/metrics.hpp"
+#include "ghost/server/handler.hpp"
 #include "ghost/server/server.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
@@ -316,6 +318,23 @@ class RunningServer {
 
 inline http::Response text(std::string body) {
   return {.body = std::move(body)};
+}
+
+inline Handler respond_with(std::string body) {
+  return [body = std::move(body)](const ExchangePtr&) { return text(body); };
+}
+
+// gate を通るまでワーカーで待ってから応答する。
+inline Handler wait_at(Gate& gate, WorkerGroup group = WorkerGroup::kGeneral) {
+  return [&gate, group](const ExchangePtr&) {
+    return on_worker(
+        group,
+        [&gate](db::Connection&) {
+          gate.pass();
+          return std::string("done");
+        },
+        text);
+  };
 }
 
 }  // namespace ghost::server

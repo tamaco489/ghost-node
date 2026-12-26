@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -39,8 +40,8 @@ class SteppingClock final : public sim::Clock {
   mutable int reads_ = 0;
 };
 
-// 起きたことを順に記録する接続。どの SQL にも expires_at だけの 1 行を返し、
-// 値がなければ 1 行も返さない。
+// 起きたことを順に記録する接続。
+// どの SQL にも expires_at だけの 1 行を返し、値がなければ 1 行も返さない。
 class RecordingConnection final : public db::Connection {
  public:
   RecordingConnection(Events& events, std::optional<TimePoint> expires_at)
@@ -232,6 +233,15 @@ class DatabaseFaultTest : public AuthenticatedWorkerTest {
     return injection_.fail_next(server::kDatabaseTarget);
   }
 
+  // 最後に送ったリクエストが、DB の失敗を引いたか。
+  [[nodiscard]] bool has_database_error() const {
+    return std::ranges::any_of(
+        injected_->failed_calls(), [](const server::FailedCall& failed) {
+          return failed.target == server::kDatabaseTarget &&
+                 failed.result == sim::CallResult::kError;
+        });
+  }
+
  private:
   // 記録を消し、新しいリクエストを作る。時刻も初めからにする。
   server::ExchangePtr make_exchange(const std::string& authorization) {
@@ -309,7 +319,7 @@ TEST_F(DatabaseFaultTest, KeepsOneTransactionWithoutDelay) {
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.body, "done");
   EXPECT_EQ(events_, kWithoutDelay);
-  EXPECT_FALSE(injected_->has_database_error());
+  EXPECT_FALSE(has_database_error());
 }
 
 TEST_F(DatabaseFaultTest, FailsWithoutWork) {
@@ -317,7 +327,7 @@ TEST_F(DatabaseFaultTest, FailsWithoutWork) {
   ASSERT_NO_FATAL_FAILURE(expect_error(send(), 500, "internal_error"));
   EXPECT_EQ(events_,
             Events({"worker", "begin", "sql", "validate", "rollback"}));
-  EXPECT_TRUE(injected_->has_database_error());
+  EXPECT_TRUE(has_database_error());
 
   EXPECT_EQ(send().status, 200);
   EXPECT_EQ(events_, kWithoutDelay);
@@ -346,7 +356,7 @@ TEST_F(DatabaseFaultTest, WaitsBeforeFailure) {
   ASSERT_NO_FATAL_FAILURE(expect_error(send(), 500, "internal_error"));
   EXPECT_EQ(events_, Events({"worker", "begin", "sql", "validate", "rollback",
                              "wait 50"}));
-  EXPECT_TRUE(injected_->has_database_error());
+  EXPECT_TRUE(has_database_error());
 }
 
 TEST_F(DatabaseFaultTest, DrawsOncePerRequest) {
@@ -369,7 +379,7 @@ TEST_F(DatabaseFaultTest, DoesNotApplyToRejectedRequests) {
   ASSERT_NO_FATAL_FAILURE(expect_error(send(), 400, "invalid"));
   EXPECT_EQ(events_,
             Events({"worker", "begin", "sql", "validate", "rollback"}));
-  EXPECT_FALSE(injected_->has_database_error());
+  EXPECT_FALSE(has_database_error());
   EXPECT_EQ(remaining(), 1);
 }
 
@@ -402,7 +412,7 @@ TEST_F(DatabaseFaultTest, PrecheckDoesNotDraw) {
       expect_error(send_precheck(respond, "Bearer x"), 401, "unauthorized"));
   EXPECT_EQ(events_, Events({"worker", "begin", "rollback"}));
   EXPECT_EQ(remaining(), 1);
-  EXPECT_FALSE(injected_->has_database_error());
+  EXPECT_FALSE(has_database_error());
 }
 
 // 先のトランザクションが確定したまま、次のトランザクションだけが失敗する
@@ -438,7 +448,7 @@ TEST_F(DatabaseFaultTest, PrecheckLetsThenDrawForNextTransaction) {
   ASSERT_NO_FATAL_FAILURE(
       expect_error(send_precheck(draw), 500, "internal_error"));
   EXPECT_EQ(events_, expected);
-  EXPECT_TRUE(injected_->has_database_error());
+  EXPECT_TRUE(has_database_error());
   EXPECT_EQ(remaining(), 0);
 
   expected = kWithoutDelay;
@@ -446,7 +456,7 @@ TEST_F(DatabaseFaultTest, PrecheckLetsThenDrawForNextTransaction) {
                   {"wait 50", "worker", "begin", "next work", "commit"});
   EXPECT_EQ(send_precheck(draw).body, "next");
   EXPECT_EQ(events_, expected);
-  EXPECT_FALSE(injected_->has_database_error());
+  EXPECT_FALSE(has_database_error());
 }
 
 }  // namespace

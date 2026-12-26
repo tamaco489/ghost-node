@@ -32,8 +32,9 @@ struct Error {
 // 本文が {"error":{"code":"...","message":"..."}} の応答を作る。
 // エラーの応答は、すべてこの関数で作る。
 //
-// keep_alive は、status と code から決めた値になる。リクエストの keep_alive が
-// false のときと、ExpectContinue を断るときは、呼ぶ側で false に変える。
+// keep_alive は、status と code から決めた値になる。
+// リクエストの keep_alive が false のときと、ExpectContinue を断るときは、
+// 呼ぶ側で false に変える。
 // HEAD への応答では、呼ぶ側で omit_body を true にする。
 [[nodiscard]] Response error_response(const Error& error);
 

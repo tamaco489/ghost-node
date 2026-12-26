@@ -611,8 +611,8 @@ TEST(TcpServerTest, RestartsIdleTimeoutAfterEachResponse) {
   LoopThread thread(loop);
   Client client;
   // 期限の途中で送る。測り直さないと、応答から kTimeout より早く閉じる。
-  // ループを止めている間につなぎ、テストのスレッドの遅れが期限に入らない
-  // ようにする
+  // ループを止めている間につなぐ。
+  // テストのスレッドの遅れが期限に入らないようにする
   thread.run([&] {
     EXPECT_TRUE(client.connect(server));
     loop.add_timer(kSendAfter, [&] { EXPECT_TRUE(client.send("a")); });

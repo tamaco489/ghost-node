@@ -19,9 +19,10 @@ namespace ghost::auth {
 // 認証を通ったリクエスト。
 struct Authenticated {
   std::int64_t user_id;
-  // 期限の判定に使った時刻。work を呼ぶ前に読んでいる。DB の障害の遅延を
-  // 待つと、その分だけ古い。行のロックを待ったあとの時刻で判断する処理では
-  // 使わず、ロックのあとに clock を読む
+  // 期限の判定に使った時刻。work を呼ぶ前に読んでいる。
+  // DB の障害の遅延を待つと、その分だけ古い。
+  // 行のロックを待ったあとの時刻で判断する処理では使わず、
+  // ロックのあとに clock を読む
   sim::Clock::TimePoint now;
 };
 
@@ -91,23 +92,26 @@ server::Step respond(Result result, Then& then) {
 // 認証してから work をワーカーで動かし、確定したあとに、その値を then に渡す。
 // 認証の要る処理は、この関数か on_authenticated_precheck で作る。
 //
-// 認証、validate、DB の障害、work の順に進む。validate は、認証を通った
-// リクエストを受け取って中身を検査し、検査した値か http::Error を
-// std::variant<値, http::Error> で返す。work には、その値を最後の引数で渡し、
+// 認証、validate、DB の障害、work の順に進む。
+// validate は、認証を通ったリクエストを受け取って中身を検査し、
+// 検査した値か http::Error を std::variant<値, http::Error> で返す。
+// work には、その値を最後の引数で渡す。
 // work も、値か http::Error を std::variant<値, http::Error> で返す。
 // - 認証に失敗すると、その 401 をすぐに返す
-// - validate が Error を返すと、そのエラーをすぐに返す。validate では DB を
-//   使わない
+// - validate が Error を返すと、そのエラーをすぐに返す。
+//   validate では DB を使わない
 // - DB の障害は、ここまで進んだリクエストだけで、1 回だけ引く。
 //   失敗なら、work を呼ばずに 500 を返す
 // - work が Error を返すと、work の変更を取り消し、そのエラーをすぐに返す
-// - work が値を返すと確定する。そのあとにループのスレッドで then を呼ぶので、
-//   ロックの外の遅延は then で待つ
+// - work が値を返すと確定する。
+//   そのあとにループのスレッドで then を呼ぶ。
+//   そのため、ロックの外の遅延は then で待つ
 // - 例外は 500 になり、変更は取り消す
 //
-// DB の障害の遅延がなければ、認証、work、確定を、1 つのトランザクションの中で
-// 続けて行う。遅延があれば、認証のトランザクションを終え、接続とワーカーを
-// 返してから、ループのタイマーで待つ。
+// DB の障害の遅延がなければ、
+// 認証、work、確定を、1 つのトランザクションの中で続けて行う。
+// 遅延があれば、認証のトランザクションを終え、
+// 接続とワーカーを返してから、ループのタイマーで待つ。
 // そのあとの work は、別のトランザクションで動き、認証はやり直さない。
 // 待つ間に、ユーザーの行が変わるか消えることがある。
 //
@@ -196,8 +200,8 @@ template <typename Validate, typename Work, typename Then>
 }
 
 // 検査するものがない処理では、validate を省く。work には、値を渡さない。
-// work の中でリクエストの中身を検査すると、DB の障害を引いたあとになるので、
-// 障害に当たったリクエストには、400 ではなく 500 を返す。
+// work の中でリクエストの中身を検査すると、DB の障害を引いたあとになる。
+// そのため、障害に当たったリクエストには、400 ではなく 500 を返す。
 template <typename Work, typename Then>
 [[nodiscard]] server::Offload on_authenticated_worker(
     server::WorkerGroup group, server::ExchangePtr exchange,
@@ -219,13 +223,14 @@ template <typename Work, typename Then>
 // 冪等性のキーを登録する処理や、外部を呼んでから付与する処理など。
 //
 // 認証、validate、work、確定、then の順に進む。
-// DB の障害を引かないことのほかは、validate を渡す on_authenticated_worker と
-// 同じ。
+// DB の障害を引かないことのほかは、
+// validate を渡す on_authenticated_worker と同じ。
 //
-// 本来の処理は、then から先で、呼ぶ側が別のトランザクションで行う。そこまで
-// 進んだリクエストだけで、DB の障害を 1 回引く。登録済みのキーの再送のように、
-// then で応答が決まるなら引かない。
-// 遅延はタイマーで待ち、失敗なら、本来の処理のトランザクションの最初で
+// 本来の処理は、then から先で、呼ぶ側が別のトランザクションで行う。
+// そこまで進んだリクエストだけで、DB の障害を 1 回引く。
+// 登録済みのキーの再送のように、then で応答が決まるなら引かない。
+// 遅延はタイマーで待つ。
+// 失敗なら、本来の処理のトランザクションの最初で、
 // http::internal_error() を返す。
 //
 //   return auth::on_authenticated_precheck(
