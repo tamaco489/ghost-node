@@ -1,13 +1,13 @@
 #include "ghost/master/events.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <nlohmann/json.hpp>
 #include <utility>
 
 #include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/master/no_data.hpp"
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::master {
 namespace {
@@ -19,11 +19,6 @@ db::Result read_events(db::Connection& connection) {
       "イベントのマスターの表 (events) がない");
   transaction->commit();
   return result;
-}
-
-sim::Clock::TimePoint read_time(const db::Value& value) {
-  return std::chrono::floor<sim::Clock::TimePoint::duration>(
-      value.get<db::Timestamp>());
 }
 
 nlohmann::json to_json(const Event& event) {
@@ -46,8 +41,10 @@ Events::Events(db::Connection& connection) {
     events_.push_back({.id = row.at(0).get<std::int64_t>(),
                        .name = row.at(1).get<std::string>(),
                        .type = row.at(2).get<std::string>(),
-                       .starts_at = read_time(row.at(3)),
-                       .ends_at = read_time(row.at(4))});
+                       .starts_at = sim::floor_to_milliseconds(
+                           row.at(3).get<db::Timestamp>()),
+                       .ends_at = sim::floor_to_milliseconds(
+                           row.at(4).get<db::Timestamp>())});
   }
   // SQL では並べない。切り捨てる前の時刻で並び、同じ時刻の ID の順がずれうる
   std::ranges::sort(events_, {}, [](const Event& event) {

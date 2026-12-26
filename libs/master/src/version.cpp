@@ -1,6 +1,5 @@
 #include "ghost/master/version.hpp"
 
-#include <chrono>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <utility>
@@ -9,6 +8,7 @@
 #include "ghost/http/json_response.hpp"
 #include "ghost/master/no_data.hpp"
 #include "ghost/sim/clock.hpp"
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::master {
 namespace {
@@ -31,8 +31,8 @@ Version::Version(db::Connection& connection) {
   }
   const db::Row& row = result.rows.at(0);
   version_ = row.at(0).get<std::string>();
-  const auto updated_at = std::chrono::floor<std::chrono::milliseconds>(
-      row.at(1).get<db::Timestamp>());
+  const auto updated_at =
+      sim::floor_to_milliseconds(row.at(1).get<db::Timestamp>());
   response_ = http::json_response(
       200,
       {{"version", version_}, {"updated_at", sim::to_utc_text(updated_at)}});

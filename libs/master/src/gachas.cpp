@@ -1,9 +1,8 @@
 #include "ghost/master/gachas.hpp"
 
-#include <chrono>
-
 #include "ghost/db/loaded_table.hpp"
 #include "ghost/master/no_data.hpp"
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::master {
 namespace {
@@ -31,11 +30,6 @@ Rows read_rows(db::Connection& connection) {
   return rows;
 }
 
-sim::Clock::TimePoint read_time(const db::Value& value) {
-  return std::chrono::floor<sim::Clock::TimePoint::duration>(
-      value.get<db::Timestamp>());
-}
-
 }  // namespace
 
 Gachas::Gachas(db::Connection& connection) {
@@ -47,8 +41,10 @@ Gachas::Gachas(db::Connection& connection) {
   for (const db::Row& row : rows.gachas.rows) {
     const auto id = row.at(0).get<std::int64_t>();
     gachas_.emplace(id, Gacha{.id = id,
-                              .starts_at = read_time(row.at(1)),
-                              .ends_at = read_time(row.at(2)),
+                              .starts_at = sim::floor_to_milliseconds(
+                                  row.at(1).get<db::Timestamp>()),
+                              .ends_at = sim::floor_to_milliseconds(
+                                  row.at(2).get<db::Timestamp>()),
                               .price_single = row.at(3).get<std::int64_t>(),
                               .price_ten = row.at(4).get<std::int64_t>(),
                               .items = {}});

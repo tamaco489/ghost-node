@@ -23,6 +23,7 @@
 #include "ghost/present/presents.hpp"
 #include "ghost/quest/progress.hpp"
 #include "ghost/server/respond.hpp"
+#include "ghost/sim/truncate.hpp"
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "ghost/wallet/balance.hpp"
@@ -350,7 +351,7 @@ UserResult apply_change(db::Transaction& transaction, std::int64_t user_id,
 }
 
 std::string to_text(db::Timestamp time) {
-  return sim::to_utc_text(std::chrono::floor<std::chrono::milliseconds>(time));
+  return sim::to_utc_text(sim::floor_to_milliseconds(time));
 }
 
 http::Response to_response(const UserState& state) {
