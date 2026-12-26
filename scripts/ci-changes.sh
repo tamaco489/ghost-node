@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# PR で変えたファイルから、CI のどのジョブとテストを動かすかを選び、$GITHUB_OUTPUT に書く。
-# 選んだものと、テストをすべて動かす原因のファイルを、実行の概要 ($GITHUB_STEP_SUMMARY) に出す。
-# PR 以外のイベントと、差分を PR の変更とみなせないときは、すべてを動かす。
+# PR で変えたファイルから、CI のどのジョブとテストを動かすかを選ぶ。
+# 結果は $GITHUB_OUTPUT に書く。
+# 実行の概要 ($GITHUB_STEP_SUMMARY) には、次の 2 つを出す。
+#   選んだもの
+#   テストをすべて動かす原因のファイル
+# PR 以外のイベントでは、すべてを動かす。
+# 差分を PR の変更とみなせないときも、すべてを動かす。
 # .github/workflows/ の ci-cpp.yaml、ci-go.yaml、ci-lint.yaml から呼ぶ。
-# scripts/ci-changes-test.sh と scripts/ci-replay.sh も、選び方を確かめるために呼ぶ。
+# 選び方を確かめるために、次のスクリプトも呼ぶ。
+#   scripts/ci-changes-test.sh
+#   scripts/ci-replay.sh
 # 選び方を変えたら、scripts/ci-changes-test.sh の期待の表も直す。
 # 使い方: scripts/ci-changes.sh
 set -euo pipefail
@@ -17,13 +23,17 @@ cd "$(dirname "$0")/.."
 # shellcheck source=scripts/ci-lib.sh
 source scripts/ci-lib.sh
 
-# true か false。cpp: ci-cpp の lint
-# unit、integration、tsan: ci-cpp の ASan の単体テスト、ASan の結合テスト、TSan の単体テスト
-# image: ci-cpp の containers。server_check が false なら、サーバーのイメージのビルドだけにする
-# ci: ci-cpp の selection
-# go: ci-go の lint、test、generate
-# lint: ci-lint の lint
-# api: ci-lint の api
+# どれも true か false。
+# cpp: ci-cpp の lint (C++ の書式と静的解析)。
+# unit: ci-cpp の ASan の単体テスト。
+# integration: ci-cpp の ASan の結合テスト。
+# tsan: ci-cpp の TSan の単体テスト。
+# image: ci-cpp の containers。
+# server_check: false なら、containers はサーバーのイメージのビルドだけにする。
+# ci: ci-cpp の selection。
+# go: ci-go の lint、test、generate。
+# lint: ci-lint の lint (シェルと workflow の静的解析)。
+# api: ci-lint の api。
 # yaml: ci-lint の yaml
 cpp=false
 unit=false
@@ -71,7 +81,8 @@ select_all_tests() {
   all_tsan=true
 }
 
-# 変えたファイル $1 で結果が変わりうるテストを選ぶ。モジュールに割り当てられなければ、すべてを選ぶ
+# 変えたファイル $1 で結果が変わりうるテストを選ぶ。
+# モジュールに割り当てられなければ、すべてを選ぶ
 select_tests() {
   local module
   case "$1" in
@@ -85,15 +96,9 @@ select_tests() {
     scripts/format.sh | scripts/tidy.sh | scripts/tidy-query.sh | scripts/ci-tidy.sh) return 0 ;;
     scripts/server-check.sh) return 0 ;;
     # DB につなぐテストだけが読む
-    db/schema/* | compose.yaml | scripts/test-db.sh | scripts/test-integration.sh)
+    db/schema/* | compose.yaml | scripts/test-db.sh)
       add_reason "結合テスト: \`$printable\`"
       all_integration=true
-      return 0
-      ;;
-    scripts/test-unit.sh)
-      add_reason "単体テスト: \`$printable\`"
-      all_unit=true
-      all_tsan=true
       return 0
       ;;
     libs/CMakeLists.txt)
@@ -119,19 +124,22 @@ select_tests() {
 }
 
 # 変えたファイル $1 を読むかもしれないジョブを true にする。
-# 並べるのは、ジョブが読まないと分かっているファイル。どこにもないファイルは、
-# YAML の検査 (yaml) と、選び方の確認 (ci) を除くすべてのジョブを動かす。
-# ジョブや、ジョブが読むファイルを足したら、この一覧を見直す。case の * は / にも当たる
+# 並べるのは、ジョブが読まないと分かっているファイル。
+# どこにもないファイルは、ほぼすべてのジョブを動かす。
+# 動かさないのは、YAML の検査 (yaml) と、選び方の確認 (ci) だけ。
+# ジョブや、ジョブが読むファイルを足したら、この一覧を見直す。
+# case の * は / にも当たる
 select_for() {
-  select_lint "$1"
+  select_shell_lint "$1"
   select_api "$1"
   select_yaml "$1"
 
   # ci-cpp と ci-go のどのジョブも読まない
+  if is_document "$1"; then
+    return 0
+  fi
   case "$1" in
-    *.md | docs/* | .claude/* | .gitignore | .env.example) return 0 ;;
-    .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) return 0 ;;
-    .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
+    .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/install-lint-tools.sh) return 0 ;;
     scripts/api-check.sh | scripts/api-check-*.py | scripts/api-check-requirements.txt) return 0 ;;
     .yamllint.yaml | scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) return 0 ;;
@@ -139,7 +147,8 @@ select_for() {
 
   # 選び方と、justfile を読めるかの確認
   case "$1" in
-    # verify.just には、PR と main への push で動く CI が呼ばないレシピだけを置く。
+    # verify.just には、CI が呼ばないレシピだけを置く。
+    # ここでの CI は、PR と main への push で動くもの。
     # ci-same-seed.yaml は、手動でだけ動く
     scripts/ci-changes-test.sh | scripts/ci-replay.sh | verify.just | \
       .github/workflows/ci-lint.yaml | .github/workflows/ci-same-seed.yaml)
@@ -167,7 +176,7 @@ select_for() {
     scripts/install-golangci-lint.sh | scripts/db-gen-check.sh) return 0 ;;
   esac
 
-  if ! lint_ignores "$1"; then
+  if ! cpp_lint_ignores "$1"; then
     cpp=true
   fi
 
@@ -191,31 +200,42 @@ select_for() {
 }
 
 # シェルと workflow の検査が読むかもしれないファイルなら、lint を true にする
-select_lint() {
+select_shell_lint() {
+  # .claude/ と docs/ のシェルも検査するので、文書より先に当てる
+  if [[ "$1" == *.sh ]]; then
+    lint=true
+    return 0
+  fi
+  if is_document "$1"; then
+    return 0
+  fi
   case "$1" in
-    *.sh) lint=true ;;
-    *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js | scripts/verify-*.cpp) ;;
     scripts/api-check-*.py | scripts/api-check-requirements.txt) ;;
     .yamllint.yaml | scripts/yaml-lint-requirements.txt) ;;
-    .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     *) lint=true ;;
   esac
 }
 
 # API の定義の検査が読むかもしれないファイルなら、api を true にする
 select_api() {
+  # 定義は docs/ にあるので、文書より先に当てる。
+  # main.cpp は、エンドポイントの登録を定義と比べる
   case "$1" in
-    docs/api/*.openapi.yaml) api=true ;;
-    # エンドポイントの登録を、定義の一覧と比べる
-    libs/app/src/main.cpp) api=true ;;
-    *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
+    docs/api/*.openapi.yaml | libs/app/src/main.cpp)
+      api=true
+      return 0
+      ;;
+  esac
+  if is_document "$1"; then
+    return 0
+  fi
+  case "$1" in
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just) ;;
-    .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     .github/actionlint.yaml | .github/workflows/claude-*.yaml) ;;
     .github/workflows/ci-cpp.yaml | .github/workflows/ci-go.yaml | .github/workflows/ci-same-seed.yaml) ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/db-*.sh | scripts/test-*.sh) ;;
@@ -228,8 +248,10 @@ select_api() {
   esac
 }
 
-# YAML の検査が読むファイルなら、yaml を true にする。対象は名前で決まり、ほかに読むものも増えないので、
-# この関数だけは、読むファイルを並べる。scripts/yaml-lint.sh が読むものを足したら、ここにも足す
+# YAML の検査が読むファイルなら、yaml を true にする。
+# 対象は名前で決まり、ほかに読むものも増えない。
+# そのため、この関数だけは、読むファイルを並べる。
+# scripts/yaml-lint.sh が読むものを足したら、ここにも足す
 select_yaml() {
   case "$1" in
     # .yamllint.yaml と workflow も当たる
@@ -249,7 +271,8 @@ select_from_diff() {
     return 0
   fi
 
-  # パイプや <() で読むと、git diff が失敗しても 0 件に見えるので、ファイルに書いてから読む
+  # ファイルに書いてから読む。
+  # パイプや <() で読むと、git diff が失敗しても 0 件に見える
   changed_file="$(mktemp)"
   trap 'rm -f "$changed_file"' EXIT
   write_changed_files "$changed_file"
@@ -262,7 +285,8 @@ select_from_diff() {
     select_for "$path"
   done < "$changed_file"
 
-  # 足したスクリプトと workflow の行が期待の表にあるかを、main に入る前に確かめる
+  # 足したスクリプトと workflow の行が、期待の表にあるかを確かめる。
+  # main に入る前に見つけるため
   added="$(git diff --name-only --no-renames --diff-filter=A 'HEAD^1' HEAD -- \
     scripts .github/workflows ':(exclude)scripts/verify-*.sh')"
   if [ -n "$added" ]; then
@@ -274,9 +298,12 @@ select_from_diff() {
   fi
 }
 
-# テストに渡すモジュールを target_modules に入れる。空なら、すべてを動かす。
-# $1 が true ならすべて。$2 があれば、その中のモジュールだけにする。
-# 「<モジュール>:test」は、そのモジュールのテストだけを動かし、依存する側を動かさない
+# テストに渡すモジュールを target_modules に入れる。
+# 空なら、すべてを動かす。
+# $1 が true ならすべて。
+# $2 があれば、その中のモジュールだけにする。
+# 「<モジュール>:test」は、そのモジュールのテストだけを動かす。
+# 依存する側は動かさない
 set_target_modules() {
   local module
   target_modules=""
@@ -301,11 +328,15 @@ set_target_modules() {
   done
 }
 
-if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+select_jobs() {
+  if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+    select_all "イベントが pull_request ではない"
+    return 0
+  fi
   select_from_diff
-else
-  select_all "イベントが pull_request ではない"
-fi
+}
+
+select_jobs
 
 set_target_modules "$all_unit" ""
 unit_modules="$target_modules"
@@ -356,6 +387,11 @@ summary_row() {
   echo "| $1 | $scope |"
 }
 
+image_scope="イメージのビルドだけ"
+if [ "$server_check" = true ]; then
+  image_scope=""
+fi
+
 {
   echo "### 動かす検査"
   echo
@@ -365,11 +401,7 @@ summary_row() {
   summary_row "単体テスト (ASan)" "$unit" "$unit_modules"
   summary_row "結合テスト (ASan)" "$integration" "$integration_modules"
   summary_row "単体テスト (TSan)" "$tsan" "$tsan_modules"
-  if [ "$server_check" = true ]; then
-    summary_row "サーバーのイメージと PostgreSQL" "$image" ""
-  else
-    summary_row "サーバーのイメージと PostgreSQL" "$image" "イメージのビルドだけ"
-  fi
+  summary_row "サーバーのイメージと PostgreSQL" "$image" "$image_scope"
   summary_row "ジョブの選び方" "$ci" ""
   summary_row "Go" "$go" ""
   summary_row "シェルと workflow の静的解析" "$lint" ""

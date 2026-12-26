@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PostgreSQL だけを起動し、接続できるまで待つ。
 # justfile の db-up と、scripts/server-check.sh から呼ぶ。
+# PostgreSQL を使う scripts/verify-*.sh の多くも呼ぶ。
 # 使い方: scripts/db-up.sh
 set -euo pipefail
 
@@ -11,6 +12,7 @@ fi
 
 cd "$(dirname "$0")/.."
 
-# git の対象外なので、取得した直後にはない。Docker に作らせると、持ち主が root になる
+# git の対象外なので、取得した直後にはない。
+# Docker に作らせると、持ち主が root になる
 mkdir -p db/generated
 docker compose up --wait db
