@@ -2,9 +2,11 @@ name: claude-mention
 
 # Issue と PR の会話のコメントで @claude と書くと、Claude Code が動く
 #   - 質問とレビューには、どこでも読み取りだけで答える
-#   - 修正は、push してよい PR (下の decide の条件) でだけ受け、その PR のブランチにコミットを積む
+#   - 修正は、push してよい PR (下の decide の条件) でだけ受ける。
+#     その PR のブランチにコミットを積む
 # PR の行に付けるコメント (pull_request_review_comment) では動かさない
-#   - PR の側の workflow で動くため、main だけに限った environment の secret を読めない
+#   - PR の側の workflow で動くため、environment の secret を読めない。
+#     この environment は、main だけに限っている
 # DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment
 on:
   issue_comment: # zizmor: ignore[dangerous-triggers] 持ち主のコメントだけで動き、フォークの PR のコードを取得しない
@@ -28,11 +30,13 @@ jobs:
     timeout-minutes: 20
     # CLAUDE_CODE_OAUTH_TOKEN の置き場所。main からの実行だけが読める
     environment: claude
-    # 同じ Issue と PR では 1 本ずつ動かす。途中で止めると、push だけが済んだ状態が残る
+    # 同じ Issue と PR では 1 本ずつ動かす。
+    # 途中で止めると、push だけが済んだ状態が残る
     concurrency:
       group: claude-mention-${{ github.event.issue.number }}
       cancel-in-progress: false
-    # コメント、コミット、push は Claude の GitHub App のトークンで行うので、書き込みの権限は要らない
+    # 書き込みの権限は要らない。
+    # コメント、コミット、push は、Claude の GitHub App のトークンで行うため
     permissions:
       contents: read
       id-token: write # App のトークンを、OIDC のトークンと引き換えにもらう
@@ -43,7 +47,8 @@ jobs:
       # DOC: https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
-      # 次をすべて満たす PR でだけ push=true にする。Issue ではこのステップを飛ばす
+      # 次をすべて満たす PR でだけ push=true にする。
+      # Issue ではこのステップを飛ばす
       #   - 開いている (draft を含む)
       #   - head のブランチがこのリポジトリにある (フォークではない)
       #   - head のブランチの名前が <種別>/issue-<番号>/ で始まる
@@ -69,9 +74,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB を付けると、Claude の Bash は隔離して動く
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB を付けると、Claude の Bash は隔離される
       #   - bubblewrap と socat がないと、Bash が 1 つも動かない
-      #   - Ubuntu は特権のない user namespace を AppArmor で制限するので、外す。-e は、設定の項目がなくても失敗させない
+      #   - Ubuntu は特権のない user namespace を AppArmor で制限する。
+      #     その制限を外す。
+      #     -e は、設定の項目がなくても失敗させない
       # DOC: https://github.com/anthropics/claude-code-action/blob/v1.0.298/action.yml
       - name: Install subprocess isolation dependencies
         run: |
@@ -79,20 +86,32 @@ jobs:
           sudo apt-get install -y --no-install-recommends bubblewrap socat
           sudo sysctl -e -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      # Claude を動かすステップは 2 つあり、decide の結果でどちらか 1 つだけが動く
+      # Claude を動かすステップは 2 つある。
+      # decide の結果で、どちらか 1 つだけが動く
       # 2 つに共通の決まり
-      #   - default モードでは、許可の一覧にない操作は、承認する人がいないので拒否される
-      #   - 許可と禁止の多くは settings.json に置く。JSON にはコメントを書けないので、理由はここに書く
+      #   - default モードでは、許可の一覧にない操作は拒否される。
+      #     承認する人がいないため
+      #   - 許可と禁止の多くは settings.json に置く。
+      #     JSON にはコメントを書けないので、理由はここに書く
       #     - gh は App のトークンで書き込めるので、書き込みの操作を禁止する
-      #     - 外部の人の文章を読まないよう、gh でコメントとレビューを読む書き方を禁止する。大文字と小文字を区別するので、latestReviews は Reviews で止める
+      #     - gh でコメントとレビューを読む書き方を禁止する。
+      #       外部の人の文章を読まないようにするため。
+      #       大文字と小文字を区別するので、latestReviews は Reviews で止める
       #     - スキルの allowed-tools で許可が広がらないよう、Skill を禁止する
-      #     - App のトークンは .git/config に入るので、git config、git remote と、git に任意のファイルを読ませる --no-index、blame の --contents と -S を禁止する。--contents は省略形も通るので、--con で止める。書き方の違いに備え、.git/ の下を指す blame も禁止する
-      #   - パスの規則は claude_args に置く。settings.json に置くと、先頭の / が ~/.claude/ を指す
+      #     - git config と git remote を禁止する。
+      #       App のトークンは .git/config に入るため。
+      #       同じ理由で、git に任意のファイルを読ませる書き方も禁止する。
+      #       対象は --no-index と、blame の --contents と -S。
+      #       --contents は省略形も通るので、--con で止める。
+      #       書き方の違いに備え、.git/ の下を指す blame も禁止する
+      #   - パスの規則は claude_args に置く。
+      #     settings.json に置くと、先頭の / が ~/.claude/ を指す
       # DOC: https://code.claude.com/docs/en/permissions
       # DOC: https://github.com/anthropics/claude-code-action/blob/v1.0.298/docs/security.md
 
       # 読み取りだけの実行
-      #   - git の書き込みの禁止を claude_args に置くと、action が用意する git のラッパー (scripts/git-*.sh) も止まる
+      #   - git の書き込みの禁止を claude_args に置くと、ラッパーも止まる。
+      #     ラッパーは、action が用意する git のもの (scripts/git-*.sh)
       - name: Run Claude (read-only)
         id: read
         if: steps.decide.outputs.push != 'true'
@@ -111,12 +130,18 @@ jobs:
             --append-system-prompt-file .github/claude/mention/system-prompt.md
 
       # 修正を受ける実行
-      #   - コミットと push は、action のラッパーだけで行わせる。push の先が、この PR の head のブランチに固定される
-      #   - 素の git add、commit、push の禁止は settings.json に置く。claude_args に置くと、ラッパーも止まる
-      #   - git rm の禁止だけは claude_args に置き、ラッパーも止める。Edit の規則が効かず、編集を許していない場所のファイルも消せるため
-      #   - 編集の許可は 6 つのディレクトリだけにする。Edit の規則は、Write など編集する道具すべてに効く
-      #     - .github/、.claude/、CLAUDE.md、直下のファイルは、禁止にも重ねて書く
-      #     - /*.* は直下の名前に . を含むもの (CMakeLists.txt、compose.yaml など) に当たる。拡張子のないものは名前で書く
+      #   - コミットと push は、action のラッパーだけで行わせる。
+      #     push の先が、この PR の head のブランチに固定される
+      #   - 素の git add、commit、push の禁止は settings.json に置く。
+      #     claude_args に置くと、ラッパーも止まる
+      #   - git rm の禁止だけは claude_args に置き、ラッパーも止める。
+      #     Edit の規則が効かず、編集を許していない場所のファイルも消せるため
+      #   - 編集の許可は 6 つのディレクトリだけにする。
+      #     Edit の規則は、Write など編集する道具すべてに効く
+      #     - .github/、.claude/、CLAUDE.md、直下のファイルは禁止にも重ねて書く
+      #     - /*.* は、直下の名前に . を含むものに当たる。
+      #       例は、CMakeLists.txt と compose.yaml。
+      #       拡張子のないものは名前で書く
       #     - /* は、直下のディレクトリの中まで当たるので使わない
       # DOC: https://github.com/anthropics/claude-code-action/blob/v1.0.298/src/modes/tag/index.ts
       # DOC: https://github.com/anthropics/claude-code-action/blob/v1.0.298/scripts/git-push.sh
@@ -140,7 +165,8 @@ jobs:
             --disallowedTools "Bash(git rm:*),Bash(git -c*),Bash(git *--output*),Bash(git add -A*),Bash(git add --all*),Bash(git add .)"
             --append-system-prompt-file .github/claude/mention-fix/system-prompt.md
 
-      # 許可の過不足を見るため、拒否された操作のコマンドかパスと、最後の応答だけを出す
+      # 許可の過不足を見るため、拒否された操作と、最後の応答だけを出す。
+      # 拒否された操作は、コマンドかパスだけにする。
       # show_full_output は、道具の結果まで公開のログに出すので使わない
       - name: Show permission denials and the final response
         if: always() && (steps.read.outputs.execution_file != '' || steps.fix.outputs.execution_file != '')

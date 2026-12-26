@@ -1,9 +1,11 @@
 name: claude-implement
 
-# Issue のステータスを In progress にすると、Claude Code がスキル implement-issue で実装し、main に向けた draft の PR を作る
+# Issue のステータスを In progress にすると、Claude Code が実装する。
+# スキル implement-issue を使い、main に向けた draft の PR を作る
 #   - ビルド、lint、テストは動かさない。PR のマージと draft の解除は人が行う
 #   - 実装できなければ、理由を Issue にコメントして Todo に戻す
-# status_changed は actionlint 1.7.12 が知らないので、.github/actionlint.yaml でこの指摘だけを無視する
+# status_changed は、actionlint 1.7.12 が知らない。
+# そのため、.github/actionlint.yaml でこの指摘だけを無視する
 # DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issues
 # DOC: https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/issue-status-webhooks-and-workflows
 on:
@@ -21,7 +23,8 @@ jobs:
   implement:
     name: Implement the issue
     # 起動できるのは、リポジトリの持ち主だけ。この条件を緩めない
-    #   - In progress (id は 4) に変わったとき。名前は変えられるので、id で比べる
+    #   - In progress (id は 4) に変わったとき。
+    #     名前は変えられるので、id で比べる
     #   - 変えた人が持ち主。bot の変更では動かさない
     #   - Issue を書いた人も持ち主。外部の人の本文を Claude に渡さない
     #   - メイン Issue ([main]) ではない
@@ -37,11 +40,13 @@ jobs:
     timeout-minutes: 30
     # CLAUDE_CODE_OAUTH_TOKEN の置き場所。main からの実行だけが読める
     environment: claude
-    # 同じ Issue では 1 本ずつ動かす。途中で止めると、push だけが済んだ状態が残る
+    # 同じ Issue では 1 本ずつ動かす。
+    # 途中で止めると、push だけが済んだ状態が残る
     concurrency:
       group: claude-implement-${{ github.event.issue.number }}
       cancel-in-progress: false
-    # コミット、push、PR の作成は Claude の GitHub App のトークンで行うので、書き込みの権限は要らない
+    # 書き込みの権限は要らない。
+    # コミット、push、PR の作成は、Claude の GitHub App のトークンで行うため
     permissions:
       contents: read
       id-token: write # App のトークンを、OIDC のトークンと引き換えにもらう
@@ -49,7 +54,8 @@ jobs:
     # report-failure が読む
     #   - 開いた PR が先にあれば、Claude を動かさずに success にする
     #   - action が途中で止まると structured_output は空なので、どちらも空になる
-    #   - Claude が success を返しても draft の PR がなければ、created が失敗するので、その理由を渡す
+    #   - success が返っても、draft の PR がなければ created が失敗する。
+    #     そのときは、created の失敗の理由を渡す
     outputs:
       status: ${{ steps.existing.outputs.url != '' && 'success' || fromJSON(steps.claude.outputs.structured_output || '{}').status }}
       reason: ${{ steps.created.outcome == 'failure' && 'Claude は成功を返しましたが、この Issue の draft の PR を確かめられませんでした。' || fromJSON(steps.claude.outputs.structured_output || '{}').reason }}
@@ -58,9 +64,11 @@ jobs:
       # DOC: https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
-      # この Issue の開いた PR があれば、残りのステップを飛ばす。進めると、作業ブランチがすでにあるために失敗し、Todo に戻してしまう
+      # この Issue の開いた PR があれば、残りのステップを飛ばす。
+      # 進めると、作業ブランチがすでにあるために失敗し、Todo に戻してしまう
       #   - PR は、作業ブランチの名前 (<種別>/issue-<番号>/<名前>) で見分ける
-      #   - フォークの PR を除く。数えると、外部の人が同じ名前のブランチで自動実装を止められる
+      #   - フォークの PR を除く。
+      #     数えると、外部の人が同じ名前のブランチで自動実装を止められる
       - name: Find an open pull request for the issue
         id: existing
         env:
@@ -81,9 +89,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB を付けると、Claude の Bash は隔離して動く
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB を付けると、Claude の Bash は隔離される
       #   - bubblewrap と socat がないと、Bash が 1 つも動かない
-      #   - Ubuntu は特権のない user namespace を AppArmor で制限するので、外す。-e は、設定の項目がなくても失敗させない
+      #   - Ubuntu は特権のない user namespace を AppArmor で制限する。
+      #     その制限を外す。
+      #     -e は、設定の項目がなくても失敗させない
       # DOC: https://github.com/anthropics/claude-code-action/blob/v1.0.298/action.yml
       - name: Install subprocess isolation dependencies
         if: steps.existing.outputs.url == ''
@@ -92,9 +102,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends bubblewrap socat
           sudo sysctl -e -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      # gh-flow の規約 (rules/) と検査のフック (hooks/) を使うため、入っているリポジトリをコミットで固定して取る
-      #   - action の plugin_marketplaces に URL を渡すと、既定のブランチの今の中身が入る。手元のパスなら固定できる
-      #   - lockfile と Dependabot の対象にならないので、gh-flow を直したら手で上げる
+      # gh-flow の規約 (rules/) と検査のフック (hooks/) を使うために取る。
+      # 入っているリポジトリを、コミットで固定する
+      #   - plugin_marketplaces は、action の入力。
+      #     URL を渡すと、既定のブランチの今の中身が入る。
+      #     手元のパスなら固定できる
+      #   - gh-flow を直したら、手で上げる。
+      #     lockfile と Dependabot の対象にならないため
       # DOC: https://github.com/anthropics/claude-code-action/blob/v1.0.298/base-action/src/install-plugins.ts
       - name: Fetch the gh-flow plugin
         if: steps.existing.outputs.url == ''
@@ -109,32 +123,71 @@ jobs:
           test "$(git -C "$dir" rev-parse HEAD)" = "$PLUGINS_SHA"
 
       # 許可と禁止の決まり
-      #   - default モードでは、許可の一覧にない操作は、承認する人がいないので拒否される
-      #   - 許可と禁止の多くは settings.json に置く。JSON にはコメントを書けないので、理由はここに書く
-      #     - gh は App のトークンで書き込めるので、draft の PR を作るほかの書き込みを禁止する
-      #     - 外部の人の文章を読まないよう、gh でコメントとレビューを読む書き方を禁止する。PR の題名まで止めないよう、読むコマンドに絞る。gh pr list は、--head のブランチ名まで止めないよう、--json のあとだけに絞る。大文字と小文字を区別するので、latestReviews は Reviews で止める
-      #     - スキルの allowed-tools で許可が広がらないよう、Skill を禁止する。prompt からの /implement-issue は止まらない
-      #     - App のトークンは .git/config に入るので、git config、git remote と、git に任意のファイルを読ませる --no-index、--pathspec-from-file、blame の --contents と -S を禁止する。--contents は省略形も通るので、--con で止める。書き方の違いに備え、.git/ の下を指す blame も禁止する
-      #     - 同じ理由で、git commit は -m で始まるものだけを許可する。-F は任意のファイルをメッセージにできるが、-m と一緒には使えない
-      #     - cat、head、tail、grep は許可がなくても動くので、.git の下を指すものを禁止し、rg はすべて禁止する。うっかりを防ぐもので、境界ではない。直下からの grep -r などは止められない
-      #     - --no-index、--output、--pathspec-from-file の禁止は、受け付けるコマンドに絞る。git のすべてに書くと、コミットの本文にその文字があるだけで拒否される
-      #     - git switch に --no-track を付けさせる。上流の設定を .git/config に書くと、ロックがぶつかることがある
-      #   - パスの規則は claude_args に置く。settings.json に置くと、先頭の / が ~/.claude/ を指す
+      #   - default モードでは、許可の一覧にない操作は拒否される。
+      #     承認する人がいないため
+      #   - 許可と禁止の多くは settings.json に置く。
+      #     JSON にはコメントを書けないので、理由はここに書く
+      #     - gh の書き込みは、draft の PR を作るもののほかを禁止する。
+      #       gh は App のトークンで書き込めるため
+      #     - gh でコメントとレビューを読む書き方を禁止する。
+      #       外部の人の文章を読まないようにするため。
+      #       PR の題名まで止めないよう、読むコマンドに絞る。
+      #       gh pr list は、--json のあとだけに絞る。
+      #       --head のブランチ名まで止めないようにするため。
+      #       大文字と小文字を区別するので、latestReviews は Reviews で止める
+      #     - Skill を禁止する。
+      #       スキルの allowed-tools で許可が広がらないようにするため。
+      #       prompt からの /implement-issue は止まらない
+      #     - git config と git remote を禁止する。
+      #       App のトークンは .git/config に入るため。
+      #       同じ理由で、git に任意のファイルを読ませる書き方も禁止する。
+      #       対象は --no-index と --pathspec-from-file。
+      #       blame の --contents と -S も対象にする。
+      #       --contents は省略形も通るので、--con で止める。
+      #       書き方の違いに備え、.git/ の下を指す blame も禁止する
+      #     - 同じ理由で、git commit は -m で始まるものだけを許可する。
+      #       -F は任意のファイルをメッセージにできるが、-m と一緒には使えない
+      #     - cat、head、tail、grep は、許可がなくても動く。
+      #       そのため、.git の下を指すものを禁止し、rg はすべて禁止する。
+      #       うっかりを防ぐもので、境界ではない。
+      #       直下からの grep -r などは止められない
+      #     - --no-index と --output の禁止は、受け付けるコマンドに絞る。
+      #       --pathspec-from-file の禁止も、同じように絞る。
+      #       git のすべてに書くと、本文にその文字があるだけのコミットも拒まれる
+      #     - git switch に --no-track を付けさせる。
+      #       上流の設定を .git/config に書くと、ロックがぶつかることがある
+      #   - パスの規則は claude_args に置く。
+      #     settings.json に置くと、先頭の / が ~/.claude/ を指す
       # 編集
-      #   - 許可は 6 つのディレクトリだけにする。Edit の規則は、Write など編集する道具すべてに効く
-      #     - .github/、.claude/、CLAUDE.md、直下のファイルは、禁止にも重ねて書く
-      #     - /*.* は直下の名前に . を含むもの (CMakeLists.txt、compose.yaml など) に当たる。拡張子のないものは名前で書く
+      #   - 許可は 6 つのディレクトリだけにする。
+      #     Edit の規則は、Write など編集する道具すべてに効く
+      #     - .github/、.claude/、CLAUDE.md、直下のファイルは禁止にも重ねて書く
+      #     - /*.* は、直下の名前に . を含むものに当たる。
+      #       例は、CMakeLists.txt と compose.yaml。
+      #       拡張子のないものは名前で書く
       #     - /* は、直下のディレクトリの中まで当たるので使わない
       # PR の作成
-      #   - 本文は、一時ファイルに書いて --body-file で渡す。--body では、引用符の中の改行のあとの # (見出し) が、Claude Code の安全の確認で拒否される
-      #   - --body-file は任意のファイルを公開できるので、許可にこのファイルのパスまで書く
-      #   - 同じオプションは後ろのものが勝つので、--draft、--base、--body-file の 2 つ目と、その短い書き方を禁止する。ほかのリポジトリを指す --repo と -R も禁止する
-      #   - 短いオプションは -dF のようにつなげられるので、値を取らない -d、-e、-f、-w で始まるものも禁止する
+      #   - 本文は、一時ファイルに書いて --body-file で渡す。
+      #     --body では、引用符の中の改行のあとの # (見出し) が拒否される。
+      #     拒否するのは、Claude Code の安全の確認
+      #   - --body-file は、許可にこのファイルのパスまで書く。
+      #     任意のファイルを公開できるため
+      #   - --draft、--base、--body-file の 2 つ目と、その短い書き方を禁止する。
+      #     同じオプションは後ろのものが勝つため。
+      #     ほかのリポジトリを指す --repo と -R も禁止する
+      #   - 値を取らない -d、-e、-f、-w で始まるものも禁止する。
+      #     短いオプションは -dF のようにつなげられるため
       # push
-      #   - 許可は、この Issue の番号の作業ブランチだけにする。番号が要るので claude_args に置く。前方一致なので、そのあとに続く宛先 (:)、オプション、2 つ目の ref を禁止する
-      #   - : を含むことは :** と書く。末尾の :* は「以降は何でもよい」の意味になる
+      #   - 許可は、この Issue の番号の作業ブランチだけにする。
+      #     番号が要るので claude_args に置く。
+      #     前方一致なので、そのあとに続くものを禁止する。
+      #     禁止するのは、宛先 (:)、オプション、2 つ目の ref
+      #   - : を含むことは :** と書く。
+      #     末尾の :* は「以降は何でもよい」の意味になる
       # 回数の上限
-      #   - Claude が成功で終わっても、回数が --max-turns を超えていると action は失敗にする。PR が開いていれば、report-failure は Todo に戻さない
+      #   - 回数が --max-turns を超えていると、action は失敗にする。
+      #     Claude が成功で終わっても、失敗になる。
+      #     PR が開いていれば、report-failure は Todo に戻さない
       # DOC: https://code.claude.com/docs/en/permissions
       # DOC: https://github.com/anthropics/claude-code-action/blob/v1.0.298/docs/security.md
       # DOC: https://github.com/anthropics/claude-code-action/blob/v1.0.298/base-action/src/run-claude-sdk.ts
@@ -167,7 +220,8 @@ jobs:
             --append-system-prompt-file .github/claude/implement/system-prompt.md
             --json-schema '{"type":"object","properties":{"status":{"type":"string","enum":["success","failure"]},"reason":{"type":"string"},"branch":{"type":"string"},"pr_url":{"type":"string"}},"required":["status","reason","branch","pr_url"]}'
 
-      # 許可の過不足を見るため、拒否された操作のコマンドかパスと、最後の応答だけを出す
+      # 許可の過不足を見るため、拒否された操作と、最後の応答だけを出す。
+      # 拒否された操作は、コマンドかパスだけにする。
       # show_full_output は、道具の結果まで公開のログに出すので使わない
       - name: Show permission denials and the final response
         if: always() && steps.claude.outputs.execution_file != ''
@@ -177,7 +231,8 @@ jobs:
           jq -r '.[] | select(.type == "result") | .permission_denials[]? | "denied: \(.tool_name) \(.tool_input.command // .tool_input.file_path // .tool_input.pattern // "")"' "$EXECUTION_FILE"
           jq -r '.[] | select(.type == "result") | .result // empty' "$EXECUTION_FILE"
 
-      # Claude の返した結果だけで成功にしない。探し方は existing と同じにし、draft に絞る
+      # Claude の返した結果だけで成功にしない。
+      # 探し方は existing と同じにし、draft に絞る
       - name: Require a draft pull request
         id: created
         if: steps.existing.outputs.url == '' && fromJSON(steps.claude.outputs.structured_output || '{}').status == 'success'
@@ -191,10 +246,12 @@ jobs:
           echo "draft の PR: ${url:-なし}"
           test -n "$url"
 
-  # implement が止まったか、Claude が失敗を返したとき、Issue に理由をコメントして Todo に戻す
+  # implement が止まったか、Claude が失敗を返したときに動かす。
+  # Issue に理由をコメントして Todo に戻す
   #   - 起動の条件に合わず implement が飛ばされたときは、動かさない
   #   - 時間切れと取り消しも拾うため、success でないものをすべて対象にする
-  #   - PR がすでに開いているか、Issue が In progress でなくなっていれば、コメントだけを書く
+  #   - PR がすでに開いていれば、コメントだけを書く。
+  #     Issue が In progress でなくなっていたときも、コメントだけを書く
   report-failure:
     name: Report the failure
     needs: implement
@@ -237,7 +294,8 @@ jobs:
           body=$(printf '自動実装を完了できませんでした。\n\n%s\n\nこの Issue の作業ブランチが残っていれば消し、Issue を直してから In progress に戻すと、もう一度動きます。\n\n実行のログ: %s\n' "$REASON" "$RUN_URL")
           gh issue comment "$NUMBER" --repo "$REPO" --body "$body"
 
-      # 実行中に閉じられたか、ステータスを変えられた Issue は戻さない。閉じた Issue を開き直さないため
+      # 実行中に閉じられたか、ステータスを変えられた Issue は戻さない。
+      # 閉じた Issue を開き直さないため
       - name: Check whether the issue is still in progress
         id: issue
         if: steps.existing.outputs.url == ''
