@@ -11,7 +11,7 @@ RUN apt-get update \
     ccache \
     clang-21 \
     clang-format-21 \
-    clang-tidy-21 \
+    clang-tidy-22 \
     cmake \
     git \
     libclang-rt-21-dev \
@@ -22,8 +22,13 @@ RUN apt-get update \
     ninja-build \
     pkg-config \
     python3 \
-  && rm -f /var/lib/apt/lists/*_*
-# バージョンの付かない名前 (clang++、clang-tidy、llvm-symbolizer など) で呼べるようにする
+  && rm -f /var/lib/apt/lists/*_* \
+  && ln -s /usr/bin/run-clang-tidy-22 /usr/local/bin/run-clang-tidy
+# バージョンの付かない名前 (clang++、clang-format、llvm-symbolizer など) で呼べるようにする。
+# clang-tidy だけは 22 を使う。22 はシステムヘッダーを解析しないので速い。
+# 依存で 22 のコンパイラーも入るが、使わない。
+# scripts/tidy.sh が呼ぶ run-clang-tidy は、上で 22 のものにつないでいる
+# DOC: https://releases.llvm.org/22.1.0/tools/clang/tools/extra/docs/ReleaseNotes.html
 ENV PATH="/usr/lib/llvm-21/bin:${PATH}" \
   CC=clang \
   CXX=clang++
