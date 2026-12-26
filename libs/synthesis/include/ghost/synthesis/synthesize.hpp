@@ -1,7 +1,5 @@
 #pragma once
 
-#include <cstdint>
-
 #include "ghost/master/items.hpp"
 #include "ghost/master/recipes.hpp"
 #include "ghost/server/handler.hpp"
@@ -9,12 +7,6 @@
 #include "ghost/sim/random.hpp"
 
 namespace ghost::synthesis {
-
-// 消費した素材の、全回分の合計。
-struct Consumed {
-  std::int64_t item_id;
-  std::int64_t quantity;
-};
 
 // 本文の recipe_id のレシピで、1 回合成する処理を作る。
 //

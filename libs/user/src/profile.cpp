@@ -1,10 +1,8 @@
 #include "ghost/user/profile.hpp"
 
-#include <chrono>
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <utility>
 #include <variant>
 
 #include "ghost/auth/auth.hpp"
@@ -12,6 +10,8 @@
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::user {
 namespace {
@@ -41,12 +41,12 @@ std::variant<Profile, http::Error> read_profile(
 
 http::Response to_response(const Profile& profile) {
   return http::json_response(
-      200, {{"id", profile.id},
-            {"name", profile.name},
-            {"level", profile.level},
-            {"created_at",
-             sim::to_utc_text(std::chrono::floor<std::chrono::milliseconds>(
-                 profile.created_at))}});
+      200,
+      {{"id", profile.id},
+       {"name", profile.name},
+       {"level", profile.level},
+       {"created_at",
+        sim::to_utc_text(sim::floor_to_milliseconds(profile.created_at))}});
 }
 
 }  // namespace
@@ -55,11 +55,8 @@ server::Handler profile_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock, read_profile,
-        [exchange](Profile profile) {
-          return server::Wait{.delay = exchange->take_delay(),
-                              .next = [profile = std::move(profile)] {
-                                return to_response(profile);
-                              }};
+        [exchange](const Profile& profile) {
+          return server::respond_after_delay(exchange, to_response(profile));
         });
   };
 }
