@@ -199,14 +199,14 @@ select_api() {
     docs/api/*.openapi.yaml) api=true ;;
     *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
-    .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
+    .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just) ;;
     .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     .github/actionlint.yaml | .github/workflows/claude-*.yaml) ;;
     .github/workflows/ci-cpp.yaml | .github/workflows/ci-go.yaml) ;;
-    scripts/verify-*.sh | scripts/verify-*.js | scripts/db-*.sh | scripts/test-*.sh) ;;
+    scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/db-*.sh | scripts/test-*.sh) ;;
     scripts/build.sh | scripts/format.sh | scripts/tidy.sh | scripts/toolchain-run.sh) ;;
-    scripts/heavy.sh | scripts/server-check.sh) ;;
+    scripts/tidy-query.sh | scripts/heavy.sh | scripts/server-check.sh) ;;
     scripts/ci-changes-test.sh | scripts/ci-replay.sh | scripts/ci-tidy.sh) ;;
     scripts/ci-toolchain-image.sh | scripts/install-golangci-lint.sh | scripts/install-lint-tools.sh) ;;
     *) api=true ;;
