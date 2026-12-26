@@ -71,6 +71,7 @@ CI (`ci-lint.yaml`) も同じレシピを動かす。
 | 構文          | `just workflow-lint`      | なし           |
 | 安全性        | `just workflow-audit`     | なし           |
 | action の固定 | `just actions-lock-check` | なし           |
+| YAML の誤り   | `just yaml-lint`          | なし           |
 
 - `gh actions-lock` は `gh extension install github/gh-actions-lock` で入れる。入れるのはユーザーに確かめてから行う
 - actionlint は、`ubuntu-26.04` や `$/` のような新しい書き方を誤って指摘することがある。公式の文書で正しいことを確かめ、`.github/actionlint.yaml` に対象を絞って書く

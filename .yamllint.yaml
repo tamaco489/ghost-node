@@ -6,8 +6,6 @@
 #   - Prettier が決める書式か、書き方の好み: braces、brackets、colons、commas、comments、comments-indentation、
 #     document-end、document-start、empty-lines、hyphens、indentation、line-length、new-line-at-end-of-file、
 #     new-lines、quoted-strings、trailing-spaces。braces の既定は、Prettier が { a } の内側に入れる空白を断る
-#   - empty-values: workflow の「pull_request:」と、Compose のボリュームの「名前:」は、空で書くのが正しい
-#   - float-values: 小数の書き方の好みで、値の読み違いは見つけない
 #   - key-ordering: キーは、意味のまとまりで並べる
 # DOC: https://yamllint.readthedocs.io/en/v1.38.0/rules.html
 # DOC: https://yamllint.readthedocs.io/en/v1.38.0/configuration.html
@@ -24,6 +22,15 @@ rules:
   octal-values:
     forbid-implicit-octal: true
     forbid-explicit-octal: true
+  # 1e3 は、YAML 1.1 では文字列、1.2 では数になる。ほかの項目は書き方の好みなので、見ない
+  float-values:
+    forbid-scientific-notation: true
+  # { a: } や、値のない「-」は、書き忘れのことが多い
+  empty-values:
+    # workflow の「pull_request:」と、Compose のボリュームの「名前:」は、空で書くのが正しい
+    forbid-in-block-mappings: false
+    forbid-in-flow-mappings: true
+    forbid-in-block-sequences: true
   # yes、no、on、off は、YAML 1.1 では真偽値、1.2 では文字列になる
   truthy:
     allowed-values: ["true", "false"]
