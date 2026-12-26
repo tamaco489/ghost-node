@@ -3,15 +3,14 @@
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <utility>
 #include <variant>
 
 #include "ghost/auth/authenticated_worker.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/raid/raid.hpp"
+#include "ghost/server/respond.hpp"
 #include "not_found.hpp"
 
 namespace ghost::raid {
@@ -24,16 +23,16 @@ struct AttackRequest {
 
 std::variant<AttackRequest, http::Error> parse_attack(
     const server::Exchange& exchange) {
-  const auto id = http::parse_id(exchange.parameters.at("raid_id"));
-  if (!id) {
-    return http::invalid_id("raid_id");
+  auto id = server::parse_path_id(exchange, "raid_id");
+  if (auto* error = std::get_if<http::Error>(&id)) {
+    return std::move(*error);
   }
   http::JsonBody body(exchange.request.body);
   const auto damage = body.required_integer("damage", kMinDamage, kMaxDamage);
   if (auto error = body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
-  return AttackRequest{.raid_id = *id, .damage = damage};
+  return AttackRequest{.raid_id = std::get<std::int64_t>(id), .damage = damage};
 }
 
 http::Response to_response(const AttackResult& result) {
@@ -102,12 +101,8 @@ server::Handler attack_handler(const sim::Clock& clock) {
                            const auth::Authenticated& caller,
                            const AttackRequest& request) {
           return attack(transaction, request.raid_id, caller.user_id,
-                        request.damage, clock, [&exchange] {
-                          // 1 つの行の取り合いを再現するため、
-                          // トランザクションを開いたまま、
-                          // ワーカーのスレッドで待つ
-                          std::this_thread::sleep_for(exchange->take_delay());
-                        });
+                        request.damage, clock,
+                        server::wait_in_row_lock(exchange));
         },
         to_response);
   };

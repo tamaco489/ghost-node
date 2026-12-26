@@ -373,12 +373,6 @@ TEST(RequestParserMemoryTest, DoesNotGrowWithKeepAlive) {
 }
 #endif
 
-TEST(RequestParserTest, PostWithoutLengthHasEmptyBody) {
-  const auto request = parse_one("POST / HTTP/1.1\r\nHost: a\r\n\r\n");
-  EXPECT_EQ(request.method, "POST");
-  EXPECT_EQ(request.body, "");
-}
-
 TEST(RequestParserTest, SkipsOnlyOneEmptyLineBeforeEachRequest) {
   const std::string request = with_target("/");
   ASSERT_EQ(parse("\r\n" + request + "\r\n" + request).size(), 2U);

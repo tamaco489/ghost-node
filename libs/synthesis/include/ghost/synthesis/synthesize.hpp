@@ -2,9 +2,6 @@
 
 #include <cstdint>
 
-#include "ghost/db/connection.hpp"
-#include "ghost/http/error.hpp"
-#include "ghost/inventory/slots.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/master/recipes.hpp"
 #include "ghost/server/handler.hpp"

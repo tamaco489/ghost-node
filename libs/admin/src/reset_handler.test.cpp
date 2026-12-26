@@ -83,6 +83,16 @@ class ResetHandler : public ::testing::Test {
     return names;
   }
 
+  // 流れた SQL を、1 行に 1 つずつつないで返す。
+  [[nodiscard]] std::string executed_sql() const {
+    std::string sql;
+    for (const std::string& statement : connection_.statements) {
+      sql += statement;
+      sql += '\n';
+    }
+    return sql;
+  }
+
   // 限定アイテムが 1 つもない DB
   FakeConnection connection_{
       [](const std::string& /*sql*/) { return db::Result{}; }};
@@ -125,11 +135,19 @@ TEST_F(ResetHandler, RestoresEverythingByDefault) {
   for (const std::string body : {"", "{}"}) {
     SCOPED_TRACE(body);
     SetUp();
+    connection_.statements.clear();
     const http::Response response = run_to_end(first_step(body), connection_);
     EXPECT_EQ(response.status, 204);
     EXPECT_EQ(restored(), "clock random latency faults ");
-    ASSERT_FALSE(connection_.statements.empty());
-    EXPECT_EQ(connection_.statements.back(), "COMMIT");
+    const std::string sql = executed_sql();
+    for (const std::string change :
+         {"UPDATE limited_item_stocks", "UPDATE raids", "UPDATE guilds",
+          "DELETE FROM rooms", "DELETE FROM ranking_scores",
+          "DELETE FROM friend_requests", "DELETE FROM receipts",
+          "DELETE FROM idempotency_keys"}) {
+      EXPECT_NE(sql.find(change), std::string::npos) << change;
+    }
+    EXPECT_TRUE(sql.ends_with("COMMIT\n")) << sql;
   }
 }
 
@@ -143,7 +161,9 @@ TEST_F(ResetHandler, RestoresOnlyGivenRecords) {
   for (const auto& [target, table, other_table] :
        {Case{"limited_items", "limited_item_stocks", "friend_requests"},
         Case{"friend_requests", "friend_requests", "limited_item"},
-        Case{"receipts", "DELETE FROM receipts", "friend_requests"}}) {
+        Case{"receipts", "DELETE FROM receipts", "friend_requests"},
+        Case{"raids", "UPDATE raids", "limited_item"},
+        Case{"rankings", "DELETE FROM ranking_scores", "limited_item"}}) {
     SCOPED_TRACE(target);
     connection_.statements.clear();
     std::string body = R"({"targets":[")";
@@ -154,11 +174,7 @@ TEST_F(ResetHandler, RestoresOnlyGivenRecords) {
     const http::Response response = run_to_end(first_step(body), connection_);
     EXPECT_EQ(response.status, 204);
     EXPECT_EQ(restored(), "");
-    std::string sql;
-    for (const std::string& statement : connection_.statements) {
-      sql += statement;
-      sql += '\n';
-    }
+    const std::string sql = executed_sql();
     EXPECT_NE(sql.find(table), std::string::npos) << sql;
     EXPECT_EQ(sql.find(other_table), std::string::npos) << sql;
     EXPECT_EQ(sql.find("guild"), std::string::npos) << sql;

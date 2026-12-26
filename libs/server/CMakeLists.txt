@@ -1,5 +1,6 @@
 ghost_add_library(server LEVEL 2 SOURCES src/endpoint_injection.cpp src/http_server.cpp
-                                         src/server.cpp src/worker_pool.cpp)
+                                         src/respond.cpp src/server.cpp
+                                         src/worker_pool.cpp)
 target_link_libraries(
   ghost_server
   PUBLIC ghost::db
@@ -14,6 +15,7 @@ ghost_add_unit_test(
   SOURCES
   src/endpoint_injection.test.cpp
   src/handler.test.cpp
+  src/respond.test.cpp
   src/server.test.cpp
   src/worker_pool.test.cpp)
 

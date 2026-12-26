@@ -25,25 +25,9 @@ server::Step first_step(const std::string& id, const std::string& body) {
   return change_raid(kClock)(make_exchange(body, {{"raid_id", id}}));
 }
 
-// DB を使わずに 400 を返すかを確かめ、エラーの文章を返す。
-std::string rejected_message(const std::string& id, const std::string& body) {
-  const server::Step step = first_step(id, body);
-  const auto* response = std::get_if<http::Response>(&step.action);
-  if (response == nullptr) {
-    ADD_FAILURE() << "応答ではなく、待ちを返した";
-    return "";
-  }
-  EXPECT_EQ(response->status, 400);
-  EXPECT_EQ(error_code(*response), "invalid_parameter");
-  return error_message(*response);
-}
-
 TEST(RaidHandler, RejectsInvalidId) {
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    EXPECT_EQ(rejected_message(id, R"({"max_hp":1,"current_hp":1})"),
-              "raid_id must be an integer greater than or equal to 1");
-  }
+  EXPECT_EQ(expect_rejected(first_step("0", R"({"max_hp":1,"current_hp":1})")),
+            "raid_id must be an integer greater than or equal to 1");
 }
 
 TEST(RaidHandler, RejectsInvalidBody) {
@@ -54,10 +38,11 @@ TEST(RaidHandler, RejectsInvalidBody) {
         R"({"max_hp":10,"current_hp":-1})", R"({"max_hp":10,"current_hp":11})",
         R"({"max_hp":10,"current_hp":1,"status":"active"})"}) {
     SCOPED_TRACE(body);
-    EXPECT_NE(rejected_message("1", body), "");
+    EXPECT_NE(expect_rejected(first_step("1", body)), "");
   }
-  EXPECT_EQ(rejected_message("1", R"({"max_hp":10,"current_hp":11})"),
-            "current_hp must be at most max_hp");
+  EXPECT_EQ(
+      expect_rejected(first_step("1", R"({"max_hp":10,"current_hp":11})")),
+      "current_hp must be at most max_hp");
 }
 
 TEST(RaidHandler, AcceptsBothEndsOfRange) {

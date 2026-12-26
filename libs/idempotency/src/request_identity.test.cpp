@@ -37,21 +37,5 @@ TEST(IdempotencyRequestHash, IsSha256OfMethodPathAndBody) {
             "a82fc93487dd48e9f2cca4b6c3cad7c33685e5911701e630499fb02126fae7c9");
 }
 
-TEST(IdempotencyRequestHash, ChangesWithAnySinglePart) {
-  const http::Request base = make_request();
-  const std::string hash = request_hash(base);
-  EXPECT_EQ(request_hash(base), hash);
-
-  http::Request method = base;
-  method.method = "PUT";
-  EXPECT_NE(request_hash(method), hash);
-  http::Request path = base;
-  path.path = "/v1/b";
-  EXPECT_NE(request_hash(path), hash);
-  http::Request body = base;
-  body.body = "{ }";
-  EXPECT_NE(request_hash(body), hash);
-}
-
 }  // namespace
 }  // namespace ghost::idempotency

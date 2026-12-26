@@ -30,11 +30,11 @@ struct Top {
 // 集計からこの長さがたつと、キャッシュは切れる。
 inline constexpr std::chrono::seconds kTopCacheLifetime{30};
 
-// イベントごとの、上位の集計の結果のキャッシュ。集計するのは、イベントごとに
-// 同時に 1 件だけにする。
+// イベントごとの、上位の集計の結果のキャッシュ。
+// 集計するのは、イベントごとに同時に 1 件だけにする。
 //
-// どの関数も、複数のスレッドから同時に呼べる。集計していたリクエストが、
-// ワーカーのスレッドで捨てられることがあるため。
+// どの関数も、複数のスレッドから同時に呼べる。
+// 集計していたリクエストが、ワーカーのスレッドで捨てられることがあるため。
 class TopCache {
  public:
   // どの集計の役目か。
@@ -44,8 +44,9 @@ class TopCache {
     std::uint64_t generation;
   };
 
-  // 集計する役目。complete を呼ばずに壊すと、失敗とみなす。どちらでも役目を
-  // 返し、待っている処理をすべて起こす。TopCache より先に壊す。
+  // 集計する役目。complete を呼ばずに壊すと、失敗とみなす。
+  // どちらでも役目を返し、待っている処理をすべて起こす。
+  // TopCache より先に壊す。
   class Aggregation {
    public:
     Aggregation(TopCache& cache, Ticket ticket);
@@ -56,8 +57,9 @@ class TopCache {
     Aggregation(Aggregation&&) = delete;
     Aggregation& operator=(Aggregation&&) = delete;
 
-    // 結果をキャッシュに入れる。役目を受け取ったあとに clear が呼ばれて
-    // いれば、入れない。1 回だけ呼ぶ。
+    // 結果をキャッシュに入れる。
+    // 役目を受け取ったあとに clear が呼ばれていれば、入れない。
+    // 1 回だけ呼ぶ。
     void complete(std::shared_ptr<const Top> top);
 
    private:
@@ -73,14 +75,15 @@ class TopCache {
     std::shared_ptr<Aggregation> aggregation;
   };
 
-  // キャッシュを探す。ないか切れていて、だれも集計していなければ、集計する
-  // 役目を渡す。aggregated_at からの経過が、負か kTopCacheLifetime 以上なら、
+  // キャッシュを探す。
+  // ないか切れていて、だれも集計していなければ、集計する役目を渡す。
+  // aggregated_at からの経過が、負か kTopCacheLifetime 以上なら、
   // 切れたとみなす。
   // どちらも nullptr なら、wait で集計の終わりを待ってから、もう一度探す。
   [[nodiscard]] Lookup find(std::int64_t event_id, sim::Clock::TimePoint now);
 
-  // 集計が終わるか失敗したら wake を呼ぶ。だれも集計していなければ、すぐに
-  // 呼ぶ。
+  // 集計が終わるか失敗したら wake を呼ぶ。
+  // だれも集計していなければ、すぐに呼ぶ。
   void wait(std::int64_t event_id, server::Wake wake);
 
   // すべてのイベントのキャッシュを消す。集計の途中の結果も、入らなくなる。

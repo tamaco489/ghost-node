@@ -174,14 +174,16 @@ bool RouteTable::match_path(const std::vector<Segment>& segments,
       return false;
     }
     const auto text = take_segment(path);
-    if (segment.is_variable) {
-      if (text.empty()) {
+    if (!segment.is_variable) {
+      if (text != segment.text) {
         return false;
       }
-      values.push_back(text);
-    } else if (text != segment.text) {
+      continue;
+    }
+    if (text.empty()) {
       return false;
     }
+    values.push_back(text);
   }
   return path.empty();
 }
