@@ -16,6 +16,13 @@ first=$(mktemp -d)
 trap 'rm -f "$first"/*.sql; rmdir "$first"' EXIT
 
 scripts/db-gen.sh
+# 出力されなくなったファイルを、比べないまま通さない
+for name in master.sql shared.sql users.sql; do
+  if [ ! -f "db/generated/$name" ]; then
+    echo "db/generated/$name が生成されていない" >&2
+    exit 1
+  fi
+done
 cp db/generated/*.sql "$first"
 scripts/db-gen.sh
 for file in db/generated/*.sql; do

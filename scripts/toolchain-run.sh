@@ -47,9 +47,9 @@ trap 'rm -f "$iidfile"' EXIT
 # 使うイメージの ID を image に入れる。
 # $() で受けると、中のビルドが失敗しても続くので、変数で返す
 set_image() {
-  # CI では、キャッシュから読み込んだイメージを使う。
   # GHOST_TOOLCHAIN_PREBUILT は、scripts/ci-toolchain-image.sh が立てる。
-  # イメージがなければ、ここで失敗する
+  # 立てるのは、CI がキャッシュからイメージを読み込めたときだけ。
+  # 立っているのにイメージがなければ、ここで失敗する
   if [ -n "${GHOST_TOOLCHAIN_PREBUILT:-}" ]; then
     image="$(docker image inspect --format '{{.Id}}' ghost-node-toolchain:local)"
     return 0
