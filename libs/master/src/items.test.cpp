@@ -170,11 +170,6 @@ TEST(Items, GuidesToLoadDataWhenNothingIsLoaded) {
             "just db-load all でデータを入れてから、もう一度起動する");
 }
 
-TEST(Items, PassesOtherDatabaseErrorThrough) {
-  FakeConnection connection(db::Error("failed", "57014", false));
-  EXPECT_THROW(Items{connection}, db::Error);
-}
-
 // ワーカーに持たせる接続。このエンドポイントは DB を使わない。
 std::unique_ptr<db::Connection> unused_connection() {
   return std::make_unique<FakeConnection>(

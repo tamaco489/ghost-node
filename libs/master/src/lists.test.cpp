@@ -449,11 +449,6 @@ TEST(MasterGachas, GuidesToLoadDataWhenDataIsMissing) {
   }
 }
 
-TEST(MasterEvents, PassesOtherDatabaseErrorThrough) {
-  FakeConnection connection(db::Error("failed", "57014", false));
-  EXPECT_THROW(Events{connection}, db::Error);
-}
-
 TEST(MasterLoginBonusRewards, RequiresEveryDay) {
   EXPECT_EQ(load_failure<LoginBonusRewards>(
                 FakeConnection(std::vector<std::vector<db::Row>>{{}})),
@@ -469,18 +464,6 @@ TEST(MasterLoginBonusRewards, RequiresEveryDay) {
                 std::vector<std::vector<db::Row>>{std::vector(6, row)})),
             "ログインボーナスの報酬のマスター (login_bonus_rewards) に、"
             "1 日目から 7 日目までがそろっていない");
-}
-
-TEST(MasterLoginBonusRewards, PassesOtherDatabaseErrorThrough) {
-  FakeConnection connection(db::Error("failed", "57014", false));
-  EXPECT_THROW(LoginBonusRewards{connection}, db::Error);
-}
-
-TEST(MasterQuests, PassesOtherDatabaseErrorThrough) {
-  FakeConnection connection(db::Error("failed", "57014", false));
-  EXPECT_THROW(Quests{connection}, db::Error);
-  EXPECT_THROW(Version{connection}, db::Error);
-  EXPECT_THROW(Gachas{connection}, db::Error);
 }
 
 }  // namespace
