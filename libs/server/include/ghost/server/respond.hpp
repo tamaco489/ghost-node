@@ -31,10 +31,11 @@ namespace ghost::server {
 [[nodiscard]] std::variant<std::int64_t, http::Error> parse_path_id(
     const Exchange& exchange, const std::string& name);
 
-// ワーカーでトランザクションを始めて work を動かし、値を返せば確定して、
-// その値を then に渡す。work は、値か http::Error を
-// std::variant<値, http::Error> で返す。Error なら、確定も then の呼び出しも
-// せずに、そのエラーを応答にする。then は、応答か、次の待ちを返す。
+// ワーカーでトランザクションを始めて work を動かす。
+// work は、std::variant<値, http::Error> を返す。
+// 値なら確定して、その値を then に渡す。
+// Error なら、確定も then の呼び出しもせずに、そのエラーを応答にする。
+// then は、応答か、次の待ちを返す。
 template <typename Work, typename Then>
 [[nodiscard]] Offload on_transaction(WorkerGroup group, Work work, Then then) {
   using Result = std::decay_t<std::invoke_result_t<Work&, db::Transaction&>>;

@@ -40,8 +40,8 @@ class CommitConnection final : public db::Connection {
 
 using Outcome = std::variant<int, http::Error>;
 
-// work が outcome を返すときの、応答のステータス。then は、値をそのまま
-// ステータスにする
+// work が outcome を返すときの、応答のステータス。
+// then は、値をそのままステータスにする
 int status_of(const Outcome& outcome, CommitConnection& connection) {
   const Offload offload = on_transaction(
       WorkerGroup::kGeneral,

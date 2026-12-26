@@ -12,9 +12,9 @@ namespace ghost::db {
 // reason は、足りないものを書いた、句点のない文。
 [[noreturn]] void throw_no_data(const std::string& reason);
 
-// 引数のない sql を流す。表がなければ、missing を reason にして
-// throw_no_data を呼ぶ。ほかの失敗は、Error をそのまま投げる。
-// 確定はしない。
+// 引数のない sql を流す。
+// 表がなければ、missing を reason にして throw_no_data を呼ぶ。
+// ほかの失敗は、Error をそのまま投げる。確定はしない。
 [[nodiscard]] Result execute_on_loaded_table(Transaction& transaction,
                                              const std::string& sql,
                                              const std::string& missing);

@@ -15,8 +15,8 @@ server::Step run_registered_on_worker(server::WorkerGroup group,
         return run_registered(connection, attempt,
                               [&](db::Transaction& transaction)
                                   -> std::variant<http::Response, http::Error> {
-                                // run_registered
-                                // の中で失敗にする。外で返すと、キーが残る
+                                // 中で失敗にする。
+                                // 外で返すと、キーが残る
                                 if (fault.result != sim::CallResult::kSuccess) {
                                   return http::internal_error();
                                 }
