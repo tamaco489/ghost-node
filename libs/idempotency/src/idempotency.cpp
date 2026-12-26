@@ -105,7 +105,9 @@ std::variant<Registration, http::Error> register_key(
       "request_hash = EXCLUDED.request_hash, status = 'processing', "
       "response_status = NULL, response_body = NULL, "
       "created_at = EXCLUDED.created_at "
-      "WHERE i.status = 'completed' AND i.created_at <= $6 "
+      "WHERE (i.status = 'completed' AND i.created_at <= $6) "
+      "OR NOT EXISTS (SELECT 1 FROM idempotency_keys AS e "
+      "WHERE e.user_id = $1 AND e.key = $2) "
       "RETURNING attempt_id",
       {user_id, key, exchange.request.method + " " + exchange.pattern, hash,
        now, now - kLifetime});
