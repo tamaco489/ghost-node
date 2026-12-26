@@ -65,8 +65,7 @@ func masterVersion(files []csvFile) string {
 	return hex.EncodeToString(hash.Sum(nil))[:versionLength]
 }
 
-// Read は、masterDir の CSV を検査し、
-// その行と、マスターのバージョンを返す。
+// Read は、masterDir の CSV を検査し、その行と、マスターのバージョンを返す。
 // 1 つでも誤りがあれば、すべての誤りを返す。
 func Read(masterDir string) (schema.Dataset, string, error) {
 	files, errs := readFiles(masterDir)
