@@ -10,10 +10,7 @@
 
 namespace ghost::ranking {
 
-// キャッシュに持つ人数。limit の上限と既定にもなる。
-inline constexpr std::int64_t kMaxTopEntries = 100;
-
-// 上位の kMaxTopEntries 人を集計する。並び順は read_my_rank と同じ。
+// 上位の 100 人を集計する。並び順は read_my_rank と同じ。
 // clock は、スコアを読む直前に 1 回だけ読む。
 [[nodiscard]] Top read_top(db::Transaction& transaction, std::int64_t event_id,
                            const sim::Clock& clock);

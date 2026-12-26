@@ -28,10 +28,6 @@ struct Present {
 // 応答の本文にする。id は入れない。
 [[nodiscard]] nlohmann::json to_json(const Present& present);
 
-// id、reward_type、item_id、quantity、message、created_at、expires_at の順に
-// 並んだ列から作る。
-[[nodiscard]] Present to_present(const db::Row& row);
-
 // user_id のユーザーの受け取っていないプレゼントを、期限が切れたものも含めて、
 // 新しい順 (created_at、id の降順) に読む。
 [[nodiscard]] std::vector<Present> read_unreceived(db::Transaction& transaction,

@@ -14,7 +14,7 @@ namespace ghost::friends {
 namespace {
 
 // 409 と 422 も遅延を待ってから返すので、work の失敗ではなく、値として渡す
-struct Outcome {
+struct DelayedResult {
   std::variant<FriendRequest, http::Error> result;
 };
 
@@ -41,11 +41,11 @@ std::variant<std::int64_t, http::Error> parse_target(const std::string& text,
   return target_user_id;
 }
 
-http::Response to_response(const Outcome& outcome) {
-  if (const auto* error = std::get_if<http::Error>(&outcome.result)) {
+http::Response to_response(const DelayedResult& delayed) {
+  if (const auto* error = std::get_if<http::Error>(&delayed.result)) {
     return http::error_response(*error);
   }
-  const auto& request = std::get<FriendRequest>(outcome.result);
+  const auto& request = std::get<FriendRequest>(delayed.result);
   return http::json_response(
       201, {{"request_id", request.id},
             {"target_user_id", request.target_user_id},
@@ -112,9 +112,9 @@ server::Handler friend_request_handler(const sim::Clock& clock) {
         [exchange](const auth::Authenticated& caller) {
           return parse_target(exchange->request.body, caller.user_id);
         },
-        [&clock](db::Transaction& transaction,
-                 const auth::Authenticated& caller,
-                 std::int64_t target) -> std::variant<Outcome, http::Error> {
+        [&clock](
+            db::Transaction& transaction, const auth::Authenticated& caller,
+            std::int64_t target) -> std::variant<DelayedResult, http::Error> {
           auto result =
               request_friend(transaction, caller.user_id, target, clock);
           // 相手がいない 404 では待たない
@@ -122,12 +122,12 @@ server::Handler friend_request_handler(const sim::Clock& clock) {
               error != nullptr && error->status == 404) {
             return std::move(*error);
           }
-          return Outcome{std::move(result)};
+          return DelayedResult{std::move(result)};
         },
-        [exchange](Outcome outcome) {
+        [exchange](DelayedResult delayed) {
           return server::Wait{.delay = exchange->take_delay(),
-                              .next = [outcome = std::move(outcome)] {
-                                return to_response(outcome);
+                              .next = [delayed = std::move(delayed)] {
+                                return to_response(delayed);
                               }};
         });
   };

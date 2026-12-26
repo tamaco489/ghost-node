@@ -1,34 +1,45 @@
 #!/usr/bin/env bash
 # シードと時刻を固定して同じ順に送ると、抽選の結果が毎回同じになるかを確かめる。
-# 使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、ポートで動かし、手元の
-# サーバーと DB には触れない。
-# ガチャ 500 件、クエストの開始と完了が 125 件ずつ、合成 250 件を、決まった順に並べ、1 本の接続で
-# 順に送る。これを 6 回行い、応答の本文を比べる。名前が _at で終わる時刻と item_uid は除く。
+# 使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、
+# ポートで動かす。手元のサーバーと DB には触れない。
+# ガチャ 500 件、クエストの開始と完了が 125 件ずつ、合成 250 件を、
+# 決まった順に並べる。1 本の接続で順に送る。
+# これを 6 回行い、応答の本文を比べる。
+# 名前が _at で終わる時刻と item_uid は除く。
 #   1. 同じシードの 2 回と、サーバーを起動し直したあとで、一致すること
 #   2. シードを変えると、ガチャ、クエストの完了、合成のどれも変わること
 #   3. 抽選を使わない API を挟んでも、遅延の幅を変えても、1 回目と一致すること
-# 待つ時間を減らすため、遅延を 0〜20 ミリ秒に設定して 5 回送り、最後の 1 回だけを既定の遅延で送って
-# 1 回目と比べる。既定の遅延のまま 2 回送ったときの一致は、直接は比べない。再起動、シードの変更、
-# 抽選を使わない API を挟む回も、短い遅延でだけ確かめる。
-# 失敗ばかりで抽選が行われないまま一致しても合格にならないように、毎回、すべてが 200 で、接続が
-# 1 本で、API ごとの抽選の数が足りることも確かめる。遅延の指定が効いているかも、設定の値と、測った
-# 待ち時間の両方で確かめる。どれかが外れたら、続きを送らずに 1 で終わる。
-# どう終わっても、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
-# 記録 (summary.md、送ったもの、応答) は tmp/logs/verify-same-seed/<日時>/ に残す。
-# すべて合格したときだけ、そこに result.tsv を書く。環境で変わる値を入れないので、arm64 と x64 の
-# それぞれで動かし、cmp <一方の result.tsv> <もう一方の result.tsv> が 0 で終われば、一致している。
-# Mac と Linux で動く。SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
-# verify.just の verify-same-seed から呼ぶ。.github/workflows/ci-same-seed.yaml が、x64 で使う。
+# 待つ時間を減らすため、遅延を 0〜20 ミリ秒に設定して 5 回送る。
+# 最後の 1 回だけは、既定の遅延で送って 1 回目と比べる。
+# 既定の遅延のまま 2 回送ったときの一致は、直接は比べない。
+# 再起動、シードの変更、抽選を使わない API を挟む回も、短い遅延だけで確かめる。
+# 失敗ばかりで抽選が行われないまま一致しても、合格にしない。
+# そのために、毎回、すべてが 200 で、接続が 1 本なことを確かめる。
+# API ごとの抽選の数が足りることも確かめる。
+# 遅延の指定が効いているかも、設定の値と、測った待ち時間の両方で確かめる。
+# どれかが外れたら、続きを送らずに 1 で終わる。
+# どう終わっても、ここで作ったものを消す。
+# コンテナ、ネットワーク、ボリューム、イメージがある。
+# 記録 (summary.md、送ったもの、応答) を残す。
+# 場所は tmp/logs/verify-same-seed/<日時>/。
+# すべて合格したときだけ、そこに result.tsv を書く。環境で変わる値は入れない。
+# arm64 と x64 のそれぞれで動かし、次のコマンドが 0 で終われば、一致している。
+# cmp <一方の result.tsv> <もう一方の result.tsv>
+# Mac と Linux で動く。
+# SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
+# verify.just の verify-same-seed から呼ぶ。
+# .github/workflows/ci-same-seed.yaml が、x64 で使う。
 # 使い方: scripts/verify-same-seed.sh
 set -euo pipefail
 
-# admin と fail を使う
+# admin、fail、show を使う
 # shellcheck source=scripts/verify-latency.sh disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
 readonly user_id=163
 readonly fixed_now="2026-12-24T03:00:00Z"
-# 既定のシード (42) とは違う値にする。同じにすると、シードの設定が効かなくても気付けない
+# 既定のシード (42) とは違う値にする。
+# 同じにすると、シードの設定が効かなくても気付けない
 readonly seed=1
 readonly other_seed=2
 readonly default_seed=42
@@ -46,7 +57,8 @@ readonly min_changed_percent=10
 readonly short_min_ms=0
 readonly short_max_ms=20
 readonly short_per_unit_ms=1
-# 既定の遅延の最小 (ミリ秒)。既定ならどの応答もこれより早く返らず、縮めれば早く返るものがある
+# 既定の遅延の最小 (ミリ秒)。
+# 既定ならどの応答もこれより早く返らず、縮めれば早く返るものがある
 # libs/app/src/endpoints.cpp の値に合わせる。まとめて合成は、3 回分
 readonly default_min_gacha_ms=30
 readonly default_min_finish_ms=10
@@ -72,8 +84,10 @@ check_at_least() {
   record "$1" "$2 以上" "$3" "$([ "$3" -ge "$2" ] && echo true || echo false)"
 }
 
-# 送る 1000 件を、番号、種類、抽選の回数、メソッド、パス、本文のタブ区切りで出す。
-# 乱数、時刻、環境の値を使わず、番号だけから決める。変えたら、write_order の説明も直す
+# 送る 1000 件をタブ区切りで出す。
+# 番号、種類、抽選の回数、メソッド、パス、本文の順。
+# 乱数、時刻、環境の値を使わず、番号だけから決める。
+# 変えたら、write_order の説明も直す
 make_plan() {
   awk 'BEGIN {
     OFS = "\t"
@@ -88,7 +102,8 @@ make_plan() {
           print ++number, kind, count, "POST", "/v1/gacha/1/draws", "{\"count\":" count "}"
         } else if (kind == "synthesis") {
           recipe = recipes[synthesis % recipe_count + 1]
-          # 10 種類のレシピを 1 周するごとに数え、5 周に 1 周は、3 回ずつまとめて合成する
+          # 10 種類のレシピを 1 周するごとに数える。
+          # 5 周に 1 周は、3 回ずつまとめて合成する
           if (int(synthesis / recipe_count) % 5 == 4) {
             print ++number, kind, 3, "POST", "/v1/synthesis/bulk", "{\"recipe_id\":" recipe ",\"count\":3}"
           } else {
@@ -103,7 +118,8 @@ make_plan() {
   }'
 }
 
-# $1 の 2 件ごとに、抽選を使わない API を 1 件挟んだものを出す。挟んだものの種類は extra
+# $1 の 2 件ごとに、抽選を使わない API を 1 件挟んだものを出す。
+# 挟んだものの種類は extra
 add_extras() {
   awk '
     BEGIN {
@@ -114,7 +130,8 @@ add_extras() {
     NR % 2 == 0 { print "-", "extra", 0, "GET", paths[extra++ % count + 1], "" }' "$1"
 }
 
-# 送る前のユーザーの状態。全件が成功し、素材が枠の上限 (999) を超えて切り捨てられない量にする。
+# 送る前のユーザーの状態。
+# 全件が成功し、素材が枠の上限 (999) を超えて切り捨てられない量にする。
 # 素材は、1 つのレシピで最大 875 個使い、クエストで 1 種類あたり最大 28 個増える
 make_user_state() {
   awk -v now="$fixed_now" 'BEGIN {
@@ -129,7 +146,8 @@ make_user_state() {
   }'
 }
 
-# $1 の一覧を、curl の設定ファイルにする。next のあとに引き継がれるのは、fail-early だけ
+# $1 の一覧を、curl の設定ファイルにする。
+# next のあとに引き継がれるのは、fail-early だけ
 # DOC: https://curl.se/docs/manpage.html#-K
 # DOC: https://curl.se/docs/manpage.html#-:
 make_curl_config() {
@@ -154,7 +172,8 @@ make_curl_config() {
     }' "$1"
 }
 
-# エンドポイント $1 を短い遅延に設定し、/admin/state にそのとおりに出るはずの設定を、expected に足す。
+# エンドポイント $1 を短い遅延に設定する。
+# /admin/state にそのとおりに出るはずの設定を、expected に足す。
 # $2: 1 回ごとの遅延。指定できないエンドポイントでは null
 shorten_delay() {
   local range="\"endpoint\":\"$1\",\"min_ms\":$short_min_ms,\"max_ms\":$short_max_ms"
@@ -166,7 +185,8 @@ shorten_delay() {
 }
 
 # 送る前の状態にそろえ、シードと遅延が期待どおりかを /admin/state で確かめる。
-# $1: シード、$2: 遅延を縮めるなら short、既定のままなら default、$3: 設定を残すファイルの名前
+# $1: シード、$2: 遅延を縮めるなら short、既定のままなら default、
+# $3: 設定を残すファイルの名前
 prepare() {
   local expected="" actual
   admin POST /admin/reset '' 204
@@ -193,8 +213,10 @@ prepare() {
   fi
 }
 
-# 応答の本文から、比べない値を * に変える。ここにない値と、形の違う値は、そのまま残して比べる
-# 本文は解釈せず、文字列のまま比べる。項目の順番や数の書き方の違いも、差として見つかる
+# 応答の本文から、比べない値を * に変える。
+# ここにない値と、形の違う値は、そのまま残して比べる
+# 本文は解釈せず、文字列のまま比べる。
+# 項目の順番や数の書き方の違いも、差として見つかる
 mask() {
   LC_ALL=C sed -E \
     -e 's/"item_uid":[0-9]+/"item_uid":"*"/g' \
@@ -242,7 +264,8 @@ count_of() {
   awk -v name="$1" '$1 == name { print $2 }' "$dir/$run.counts.txt"
 }
 
-# 直前に送った回の、パス $1 (正規表現) の応答のうち、最も早く返ったものの時間 (ミリ秒) を出す。
+# 直前に送った回の、パス $1 (正規表現) の応答を見る。
+# 最も早く返ったものの時間 (ミリ秒) を出す。
 # $2: 送ったもの。リクエストを送る直前から、応答の最初のバイトまでを測る
 fastest_ms() {
   awk -v pattern="$1" '
@@ -254,9 +277,11 @@ fastest_ms() {
     END { if (!count) exit 1; printf "%.3f", fastest }' "$2" "$dir/$run.raw.txt"
 }
 
-# 直前に送った回の遅延が、指定どおりに効いていたかを確かめる。$1: short か default、$2: 送ったもの、
+# 直前に送った回の遅延が、指定どおりに効いていたかを確かめる。
+# $1: short か default、$2: 送ったもの、
 # $3: 名前、$4: パス (正規表現)、$5: 既定の遅延の最小
-# クエストの開始は、既定の遅延がなく、この方法で見分けられないので、/admin/state の値だけで確かめる
+# クエストの開始は、既定の遅延がなく、この方法で見分けられない。
+# /admin/state の値だけで確かめる
 check_delay() {
   local fastest matched expectation="$5ms 以上"
   fastest="$(fastest_ms "$4" "$2")"
@@ -268,15 +293,18 @@ check_delay() {
   record "$run: $3で最も早い応答 (遅延は $1)" "$expectation" "${fastest}ms" "$matched"
 }
 
-# 1 回分を送り、応答を $1.tsv に、番号、種類、ステータス、比べない値を除いた本文で残す。
-# $2: 送るもの、$3: シード、$4: 遅延 (prepare を参照)、$5: 抽選を使わない API の件数
+# 1 回分を送り、応答を $1.tsv に残す。
+# 中身は、番号、種類、ステータス、比べない値を除いた本文。
+# $2: 送るもの、$3: シード、$4: 遅延 (prepare を参照)、
+# $5: 抽選を使わない API の件数
 send_all() {
   local plan="$2" status=0 started=$SECONDS connections
   run="$1"
   echo "$run: シード $3 で送る"
   prepare "$3" "$4" "$run"
   make_curl_config "$plan" > "$dir/$run.curl.txt"
-  # 裏で動かして wait で待つ。前で動かすと、スクリプトだけに届いた SIGTERM が、終わるまで効かない
+  # 裏で動かして wait で待つ。
+  # 前で動かすと、スクリプトだけに届いた SIGTERM が、終わるまで効かない
   curl --disable --config "$dir/$run.curl.txt" > "$dir/$run.raw.txt" 2> "$dir/$run.curl-error.txt" &
   wait "$!" || status=$?
   if [ "$status" -ne 0 ]; then
@@ -322,10 +350,12 @@ send_all() {
   fi
 }
 
-# $1 と $2 の応答を行ごとに比べ、違う行を $2.diff.txt に残す。種類ごとの件数は count_changed で数える
+# $1 と $2 の応答を行ごとに比べ、違う行を $2.diff.txt に残す。
+# 種類ごとの件数は count_changed で数える
 compare() {
   awk -F '\t' '
-    # NR と比べると、1 つ目が空のときに 2 つ目を 1 つ目とみなし、比べないまま通る
+    # NR と比べると、1 つ目が空のときに、2 つ目を 1 つ目とみなす。
+    # すると、比べないまま通る
     FILENAME == ARGV[1] { line[FNR] = $0; total = FNR; next }
     # == だけでは、数に見える行が数として比べられうるので、文字列にする
     (line[FNR] "") != ($0 "") { print $2 "\t" line[FNR]; print $2 "\t" $0 }
@@ -357,12 +387,14 @@ check_changed() {
 
 # 使い捨ての DB にデータを入れる。裏で動かし、続けて wait で待つ
 start_load() {
-  # プロセスのグループを分け、Ctrl-C を直接届かせない。SQL を生成する Go が途中で止まると、
-  # db/generated/ に一時ファイルが残る。止めるのは cleanup_project が行う
+  # プロセスのグループを分け、Ctrl-C を直接届かせない。
+  # SQL を生成する Go が途中で止まると、db/generated/ に一時ファイルが残る。
+  # 止めるのは cleanup_project が行う
   set -m
   (
-    # 渡し漏れると、手元の DB の表を作り直してしまう。db-load.sh と同じ指定で見える DB が、
-    # ここで起動したものでなければ、投入しない
+    # 渡し漏れると、手元の DB の表を作り直してしまう。
+    # db-load.sh と同じ指定で見える DB が、ここで起動したものかを見る。
+    # 違えば、投入しない
     if ! target="$(docker compose ps --quiet db)" || [ -z "$target" ] ||
       ! owner="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$target")" ||
       [ "$owner" != "$project" ]; then
@@ -501,25 +533,36 @@ write_result() {
   cat "$dir/$first.tsv"
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
-show() {
-  (echo "$1" 2> /dev/null) || true
+# 判定を出す。上にあるものほど優先する。$1: 終了コード
+decide_verdict() {
+  if [ "$finished" = false ]; then
+    echo "途中で終わった (終了コード $1)。確かめていない項目がある"
+    return
+  fi
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  echo 合格
 }
 
 cleanup_project() {
   local status=$? verdict pid report_status down_status=0 removed=true
-  # 片付けの途中で止められると、残りが消えない。出力を tee に渡していると、Ctrl-C で tee も終わり、
-  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  # 片付けの途中で止められると、残りが消えない。
+  # 出力を tee に渡していると、Ctrl-C で tee も終わる。
+  # すると、画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM PIPE
-  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  # 止まる前に出せなかった行が、bash に残っていることがある。
+  # 次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
-  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  # bash 3.2 は、未定義の変数で止まると、
+  # 終了コードを 0 にして EXIT の trap を動かす
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     status=1
   fi
 
-  # 途中で止めたときは、投入か送信がまだ動いている。SQL を生成する Go には送らず、書き終えさせる
+  # 途中で止めたときは、投入か送信がまだ動いている。
+  # SQL を生成する Go には送らず、書き終えさせる
   for pid in $(jobs -pr); do
     pkill -TERM -P "$pid" || true
     kill -TERM "$pid" 2> /dev/null || true
@@ -527,7 +570,8 @@ cleanup_project() {
   done
 
   # 値が合わないだけのときと、途中で止めたときは出さない
-  # 出力はファイルに向ける。docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
+  # 出力はファイルに向ける。
+  # docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
   # DOC: https://pkg.go.dev/os/signal#hdr-SIGPIPE
   if [ "$finished" = false ] && [ "$status" -ne 0 ] && [ "$status" -ne 130 ] && [ "$status" -ne 143 ]; then
     show "サーバーと DB のログ:" >&2
@@ -535,8 +579,10 @@ cleanup_project() {
     cat "$dir/compose.log" >&2 2> /dev/null || true
   fi
 
-  # --rmi local: compose.yaml に名前のないイメージ (このプロジェクトのサーバー) だけを消す
-  # docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+  # --rmi local: compose.yaml に名前のないイメージだけを消す。
+  # このプロジェクトのサーバーが当たる
+  # docker は INT を自分で受ける。
+  # ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
   # プロセスのグループを分け、届かせない
   set -m
   docker compose down --volumes --rmi local --timeout 0 > "$dir/down.log" 2>&1 < /dev/null &
@@ -549,17 +595,12 @@ cleanup_project() {
     [ "$status" -ne 0 ] || status=1
   fi
 
-  if [ "$finished" = false ]; then
-    verdict="途中で終わった (終了コード $status)。確かめていない項目がある"
-  elif [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict "$status")"
   if [ "$removed" = false ]; then
     verdict="$verdict (片付けに失敗した)"
   fi
-  # 条件の中で呼ぶと、途中の失敗を見落とす。サブシェルで動かし、終了コードを受け取る
+  # 条件の中で呼ぶと、途中の失敗を見落とす。
+  # サブシェルで動かし、終了コードを受け取る
   set +e
   (
     set -e
@@ -605,7 +646,8 @@ main() {
   state_sum="$(sum_of "$dir/user-state.json")"
 
   project="ghost-node-seed-$(openssl rand -hex 6)"
-  # ここから後の docker compose と、scripts/db-*.sh を、すべて使い捨てのプロジェクトに向ける
+  # ここから後の docker compose と、scripts/db-*.sh を、
+  # すべて使い捨てのプロジェクトに向ける
   export COMPOSE_PROJECT_NAME="$project"
   export COMPOSE_FILE="compose.yaml:$dir/ports.yaml"
   export COMPOSE_PATH_SEPARATOR=:

@@ -18,6 +18,9 @@
 namespace ghost::ranking {
 namespace {
 
+// キャッシュに持つ人数。limit の上限と既定にもなる。
+constexpr std::int64_t kMaxTopEntries = 100;
+
 struct TopQuery {
   std::int64_t event_id;
   std::int64_t limit;
@@ -149,8 +152,9 @@ server::Handler top_handler(const master::Events& events,
             db::Transaction& /*transaction*/,
             const auth::Authenticated& /*caller*/,
             const TopQuery& query) -> std::variant<TopQuery, http::Error> {
-          if (find_ranking_event(events, query.event_id) == nullptr) {
-            return event_not_found(query.event_id);
+          const auto event = find_event(events, query.event_id);
+          if (const auto* error = std::get_if<http::Error>(&event)) {
+            return *error;
           }
           return query;
         },

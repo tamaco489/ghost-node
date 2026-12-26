@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# サーバーと同じネットワークのコンテナの中から接続を開き、接続の扱いと /metrics の値を確かめる。
-# scripts/verify-connections.sh が、コンテナの bash (5 以降) で動かす。Mac の bash 3.2 では動かない。
-# 標準出力に、確認 1 つにつき表の 1 行と、参考の値 (「- 」で始まる行) を出す。進み具合は標準エラーに出す。
-# 確認が外れても最後まで続けて 0 で終わる。続けられないときだけ、0 以外で終わる。
+# サーバーと同じネットワークのコンテナの中から接続を開く。
+# 接続の扱いと /metrics の値を確かめる。
+# scripts/verify-connections.sh が、コンテナの bash (5 以降) で動かす。
+# Mac の bash 3.2 では動かない。
+# 標準出力に、確認 1 つにつき表の 1 行と、参考の値 (「- 」で始まる行) を出す。
+# 進み具合は標準エラーに出す。
+# 確認が外れても最後まで続けて 0 で終わる。
+# 続けられないときだけ、0 以外で終わる。
 # 遅延の設定を変えるが、戻さない。戻すのは、呼び出し元が行う。
 # 使い方: scripts/verify-connections-client.sh <サーバーのホスト名>
 set -euo pipefail
@@ -12,7 +16,8 @@ export LC_ALL=C
 
 readonly load_port=18080
 readonly admin_port=19090
-# libs/server/include/ghost/server/server.hpp の kMaxLoadConnections と kIdleTimeout
+# kMaxLoadConnections と kIdleTimeout。
+# libs/server/include/ghost/server/server.hpp にある
 readonly max_connections=4096
 readonly idle_seconds=120
 readonly total_connections=4100
@@ -27,6 +32,9 @@ progress() {
   echo "$1" >&2
 }
 
+# 表の 1 行を出す。$4: 合格か不合格
+# verify-connections.sh は、「 不合格 |」で終わる行を探して、不合格を知る。
+# 形か言葉を変えたら、一緒に直す
 row() {
   echo "| $1 | $2 | $3 | $4 |"
 }
@@ -38,7 +46,8 @@ check() {
   row "$1" "$2" "$3" "$result"
 }
 
-# 確認 $1 の値 $4 が、$2 以上 $3 以下か。値は整数で、表には 1/$5 にして、単位 $6 を付けて出す
+# 確認 $1 の値 $4 が、$2 以上 $3 以下か。
+# 値は整数で、表には 1/$5 にして、単位 $6 を付けて出す
 check_range() {
   local result=合格
   (($4 >= $2 && $4 <= $3)) || result=不合格
@@ -56,7 +65,8 @@ read_now() {
   now="${EPOCHREALTIME/./}"
 }
 
-# 起動してからの時間 (1/100 秒) を uptime に入れる。時刻合わせで動かないので、長い待ちに使う
+# 起動してからの時間 (1/100 秒) を uptime に入れる。
+# 時刻合わせで動かないので、長い待ちに使う
 read_uptime() {
   local seconds
   read -r seconds _ < /proc/uptime
@@ -80,21 +90,25 @@ make_request() {
 }
 
 # 接続か writer $1 に、$2 を書き込む
-# 相手が先に閉じていても止めない。続けて読む read_response が「応答なし」になり、その確認が不合格になる
+# 相手が先に閉じていても止めない。
+# 続けて読む read_response が「応答なし」になり、その確認が不合格になる
 send() {
   printf '%s' "$2" >&"$1" || progress "番号 $1 に書き込めない。相手が閉じたかもしれない"
 }
 
-# 接続 $1 に、$2 バイトずつまとめて書き込むプロセスを動かし、渡す先の番号を writer に入れる
-# bash の printf は改行ごとに書き込む。分かれると、2 件を一度に送れず、2 つ目からの小さい書き込みが
-# ACK を待って遅れることもあるので、応答の時間も測れない
+# 接続 $1 に、$2 バイトずつまとめて書き込むプロセスを動かす。
+# 渡す先の番号を writer に入れる
+# bash の printf は改行ごとに書き込む。分かれると、2 件を一度に送れない。
+# 2 つ目からの小さい書き込みは、ACK を待って遅れることもある。
+# そのため、応答の時間も測れない
 # 使い終わったら writer も閉じる。閉じないと、このプロセスが接続を持ち続ける
 open_writer() {
   local target="$1"
   exec {writer}> >(exec dd "bs=$2" iflag=fullblock status=none >&"$target")
 }
 
-# 接続 $1 から応答を 1 件読み、status、connection_header、body、first_at (最初の行を読んだ時刻) に入れる
+# 接続 $1 から応答を 1 件読み、status、connection_header、body、
+# first_at に入れる。first_at は、最初の行を読んだ時刻
 # 読めなければ、status にその理由を入れる
 read_response() {
   local line length=0
@@ -146,9 +160,11 @@ wait_closed() {
   fi
 }
 
-# 管理 API に、メソッド $1、パス $2、本文 $3 を送り、ステータスが 200 かを確かめる
+# 管理 API に、メソッド $1、パス $2、本文 $3 を送る。
+# ステータスが 200 かを確かめる
 admin() {
-  # {名前} で開くと、多くの接続を開いている間は 1024 以上の番号になり、read -t が bash ごと落ちる
+  # {名前} で開くと、多くの接続を開いている間は 1024 以上の番号になる。
+  # その番号では、read -t が bash ごと落ちる
   exec 3<> "/dev/tcp/$address/$admin_port"
   send 3 "$1 $2 HTTP/1.1"$'\r\n'"Host: $server"$'\r\n'"Connection: close"$'\r\n'"Content-Length: ${#3}"$'\r\n\r\n'"$3"
   read_response 3
@@ -171,7 +187,8 @@ metric() {
   fi
 }
 
-# 接続の数を open、accepted、rejected に、応答の前に切れた件数を cut_requests に入れる
+# 接続の数を open、accepted、rejected に入れる。
+# 応答の前に切れた件数は cut_requests に入れる
 fetch_metrics() {
   admin GET /metrics ""
   metrics="$newline$body"
@@ -185,7 +202,8 @@ fetch_metrics() {
   cut_requests="$value"
 }
 
-# /metrics の変数 $1 が $2 になるまで、$3 秒を期限に待つ。ならなくても、最後の値を残して戻る
+# /metrics の変数 $1 が $2 になるまで、$3 秒を期限に待つ。
+# ならなくても、最後の値を残して戻る
 wait_metric() {
   # SECONDS は秒の変わり目で増えるので、待つ時間は最大 1 秒短くなる
   local deadline=$((SECONDS + $3))
@@ -203,13 +221,16 @@ watch_close() {
   wait_closed "$2" "$((idle_seconds + 10))"
   read_uptime
   check "アイドル: $1" 閉じた "$closed"
-  # 期限はサーバーが数え始めるので、ここで測る時間は、必ず期限より長い。下の幅は、時刻の刻みの分
+  # 期限はサーバーが数え始めるので、ここで測る時間は、必ず期限より長い。
+  # 下の幅は、時刻の刻みの分
   check_range "アイドル: $1が閉じるまで" \
     "$((idle_seconds * 100 - 2))" "$((idle_seconds * 100 + 100))" "$((uptime - $3))" 100 " 秒"
 }
 
-# 何も送らない接続と、1 件だけ送った接続が閉じるまでの時間を確かめる。ほかの確認と並べて動かす
-# サーバーは、応答を返すと期限を数え直す。順に待つと、2 本目が早く閉じても気付けないので、同時に待つ
+# 何も送らない接続と、1 件だけ送った接続が閉じるまでの時間を確かめる。
+# ほかの確認と並べて動かす
+# サーバーは、応答を返すと期限を数え直す。
+# 順に待つと、2 本目が早く閉じても気付けないので、同時に待つ
 watch_idle() {
   local silent used silent_start used_start silent_watch used_watch result=0
   read_uptime
@@ -272,7 +293,8 @@ check_reuse() {
   check "Connection: close: 累計の増加" 100 "$((accepted - before))"
 }
 
-# 50 本を開き、それぞれに $2 を送ってから (空なら送らない) 閉じて、開いている数が戻るかを確かめる
+# 50 本を開き、それぞれに $2 を送ってから閉じる (空なら送らない)。
+# そのあと、開いている数が戻るかを確かめる
 # 送り始めた時刻を cut_start に、開いている数が戻った時刻を cut_end に入れる
 check_cut() {
   local before i fds=()
@@ -344,7 +366,8 @@ check_limit() {
   check "上限: 累計の増加 (断った分は含まない)" "$((max_connections - before_open))" "$((accepted - before_accepted))"
   # 1 本ずつ順に開いたので、断られるのは最後の分になる
   for fd in "${fds[@]:max_connections - before_open}"; do
-    # read -t は select を使い、1024 以上の番号では bash ごと落ちるので、小さい番号に写して読む
+    # read -t は select を使い、1024 以上の番号では bash ごと落ちる。
+    # 小さい番号に写して読む
     exec 4<&"$fd"
     wait_closed 4 5
     exec 4<&-
