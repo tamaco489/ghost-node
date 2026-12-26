@@ -144,9 +144,13 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
   // error は、この関数を抜けると消える
   set_option(handle, CURLOPT_ERRORBUFFER, static_cast<char*>(nullptr));
   if (code != CURLE_OK) {
-    throw TransportError(std::format("{} {}{}: {} ({})", request.method,
-                                     origin_, request.path,
-                                     curl_easy_strerror(code), error.data()));
+    // 接続の失敗は、文章だけでは原因を分けられないので、OS のエラーの番号も出す
+    // DOC: https://curl.se/libcurl/c/CURLINFO_OS_ERRNO.html
+    long os_errno = 0;
+    curl_easy_getinfo(handle, CURLINFO_OS_ERRNO, &os_errno);
+    throw TransportError(std::format(
+        "{} {}{}: {} ({}, errno {})", request.method, origin_, request.path,
+        curl_easy_strerror(code), error.data(), os_errno));
   }
 
   long status = 0;
