@@ -12,15 +12,18 @@ namespace ghost::http {
 namespace {
 
 Error out_of_range(std::string_view name, std::int64_t max) {
-  return invalid_parameter(std::string(name) +
-                           " must be an integer between 1 and " +
-                           std::to_string(max));
+  return invalid_parameter(
+    std::string(name) + " must be an integer between 1 and " +
+    std::to_string(max)
+  );
 }
 
 }  // namespace
 
 std::variant<PageRequest, Error> parse_page_request(
-    const QueryParameters& parameters, const PageLimits& limits) {
+  const QueryParameters& parameters,
+  const PageLimits& limits
+) {
   PageRequest request{.page = 1, .page_size = limits.default_page_size};
 
   if (const auto it = parameters.find("page"); it != parameters.end()) {
@@ -47,13 +50,18 @@ std::variant<PageRequest, Error> parse_page_request(
   return request;
 }
 
-nlohmann::json make_page_body(nlohmann::json data, const PageRequest& request,
-                              std::int64_t total_count) {
-  return {{"data", std::move(data)},
-          {"pagination",
-           {{"page", request.page},
-            {"page_size", request.page_size},
-            {"total_count", total_count}}}};
+nlohmann::json make_page_body(
+  nlohmann::json data,
+  const PageRequest& request,
+  std::int64_t total_count
+) {
+  return {
+    {"data", std::move(data)},
+    {"pagination",
+     {{"page", request.page},
+      {"page_size", request.page_size},
+      {"total_count", total_count}}}
+  };
 }
 
 }  // namespace ghost::http

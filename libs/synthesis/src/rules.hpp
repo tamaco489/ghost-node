@@ -25,7 +25,9 @@ struct Request {
 
 // 本文を読む。正しくなければ、400 の invalid_parameter を返す。
 [[nodiscard]] std::variant<Request, http::Error> parse_request(
-    std::string_view text, Kind kind);
+  std::string_view text,
+  Kind kind
+);
 
 // ユーザーが持っている数。
 struct Owned {
@@ -45,12 +47,17 @@ struct Consumed {
 // 両方足りなければ、素材のほうを返す。
 // count は 1 以上にする。
 [[nodiscard]] std::optional<http::Error> find_shortage(
-    const master::Recipe& recipe, std::int64_t count, const Owned& owned);
+  const master::Recipe& recipe,
+  std::int64_t count,
+  const Owned& owned
+);
 
 // 1 回分の成功を抽選する。
 // 0〜9999 の整数を引き、万分率の成功率より小さければ成功にする。
 // 成功率によらず、乱数を必ず 1 回引く。
-[[nodiscard]] bool draw_success(const master::Recipe& recipe,
-                                sim::Random& random);
+[[nodiscard]] bool draw_success(
+  const master::Recipe& recipe,
+  sim::Random& random
+);
 
 }  // namespace ghost::synthesis

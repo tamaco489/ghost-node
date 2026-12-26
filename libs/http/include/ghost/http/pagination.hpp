@@ -35,12 +35,16 @@ struct PageRequest {
 //   400 の invalid_parameter にする
 // - 同じ引数の重複は、parse_query が 400 にする
 [[nodiscard]] std::variant<PageRequest, Error> parse_page_request(
-    const QueryParameters& parameters, const PageLimits& limits);
+  const QueryParameters& parameters,
+  const PageLimits& limits
+);
 
 // 次の形の本文を作る。data は配列で渡す。
 // {"data":[...],"pagination":{"page":...,"page_size":...,"total_count":...}}
-[[nodiscard]] nlohmann::json make_page_body(nlohmann::json data,
-                                            const PageRequest& request,
-                                            std::int64_t total_count);
+[[nodiscard]] nlohmann::json make_page_body(
+  nlohmann::json data,
+  const PageRequest& request,
+  std::int64_t total_count
+);
 
 }  // namespace ghost::http

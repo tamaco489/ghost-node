@@ -21,9 +21,12 @@ TEST(JsonResponseTest, ReplacesInvalidUtf8InKeysAndValues) {
   const nlohmann::json body = {{"k\xff", "v\xc3"}, {"valid", "\xe3\x81\x82"}};
   std::string text;
   ASSERT_NO_THROW(text = json_response(200, body).body);
-  EXPECT_EQ(nlohmann::json::parse(text),
-            nlohmann::json({{"k\xef\xbf\xbd", "v\xef\xbf\xbd"},
-                            {"valid", "\xe3\x81\x82"}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(text),
+    nlohmann::json(
+      {{"k\xef\xbf\xbd", "v\xef\xbf\xbd"}, {"valid", "\xe3\x81\x82"}}
+    )
+  );
 }
 
 }  // namespace

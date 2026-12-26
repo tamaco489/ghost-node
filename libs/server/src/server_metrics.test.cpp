@@ -27,16 +27,17 @@ using std::chrono::milliseconds;
 
 // ラベルごとの、時間の合計。
 std::map<std::string, std::chrono::duration<double>> duration_sums(
-    const std::string& metrics) {
+  const std::string& metrics
+) {
   constexpr std::string_view kName =
-      "\nghost_node_http_request_duration_seconds_sum{";
+    "\nghost_node_http_request_duration_seconds_sum{";
   std::map<std::string, std::chrono::duration<double>> sums;
   for (auto at = metrics.find(kName); at != std::string::npos;
        at = metrics.find(kName, at + 1)) {
     const auto begin = at + kName.size();
     const auto end = metrics.find("} ", begin);
     sums[metrics.substr(begin, end - begin)] =
-        std::chrono::duration<double>(std::stod(metrics.substr(end + 2)));
+      std::chrono::duration<double>(std::stod(metrics.substr(end + 2)));
   }
   return sums;
 }
@@ -59,8 +60,9 @@ Step wait_on_timer(const std::atomic<bool>& done) {
   if (done) {
     return text("done");
   }
-  return Wait{.delay = milliseconds{1},
-              .next = [&done] { return wait_on_timer(done); }};
+  return Wait{.delay = milliseconds{1}, .next = [&done] {
+                return wait_on_timer(done);
+              }};
 }
 
 TEST(ServerMetrics, CountsEachRequestOnceWithRouteAndStatus) {
@@ -69,8 +71,9 @@ TEST(ServerMetrics, CountsEachRequestOnceWithRouteAndStatus) {
   load.add("GET", "/items/{id}", respond_with("ok"));
   load.add("GET", "/worker", [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [](db::Connection&) { return std::string("ok"); }, text);
+      WorkerGroup::kGeneral, [](db::Connection&) { return std::string("ok"); },
+      text
+    );
   });
   load.add("GET", "/throws", [](const ExchangePtr&) -> Step {
     throw std::runtime_error("secret");
@@ -98,13 +101,14 @@ TEST(ServerMetrics, CountsEachRequestOnceWithRouteAndStatus) {
   }
   for (const auto& [method, path, status] :
        std::vector<std::tuple<const char*, const char*, int>>{
-           {"GET", "/throws", 500},
-           {"GET", "/too-large", 500},
-           {"DELETE", "/items/1", 405},
-           {"PATCH", "/items/1", 405},
-           {"GET", "/missing", 404},
-           {"BREW", "/items/1", 501},
-           {"GET", "/items/%zz", 400}}) {
+         {"GET", "/throws", 500},
+         {"GET", "/too-large", 500},
+         {"DELETE", "/items/1", 405},
+         {"PATCH", "/items/1", 405},
+         {"GET", "/missing", 404},
+         {"BREW", "/items/1", 501},
+         {"GET", "/items/%zz", 400}
+       }) {
     SCOPED_TRACE(path);
     client.send(request(method, path));
     EXPECT_EQ(client.receive().status, status);
@@ -123,17 +127,21 @@ TEST(ServerMetrics, CountsEachRequestOnceWithRouteAndStatus) {
   EXPECT_EQ(admin_client.receive().status, 400);
 
   EXPECT_EQ(server->load_connections().accepted, 2U);
-  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-            (Counts{{labels("GET", "/items/{id}", 200), 2 * kRequests},
-                    {labels("GET", "/worker", 200), kRequests},
-                    {labels("GET", "/throws", 500), 1},
-                    {labels("GET", "/too-large", 500), 1},
-                    {labels("DELETE", "/items/{id}", 405), 1},
-                    {labels("other", "/items/{id}", 405), 1},
-                    {labels("GET", "unmatched", 404), 1},
-                    {labels("other", "unmatched", 501), 1},
-                    // 解析できないリクエストと、パスの % が壊れた GET
-                    {labels("other", "unmatched", 400), 2}}));
+  EXPECT_EQ(
+    request_counts(server.stop_and_read_metrics()),
+    (Counts{
+      {labels("GET", "/items/{id}", 200), 2 * kRequests},
+      {labels("GET", "/worker", 200), kRequests},
+      {labels("GET", "/throws", 500), 1},
+      {labels("GET", "/too-large", 500), 1},
+      {labels("DELETE", "/items/{id}", 405), 1},
+      {labels("other", "/items/{id}", 405), 1},
+      {labels("GET", "unmatched", 404), 1},
+      {labels("other", "unmatched", 501), 1},
+      // 解析できないリクエストと、パスの % が壊れた GET
+      {labels("other", "unmatched", 400), 2}
+    })
+  );
 }
 
 TEST(ServerMetrics, CountsDisconnectWhileProcessingAs499) {
@@ -168,9 +176,12 @@ TEST(ServerMetrics, CountsDisconnectWhileProcessingAs499) {
   gate.open();
   timer_done = true;
 
-  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-            (Counts{{labels("GET", "/worker", 499), 2},
-                    {labels("GET", "/timer", 499), 2}}));
+  EXPECT_EQ(
+    request_counts(server.stop_and_read_metrics()),
+    (Counts{
+      {labels("GET", "/worker", 499), 2}, {labels("GET", "/timer", 499), 2}
+    })
+  );
 }
 
 TEST(ServerMetrics, DoesNotCount499WhenClientLeavesAfterResponse) {
@@ -178,8 +189,9 @@ TEST(ServerMetrics, DoesNotCount499WhenClientLeavesAfterResponse) {
   load.add("GET", "/", respond_with("ok"));
   // タイマーで書いた応答は、書き終えた知らせが、次の回の通知のあとになりうる
   load.add("GET", "/timer", [](const ExchangePtr&) {
-    return Wait{.delay = std::chrono::microseconds{10},
-                .next = [] { return text("ok"); }};
+    return Wait{.delay = std::chrono::microseconds{10}, .next = [] {
+                  return text("ok");
+                }};
   });
   RunningServer server(std::move(load));
   constexpr int kRepeat = 20;
@@ -196,9 +208,13 @@ TEST(ServerMetrics, DoesNotCount499WhenClientLeavesAfterResponse) {
     }
   }
   EXPECT_TRUE(server.wait_no_connections());
-  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-            (Counts{{labels("GET", "/", 200), 2 * kRepeat},
-                    {labels("GET", "/timer", 200), 2 * kRepeat}}));
+  EXPECT_EQ(
+    request_counts(server.stop_and_read_metrics()),
+    (Counts{
+      {labels("GET", "/", 200), 2 * kRepeat},
+      {labels("GET", "/timer", 200), 2 * kRepeat}
+    })
+  );
 }
 
 TEST(ServerMetrics, CountsDisconnectWhileSendingAs499) {
@@ -213,8 +229,10 @@ TEST(ServerMetrics, CountsDisconnectWhileSendingAs499) {
     (client.*leave)();
   }
   EXPECT_TRUE(server.wait_no_connections());
-  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-            (Counts{{labels("GET", "/large", 499), 2}}));
+  EXPECT_EQ(
+    request_counts(server.stop_and_read_metrics()),
+    (Counts{{labels("GET", "/large", 499), 2}})
+  );
 }
 
 TEST(ServerMetrics, Counts499WhenFinArrivesWithRequest) {
@@ -226,8 +244,9 @@ TEST(ServerMetrics, Counts499WhenFinArrivesWithRequest) {
   });
   metrics::Metrics metrics;
   TestInjection none(make_endpoint_specs(load));
-  Server server(make_options(), std::move(load), {}, metrics, none.injection,
-                fake_connect);
+  Server server(
+    make_options(), std::move(load), {}, metrics, none.injection, fake_connect
+  );
   // リクエストと FIN が届いてから、サーバーを動かす。
   // 送信側だけを閉じて応答を待つ相手には対応しないので、2 件目からは処理しない
   Client client(server.load_port());
@@ -249,9 +268,12 @@ TEST(ServerMetrics, Counts499WhenFinArrivesWithRequest) {
   EXPECT_EQ(client.receive().body, "ok");
   EXPECT_TRUE(client.is_closed_by_peer());
   EXPECT_EQ(handled, 1);
-  EXPECT_EQ(request_counts(metrics.to_text({})),
-            (Counts{{labels("GET", "/", 499), 1},
-                    {labels("other", "unmatched", 499), 1}}));
+  EXPECT_EQ(
+    request_counts(metrics.to_text({})),
+    (Counts{
+      {labels("GET", "/", 499), 1}, {labels("other", "unmatched", 499), 1}
+    })
+  );
 }
 
 TEST(ServerMetrics, Counts499WhenServerClosesBeforeResponseIsSent) {
@@ -265,8 +287,10 @@ TEST(ServerMetrics, Counts499WhenServerClosesBeforeResponseIsSent) {
     client.send(request("GET", "/large"));
     EXPECT_TRUE(client.wait_readable()) << "応答が届き始めない";
     EXPECT_TRUE(server.wait_no_connections());
-    EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-              (Counts{{labels("GET", "/large", 499), 1}}));
+    EXPECT_EQ(
+      request_counts(server.stop_and_read_metrics()),
+      (Counts{{labels("GET", "/large", 499), 1}})
+    );
   }
 
   // 500 の応答も入らない大きさ。サーバーが自分から閉じる
@@ -282,9 +306,13 @@ TEST(ServerMetrics, Counts499WhenServerClosesBeforeResponseIsSent) {
   Client admin(server->admin_port());
   admin.send(request("GET", "/"));
   EXPECT_EQ(admin.receive().status, 404);
-  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-            (Counts{{labels("GET", "unmatched", 499), 1},
-                    {labels("other", "unmatched", 499), 1}}));
+  EXPECT_EQ(
+    request_counts(server.stop_and_read_metrics()),
+    (Counts{
+      {labels("GET", "unmatched", 499), 1},
+      {labels("other", "unmatched", 499), 1}
+    })
+  );
 }
 
 TEST(ServerMetrics, DoesNotCountIncompleteRequest) {
@@ -296,7 +324,8 @@ TEST(ServerMetrics, DoesNotCountIncompleteRequest) {
   EXPECT_TRUE(timed_out.is_closed_by_peer());
   Client disconnected(server->load_port());
   disconnected.send(
-      request("POST", "/", "Content-Length: 4\r\nExpect: 100-continue\r\n"));
+    request("POST", "/", "Content-Length: 4\r\nExpect: 100-continue\r\n")
+  );
   EXPECT_EQ(disconnected.receive().status, 100);
   disconnected.close();
   EXPECT_TRUE(server.wait_no_connections());
@@ -330,18 +359,22 @@ TEST(ServerMetrics, MeasuresFromFirstByteToLastByte) {
   // 100 Continue が届けば、ヘッダーは読まれている。
   // 書き終えた 100 Continue を、応答と取り違えない
   Client slow_sender(server->load_port());
-  slow_sender.send(request("POST", "/body",
-                           "Content-Length: 4\r\nExpect: 100-continue\r\n"));
+  slow_sender.send(
+    request("POST", "/body", "Content-Length: 4\r\nExpect: 100-continue\r\n")
+  );
   EXPECT_EQ(slow_sender.receive().status, 100);
   const auto unsent = pass_time();
   slow_sender.send("body");
   EXPECT_EQ(slow_sender.receive().body, "ok");
 
   const auto metrics = server.stop_and_read_metrics();
-  EXPECT_EQ(request_counts(metrics),
-            (Counts{{labels("GET", "/large", 200), 1},
-                    {labels("POST", "/body", 200), 1},
-                    {labels("GET", "/delay", 200), 2}}));
+  EXPECT_EQ(
+    request_counts(metrics), (Counts{
+                               {labels("GET", "/large", 200), 1},
+                               {labels("POST", "/body", 200), 1},
+                               {labels("GET", "/delay", 200), 2}
+                             })
+  );
   const auto sums = duration_sums(metrics);
   EXPECT_GE(sums.at(labels("GET", "/large", 200)), unread);
   EXPECT_GE(sums.at(labels("POST", "/body", 200)), unsent);
@@ -384,8 +417,10 @@ TEST(ServerMetrics, CountsOnlyRejectedForConnectionOverLimit) {
   EXPECT_EQ(connections.open, 1U);
   EXPECT_EQ(connections.accepted, 1U);
   EXPECT_EQ(connections.rejected, 2U);
-  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-            (Counts{{labels("GET", "unmatched", 404), 1}}));
+  EXPECT_EQ(
+    request_counts(server.stop_and_read_metrics()),
+    (Counts{{labels("GET", "unmatched", 404), 1}})
+  );
 }
 
 }  // namespace

@@ -79,15 +79,20 @@ using WorkerConnections = std::array<Connections, kWorkerGroupCount>;
 
 // ワーカーの数だけ接続を開く。途中で失敗したら、開いた分を閉じて例外を伝える。
 [[nodiscard]] WorkerConnections open_connections(
-    const ServerOptions& options, const Server::Connect& connect);
+  const ServerOptions& options,
+  const Server::Connect& connect
+);
 
 // WorkerGroup ごとの WorkerPool。
 class WorkerGroups {
  public:
   WorkerGroups(const ServerOptions& options, WorkerConnections connections);
 
-  [[nodiscard]] bool try_submit(WorkerGroup group, WorkerPool::Job job,
-                                Admission admission);
+  [[nodiscard]] bool try_submit(
+    WorkerGroup group,
+    WorkerPool::Job job,
+    Admission admission
+  );
   void request_stop();
   [[nodiscard]] bool has_running_job() const;
 

@@ -19,8 +19,9 @@ bool is_valid_key(std::string_view key) {
 
 std::string request_hash(const http::Request& request) {
   // メソッドとパスに改行は入らないので、区切りの場所は 1 つに決まる
-  return http::sha256_hex(request.method + "\n" + request.path + "\n" +
-                          request.body);
+  return http::sha256_hex(
+    request.method + "\n" + request.path + "\n" + request.body
+  );
 }
 
 }  // namespace ghost::idempotency

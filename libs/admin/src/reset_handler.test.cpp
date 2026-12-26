@@ -34,12 +34,18 @@ class ResetHandler : public ::testing::Test {
   void SetUp() override {
     clock_.set_fixed(kFixed);
     random_.reseed(7);
-    EXPECT_EQ(injection_.change_endpoint("GET /a",
-                                         {.max_delay = 9ms, .reset_rate = 1.0}),
-              sim::ChangeResult::kChanged);
-    EXPECT_EQ(injection_.change_target(
-                  "b", {.max_delay = 9ms, .error_rate = 1.0, .fail_next = 2}),
-              sim::ChangeResult::kChanged);
+    EXPECT_EQ(
+      injection_.change_endpoint(
+        "GET /a", {.max_delay = 9ms, .reset_rate = 1.0}
+      ),
+      sim::ChangeResult::kChanged
+    );
+    EXPECT_EQ(
+      injection_.change_target(
+        "b", {.max_delay = 9ms, .error_rate = 1.0, .fail_next = 2}
+      ),
+      sim::ChangeResult::kChanged
+    );
   }
 
   server::Step first_step(const std::string& body) const {
@@ -50,8 +56,11 @@ class ResetHandler : public ::testing::Test {
   void fill_ranking_cache() {
     const auto found = ranking_cache_.find(1, kFixed);
     ASSERT_NE(found.aggregation, nullptr);
-    found.aggregation->complete(std::make_shared<const ranking::Top>(
-        ranking::Top{.event_id = 1, .aggregated_at = kFixed, .entries = {}}));
+    found.aggregation->complete(
+      std::make_shared<const ranking::Top>(
+        ranking::Top{.event_id = 1, .aggregated_at = kFixed, .entries = {}}
+      )
+    );
   }
 
   bool has_ranking_cache() {
@@ -94,20 +103,21 @@ class ResetHandler : public ::testing::Test {
   }
 
   // 限定アイテムが 1 つもない DB
-  FakeConnection connection_{
-      [](const std::string& /*sql*/) { return db::Result{}; }};
+  FakeConnection connection_{[](const std::string& /*sql*/) {
+    return db::Result{};
+  }};
   const RealClock real_;
   sim::AdjustableClock clock_{real_};
   sim::Random random_;
   sim::Injection injection_{
-      random_,
-      {{"GET /a", {.defaults = {.min_delay = 2ms, .max_delay = 3ms}}}},
-      {{"b",
-        {.defaults = {
-             .min_delay = 4ms, .max_delay = 5ms, .error_rate = 0.5}}}}};
+    random_,
+    {{"GET /a", {.defaults = {.min_delay = 2ms, .max_delay = 3ms}}}},
+    {{"b",
+      {.defaults = {.min_delay = 4ms, .max_delay = 5ms, .error_rate = 0.5}}}}
+  };
   ranking::TopCache ranking_cache_;
   const server::Handler handler_ =
-      reset_handler(clock_, random_, injection_, ranking_cache_);
+    reset_handler(clock_, random_, injection_, ranking_cache_);
 };
 
 TEST_F(ResetHandler, RestoresOnlyGivenSettingsWithoutDatabase) {
@@ -124,7 +134,7 @@ TEST_F(ResetHandler, RestoresOnlyGivenSettingsWithoutDatabase) {
     SetUp();
     // send_body は、ワーカーを使うと失敗にする
     const http::Response response =
-        send_body(handler_, R"({"targets":)" + targets + "}");
+      send_body(handler_, R"({"targets":)" + targets + "}");
     EXPECT_EQ(response.status, 204);
     EXPECT_EQ(response.body, "");
     EXPECT_EQ(restored(), expected);
@@ -184,7 +194,7 @@ TEST_F(ResetHandler, RestoresOnlyGivenRecords) {
 
 TEST_F(ResetHandler, RestoresRaidsOnly) {
   const http::Response response =
-      run_to_end(first_step(R"({"targets":["raids"]})"), connection_);
+    run_to_end(first_step(R"({"targets":["raids"]})"), connection_);
   EXPECT_EQ(response.status, 204);
   EXPECT_EQ(restored(), "");
   bool touched_raids = false;
@@ -208,7 +218,7 @@ TEST_F(ResetHandler, LocksSharedTablesInOrder) {
     return -1;
   };
   const std::string body =
-      R"({"targets":["rankings","rooms","guilds","raids","limited_items"]})";
+    R"({"targets":["rankings","rooms","guilds","raids","limited_items"]})";
   const http::Response response = run_to_end(first_step(body), connection_);
   EXPECT_EQ(response.status, 204);
   const int stocks = locking_index("limited_item_stocks");
@@ -226,12 +236,13 @@ TEST_F(ResetHandler, LocksSharedTablesInOrder) {
 
 TEST_F(ResetHandler, RestoresRankingsWithoutOtherSettings) {
   const http::Response response =
-      run_to_end(first_step(R"({"targets":["rankings"]})"), connection_);
+    run_to_end(first_step(R"({"targets":["rankings"]})"), connection_);
   EXPECT_EQ(response.status, 204);
   EXPECT_EQ(restored(), "");
   ASSERT_GE(connection_.statements.size(), 4U);
-  EXPECT_NE(connection_.statements.front().find("ranking_events"),
-            std::string::npos);
+  EXPECT_NE(
+    connection_.statements.front().find("ranking_events"), std::string::npos
+  );
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
 }
 
@@ -250,16 +261,20 @@ TEST_F(ResetHandler, ClearsRankingCacheAfterCommit) {
 TEST_F(ResetHandler, KeepsRankingCacheForOtherTargets) {
   ASSERT_NO_FATAL_FAILURE(fill_ranking_cache());
   static_cast<void>(
-      run_to_end(first_step(R"({"targets":["rooms","clock"]})"), connection_));
+    run_to_end(first_step(R"({"targets":["rooms","clock"]})"), connection_)
+  );
   EXPECT_TRUE(has_ranking_cache());
 }
 
 TEST_F(ResetHandler, RestoresRoomsByDefault) {
   static_cast<void>(run_to_end(first_step(""), connection_));
-  EXPECT_TRUE(std::ranges::any_of(
+  EXPECT_TRUE(
+    std::ranges::any_of(
       connection_.statements, [](const std::string& statement) {
         return statement.find("DELETE FROM rooms") != std::string::npos;
-      }));
+      }
+    )
+  );
 }
 
 // 在庫の行を先にロックする処理とデッドロックにならないように、記録は最後に消す
@@ -272,15 +287,17 @@ TEST_F(ResetHandler, ClearsIdempotencyKeysLastInSameTransaction) {
 
   connection_.statements.clear();
   const http::Response response =
-      run_to_end(first_step(R"({"targets":["idempotency"]})"), connection_);
+    run_to_end(first_step(R"({"targets":["idempotency"]})"), connection_);
   EXPECT_EQ(response.status, 204);
-  EXPECT_EQ(connection_.statements,
-            std::vector<std::string>({clear, "COMMIT"}));
+  EXPECT_EQ(
+    connection_.statements, std::vector<std::string>({clear, "COMMIT"})
+  );
   EXPECT_EQ(restored(), "");
 
   connection_.statements.clear();
   static_cast<void>(
-      run_work(first_step(R"({"targets":["limited_items"]})"), connection_));
+    run_work(first_step(R"({"targets":["limited_items"]})"), connection_)
+  );
   EXPECT_EQ(std::ranges::count(connection_.statements, clear), 0);
 }
 

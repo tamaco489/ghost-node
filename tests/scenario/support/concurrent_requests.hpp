@@ -46,7 +46,8 @@ struct SendResult {
 // outcome_of の値ごとの件数。
 using OutcomeCounts = std::map<std::string, int>;
 [[nodiscard]] OutcomeCounts count_outcomes(
-    const std::vector<SendResult>& results);
+  const std::vector<SendResult>& results
+);
 
 // requests のそれぞれを、1 件に 1 つのスレッドと接続で、同時に送り始める。
 // HttpRequest の列は、すべて負荷用のポートに送る。
@@ -80,8 +81,10 @@ class ConcurrentRequests {
 
 // requests を同時に送り、すべての応答を待って、送った順の結果を返す。
 [[nodiscard]] std::vector<SendResult> send_together(
-    std::vector<HttpRequest> requests);
+  std::vector<HttpRequest> requests
+);
 [[nodiscard]] std::vector<SendResult> send_together(
-    std::vector<PortRequest> requests);
+  std::vector<PortRequest> requests
+);
 
 }  // namespace ghost::scenario

@@ -22,67 +22,82 @@ std::string serialize(const Response& response) {
 }
 
 TEST(ResponseWriterTest, SerializesAllParts) {
-  const Response response{.status = 200,
-                          .content_type = "application/json",
-                          .headers = {{"X-Id", "1"}, {"X-Id", "2"}},
-                          .body = "{}"};
-  EXPECT_EQ(serialize(response),
-            "HTTP/1.1 200 OK\r\n"
-            "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
-            "Content-Length: 2\r\n"
-            "Content-Type: application/json\r\n"
-            "X-Id: 1\r\n"
-            "X-Id: 2\r\n"
-            "\r\n"
-            "{}");
+  const Response response{
+    .status = 200,
+    .content_type = "application/json",
+    .headers = {{"X-Id", "1"}, {"X-Id", "2"}},
+    .body = "{}"
+  };
+  EXPECT_EQ(
+    serialize(response),
+    "HTTP/1.1 200 OK\r\n"
+    "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
+    "Content-Length: 2\r\n"
+    "Content-Type: application/json\r\n"
+    "X-Id: 1\r\n"
+    "X-Id: 2\r\n"
+    "\r\n"
+    "{}"
+  );
 }
 
 TEST(ResponseWriterTest, SerializesEmptyBodyWithLengthZero) {
-  EXPECT_EQ(serialize({.status = 404}),
-            "HTTP/1.1 404 Not Found\r\n"
-            "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
-            "Content-Length: 0\r\n"
-            "\r\n");
+  EXPECT_EQ(
+    serialize({.status = 404}),
+    "HTTP/1.1 404 Not Found\r\n"
+    "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
+    "Content-Length: 0\r\n"
+    "\r\n"
+  );
 }
 
 TEST(ResponseWriterTest, WritesReasonPhraseForBadGateway) {
-  EXPECT_EQ(serialize({.status = 502}),
-            "HTTP/1.1 502 Bad Gateway\r\n"
-            "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
-            "Content-Length: 0\r\n"
-            "\r\n");
+  EXPECT_EQ(
+    serialize({.status = 502}),
+    "HTTP/1.1 502 Bad Gateway\r\n"
+    "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
+    "Content-Length: 0\r\n"
+    "\r\n"
+  );
 }
 
 TEST(ResponseWriterTest, OmitsBodyAndLengthWhenStatusHasNoBody) {
   const std::string rest =
-      "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
-      "ETag: \"a\"\r\n"
-      "\r\n";
-  Response response{.status = 204,
-                    .content_type = "text/plain",
-                    .headers = {{"ETag", "\"a\""}},
-                    .body = "ignored"};
+    "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
+    "ETag: \"a\"\r\n"
+    "\r\n";
+  Response response{
+    .status = 204,
+    .content_type = "text/plain",
+    .headers = {{"ETag", "\"a\""}},
+    .body = "ignored"
+  };
   EXPECT_EQ(serialize(response), "HTTP/1.1 204 No Content\r\n" + rest);
   response.status = 304;
   EXPECT_EQ(serialize(response), "HTTP/1.1 304 Not Modified\r\n" + rest);
 }
 
 TEST(ResponseWriterTest, KeepsLengthWhenOmittingBody) {
-  EXPECT_EQ(serialize({.status = 405,
-                       .content_type = "text/plain",
-                       .body = "abc",
-                       .omit_body = true}),
-            "HTTP/1.1 405 Method Not Allowed\r\n"
-            "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
-            "Content-Length: 3\r\n"
-            "Content-Type: text/plain\r\n"
-            "\r\n");
+  EXPECT_EQ(
+    serialize(
+      {.status = 405,
+       .content_type = "text/plain",
+       .body = "abc",
+       .omit_body = true}
+    ),
+    "HTTP/1.1 405 Method Not Allowed\r\n"
+    "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
+    "Content-Length: 3\r\n"
+    "Content-Type: text/plain\r\n"
+    "\r\n"
+  );
 }
 
 TEST(ResponseWriterTest, AddsConnectionCloseOnlyWhenClosing) {
   Response response{.status = 400, .keep_alive = false};
-  EXPECT_NE(serialize(response).find("\r\nConnection: close\r\n"),
-            std::string::npos);
+  EXPECT_NE(
+    serialize(response).find("\r\nConnection: close\r\n"), std::string::npos
+  );
   response.keep_alive = true;
   EXPECT_EQ(serialize(response).find("Connection"), std::string::npos);
 }
@@ -105,8 +120,10 @@ TEST(ResponseWriterTest, UpdatesDateEverySecond) {
   // 時刻の補正で戻ったとき
   EXPECT_EQ(date_at(kNow), "Sun, 06 Nov 1994 08:49:37 GMT");
   // うるう日と、1 桁の値
-  EXPECT_EQ(date_at(system_clock::time_point{seconds{1709168645}}),
-            "Thu, 29 Feb 2024 01:04:05 GMT");
+  EXPECT_EQ(
+    date_at(system_clock::time_point{seconds{1709168645}}),
+    "Thu, 29 Feb 2024 01:04:05 GMT"
+  );
 }
 
 TEST(ResponseWriterTest, RejectsHeaderInjection) {
@@ -124,8 +141,9 @@ TEST(ResponseWriterTest, RejectsHeaderInjection) {
 }
 
 TEST(ResponseWriterTest, RejectsHeadersItAddsItself) {
-  for (const std::string name : {"Date", "content-length", "Content-Type",
-                                 "CONNECTION", "Transfer-Encoding"}) {
+  for (const std::string name :
+       {"Date", "content-length", "Content-Type", "CONNECTION",
+        "Transfer-Encoding"}) {
     SCOPED_TRACE(name);
     EXPECT_THROW(serialize({.headers = {{name, "1"}}}), std::invalid_argument);
   }

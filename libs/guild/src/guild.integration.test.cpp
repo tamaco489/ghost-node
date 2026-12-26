@@ -50,52 +50,67 @@ class GuildDatabaseTest : public ::testing::Test {
   // ユーザーは 1 から kUsers まで。名前は "user-<番号>"
   void SetUp() override {
     run(*connection_, "TRUNCATE users, guilds, guild_members, wallets");
-    run(*connection_,
-        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
-        "SELECT i, 0, 0, 1000 FROM generate_series(1, $1) AS i",
-        {kUsers});
-    run(*connection_,
-        "INSERT INTO users (id, name, level, created_at, "
-        "access_token_expires_at, refresh_token_expires_at) "
-        "SELECT i, 'user-' || i, 1, $1, $2, $2 FROM generate_series(1, $3) "
-        "AS i",
-        {kStart, kEnd, kUsers});
-    run(*connection_,
-        "INSERT INTO guilds (id, name, capacity, member_count, "
-        "initial_shared_coins, shared_coins) "
-        "VALUES (2, 'second', 2, 0, 500, 700), (1, 'first', $1, 0, 500, 700)",
-        {kCapacity});
+    run(
+      *connection_,
+      "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+      "SELECT i, 0, 0, 1000 FROM generate_series(1, $1) AS i",
+      {kUsers}
+    );
+    run(
+      *connection_,
+      "INSERT INTO users (id, name, level, created_at, "
+      "access_token_expires_at, refresh_token_expires_at) "
+      "SELECT i, 'user-' || i, 1, $1, $2, $2 FROM generate_series(1, $3) "
+      "AS i",
+      {kStart, kEnd, kUsers}
+    );
+    run(
+      *connection_,
+      "INSERT INTO guilds (id, name, capacity, member_count, "
+      "initial_shared_coins, shared_coins) "
+      "VALUES (2, 'second', 2, 0, 500, 700), (1, 'first', $1, 0, 500, 700)",
+      {kCapacity}
+    );
   }
 
   std::variant<Membership, http::Error> join_guild(
-      db::Connection& connection, std::int64_t id, std::int64_t user_id,
-      const std::function<void()>& wait_in_lock = [] {}) {
+    db::Connection& connection,
+    std::int64_t id,
+    std::int64_t user_id,
+    const std::function<void()>& wait_in_lock = [] {}
+  ) {
     const auto transaction = connection.begin();
     auto result = join(*transaction, id, user_id, clock_, wait_in_lock);
     transaction->commit();
     return result;
   }
 
-  std::variant<Membership, http::Error> join_guild(std::int64_t id,
-                                                   std::int64_t user_id) {
+  std::variant<Membership, http::Error> join_guild(
+    std::int64_t id,
+    std::int64_t user_id
+  ) {
     return join_guild(*connection_, id, user_id);
   }
 
   // 1 行目の bigint の列を読む。
   // int の列と sum() の結果は、bigint に変えてから渡す
-  std::int64_t integer(const std::string& sql,
-                       const std::vector<db::Value>& params) {
+  std::int64_t integer(
+    const std::string& sql,
+    const std::vector<db::Value>& params
+  ) {
     return run(*connection_, sql, params).rows.at(0).at(0).get<std::int64_t>();
   }
 
   std::int64_t member_rows(std::int64_t id) {
-    return integer("SELECT count(*) FROM guild_members WHERE guild_id = $1",
-                   {id});
+    return integer(
+      "SELECT count(*) FROM guild_members WHERE guild_id = $1", {id}
+    );
   }
 
   std::int64_t member_count(std::int64_t id) {
-    return integer("SELECT member_count::bigint FROM guilds WHERE id = $1",
-                   {id});
+    return integer(
+      "SELECT member_count::bigint FROM guilds WHERE id = $1", {id}
+    );
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -130,18 +145,22 @@ TEST_F(GuildDatabaseTest, JoinsAndReadsState) {
 
 TEST_F(GuildDatabaseTest, ListsFirstHundredMembersInOrder) {
   run(*connection_, "TRUNCATE users");
-  run(*connection_,
-      "INSERT INTO users (id, name, level, created_at, "
-      "access_token_expires_at, refresh_token_expires_at) "
-      "SELECT i, 'u', 1, $1, $2, $2 FROM generate_series(1, 150) AS i",
-      {kStart, kEnd});
+  run(
+    *connection_,
+    "INSERT INTO users (id, name, level, created_at, "
+    "access_token_expires_at, refresh_token_expires_at) "
+    "SELECT i, 'u', 1, $1, $2, $2 FROM generate_series(1, 150) AS i",
+    {kStart, kEnd}
+  );
   run(*connection_, "UPDATE guilds SET capacity = 200 WHERE id = 1");
   // user_id が大きいほど早く加入したことにして、joined_at で並ぶかを見る
-  run(*connection_,
-      "INSERT INTO guild_members (user_id, guild_id, joined_at) "
-      "SELECT i, 1, $1::timestamptz + make_interval(secs => 200 - i) "
-      "FROM generate_series(1, 150) AS i",
-      {kStart});
+  run(
+    *connection_,
+    "INSERT INTO guild_members (user_id, guild_id, joined_at) "
+    "SELECT i, 1, $1::timestamptz + make_interval(secs => 200 - i) "
+    "FROM generate_series(1, 150) AS i",
+    {kStart}
+  );
   const auto transaction = connection_->begin();
   const auto guild = std::get<Guild>(read_guild(*transaction, 1));
   ASSERT_EQ(guild.members.size(), 100U);
@@ -171,7 +190,8 @@ TEST_F(GuildDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
     const auto transaction = other->begin();
     try {
       transaction->execute(
-          "SELECT 1 FROM guilds WHERE id = 1 FOR UPDATE NOWAIT", {});
+        "SELECT 1 FROM guilds WHERE id = 1 FOR UPDATE NOWAIT", {}
+      );
     } catch (const db::Error& error) {
       sqlstate = error.sqlstate();
     }
@@ -183,18 +203,20 @@ TEST_F(GuildDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
 
 // 加入が 1 つの行を取り合っても、人数と行数がずれないか
 TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
-  const auto codes = run_concurrently(
-      kJoiners, [&](db::Connection& connection, std::int64_t i) {
-        return "ok:" + code_of(join_guild(connection, 1, i + 1));
-      });
+  const auto codes =
+    run_concurrently(kJoiners, [&](db::Connection& connection, std::int64_t i) {
+      return "ok:" + code_of(join_guild(connection, 1, i + 1));
+    });
   std::map<std::string, int> counts;
   for (const std::string& code : codes) {
     ++counts[code];
   }
-  EXPECT_EQ(counts,
-            (std::map<std::string, int>{
-                {"ok:", kCapacity},
-                {"ok:guild_full", static_cast<int>(kJoiners) - kCapacity}}));
+  EXPECT_EQ(
+    counts, (std::map<std::string, int>{
+              {"ok:", kCapacity},
+              {"ok:guild_full", static_cast<int>(kJoiners) - kCapacity}
+            })
+  );
   EXPECT_EQ(member_rows(1), kCapacity);
   EXPECT_EQ(member_count(1), kCapacity);
 }
@@ -230,15 +252,17 @@ TEST_F(GuildDatabaseTest, ReadsConsistentSnapshotWhileJoining) {
       }
     });
     codes = run_concurrently(
-        kJoiners, [&](db::Connection& connection, std::int64_t i) {
-          return "ok:" + code_of(join_guild(connection, 1, i + 1));
-        });
+      kJoiners, [&](db::Connection& connection, std::int64_t i) {
+        return "ok:" + code_of(join_guild(connection, 1, i + 1));
+      }
+    );
   }
   EXPECT_EQ(read_failure, "");
   EXPECT_GT(midway_reads, 0);
   EXPECT_EQ(mismatches, 0);
-  EXPECT_EQ(codes, std::vector<std::string>(static_cast<std::size_t>(kJoiners),
-                                            "ok:"));
+  EXPECT_EQ(
+    codes, std::vector<std::string>(static_cast<std::size_t>(kJoiners), "ok:")
+  );
   EXPECT_EQ(member_rows(1), kJoiners);
   EXPECT_EQ(member_count(1), kJoiners);
 }
@@ -251,11 +275,13 @@ TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
   for (std::int64_t user_id = 1; user_id <= 20; ++user_id) {
     SCOPED_TRACE(user_id);
     const auto codes =
-        run_concurrently(2, [&](db::Connection& connection, std::int64_t i) {
-          return "ok:" + code_of(join_guild(connection, i + 1, user_id));
-        });
-    EXPECT_EQ(std::multiset<std::string>(codes.begin(), codes.end()),
-              (std::multiset<std::string>{"ok:", "ok:already_in_guild"}));
+      run_concurrently(2, [&](db::Connection& connection, std::int64_t i) {
+        return "ok:" + code_of(join_guild(connection, i + 1, user_id));
+      });
+    EXPECT_EQ(
+      std::multiset<std::string>(codes.begin(), codes.end()),
+      (std::multiset<std::string>{"ok:", "ok:already_in_guild"})
+    );
   }
   EXPECT_EQ(member_rows(1) + member_rows(2), 20);
   EXPECT_EQ(member_count(1), member_rows(1));
@@ -264,13 +290,13 @@ TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
 
 TEST_F(GuildDatabaseTest, DonatesAndRejectsWithoutChange) {
   ASSERT_EQ(code_of(join_guild(1, 1)), "");
-  const auto donate_as = [this](std::int64_t id, std::int64_t user_id,
-                                std::int64_t coins) {
-    const auto transaction = connection_->begin();
-    auto result = donate(*transaction, id, user_id, coins, [] {});
-    transaction->commit();
-    return result;
-  };
+  const auto donate_as =
+    [this](std::int64_t id, std::int64_t user_id, std::int64_t coins) {
+      const auto transaction = connection_->begin();
+      auto result = donate(*transaction, id, user_id, coins, [] {});
+      transaction->commit();
+      return result;
+    };
   const auto donated = donate_as(1, 1, 300);
   const auto& donation = std::get<Donation>(donated);
   EXPECT_EQ(donation.shared_coins, 1000);
@@ -298,20 +324,27 @@ TEST_F(GuildDatabaseTest, KeepsTotalsEqualWhenDonatedConcurrently) {
     transaction->commit();
     return code_of(result);
   };
-  const auto codes = run_concurrently(
-      kJoiners, [&](db::Connection& connection, std::int64_t i) {
-        // 呼ぶ順を決めるため、別の文で受ける
-        const std::string first = donate_600(connection, i + 1);
-        const std::string second = donate_600(connection, i + 1);
-        return "ok:" + first + ",ok:" + second;
-      });
+  const auto codes =
+    run_concurrently(kJoiners, [&](db::Connection& connection, std::int64_t i) {
+      // 呼ぶ順を決めるため、別の文で受ける
+      const std::string first = donate_600(connection, i + 1);
+      const std::string second = donate_600(connection, i + 1);
+      return "ok:" + first + ",ok:" + second;
+    });
   // どのユーザーも、1 回目は成功し、2 回目は足りない
-  EXPECT_EQ(codes, std::vector<std::string>(static_cast<std::size_t>(kJoiners),
-                                            "ok:,ok:insufficient_coins"));
-  EXPECT_EQ(integer("SELECT shared_coins FROM guilds WHERE id = 1", {}),
-            700 + kJoiners * 600);
-  EXPECT_EQ(integer("SELECT sum(coins)::bigint FROM wallets", {}),
-            kUsers * 1000 - kJoiners * 600);
+  EXPECT_EQ(
+    codes, std::vector<std::string>(
+             static_cast<std::size_t>(kJoiners), "ok:,ok:insufficient_coins"
+           )
+  );
+  EXPECT_EQ(
+    integer("SELECT shared_coins FROM guilds WHERE id = 1", {}),
+    700 + kJoiners * 600
+  );
+  EXPECT_EQ(
+    integer("SELECT sum(coins)::bigint FROM wallets", {}),
+    kUsers * 1000 - kJoiners * 600
+  );
 }
 
 TEST_F(GuildDatabaseTest, RestoresGuilds) {
@@ -326,8 +359,9 @@ TEST_F(GuildDatabaseTest, RestoresGuilds) {
   EXPECT_EQ(member_rows(1) + member_rows(2), 0);
   EXPECT_EQ(member_count(1) + member_count(2), 0);
   EXPECT_EQ(integer("SELECT sum(shared_coins)::bigint FROM guilds", {}), 1000);
-  EXPECT_EQ(integer("SELECT initial_shared_coins FROM guilds WHERE id = 1", {}),
-            500);
+  EXPECT_EQ(
+    integer("SELECT initial_shared_coins FROM guilds WHERE id = 1", {}), 500
+  );
   EXPECT_EQ(code_of(join_guild(1, 1)), "");
 }
 
@@ -338,7 +372,7 @@ TEST_F(GuildDatabaseTest, HandlesRequest) {
     exchange->parameters = {{"guild_id", id}};
     const server::Step first = join_handler(clock_)(exchange);
     const server::Step last =
-        std::get<server::Offload>(first.action).work(*connection_)();
+      std::get<server::Offload>(first.action).work(*connection_)();
     return std::get<http::Response>(last.action);
   };
   const auto get = [this] {
@@ -347,26 +381,31 @@ TEST_F(GuildDatabaseTest, HandlesRequest) {
     exchange->parameters = {{"guild_id", "1"}};
     const server::Step first = guild_handler(clock_)(exchange);
     const server::Step after_work =
-        std::get<server::Offload>(first.action).work(*connection_)();
+      std::get<server::Offload>(first.action).work(*connection_)();
     // 確定したあとに遅延を待ってから応答する
     const server::Step last = std::get<server::Wait>(after_work.action).next();
     return std::get<http::Response>(last.action);
   };
   const auto joined = post("1");
   EXPECT_EQ(joined.status, 200);
-  EXPECT_EQ(nlohmann::json::parse(joined.body)["joined_at"],
-            "2026-01-01T00:00:00.001Z");
+  EXPECT_EQ(
+    nlohmann::json::parse(joined.body)["joined_at"], "2026-01-01T00:00:00.001Z"
+  );
   EXPECT_EQ(post("2").status, 409);
-  EXPECT_EQ(nlohmann::json::parse(get().body),
-            nlohmann::json({{"id", 1},
-                            {"name", "first"},
-                            {"capacity", 30},
-                            {"member_count", 1},
-                            {"members",
-                             {{{"user_id", 1},
-                               {"name", "user-1"},
-                               {"joined_at", "2026-01-01T00:00:00.001Z"}}}},
-                            {"shared_coins", 700}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(get().body),
+    nlohmann::json(
+      {{"id", 1},
+       {"name", "first"},
+       {"capacity", 30},
+       {"member_count", 1},
+       {"members",
+        {{{"user_id", 1},
+          {"name", "user-1"},
+          {"joined_at", "2026-01-01T00:00:00.001Z"}}}},
+       {"shared_coins", 700}}
+    )
+  );
 }
 
 }  // namespace

@@ -34,8 +34,11 @@ class Random {
 
   // 列 name から、min 以上 max 以下の整数を偏りなく引く。
   // min <= max と、max - min + 1 が 2^63 以下であることは、呼ぶ側が守る。
-  [[nodiscard]] std::int64_t uniform(std::string_view name, std::int64_t min,
-                                     std::int64_t max);
+  [[nodiscard]] std::int64_t uniform(
+    std::string_view name,
+    std::int64_t min,
+    std::int64_t max
+  );
 
   // 列 name から 1 回引き、0 以上 1 未満の値を返す。
   // 1 回の結果を、複数の率に分けて使うときに呼ぶ。

@@ -25,10 +25,12 @@ using test_support::run;
 
 // テストが自分で表を作る DB につなぐ。
 std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_DB_NAME")});
+  return db::connect(
+    {.host = environment("GHOST_TEST_DB_HOST"),
+     .user = environment("GHOST_TEST_DB_USER"),
+     .password = environment("GHOST_TEST_DB_PASSWORD"),
+     .database = environment("GHOST_TEST_DB_NAME")}
+  );
 }
 
 std::int64_t read_number(const db::Result& result) {
@@ -43,11 +45,12 @@ http::Response number(std::int64_t value) {
 Handler query(WorkerGroup group, std::string sql) {
   return [group, sql = std::move(sql)](const ExchangePtr&) {
     return on_worker(
-        group,
-        [sql](db::Connection& connection) {
-          return read_number(run(connection, sql));
-        },
-        number);
+      group,
+      [sql](db::Connection& connection) {
+        return read_number(run(connection, sql));
+      },
+      number
+    );
   };
 }
 
@@ -55,20 +58,23 @@ Handler query(WorkerGroup group, std::string sql) {
 Handler increment(WorkerGroup group) {
   return [group](const ExchangePtr& exchange) {
     return on_worker(
-        group,
-        [exchange](db::Connection& connection) {
-          const std::int64_t id = std::stoll(exchange->parameters.at("id"));
-          const auto transaction = connection.begin();
-          transaction->execute(
-              "SELECT id FROM counters WHERE id = $1 FOR UPDATE", {id});
-          const std::int64_t value = read_number(transaction->execute(
-              "UPDATE counters SET value = value + 1 WHERE id = $1 "
-              "RETURNING value",
-              {id}));
-          transaction->commit();
-          return value;
-        },
-        number);
+      group,
+      [exchange](db::Connection& connection) {
+        const std::int64_t id = std::stoll(exchange->parameters.at("id"));
+        const auto transaction = connection.begin();
+        transaction->execute(
+          "SELECT id FROM counters WHERE id = $1 FOR UPDATE", {id}
+        );
+        const std::int64_t value = read_number(transaction->execute(
+          "UPDATE counters SET value = value + 1 WHERE id = $1 "
+          "RETURNING value",
+          {id}
+        ));
+        transaction->commit();
+        return value;
+      },
+      number
+    );
   };
 }
 
@@ -76,14 +82,17 @@ class ServerDatabase : public ::testing::Test {
  protected:
   void SetUp() override {
     run(*connection_, "DROP TABLE IF EXISTS counters");
-    run(*connection_,
-        "CREATE TABLE counters (id bigint PRIMARY KEY, value bigint NOT NULL)");
+    run(
+      *connection_,
+      "CREATE TABLE counters (id bigint PRIMARY KEY, value bigint NOT NULL)"
+    );
     run(*connection_, "INSERT INTO counters VALUES (1, 0)");
   }
 
   std::int64_t value() {
     return read_number(
-        run(*connection_, "SELECT value FROM counters WHERE id = 1"));
+      run(*connection_, "SELECT value FROM counters WHERE id = 1")
+    );
   }
 
   // id が 1 の行をロックする。壊すと外れる。
@@ -107,9 +116,10 @@ class ServerDatabase : public ::testing::Test {
 
   [[nodiscard]] bool wait_blocked(std::int64_t count) {
     return wait_for(
-        "SELECT count(*) FROM pg_stat_activity "
-        "WHERE cardinality(pg_blocking_pids(pid)) > 0",
-        count);
+      "SELECT count(*) FROM pg_stat_activity "
+      "WHERE cardinality(pg_blocking_pids(pid)) > 0",
+      count
+    );
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -133,10 +143,10 @@ TEST_F(ServerDatabase, RunsSqlWithParameters) {
 TEST_F(ServerDatabase, OpensAllConnectionsAtStartAndClosesThem) {
   // connection_ を開いたあとに始まった、ほかの接続の数。locker_ の 1 本を含む
   const std::string count =
-      "SELECT count(*) FROM pg_stat_activity "
-      "WHERE backend_type = 'client backend' AND backend_start > ("
-      "SELECT backend_start FROM pg_stat_activity "
-      "WHERE pid = pg_backend_pid())";
+    "SELECT count(*) FROM pg_stat_activity "
+    "WHERE backend_type = 'client backend' AND backend_start > ("
+    "SELECT backend_start FROM pg_stat_activity "
+    "WHERE pid = pg_backend_pid())";
   const ServerOptions defaults;
   auto options = make_options();
   options.general_workers = defaults.general_workers;
@@ -146,24 +156,30 @@ TEST_F(ServerDatabase, OpensAllConnectionsAtStartAndClosesThem) {
   constexpr std::int64_t kLockerConnections = 1;
   {
     const RunningServer server({}, {}, options, connect);
-    EXPECT_EQ(read_number(run(*connection_, count)),
-              kServerConnections + kLockerConnections);
+    EXPECT_EQ(
+      read_number(run(*connection_, count)),
+      kServerConnections + kLockerConnections
+    );
   }
   EXPECT_TRUE(wait_for(count, 1));
 }
 
 TEST_F(ServerDatabase, FailsOnceAndReconnectsAfterConnectionIsLost) {
   Server::Router load;
-  load.add("GET", "/pid",
-           query(WorkerGroup::kGeneral, "SELECT pg_backend_pid()::bigint"));
+  load.add(
+    "GET", "/pid",
+    query(WorkerGroup::kGeneral, "SELECT pg_backend_pid()::bigint")
+  );
   load.add("GET", "/ok", [](const ExchangePtr&) { return text("ok"); });
   RunningServer server(std::move(load), {}, make_options(), connect);
   Client client(server->load_port());
   client.send(request("GET", "/pid"));
   const std::string first = client.receive().body;
   // サーバーの側で終わるまで待つ
-  run(*connection_, "SELECT pg_terminate_backend($1::bigint::int, 10000)::int",
-      {std::int64_t{std::stoll(first)}});
+  run(
+    *connection_, "SELECT pg_terminate_backend($1::bigint::int, 10000)::int",
+    {std::int64_t{std::stoll(first)}}
+  );
 
   client.send(request("GET", "/ok"));
   EXPECT_EQ(client.receive().status, 200);
@@ -181,25 +197,30 @@ TEST_F(ServerDatabase, RollsBackAndKeepsNoStateWhenWorkThrows) {
   const auto fail_after = [&load](const char* path, const std::string& last) {
     load.add("POST", path, [last](const ExchangePtr&) {
       return on_worker(
-          WorkerGroup::kGeneral,
-          [last](db::Connection& connection) -> std::int64_t {
-            const auto transaction = connection.begin();
-            transaction->execute("SET LOCAL lock_timeout = '1ms'", {});
-            transaction->execute("UPDATE counters SET value = 100", {});
-            if (!last.empty()) {
-              transaction->execute(last, {});
-            }
-            throw std::runtime_error("途中で抜ける");
-          },
-          number);
+        WorkerGroup::kGeneral,
+        [last](db::Connection& connection) -> std::int64_t {
+          const auto transaction = connection.begin();
+          transaction->execute("SET LOCAL lock_timeout = '1ms'", {});
+          transaction->execute("UPDATE counters SET value = 100", {});
+          if (!last.empty()) {
+            transaction->execute(last, {});
+          }
+          throw std::runtime_error("途中で抜ける");
+        },
+        number
+      );
     });
   };
   fail_after("/throws", "");
   fail_after("/bad-sql", "SELECT 1 / 0");
-  load.add("GET", "/timeout",
-           query(WorkerGroup::kGeneral,
-                 "SELECT setting::bigint FROM pg_settings "
-                 "WHERE name = 'lock_timeout'"));
+  load.add(
+    "GET", "/timeout",
+    query(
+      WorkerGroup::kGeneral,
+      "SELECT setting::bigint FROM pg_settings "
+      "WHERE name = 'lock_timeout'"
+    )
+  );
   load.add("POST", "/counters/{id}", increment(WorkerGroup::kGeneral));
   // 一般の組は 1 本なので、どの処理も同じ接続を使う
   RunningServer server(std::move(load), {}, make_options(), connect);
@@ -233,7 +254,7 @@ TEST_F(ServerDatabase, KeepsOtherGroupsRunningWhileContentionWaitsForLock) {
   std::deque<Client> waiting;
   while (waiting.size() < kRequests) {
     waiting.emplace_back(server->load_port())
-        .send(request("POST", "/counters/1"));
+      .send(request("POST", "/counters/1"));
   }
   ASSERT_TRUE(wait_blocked(kContentionWorkers));
 

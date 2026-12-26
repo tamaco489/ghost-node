@@ -18,7 +18,7 @@ bool is_within(milliseconds value, milliseconds limit) {
 
 bool is_valid(const EndpointSettings& settings, const EndpointSpec& spec) {
   const milliseconds per_unit_limit =
-      spec.unit_delay_limit ? kMaxDelayPerUnit : milliseconds::zero();
+    spec.unit_delay_limit ? kMaxDelayPerUnit : milliseconds::zero();
   return is_within(settings.max_delay, spec.delay_limit) &&
          is_within(settings.min_delay, settings.max_delay) &&
          is_within(settings.delay_per_unit, per_unit_limit) &&
@@ -37,8 +37,11 @@ bool is_valid(const TargetSettings& settings, const TargetSpec& spec) {
 }
 
 // 上限を超えるときは掛けないので、units が大きくてもあふれない
-milliseconds proportional_delay(milliseconds per_unit, std::int64_t units,
-                                milliseconds limit) {
+milliseconds proportional_delay(
+  milliseconds per_unit,
+  std::int64_t units,
+  milliseconds limit
+) {
   if (per_unit == milliseconds::zero()) {
     return milliseconds::zero();
   }
@@ -58,8 +61,11 @@ bool take_one(std::atomic<std::int64_t>& remaining) {
 
 // 引いた値 1 つを、エラーとタイムアウトの率で分ける。
 // forced なら、引いた値によらずエラーにする。
-CallResult choose_result(bool forced, const TargetSettings& settings,
-                         double drawn) {
+CallResult choose_result(
+  bool forced,
+  const TargetSettings& settings,
+  double drawn
+) {
   if (forced || drawn < settings.error_rate) {
     return CallResult::kError;
   }
@@ -85,14 +91,18 @@ void assign_if_set(T& value, const std::optional<T>& change) {
 
 }  // namespace
 
-Injection::Injection(Random& random, const EndpointSpecs& endpoints,
-                     const TargetSpecs& targets)
+Injection::Injection(
+  Random& random,
+  const EndpointSpecs& endpoints,
+  const TargetSpecs& targets
+)
     : random_(random), endpoints_(endpoints) {
   InjectionSettings defaults;
   for (const auto& [name, spec] : endpoints_) {
     if (!is_within(spec.delay_limit, kMaxDelay) ||
-        !is_within(spec.unit_delay_limit.value_or(milliseconds::zero()),
-                   kMaxDelay) ||
+        !is_within(
+          spec.unit_delay_limit.value_or(milliseconds::zero()), kMaxDelay
+        ) ||
         !is_valid(spec.defaults, spec)) {
       throw std::invalid_argument("invalid endpoint spec: " + name);
     }
@@ -128,9 +138,11 @@ std::int64_t Injection::fail_next(std::string_view target) const {
   return find_known(targets_, target).fail_next.load();
 }
 
-EndpointDecision Injection::decide_endpoint(const InjectionSettings& settings,
-                                            std::string_view endpoint,
-                                            std::int64_t units) {
+EndpointDecision Injection::decide_endpoint(
+  const InjectionSettings& settings,
+  std::string_view endpoint,
+  std::int64_t units
+) {
   const EndpointSpec& spec = find_known(endpoints_, endpoint);
   const EndpointSettings& current = find_known(settings.endpoints, endpoint);
   if (units < 0) {
@@ -138,30 +150,36 @@ EndpointDecision Injection::decide_endpoint(const InjectionSettings& settings,
   }
 
   // 値が使われない設定でも、必ず両方を引く
-  const milliseconds selected{
-      random_.uniform(std::string("latency:").append(endpoint),
-                      current.min_delay.count(), current.max_delay.count())};
-  const bool reset = random_.chance(std::string("reset:").append(endpoint),
-                                    current.reset_rate);
+  const milliseconds selected{random_.uniform(
+    std::string("latency:").append(endpoint), current.min_delay.count(),
+    current.max_delay.count()
+  )};
+  const bool reset =
+    random_.chance(std::string("reset:").append(endpoint), current.reset_rate);
 
-  const milliseconds proportional =
-      proportional_delay(current.delay_per_unit, units,
-                         spec.unit_delay_limit.value_or(milliseconds::zero()));
-  return {.delay = std::min(selected + proportional, kMaxDelay),
-          .reset = reset};
+  const milliseconds proportional = proportional_delay(
+    current.delay_per_unit, units,
+    spec.unit_delay_limit.value_or(milliseconds::zero())
+  );
+  return {
+    .delay = std::min(selected + proportional, kMaxDelay), .reset = reset
+  };
 }
 
-CallDecision Injection::decide_call(const InjectionSettings& settings,
-                                    std::string_view target) {
+CallDecision Injection::decide_call(
+  const InjectionSettings& settings,
+  std::string_view target
+) {
   Target& known = find_known(targets_, target);
   const TargetSettings& current = find_known(settings.targets, target);
 
   // fail_next やタイムアウトで結果が決まるときも、必ず両方を引く
-  const milliseconds selected{
-      random_.uniform(std::string("call_latency:").append(target),
-                      current.min_delay.count(), current.max_delay.count())};
+  const milliseconds selected{random_.uniform(
+    std::string("call_latency:").append(target), current.min_delay.count(),
+    current.max_delay.count()
+  )};
   const double drawn =
-      random_.fraction(std::string("call_result:").append(target));
+    random_.fraction(std::string("call_result:").append(target));
   // タイムアウトになる呼び出しでも、残りの回数は減らす
   const bool forced = take_one(known.fail_next);
 
@@ -173,8 +191,10 @@ CallDecision Injection::decide_call(const InjectionSettings& settings,
   return {.result = result, .delay = selected};
 }
 
-ChangeResult Injection::change_endpoint(std::string_view endpoint,
-                                        const EndpointChange& change) {
+ChangeResult Injection::change_endpoint(
+  std::string_view endpoint,
+  const EndpointChange& change
+) {
   const auto spec = endpoints_.find(endpoint);
   if (spec == endpoints_.end()) {
     return ChangeResult::kUnknownName;
@@ -198,8 +218,10 @@ ChangeResult Injection::change_endpoint(std::string_view endpoint,
   return ChangeResult::kChanged;
 }
 
-ChangeResult Injection::change_target(std::string_view target,
-                                      const TargetChange& change) {
+ChangeResult Injection::change_target(
+  std::string_view target,
+  const TargetChange& change
+) {
   const auto known = targets_.find(target);
   if (known == targets_.end()) {
     return ChangeResult::kUnknownName;

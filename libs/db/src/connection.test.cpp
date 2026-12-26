@@ -19,10 +19,12 @@ namespace {
 constexpr const char* kPassword = "secret-password";
 
 ConnectionOptions make_options() {
-  return {.host = "127.0.0.1",
-          .user = "user",
-          .password = kPassword,
-          .database = "database"};
+  return {
+    .host = "127.0.0.1",
+    .user = "user",
+    .password = kPassword,
+    .database = "database"
+  };
 }
 
 // ポートを確保するが、接続を受け付ける処理はしない。
@@ -54,8 +56,10 @@ class SilentServer {
   std::uint16_t port_ = 0;
 };
 
-void expect_connect_failure(const ConnectionOptions& options,
-                            const std::string& reason) {
+void expect_connect_failure(
+  const ConnectionOptions& options,
+  const std::string& reason
+) {
   try {
     (void)connect(options);
     ADD_FAILURE() << "接続できた";
@@ -64,7 +68,7 @@ void expect_connect_failure(const ConnectionOptions& options,
     EXPECT_TRUE(error.connection_lost());
     EXPECT_NE(message.find(reason), std::string::npos) << message;
     EXPECT_NE(message.find(std::to_string(options.port)), std::string::npos)
-        << message;
+      << message;
     EXPECT_EQ(message.find(kPassword), std::string::npos) << message;
   }
 }

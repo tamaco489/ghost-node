@@ -15,8 +15,11 @@ inline master::Items make_items() {
   FakeConnection connection([](const std::string& /*sql*/) {
     const db::Value none = std::optional<std::int32_t>();
     return db::Result{
-        .rows = {{std::int64_t{1001}, "鉄の剣", "weapon", 3, 1, none},
-                 {std::int64_t{4001}, "水薬", "consumable", 1, 99, 10}}};
+      .rows = {
+        {std::int64_t{1001}, "鉄の剣", "weapon", 3, 1, none},
+        {std::int64_t{4001}, "水薬", "consumable", 1, 99, 10}
+      }
+    };
   });
   return master::Items(connection);
 }

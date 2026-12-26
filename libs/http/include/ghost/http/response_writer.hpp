@@ -12,7 +12,7 @@ namespace ghost::http {
 
 // ExpectContinue を受けるときに、そのまま送るバイト列
 inline constexpr std::string_view kContinueResponse =
-    "HTTP/1.1 100 Continue\r\n\r\n";
+  "HTTP/1.1 100 Continue\r\n\r\n";
 
 // 指示付き初期化で一部のメンバーだけを書けるように、すべてに初期値を付ける。
 struct Response {
@@ -40,7 +40,9 @@ class ResponseWriter {
   // - ステータスが範囲の外
   // - ヘッダーに使えない名前や、改行などの制御文字を含む値がある
   [[nodiscard]] std::string serialize(
-      const Response& response, std::chrono::system_clock::time_point now);
+    const Response& response,
+    std::chrono::system_clock::time_point now
+  );
 
  private:
   std::optional<std::chrono::sys_seconds> date_second_;

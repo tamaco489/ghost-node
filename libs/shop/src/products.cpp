@@ -8,8 +8,9 @@ namespace {
 db::Result read_rows(db::Connection& connection) {
   const auto transaction = connection.begin();
   db::Result result = db::execute_on_loaded_table(
-      *transaction, "SELECT id, paid_gems FROM products",
-      "商品のマスターの表 (products) がない");
+    *transaction, "SELECT id, paid_gems FROM products",
+    "商品のマスターの表 (products) がない"
+  );
   transaction->commit();
   return result;
 }
@@ -22,13 +23,15 @@ Products::Products(db::Connection& connection) {
     db::throw_no_data("商品のマスター (products) が 1 件もない");
   }
   for (const db::Row& row : result.rows) {
-    paid_gems_.emplace(row.at(0).get<std::string>(),
-                       row.at(1).get<std::int64_t>());
+    paid_gems_.emplace(
+      row.at(0).get<std::string>(), row.at(1).get<std::int64_t>()
+    );
   }
 }
 
 std::optional<std::int64_t> Products::find_paid_gems(
-    std::string_view product_id) const {
+  std::string_view product_id
+) const {
   const auto found = paid_gems_.find(product_id);
   if (found == paid_gems_.end()) {
     return std::nullopt;

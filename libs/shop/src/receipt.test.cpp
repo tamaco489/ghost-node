@@ -34,8 +34,10 @@ class FakeConnection final : public db::Connection {
     explicit FakeTransaction(const FakeConnection& connection)
         : connection_(connection) {}
 
-    db::Result execute(const std::string& /*sql*/,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& /*sql*/,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       if (connection_.error_) {
         throw db::Error(*connection_.error_);
       }
@@ -53,12 +55,15 @@ class FakeConnection final : public db::Connection {
 
 Products make_products() {
   FakeConnection connection(
-      {{"gems_120", std::int64_t{120}}, {"gems_600", std::int64_t{600}}});
+    {{"gems_120", std::int64_t{120}}, {"gems_600", std::int64_t{600}}}
+  );
   return Products(connection);
 }
 
-std::string body(const std::string& receipt,
-                 const std::string& store = "apple") {
+std::string body(
+  const std::string& receipt,
+  const std::string& store = "apple"
+) {
   return nlohmann::json({{"store", store}, {"receipt", receipt}}).dump();
 }
 
@@ -86,9 +91,9 @@ TEST(Products, ExplainsMissingData) {
       const Products products(*connection);
       ADD_FAILURE() << "商品がないのに、作れた";
     } catch (const std::runtime_error& error) {
-      EXPECT_NE(std::string(error.what()).find("just db-load"),
-                std::string::npos)
-          << error.what();
+      EXPECT_NE(
+        std::string(error.what()).find("just db-load"), std::string::npos
+      ) << error.what();
     }
   }
 }

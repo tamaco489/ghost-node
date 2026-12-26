@@ -35,7 +35,7 @@ using test_support::wait_until_blocked;
 
 // 日本時間の 2026-01-03 の 0 時
 constexpr sim::Clock::TimePoint kMidnight =
-    std::chrono::sys_days{2026y / 1 / 2} + 15h;
+  std::chrono::sys_days{2026y / 1 / 2} + 15h;
 constexpr std::int64_t kUser = 9'000'000'000;
 constexpr std::int64_t kOther = 1;
 
@@ -44,11 +44,15 @@ nlohmann::json coins(std::int64_t quantity) {
 }
 
 // rewards が空なら、受け取り済みの応答
-nlohmann::json body(std::int32_t consecutive_days,
-                    const std::vector<nlohmann::json>& rewards) {
-  return {{"received", !rewards.empty()},
-          {"consecutive_days", consecutive_days},
-          {"rewards", rewards}};
+nlohmann::json body(
+  std::int32_t consecutive_days,
+  const std::vector<nlohmann::json>& rewards
+) {
+  return {
+    {"received", !rewards.empty()},
+    {"consecutive_days", consecutive_days},
+    {"rewards", rewards}
+  };
 }
 
 class LoginBonusDatabaseTest : public ::testing::Test {
@@ -57,15 +61,19 @@ class LoginBonusDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run(*connection_, "TRUNCATE users, login_bonuses, presents");
     for (const std::int64_t id : {kUser, kOther}) {
-      run(*connection_,
-          "INSERT INTO users (id, name, level, created_at, "
-          "access_token_expires_at, refresh_token_expires_at) "
-          "VALUES ($1, 'test', 1, $2, $3, $3)",
-          {id, kMidnight, kMidnight + std::chrono::days{365}});
-      run(*connection_,
-          "INSERT INTO login_bonuses (user_id, last_date, consecutive_days) "
-          "VALUES ($1, NULL, 0)",
-          {id});
+      run(
+        *connection_,
+        "INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES ($1, 'test', 1, $2, $3, $3)",
+        {id, kMidnight, kMidnight + std::chrono::days{365}}
+      );
+      run(
+        *connection_,
+        "INSERT INTO login_bonuses (user_id, last_date, consecutive_days) "
+        "VALUES ($1, NULL, 0)",
+        {id}
+      );
     }
     clock_.set_fixed(kMidnight);
   }
@@ -88,7 +96,8 @@ class LoginBonusDatabaseTest : public ::testing::Test {
   server::Step first_step() {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(kUser)}};
+      {"Authorization", "Bearer user-" + std::to_string(kUser)}
+    };
     return receive_handler(rewards_, clock_)(exchange);
   }
 
@@ -108,11 +117,13 @@ class LoginBonusDatabaseTest : public ::testing::Test {
   // 2 日目だけがアイテムで、ほかは日数の 100 倍のコイン
   master::LoginBonusRewards make_rewards() {
     run(*connection_, "TRUNCATE login_bonus_rewards");
-    run(*connection_,
-        "INSERT INTO login_bonus_rewards (day, reward_type, item_id, quantity) "
-        "SELECT day, CASE day WHEN 2 THEN 'item' ELSE 'coins' END, "
-        "CASE day WHEN 2 THEN 4001 END, day * 100 "
-        "FROM generate_series(1, 7) AS day");
+    run(
+      *connection_,
+      "INSERT INTO login_bonus_rewards (day, reward_type, item_id, quantity) "
+      "SELECT day, CASE day WHEN 2 THEN 'item' ELSE 'coins' END, "
+      "CASE day WHEN 2 THEN 4001 END, day * 100 "
+      "FROM generate_series(1, 7) AS day"
+    );
     return master::LoginBonusRewards(*connection_);
   }
 };
@@ -125,22 +136,31 @@ TEST_F(LoginBonusDatabaseTest, ReceivesOncePerDayInJapan) {
 
   clock_.set_fixed(kMidnight);
   const nlohmann::json item = {
-      {"type", "item"}, {"item_id", 4001}, {"quantity", 200}};
+    {"type", "item"}, {"item_id", 4001}, {"quantity", 200}
+  };
   EXPECT_EQ(receive_now(), body(2, {item}));
   EXPECT_EQ(receive_now(), body(2, {}));
 
   const auto received = presents();
   ASSERT_EQ(received.size(), 2U);
-  EXPECT_EQ(present::to_json(received.at(0)),
-            nlohmann::json({{"reward", item},
-                            {"message", "ログインボーナス 2 日目"},
-                            {"created_at", "2026-01-02T15:00:00.000Z"},
-                            {"expires_at", "2026-02-01T15:00:00.000Z"}}));
-  EXPECT_EQ(present::to_json(received.at(1)),
-            nlohmann::json({{"reward", coins(100)},
-                            {"message", "ログインボーナス 1 日目"},
-                            {"created_at", "2026-01-02T14:59:59.999Z"},
-                            {"expires_at", "2026-02-01T14:59:59.999Z"}}));
+  EXPECT_EQ(
+    present::to_json(received.at(0)),
+    nlohmann::json(
+      {{"reward", item},
+       {"message", "ログインボーナス 2 日目"},
+       {"created_at", "2026-01-02T15:00:00.000Z"},
+       {"expires_at", "2026-02-01T15:00:00.000Z"}}
+    )
+  );
+  EXPECT_EQ(
+    present::to_json(received.at(1)),
+    nlohmann::json(
+      {{"reward", coins(100)},
+       {"message", "ログインボーナス 1 日目"},
+       {"created_at", "2026-01-02T14:59:59.999Z"},
+       {"expires_at", "2026-02-01T14:59:59.999Z"}}
+    )
+  );
   EXPECT_TRUE(presents(kOther).empty());
   EXPECT_EQ(state(kOther).last_date, std::nullopt);
 }
@@ -173,22 +193,27 @@ TEST_F(LoginBonusDatabaseTest, KeepsDateAsCalendarDate) {
     std::chrono::sys_days date;
     std::string text;
   };
-  for (const Case& test : {Case{.date = 1969y / 12 / 31, .text = "1969-12-31"},
-                           Case{.date = 2028y / 2 / 29, .text = "2028-02-29"},
-                           Case{.date = 9000y / 1 / 1, .text = "9000-01-01"}}) {
+  for (const Case& test :
+       {Case{.date = 1969y / 12 / 31, .text = "1969-12-31"},
+        Case{.date = 2028y / 2 / 29, .text = "2028-02-29"},
+        Case{.date = 9000y / 1 / 1, .text = "9000-01-01"}}) {
     SCOPED_TRACE(test.text);
     set_state({.last_date = test.date, .consecutive_days = 3});
     const State read = state();
     EXPECT_TRUE(read.last_date == test.date);
     EXPECT_EQ(read.consecutive_days, 3);
-    EXPECT_EQ(connection_->begin()
-                  ->execute("SELECT to_char(last_date, 'YYYY-MM-DD') "
-                            "FROM login_bonuses WHERE user_id = $1",
-                            {kUser})
-                  .rows.at(0)
-                  .at(0)
-                  .get<std::string>(),
-              test.text);
+    EXPECT_EQ(
+      connection_->begin()
+        ->execute(
+          "SELECT to_char(last_date, 'YYYY-MM-DD') "
+          "FROM login_bonuses WHERE user_id = $1",
+          {kUser}
+        )
+        .rows.at(0)
+        .at(0)
+        .get<std::string>(),
+      test.text
+    );
   }
   set_state({.last_date = std::nullopt, .consecutive_days = 0});
   EXPECT_FALSE(state().last_date.has_value());
@@ -210,9 +235,11 @@ TEST_F(LoginBonusDatabaseTest, AddsOnePresentWhenSentTogether) {
   for (std::size_t i = 0; i < kSenders; ++i) {
     workers.push_back(connect());
     pids.push_back(backend_pid(*workers.back()->begin()));
-    results.push_back(std::async(
-        std::launch::async,
-        [this, worker = workers.back().get()] { return receive_on(*worker); }));
+    results.push_back(
+      std::async(std::launch::async, [this, worker = workers.back().get()] {
+        return receive_on(*worker);
+      })
+    );
   }
   // 待ち始めた接続は、ロックを外すまで待ち続ける。
   // なので、1 本ずつ確かめても、最後には全部が同時に待っている
@@ -239,7 +266,7 @@ TEST_F(LoginBonusDatabaseTest, ReadsDateAfterWaitingForLock) {
   const auto worker = connect();
   const auto pid = backend_pid(*worker->begin());
   auto received =
-      std::async(std::launch::async, [&] { return receive_on(*worker); });
+    std::async(std::launch::async, [&] { return receive_on(*worker); });
   EXPECT_TRUE(wait_until_blocked(pid));
   clock_.set_fixed(kMidnight);
   locked->commit();
@@ -248,12 +275,16 @@ TEST_F(LoginBonusDatabaseTest, ReadsDateAfterWaitingForLock) {
 }
 
 TEST_F(LoginBonusDatabaseTest, FailureKeepsState) {
-  run(*connection_,
-      "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
-      "'BEGIN RAISE EXCEPTION ''test''; END'");
-  run(*connection_,
-      "CREATE TRIGGER fail_change BEFORE INSERT ON presents "
-      "FOR EACH ROW EXECUTE FUNCTION fail_change()");
+  run(
+    *connection_,
+    "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
+    "'BEGIN RAISE EXCEPTION ''test''; END'"
+  );
+  run(
+    *connection_,
+    "CREATE TRIGGER fail_change BEFORE INSERT ON presents "
+    "FOR EACH ROW EXECUTE FUNCTION fail_change()"
+  );
   EXPECT_THROW(receive_now(), std::exception);
   run(*connection_, "DROP TRIGGER fail_change ON presents");
   run(*connection_, "DROP FUNCTION fail_change()");

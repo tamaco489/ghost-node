@@ -28,18 +28,21 @@ class StaminaDatabaseTest : public ::testing::Test {
   // ユーザー 1 と 2 を入れる。2 の期限は切れている
   void SetUp() override {
     run(*connection_, "TRUNCATE users, staminas");
-    run(*connection_,
-        "INSERT INTO users (id, name, level, created_at, "
-        "access_token_expires_at, refresh_token_expires_at) "
-        "VALUES (1, 'a', 1, $1, $2, $2), (2, 'b', 1, $1, $1, $2)",
-        {kNow, kNow + 1ms});
+    run(
+      *connection_,
+      "INSERT INTO users (id, name, level, created_at, "
+      "access_token_expires_at, refresh_token_expires_at) "
+      "VALUES (1, 'a', 1, $1, $2, $2), (2, 'b', 1, $1, $1, $2)",
+      {kNow, kNow + 1ms}
+    );
   }
 
   // ワーカーの処理を終えた次の 1 歩を返す。
   server::Step send(std::int64_t user_id) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(user_id)}};
+      {"Authorization", "Bearer user-" + std::to_string(user_id)}
+    };
     const server::Step first = stamina_handler(clock_)(exchange);
     return std::get<server::Offload>(first.action).work(*connection_)();
   }
@@ -59,35 +62,50 @@ class StaminaDatabaseTest : public ::testing::Test {
 };
 
 TEST_F(StaminaDatabaseTest, ReturnsRecoveredStaminaOfTokenUser) {
-  run(*connection_, "UPDATE users SET access_token_expires_at = $1",
-      {kNow + 1ms});
-  run(*connection_,
-      "INSERT INTO staminas (user_id, current, updated_at) "
-      "VALUES (1, 10, $1), (2, 20, $2)",
-      {kNow - 450s, kNow - 299s});
-  EXPECT_EQ(get(1),
-            nlohmann::json({{"current", 11},
-                            {"max", 100},
-                            {"recover_interval_seconds", 300},
-                            {"next_recover_at", "2026-01-02T00:02:30.000Z"}}));
-  EXPECT_EQ(get(2),
-            nlohmann::json({{"current", 20},
-                            {"max", 100},
-                            {"recover_interval_seconds", 300},
-                            {"next_recover_at", "2026-01-02T00:00:01.000Z"}}));
+  run(
+    *connection_, "UPDATE users SET access_token_expires_at = $1", {kNow + 1ms}
+  );
+  run(
+    *connection_,
+    "INSERT INTO staminas (user_id, current, updated_at) "
+    "VALUES (1, 10, $1), (2, 20, $2)",
+    {kNow - 450s, kNow - 299s}
+  );
+  EXPECT_EQ(
+    get(1), nlohmann::json(
+              {{"current", 11},
+               {"max", 100},
+               {"recover_interval_seconds", 300},
+               {"next_recover_at", "2026-01-02T00:02:30.000Z"}}
+            )
+  );
+  EXPECT_EQ(
+    get(2), nlohmann::json(
+              {{"current", 20},
+               {"max", 100},
+               {"recover_interval_seconds", 300},
+               {"next_recover_at", "2026-01-02T00:00:01.000Z"}}
+            )
+  );
 }
 
 TEST_F(StaminaDatabaseTest, ReturnsNullNextRecoveryAtMaxOrMore) {
-  run(*connection_,
-      "INSERT INTO staminas (user_id, current, updated_at) VALUES (1, 0, $1)",
-      {kNow - 300s});
+  run(
+    *connection_,
+    "INSERT INTO staminas (user_id, current, updated_at) VALUES (1, 0, $1)",
+    {kNow - 300s}
+  );
   for (const std::int32_t current : {100, 1'000'000'000}) {
     SCOPED_TRACE(current);
     run(*connection_, "UPDATE staminas SET current = $1", {current});
-    EXPECT_EQ(get(1), nlohmann::json({{"current", current},
-                                      {"max", 100},
-                                      {"recover_interval_seconds", 300},
-                                      {"next_recover_at", nullptr}}));
+    EXPECT_EQ(
+      get(1), nlohmann::json(
+                {{"current", current},
+                 {"max", 100},
+                 {"recover_interval_seconds", 300},
+                 {"next_recover_at", nullptr}}
+              )
+    );
   }
 }
 
@@ -95,16 +113,18 @@ TEST_F(StaminaDatabaseTest, RejectsExpiredTokenWithoutDelay) {
   const server::Step step = send(2);
   const auto& response = std::get<http::Response>(step.action);
   EXPECT_EQ(response.status, 401);
-  EXPECT_EQ(nlohmann::json::parse(response.body)["error"]["code"],
-            "token_expired");
+  EXPECT_EQ(
+    nlohmann::json::parse(response.body)["error"]["code"], "token_expired"
+  );
 }
 
 TEST_F(StaminaDatabaseTest, FailsWithoutRow) {
   EXPECT_THROW(send(1), std::runtime_error);
   const auto transaction = connection_->begin();
   EXPECT_THROW(
-      write_stamina(*transaction, 1, {.current = 1, .updated_at = kNow}),
-      std::runtime_error);
+    write_stamina(*transaction, 1, {.current = 1, .updated_at = kNow}),
+    std::runtime_error
+  );
 }
 
 }  // namespace

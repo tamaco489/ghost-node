@@ -32,13 +32,16 @@ HttpRequest receive_request() {
 }
 
 nlohmann::json coins(std::int64_t quantity) {
-  return {{"reward",
-           {{"type", "coins"}, {"item_id", nullptr}, {"quantity", quantity}}}};
+  return {
+    {"reward",
+     {{"type", "coins"}, {"item_id", nullptr}, {"quantity", quantity}}}
+  };
 }
 
 nlohmann::json potion(std::int64_t quantity) {
-  return {{"reward",
-           {{"type", "item"}, {"item_id", kPotion}, {"quantity", quantity}}}};
+  return {
+    {"reward", {{"type", "item"}, {"item_id", kPotion}, {"quantity", quantity}}}
+  };
 }
 
 // 同じプレゼントを count 件並べる。
@@ -57,9 +60,11 @@ class Presents : public ScenarioTest {
   }
 
   void set_presents(const nlohmann::json& presents) {
-    change_user(kUser, {{"wallet", {{"free_gems", 0}, {"coins", 0}}},
-                        {"inventory", nlohmann::json::array()},
-                        {"presents", presents}});
+    change_user(
+      kUser, {{"wallet", {{"free_gems", 0}, {"coins", 0}}},
+              {"inventory", nlohmann::json::array()},
+              {"presents", presents}}
+    );
   }
 
   HttpResponse get(const std::string& path) {
@@ -85,25 +90,28 @@ TEST_F(Presents, ReadsEveryRowOnceAcrossPages) {
   nlohmann::json presents = repeat(coins(1), 30);
   for (std::size_t i = 0; i < 15; ++i) {
     presents[i * 2]["created_at"] =
-        "2029-01-01T00:00:0" + std::to_string(i % 10) + "Z";
+      "2029-01-01T00:00:0" + std::to_string(i % 10) + "Z";
   }
   ASSERT_NO_FATAL_FAILURE(set_presents(presents));
   std::vector<std::tuple<std::string, std::int64_t>> keys;
   for (int page = 1; page <= 6; ++page) {
     SCOPED_TRACE(page);
     const HttpResponse response =
-        get("/v1/users/me/presents?page_size=7&page=" + std::to_string(page));
+      get("/v1/users/me/presents?page_size=7&page=" + std::to_string(page));
     ASSERT_EQ(response.status, 200) << response.body;
     EXPECT_EQ(response.header("content-type"), "application/json");
     const nlohmann::json body = response.json();
-    EXPECT_EQ(body.at("pagination"),
-              nlohmann::json(
-                  {{"page", page}, {"page_size", 7}, {"total_count", 30}}));
+    EXPECT_EQ(
+      body.at("pagination"),
+      nlohmann::json({{"page", page}, {"page_size", 7}, {"total_count", 30}})
+    );
     // 最後のページの次は、空になる
     EXPECT_EQ(body.at("data").empty(), page == 6);
     for (const auto& row : body.at("data")) {
-      keys.emplace_back(row.at("created_at").get<std::string>(),
-                        row.at("id").get<std::int64_t>());
+      keys.emplace_back(
+        row.at("created_at").get<std::string>(),
+        row.at("id").get<std::int64_t>()
+      );
     }
   }
   ASSERT_EQ(keys.size(), 30U);
@@ -128,17 +136,22 @@ TEST_F(Presents, DisappearsFromListAtExpiration) {
   EXPECT_EQ(expired.at("data").size(), 0U);
   EXPECT_EQ(expired.at("pagination").at("total_count"), 0);
   // 管理 API で日時を省いて入れると、入れた時刻になる
-  EXPECT_EQ(before.at("data").at(0).at("created_at"),
-            "2030-01-01T00:00:00.000Z");
+  EXPECT_EQ(
+    before.at("data").at(0).at("created_at"), "2030-01-01T00:00:00.000Z"
+  );
 }
 
 // 待つ時間を決める件数、受け取る行、残りの件数は、別の SQL で読む。
 TEST_F(Presents, ReceivesOnlyBeforeExpiration) {
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/presents/receive-all",)"
-                R"("min_ms":0,"max_ms":0,"per_unit_ms":1000})")
-                .status,
-            200);
+  ASSERT_EQ(
+    put(
+      admin_, "/admin/latency",
+      R"({"endpoint":"POST /v1/presents/receive-all",)"
+      R"("min_ms":0,"max_ms":0,"per_unit_ms":1000})"
+    )
+      .status,
+    200
+  );
   nlohmann::json present = coins(1);
   present["expires_at"] = "2030-01-02T00:00:00Z";
 
@@ -164,14 +177,19 @@ TEST_F(Presents, RecordsTimeOfReceipt) {
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   EXPECT_EQ(receive().at("received_count"), 1);
   EXPECT_EQ(
-      get("/v1/users/me/inventory").json().at("data").at(0).at("acquired_at"),
-      "2030-01-02T03:04:05.678Z");
+    get("/v1/users/me/inventory").json().at("data").at(0).at("acquired_at"),
+    "2030-01-02T03:04:05.678Z"
+  );
   // 受け取った日時は、応答に出ない
-  EXPECT_EQ(database_.integer("SELECT count(*) FROM presents WHERE "
-                              "received_at = '2030-01-02T03:04:05.678Z' AND "
-                              "user_id = " +
-                              std::to_string(kUser)),
-            1);
+  EXPECT_EQ(
+    database_.integer(
+      "SELECT count(*) FROM presents WHERE "
+      "received_at = '2030-01-02T03:04:05.678Z' AND "
+      "user_id = " +
+      std::to_string(kUser)
+    ),
+    1
+  );
 }
 
 TEST_F(Presents, ReceivesUpTo100AtOnce) {
@@ -180,30 +198,40 @@ TEST_F(Presents, ReceivesUpTo100AtOnce) {
   ASSERT_NO_FATAL_FAILURE(set_presents(presents));
 
   EXPECT_EQ(
-      receive(),
-      nlohmann::json(
-          {{"received_count", 100},
-           {"remaining_count", 50},
-           {"rewards", nlohmann::json::array({coins(1000).at("reward")})}}));
+    receive(),
+    nlohmann::json(
+      {{"received_count", 100},
+       {"remaining_count", 50},
+       {"rewards", nlohmann::json::array({coins(1000).at("reward")})}}
+    )
+  );
   EXPECT_EQ(owned_coins(), 1000);
   // 上限を超えた分は、報酬に含めない
   EXPECT_EQ(
-      receive(),
-      nlohmann::json(
-          {{"received_count", 50},
-           {"remaining_count", 0},
-           {"rewards", nlohmann::json::array({coins(490).at("reward"),
-                                              potion(99).at("reward")})}}));
+    receive(),
+    nlohmann::json(
+      {{"received_count", 50},
+       {"remaining_count", 0},
+       {"rewards", nlohmann::json::array(
+                     {coins(490).at("reward"), potion(99).at("reward")}
+                   )}}
+    )
+  );
   EXPECT_EQ(owned_coins(), 1490);
   const auto slots = get("/v1/users/me/inventory").json().at("data");
   ASSERT_EQ(slots.size(), 1U);
   EXPECT_EQ(slots[0]["item_id"], kPotion);
   EXPECT_EQ(slots[0]["quantity"], 99);
-  EXPECT_EQ(receive(), nlohmann::json({{"received_count", 0},
-                                       {"remaining_count", 0},
-                                       {"rewards", nlohmann::json::array()}}));
-  EXPECT_EQ(get("/v1/users/me/presents").json().at("data"),
-            nlohmann::json::array());
+  EXPECT_EQ(
+    receive(), nlohmann::json(
+                 {{"received_count", 0},
+                  {"remaining_count", 0},
+                  {"rewards", nlohmann::json::array()}}
+               )
+  );
+  EXPECT_EQ(
+    get("/v1/users/me/presents").json().at("data"), nlohmann::json::array()
+  );
 }
 
 TEST_F(Presents, RejectsInvalidRequest) {
@@ -215,8 +243,9 @@ TEST_F(Presents, RejectsInvalidRequest) {
     EXPECT_TRUE(is_error(response, 401, "unauthorized"));
     EXPECT_EQ(response.header("www-authenticate"), "Bearer");
   }
-  EXPECT_TRUE(is_error(get("/v1/users/me/presents?page_size=101"), 400,
-                       "invalid_parameter"));
+  EXPECT_TRUE(is_error(
+    get("/v1/users/me/presents?page_size=101"), 400, "invalid_parameter"
+  ));
 }
 
 TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {
@@ -225,7 +254,7 @@ TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(set_presents(repeat(coins(10), 150)));
     const auto results =
-        send_together(std::vector(kSenders, receive_request()));
+      send_together(std::vector(kSenders, receive_request()));
     ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", kSenders}}));
     std::int64_t total = 0;
     for (const SendResult& result : results) {
@@ -233,22 +262,33 @@ TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {
     }
     EXPECT_EQ(total, 150);
     EXPECT_EQ(owned_coins(), 1500);
-    EXPECT_EQ(database_.integer("SELECT coins FROM wallets WHERE user_id = " +
-                                std::to_string(kUser)),
-              1500);
-    EXPECT_EQ(database_.integer("SELECT count(*) FROM presents WHERE "
-                                "received_at IS NOT NULL AND user_id = " +
-                                std::to_string(kUser)),
-              150);
+    EXPECT_EQ(
+      database_.integer(
+        "SELECT coins FROM wallets WHERE user_id = " + std::to_string(kUser)
+      ),
+      1500
+    );
+    EXPECT_EQ(
+      database_.integer(
+        "SELECT count(*) FROM presents WHERE "
+        "received_at IS NOT NULL AND user_id = " +
+        std::to_string(kUser)
+      ),
+      150
+    );
   }
 }
 
 TEST_F(Presents, WaitsForInjectedDelayInProportionToCount) {
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/presents/receive-all",)"
-                R"("min_ms":0,"max_ms":0,"per_unit_ms":20})")
-                .status,
-            200);
+  ASSERT_EQ(
+    put(
+      admin_, "/admin/latency",
+      R"({"endpoint":"POST /v1/presents/receive-all",)"
+      R"("min_ms":0,"max_ms":0,"per_unit_ms":20})"
+    )
+      .status,
+    200
+  );
   const auto elapsed = [this](const nlohmann::json& presents, int received) {
     set_presents(presents);
     const auto start = SteadyClock::now();

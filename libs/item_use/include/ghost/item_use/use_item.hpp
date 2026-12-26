@@ -35,20 +35,30 @@ struct UsedItem {
 // quantity は 1 以上にする。
 // 枠のアイテムがマスターになければ std::runtime_error を投げる。
 [[nodiscard]] std::variant<UsedItem, http::Error> use_item(
-    db::Transaction& transaction, const master::Items& items,
-    std::int64_t user_id, std::int64_t item_uid, std::int32_t quantity,
-    const sim::Clock& clock);
+  db::Transaction& transaction,
+  const master::Items& items,
+  std::int64_t user_id,
+  std::int64_t item_uid,
+  std::int32_t quantity,
+  const sim::Clock& clock
+);
 
 // パスの item_uid の枠から、本文の quantity 個を使う処理を作る。
 // 注入した遅延は、200、404、422 で、確定したあとに待つ。
 // 400 と 401 では待たない。
 //
 // items と clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler use_item_handler(const master::Items& items,
-                                               const sim::Clock& clock);
-server::Handler use_item_handler(const master::Items&& items,
-                                 const sim::Clock& clock) = delete;
-server::Handler use_item_handler(const master::Items& items,
-                                 const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler use_item_handler(
+  const master::Items& items,
+  const sim::Clock& clock
+);
+server::Handler use_item_handler(
+  const master::Items&& items,
+  const sim::Clock& clock
+) = delete;
+server::Handler use_item_handler(
+  const master::Items& items,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::item_use

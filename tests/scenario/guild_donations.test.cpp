@@ -28,10 +28,14 @@ constexpr std::int64_t kOtherUser = kDonationUsers.first + 1;
 // 寄付の前に、それぞれのユーザーが持つコイン
 constexpr std::int64_t kInitialCoins = 100;
 
-HttpRequest donate_request(std::int64_t user_id, const std::string& body,
-                           const std::string& guild = "1") {
-  return authorized_json_request(user_id, "POST",
-                                 "/v1/guilds/" + guild + "/donations", body);
+HttpRequest donate_request(
+  std::int64_t user_id,
+  const std::string& body,
+  const std::string& guild = "1"
+) {
+  return authorized_json_request(
+    user_id, "POST", "/v1/guilds/" + guild + "/donations", body
+  );
 }
 
 HttpRequest join_request(std::int64_t user_id, const std::string& guild = "1") {
@@ -51,7 +55,8 @@ class GuildDonations : public ScenarioTest {
       return;
     }
     database_.execute(
-        "UPDATE guilds SET capacity = 30 WHERE id BETWEEN 1 AND 5");
+      "UPDATE guilds SET capacity = 30 WHERE id BETWEEN 1 AND 5"
+    );
     prepare_donors();
   }
 
@@ -59,9 +64,10 @@ class GuildDonations : public ScenarioTest {
   // どのギルドにも加入していない状態で呼ぶ
   void prepare_donors() {
     database_.execute(
-        "UPDATE wallets SET coins = " + std::to_string(kInitialCoins) +
-        " WHERE user_id BETWEEN " + std::to_string(kDonationUsers.first) +
-        " AND " + std::to_string(kDonationUsers.last));
+      "UPDATE wallets SET coins = " + std::to_string(kInitialCoins) +
+      " WHERE user_id BETWEEN " + std::to_string(kDonationUsers.first) +
+      " AND " + std::to_string(kDonationUsers.last)
+    );
     HttpClient client = load_client();
     for (std::int64_t user = kDonationUsers.first; user <= kDonationUsers.last;
          ++user) {
@@ -70,20 +76,23 @@ class GuildDonations : public ScenarioTest {
   }
 
   std::int64_t shared_coins(int guild) {
-    return database_.integer("SELECT shared_coins FROM guilds WHERE id = " +
-                             std::to_string(guild));
+    return database_.integer(
+      "SELECT shared_coins FROM guilds WHERE id = " + std::to_string(guild)
+    );
   }
 
   std::int64_t coins(std::int64_t user_id) {
-    return database_.integer("SELECT coins FROM wallets WHERE user_id = " +
-                             std::to_string(user_id));
+    return database_.integer(
+      "SELECT coins FROM wallets WHERE user_id = " + std::to_string(user_id)
+    );
   }
 
   std::int64_t total_user_coins() {
     return database_.integer(
-        "SELECT sum(coins) FROM wallets WHERE user_id BETWEEN " +
-        std::to_string(kDonationUsers.first) + " AND " +
-        std::to_string(kDonationUsers.last));
+      "SELECT sum(coins) FROM wallets WHERE user_id BETWEEN " +
+      std::to_string(kDonationUsers.first) + " AND " +
+      std::to_string(kDonationUsers.last)
+    );
   }
 
   Database database_;
@@ -93,32 +102,41 @@ TEST_F(GuildDonations, DonatesAndReturnsBalances) {
   HttpClient client = load_client();
   const std::int64_t before = shared_coins(1);
   const HttpResponse donated =
-      client.send(donate_request(kUser, coins_body(30)));
+    client.send(donate_request(kUser, coins_body(30)));
   ASSERT_EQ(donated.status, 200) << donated.body;
   EXPECT_EQ(donated.header("content-type"), "application/json");
-  EXPECT_EQ(donated.json(), nlohmann::json({{"guild_id", 1},
-                                            {"donated_coins", 30},
-                                            {"shared_coins", before + 30},
-                                            {"coins", kInitialCoins - 30}}));
+  EXPECT_EQ(
+    donated.json(), nlohmann::json(
+                      {{"guild_id", 1},
+                       {"donated_coins", 30},
+                       {"shared_coins", before + 30},
+                       {"coins", kInitialCoins - 30}}
+                    )
+  );
   EXPECT_EQ(shared_coins(1), before + 30);
   EXPECT_EQ(coins(kUser), kInitialCoins - 30);
-  EXPECT_EQ(client.send(authorized_request(kUser, "GET", "/v1/guilds/1"))
-                .json()["shared_coins"],
-            before + 30);
+  EXPECT_EQ(
+    client.send(authorized_request(kUser, "GET", "/v1/guilds/1"))
+      .json()["shared_coins"],
+    before + 30
+  );
 }
 
 TEST_F(GuildDonations, RejectsInvalidRequest) {
   HttpClient client = load_client();
   const HttpResponse unauthorized =
-      client.send(without_token(donate_request(kUser, coins_body(1), "0")));
+    client.send(without_token(donate_request(kUser, coins_body(1), "0")));
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
 
-  EXPECT_TRUE(is_error(client.send(donate_request(kUser, coins_body(1), "0")),
-                       400, "invalid_parameter"));
-  EXPECT_TRUE(
-      is_error(client.send(donate_request(kUser, R"({"coins":1000001})")), 400,
-               "invalid_parameter"));
+  EXPECT_TRUE(is_error(
+    client.send(donate_request(kUser, coins_body(1), "0")), 400,
+    "invalid_parameter"
+  ));
+  EXPECT_TRUE(is_error(
+    client.send(donate_request(kUser, R"({"coins":1000001})")), 400,
+    "invalid_parameter"
+  ));
   EXPECT_EQ(coins(kUser), kInitialCoins);
 }
 
@@ -126,16 +144,19 @@ TEST_F(GuildDonations, RejectsMissingGuildNonMemberAndShortage) {
   HttpClient client = load_client();
   const std::int64_t before = shared_coins(1);
   const HttpResponse missing =
-      client.send(donate_request(kUser, coins_body(1), "99999"));
+    client.send(donate_request(kUser, coins_body(1), "99999"));
   EXPECT_TRUE(is_error(missing, 404, "guild_not_found"));
-  EXPECT_TRUE(is_error(client.send(donate_request(kUser, coins_body(1), "2")),
-                       409, "not_a_member"));
   EXPECT_TRUE(is_error(
-      client.send(donate_request(kUser, coins_body(kInitialCoins + 1))), 422,
-      "insufficient_coins"));
+    client.send(donate_request(kUser, coins_body(1), "2")), 409, "not_a_member"
+  ));
+  EXPECT_TRUE(is_error(
+    client.send(donate_request(kUser, coins_body(kInitialCoins + 1))), 422,
+    "insufficient_coins"
+  ));
   EXPECT_EQ(
-      client.send(donate_request(kOtherUser, coins_body(kInitialCoins))).status,
-      200);
+    client.send(donate_request(kOtherUser, coins_body(kInitialCoins))).status,
+    200
+  );
   EXPECT_EQ(shared_coins(1), before + kInitialCoins);
   EXPECT_EQ(coins(kUser), kInitialCoins);
   EXPECT_EQ(coins(kOtherUser), 0);
@@ -144,8 +165,9 @@ TEST_F(GuildDonations, RejectsMissingGuildNonMemberAndShortage) {
 TEST_F(GuildDonations, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
-  EXPECT_EQ(load_client().send(donate_request(kUser, coins_body(1))).status,
-            200);
+  EXPECT_EQ(
+    load_client().send(donate_request(kUser, coins_body(1))).status, 200
+  );
   EXPECT_GE(SteadyClock::now() - start, 5ms);
 }
 
@@ -156,13 +178,15 @@ TEST_F(GuildDonations, WaitsInLockEvenWhenRejected) {
   std::vector<HttpRequest> requests;
   requests.reserve(3);
   for (std::int64_t i = 0; i < 3; ++i) {
-    requests.push_back(donate_request(kDonationUsers.first + i,
-                                      coins_body(kInitialCoins + 1)));
+    requests.push_back(
+      donate_request(kDonationUsers.first + i, coins_body(kInitialCoins + 1))
+    );
   }
   const auto results = send_together(requests);
   EXPECT_GE(SteadyClock::now() - start, 300ms);
-  EXPECT_EQ(count_outcomes(results),
-            OutcomeCounts({{"422 insufficient_coins", 3}}));
+  EXPECT_EQ(
+    count_outcomes(results), OutcomeCounts({{"422 insufficient_coins", 3}})
+  );
 }
 
 // 1 人が同時に 2 回寄付しても、持っている分を超えない。増分と減少が合うか
@@ -170,13 +194,14 @@ TEST_F(GuildDonations, KeepsTotalsEqualWhenDonatedConcurrently) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kDonateEndpoint, 1ms, 2ms));
   constexpr std::int64_t kDonation = 60;
   constexpr int kUsers =
-      static_cast<int>(kDonationUsers.last - kDonationUsers.first + 1);
+    static_cast<int>(kDonationUsers.last - kDonationUsers.first + 1);
   // 同じ人の 2 件が並ぶ順に送る
   std::vector<HttpRequest> requests;
   for (std::int64_t user = kDonationUsers.first; user <= kDonationUsers.last;
        ++user) {
-    requests.insert(requests.end(), 2,
-                    donate_request(user, coins_body(kDonation)));
+    requests.insert(
+      requests.end(), 2, donate_request(user, coins_body(kDonation))
+    );
   }
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
@@ -185,8 +210,9 @@ TEST_F(GuildDonations, KeepsTotalsEqualWhenDonatedConcurrently) {
     const std::int64_t shared_before = shared_coins(1);
     const std::int64_t users_before = total_user_coins();
     EXPECT_EQ(
-        count_outcomes(send_together(requests)),
-        OutcomeCounts({{"200", kUsers}, {"422 insufficient_coins", kUsers}}));
+      count_outcomes(send_together(requests)),
+      OutcomeCounts({{"200", kUsers}, {"422 insufficient_coins", kUsers}})
+    );
     EXPECT_EQ(shared_coins(1) - shared_before, kUsers * kDonation);
     EXPECT_EQ(users_before - total_user_coins(), kUsers * kDonation);
   }

@@ -46,8 +46,10 @@ std::string error_message(const JsonBody& body) {
 }
 
 TEST(JsonBodyTest, ReadsEachTypeOfField) {
-  JsonBody body(R"({"i":-3,"j":4,"n":0.25,"m":1,"s":"a\u0000b",)"
-                R"("t":"","l":["x","","x"],"e":[],"b":true,"c":false})");
+  JsonBody body(
+    R"({"i":-3,"j":4,"n":0.25,"m":1,"s":"a\u0000b",)"
+    R"("t":"","l":["x","","x"],"e":[],"b":true,"c":false})"
+  );
   EXPECT_EQ(body.required_integer("i", -3, 5), -3);
   EXPECT_EQ(body.optional_integer("j", 0, 4), 4);
   EXPECT_EQ(body.optional_number("n", 0, 1), 0.25);
@@ -83,8 +85,9 @@ TEST(JsonBodyTest, RejectsMissingRequiredFields) {
 TEST(JsonBodyTest, RejectsBodyThatIsNotObject) {
   for (const std::string_view text : {"[]", "1", "null", R"("{}")", "[{}]"}) {
     SCOPED_TRACE(text);
-    EXPECT_EQ(error_message(JsonBody(text)),
-              "request body must be a JSON object");
+    EXPECT_EQ(
+      error_message(JsonBody(text)), "request body must be a JSON object"
+    );
   }
 }
 
@@ -118,8 +121,10 @@ TEST(JsonBodyTest, RejectsValuesThatAreNotInt64) {
     EXPECT_NE(error_message(optional), "");
     JsonBody required(text);
     EXPECT_EQ(required.required_integer("i", 7, kMax), 7);
-    EXPECT_EQ(error_message(required),
-              "i must be an integer from 7 to 9223372036854775807");
+    EXPECT_EQ(
+      error_message(required),
+      "i must be an integer from 7 to 9223372036854775807"
+    );
   }
 }
 
@@ -153,8 +158,9 @@ TEST(JsonBodyTest, RejectsNumberAndStringOfOtherTypes) {
 }
 
 TEST(JsonBodyTest, RejectsArraysThatHoldOtherThanStrings) {
-  for (const std::string_view value : {"null", R"("a")", "{}", R"({"a":"b"})",
-                                       "[1]", R"(["a",null])", R"([["a"]])"}) {
+  for (const std::string_view value :
+       {"null", R"("a")", "{}", R"({"a":"b"})", "[1]", R"(["a",null])",
+        R"([["a"]])"}) {
     SCOPED_TRACE(value);
     JsonBody body(R"({"v":)" + std::string(value) + "}");
     EXPECT_EQ(body.optional_strings("v"), std::nullopt);
@@ -176,8 +182,10 @@ TEST(JsonBodyTest, LetsCallerDecideAboutUnknownFields) {
   JsonBody body(R"({"a":1,"b":{"c":[2]}})");
   EXPECT_EQ(body.required_integer("a", 0, 9), 1);
   EXPECT_EQ(body.finish(UnknownFields::kIgnore), std::nullopt);
-  EXPECT_EQ(error_message(body, UnknownFields::kReject),
-            R"(unexpected field "b" in request body)");
+  EXPECT_EQ(
+    error_message(body, UnknownFields::kReject),
+    R"(unexpected field "b" in request body)"
+  );
 }
 
 TEST(JsonBodyTest, RejectsDuplicateFieldsAnywhere) {
@@ -185,17 +193,21 @@ TEST(JsonBodyTest, RejectsDuplicateFieldsAnywhere) {
        {R"({"a":1,"a":1})", R"({"a":1,"b":2,"a":3})", R"({"a":1,"\u0061":1})",
         R"({"x":{"a":1,"a":2}})", R"({"x":[{"a":1,"a":2}]})"}) {
     SCOPED_TRACE(text);
-    EXPECT_EQ(error_message(JsonBody(text)),
-              R"(duplicate field "a" in request body)");
+    EXPECT_EQ(
+      error_message(JsonBody(text)), R"(duplicate field "a" in request body)"
+    );
   }
   // 別のオブジェクトの同じ名前は、重複ではない
-  EXPECT_EQ(error_message(JsonBody(R"({"a":{"a":1},"b":[{"a":1},{"a":1}]})")),
-            "");
+  EXPECT_EQ(
+    error_message(JsonBody(R"({"a":{"a":1},"b":[{"a":1},{"a":1}]})")), ""
+  );
 }
 
 // 項目 o の中の整数 i だけを読んだときの、誤りの文章
-std::string error_of_nested(std::string_view text,
-                            UnknownFields unknown_fields) {
+std::string error_of_nested(
+  std::string_view text,
+  UnknownFields unknown_fields
+) {
   JsonBody body(text);
   body.optional_object("o", unknown_fields, [](JsonBody& fields) {
     static_cast<void>(fields.required_integer("i", 0, 9));
@@ -210,8 +222,9 @@ TEST(JsonBodyTest, ReadsNestedObject) {
   body.optional_object("o", UnknownFields::kReject, [&](JsonBody& fields) {
     number = fields.required_integer("i", 0, 9);
     fields.optional_object(
-        "p", UnknownFields::kReject,
-        [&text](JsonBody& inner) { text = inner.required_string("s"); });
+      "p", UnknownFields::kReject,
+      [&text](JsonBody& inner) { text = inner.required_string("s"); }
+    );
   });
   EXPECT_EQ(error_message(body, UnknownFields::kReject), "");
   EXPECT_EQ(number, 3);
@@ -227,22 +240,32 @@ TEST(JsonBodyTest, DoesNotReadMissingOrInvalidObject) {
     body.optional_object("o", UnknownFields::kReject, [](JsonBody& /*fields*/) {
       ADD_FAILURE() << "read を呼んだ";
     });
-    EXPECT_EQ(error_message(body, UnknownFields::kReject),
-              text == "{}" ? "" : "o must be an object");
+    EXPECT_EQ(
+      error_message(body, UnknownFields::kReject),
+      text == "{}" ? "" : "o must be an object"
+    );
   }
 }
 
 TEST(JsonBodyTest, ReportsErrorsInsideNestedObject) {
-  EXPECT_EQ(error_of_nested(R"({"o":{"i":10}})", UnknownFields::kReject),
-            "o: i must be an integer from 0 to 9");
-  EXPECT_EQ(error_of_nested(R"({"o":{}})", UnknownFields::kReject),
-            "o: i is required");
-  EXPECT_EQ(error_of_nested(R"({"o":{"i":1,"x":1}})", UnknownFields::kReject),
-            R"(o: unexpected field "x" in request body)");
-  EXPECT_EQ(error_of_nested(R"({"o":{"i":1,"x":1}})", UnknownFields::kIgnore),
-            "");
-  EXPECT_EQ(error_of_nested(R"({"o":{"i":1,"i":1}})", UnknownFields::kReject),
-            R"(duplicate field "i" in request body)");
+  EXPECT_EQ(
+    error_of_nested(R"({"o":{"i":10}})", UnknownFields::kReject),
+    "o: i must be an integer from 0 to 9"
+  );
+  EXPECT_EQ(
+    error_of_nested(R"({"o":{}})", UnknownFields::kReject), "o: i is required"
+  );
+  EXPECT_EQ(
+    error_of_nested(R"({"o":{"i":1,"x":1}})", UnknownFields::kReject),
+    R"(o: unexpected field "x" in request body)"
+  );
+  EXPECT_EQ(
+    error_of_nested(R"({"o":{"i":1,"x":1}})", UnknownFields::kIgnore), ""
+  );
+  EXPECT_EQ(
+    error_of_nested(R"({"o":{"i":1,"i":1}})", UnknownFields::kReject),
+    R"(duplicate field "i" in request body)"
+  );
 }
 
 TEST(JsonBodyTest, ReadsObjectsInOrder) {
@@ -273,8 +296,10 @@ TEST(JsonBodyTest, ReportsErrorsInsideObjects) {
   }
   EXPECT_EQ(error_of(R"({"l":[{"i":1},2]})"), "l[1] must be an object");
   EXPECT_EQ(error_of(R"({"l":[{"i":1},{}]})"), "l[1]: i is required");
-  EXPECT_EQ(error_of(R"({"l":[{"i":1,"x":1}]})"),
-            R"(l[0]: unexpected field "x" in request body)");
+  EXPECT_EQ(
+    error_of(R"({"l":[{"i":1,"x":1}]})"),
+    R"(l[0]: unexpected field "x" in request body)"
+  );
 }
 
 TEST(JsonBodyTest, ReadsNullableFields) {
@@ -301,8 +326,10 @@ TEST(JsonBodyTest, ContainsNullButDoesNotRead) {
   JsonBody body(R"({"s":null})");
   EXPECT_TRUE(body.contains("s"));
   EXPECT_FALSE(body.contains("missing"));
-  EXPECT_EQ(error_message(body, UnknownFields::kReject),
-            R"(unexpected field "s" in request body)");
+  EXPECT_EQ(
+    error_message(body, UnknownFields::kReject),
+    R"(unexpected field "s" in request body)"
+  );
   EXPECT_FALSE(JsonBody("[]").contains("s"));
 }
 
@@ -329,41 +356,48 @@ TEST(JsonBodyTest, ReadsNullableObject) {
   EXPECT_TRUE(body.optional_nullable_object("o", UnknownFields::kReject, read));
   EXPECT_TRUE(body.optional_nullable_object("n", UnknownFields::kReject, read));
   EXPECT_FALSE(
-      body.optional_nullable_object("missing", UnknownFields::kReject, read));
+    body.optional_nullable_object("missing", UnknownFields::kReject, read)
+  );
   EXPECT_EQ(error_message(body, UnknownFields::kReject), "");
   EXPECT_EQ(numbers, std::vector<std::int64_t>{3});
 
   const auto error_of = [](std::string_view text) {
     JsonBody invalid(text);
     invalid.optional_nullable_object(
-        "o", UnknownFields::kReject, [](JsonBody& fields) {
-          static_cast<void>(fields.required_integer("i", 0, 9));
-        });
+      "o", UnknownFields::kReject, [](JsonBody& fields) {
+        static_cast<void>(fields.required_integer("i", 0, 9));
+      }
+    );
     return error_message(invalid, UnknownFields::kReject);
   };
   EXPECT_EQ(error_of(R"({"o":[]})"), "o must be an object");
   EXPECT_EQ(error_of(R"({"o":{}})"), "o: i is required");
-  EXPECT_EQ(error_of(R"({"o":{"i":1,"x":1}})"),
-            R"(o: unexpected field "x" in request body)");
+  EXPECT_EQ(
+    error_of(R"({"o":{"i":1,"x":1}})"),
+    R"(o: unexpected field "x" in request body)"
+  );
 }
 
 TEST(JsonBodyTest, KeepsFirstError) {
   JsonBody body(R"({"a":"x","c":1})");
   static_cast<void>(body.required_integer("a", 0, 1));
   static_cast<void>(body.required_string("b"));
-  EXPECT_EQ(error_message(body, UnknownFields::kReject),
-            "a must be an integer from 0 to 1");
+  EXPECT_EQ(
+    error_message(body, UnknownFields::kReject),
+    "a must be an integer from 0 to 1"
+  );
 }
 
 TEST(JsonBodyTest, ShortensLongNamesInMessages) {
   const std::string name(100'000, 'n');
   const std::string field = "\"" + name + "\":1";
   const auto unknown =
-      error_message(JsonBody("{" + field + "}"), UnknownFields::kReject);
+    error_message(JsonBody("{" + field + "}"), UnknownFields::kReject);
   EXPECT_NE(unknown, "");
   EXPECT_LT(unknown.size(), 200U);
-  EXPECT_LT(error_message(JsonBody("{" + field + "," + field + "}")).size(),
-            200U);
+  EXPECT_LT(
+    error_message(JsonBody("{" + field + "," + field + "}")).size(), 200U
+  );
 }
 
 TEST(JsonBodyTest, LimitsDepth) {
@@ -372,16 +406,22 @@ TEST(JsonBodyTest, LimitsDepth) {
     return R"({"a":)" + repeat("[", depth - 1) + repeat("]", depth - 1) + "}";
   };
   EXPECT_EQ(error_message(JsonBody(nested(kMaxJsonDepth))), "");
-  EXPECT_EQ(error_message(JsonBody(nested(kMaxJsonDepth + 1))),
-            "request body is nested too deeply");
+  EXPECT_EQ(
+    error_message(JsonBody(nested(kMaxJsonDepth + 1))),
+    "request body is nested too deeply"
+  );
 }
 
 TEST(JsonBodyTest, StopsAtDepthLimitForLargestBody) {
   constexpr std::size_t kSize = std::size_t{1024} * 1024;
-  EXPECT_EQ(error_message(JsonBody(std::string(kSize, '['))),
-            "request body is nested too deeply");
-  EXPECT_EQ(error_message(JsonBody(repeat(R"({"":)", kSize / 4))),
-            "request body is nested too deeply");
+  EXPECT_EQ(
+    error_message(JsonBody(std::string(kSize, '['))),
+    "request body is nested too deeply"
+  );
+  EXPECT_EQ(
+    error_message(JsonBody(repeat(R"({"":)", kSize / 4))),
+    "request body is nested too deeply"
+  );
 }
 
 TEST(JsonBodyTest, LimitsNumberOfValues) {
@@ -390,12 +430,17 @@ TEST(JsonBodyTest, LimitsNumberOfValues) {
     return R"({"a":[)" + repeat("0,", count - 3) + "0]}";
   };
   EXPECT_EQ(error_message(JsonBody(with_values(kMaxJsonValues))), "");
-  EXPECT_EQ(error_message(JsonBody(with_values(kMaxJsonValues + 1))),
-            "request body has too many values");
+  EXPECT_EQ(
+    error_message(JsonBody(with_values(kMaxJsonValues + 1))),
+    "request body has too many values"
+  );
   // 中身が空の配列も数える
-  EXPECT_EQ(error_message(
-                JsonBody(R"({"a":[)" + repeat("[],", kMaxJsonValues) + "0]}")),
-            "request body has too many values");
+  EXPECT_EQ(
+    error_message(
+      JsonBody(R"({"a":[)" + repeat("[],", kMaxJsonValues) + "0]}")
+    ),
+    "request body has too many values"
+  );
 }
 
 }  // namespace

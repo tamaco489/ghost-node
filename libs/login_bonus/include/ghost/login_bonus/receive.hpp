@@ -16,10 +16,16 @@ namespace ghost::login_bonus {
 // rewards と clock は、参照を持ち続ける。
 // そのため、処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler receive_handler(
-    const master::LoginBonusRewards& rewards, const sim::Clock& clock);
-server::Handler receive_handler(const master::LoginBonusRewards&& rewards,
-                                const sim::Clock& clock) = delete;
-server::Handler receive_handler(const master::LoginBonusRewards& rewards,
-                                const sim::Clock&& clock) = delete;
+  const master::LoginBonusRewards& rewards,
+  const sim::Clock& clock
+);
+server::Handler receive_handler(
+  const master::LoginBonusRewards&& rewards,
+  const sim::Clock& clock
+) = delete;
+server::Handler receive_handler(
+  const master::LoginBonusRewards& rewards,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::login_bonus

@@ -32,8 +32,12 @@ struct Reservation {
 // - 予約済みか購入済み: 409 の already_reserved
 // - 在庫がすべて予約された: 409 の out_of_stock
 [[nodiscard]] std::variant<Reservation, http::Error> reserve(
-    db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
-    const sim::Clock& clock, const std::function<void()>& wait_in_lock);
+  db::Transaction& transaction,
+  std::int64_t id,
+  std::int64_t user_id,
+  const sim::Clock& clock,
+  const std::function<void()>& wait_in_lock
+);
 
 // トークンのユーザーに、パスの limited_item_id を 1 つ予約する処理を作る。
 // 注入した遅延は、在庫の行をロックしたまま、競合用のワーカーで待つ。

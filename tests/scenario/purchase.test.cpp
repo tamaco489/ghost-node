@@ -22,7 +22,7 @@ using namespace std::chrono_literals;
 using SteadyClock = std::chrono::steady_clock;
 
 const std::string kEndpoint =
-    "POST /v1/limited-items/{limited_item_id}/purchases";
+  "POST /v1/limited-items/{limited_item_id}/purchases";
 
 constexpr std::int64_t kUser = kPurchaseUsers.first;
 constexpr std::int64_t kPoorUser = kUser + 1;
@@ -36,10 +36,13 @@ constexpr std::int64_t kItemId = 1100;
 // 2 回買っても足りる数。二重に買えば、残高の合計で分かる
 constexpr std::int64_t kInitialGems = 2 * kPrice + 1;
 
-HttpRequest purchase_request(std::int64_t user_id,
-                             const std::string& limited_item = "1") {
-  return authorized_request(user_id, "POST",
-                            "/v1/limited-items/" + limited_item + "/purchases");
+HttpRequest purchase_request(
+  std::int64_t user_id,
+  const std::string& limited_item = "1"
+) {
+  return authorized_request(
+    user_id, "POST", "/v1/limited-items/" + limited_item + "/purchases"
+  );
 }
 
 HttpRequest with_key(HttpRequest purchase, const std::string& key) {
@@ -63,40 +66,46 @@ class Purchase : public ScenarioTest {
 
   // 通貨を揃え、所持品を空にする。
   void prepare_user(std::int64_t user_id, const nlohmann::json& wallet) {
-    change_user(user_id, {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
-                          {"wallet", wallet},
-                          {"inventory", nlohmann::json::array()}});
+    change_user(
+      user_id, {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
+                {"wallet", wallet},
+                {"inventory", nlohmann::json::array()}}
+    );
   }
 
   void reserve(std::int64_t user_id) {
-    const HttpResponse response = load_.send(authorized_request(
-        user_id, "POST", "/v1/limited-items/1/reservations"));
+    const HttpResponse response = load_.send(
+      authorized_request(user_id, "POST", "/v1/limited-items/1/reservations")
+    );
     ASSERT_EQ(response.status, 201) << response.body;
   }
 
   nlohmann::json get(std::int64_t user_id, const std::string& path) {
     const HttpResponse response =
-        load_.send(authorized_request(user_id, "GET", path));
+      load_.send(authorized_request(user_id, "GET", path));
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json();
   }
 
   std::int64_t sold_count() {
     return database_.integer(
-        "SELECT sold_count FROM limited_item_stocks "
-        "WHERE limited_item_id = 1");
+      "SELECT sold_count FROM limited_item_stocks "
+      "WHERE limited_item_id = 1"
+    );
   }
 
   std::int64_t paid_gems(const UserRange& users) {
     return database_.integer(
-        "SELECT sum(paid_gems) FROM wallets WHERE user_id " + between(users));
+      "SELECT sum(paid_gems) FROM wallets WHERE user_id " + between(users)
+    );
   }
 
   std::int64_t histories(const UserRange& users) {
     return database_.integer(
-        "SELECT count(*) FROM histories WHERE type = 'limited_item_purchase' "
-        "AND user_id " +
-        between(users));
+      "SELECT count(*) FROM histories WHERE type = 'limited_item_purchase' "
+      "AND user_id " +
+      between(users)
+    );
   }
 
   HttpClient load_ = load_client();
@@ -116,31 +125,42 @@ TEST_F(Purchase, BuysReservedItem) {
   EXPECT_EQ(slots.at(0).at("item_id"), kItemId);
   EXPECT_EQ(slots.at(0).at("acquired_at"), "2030-01-02T03:04:05.678Z");
   const nlohmann::json wallet = get(kUser, "/v1/users/me/wallet");
-  EXPECT_EQ(wallet, nlohmann::json({{"paid_gems", kInitialGems - kPrice},
-                                    {"free_gems", before.at("free_gems")},
-                                    {"coins", before.at("coins")}}));
-  EXPECT_EQ(purchased.json(), nlohmann::json({{"limited_item_id", 1},
-                                              {"item", slots.at(0)},
-                                              {"wallet", wallet}}));
+  EXPECT_EQ(
+    wallet, nlohmann::json(
+              {{"paid_gems", kInitialGems - kPrice},
+               {"free_gems", before.at("free_gems")},
+               {"coins", before.at("coins")}}
+            )
+  );
+  EXPECT_EQ(
+    purchased.json(),
+    nlohmann::json(
+      {{"limited_item_id", 1}, {"item", slots.at(0)}, {"wallet", wallet}}
+    )
+  );
 
   const nlohmann::json item = get(kUser, "/v1/limited-items/1");
   EXPECT_EQ(item.at("my_status"), "purchased");
   EXPECT_EQ(item.at("sold_count"), 1);
   EXPECT_EQ(item.at("reserved_count"), 1);
   EXPECT_EQ(
-      database_.integer("SELECT count(*) FROM limited_item_reservations WHERE "
-                        "purchased_at = '2030-01-02T03:04:05.678Z' AND "
-                        "limited_item_id = 1 AND user_id = " +
-                        std::to_string(kUser)),
-      1);
+    database_.integer(
+      "SELECT count(*) FROM limited_item_reservations WHERE "
+      "purchased_at = '2030-01-02T03:04:05.678Z' AND "
+      "limited_item_id = 1 AND user_id = " +
+      std::to_string(kUser)
+    ),
+    1
+  );
   const nlohmann::json history =
-      get(kUser, "/v1/users/me/histories?page_size=1").at("data").at(0);
+    get(kUser, "/v1/users/me/histories?page_size=1").at("data").at(0);
   EXPECT_EQ(history.at("type"), "limited_item_purchase");
   EXPECT_EQ(history.at("summary"), "限定アイテム 1 を購入した");
   EXPECT_EQ(history.at("created_at"), "2030-01-02T03:04:05.678Z");
 
   EXPECT_TRUE(
-      is_error(load_.send(purchase_request(kUser)), 409, "already_purchased"));
+    is_error(load_.send(purchase_request(kUser)), 409, "already_purchased")
+  );
 }
 
 TEST_F(Purchase, RejectsInvalidRequest) {
@@ -148,34 +168,42 @@ TEST_F(Purchase, RejectsInvalidRequest) {
   const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
-  EXPECT_TRUE(is_error(load_.send(purchase_request(kUser, "0")), 400,
-                       "invalid_parameter"));
-  EXPECT_TRUE(is_error(
-      load_.send(with_key(purchase_request(kUser), std::string(65, 'a'))), 400,
-      "invalid_parameter"));
-  EXPECT_TRUE(is_error(load_.send(purchase_request(kUser, "99999")), 404,
-                       "limited_item_not_found"));
   EXPECT_TRUE(
-      is_error(load_.send(purchase_request(kUser)), 409, "not_reserved"));
+    is_error(load_.send(purchase_request(kUser, "0")), 400, "invalid_parameter")
+  );
+  EXPECT_TRUE(is_error(
+    load_.send(with_key(purchase_request(kUser), std::string(65, 'a'))), 400,
+    "invalid_parameter"
+  ));
+  EXPECT_TRUE(is_error(
+    load_.send(purchase_request(kUser, "99999")), 404, "limited_item_not_found"
+  ));
+  EXPECT_TRUE(
+    is_error(load_.send(purchase_request(kUser)), 409, "not_reserved")
+  );
   ASSERT_NO_FATAL_FAILURE(reserve(kPoorUser));
-  EXPECT_TRUE(is_error(load_.send(purchase_request(kPoorUser)), 422,
-                       "insufficient_gems"));
+  EXPECT_TRUE(
+    is_error(load_.send(purchase_request(kPoorUser)), 422, "insufficient_gems")
+  );
   EXPECT_EQ(sold_count(), 0);
 }
 
 // 期間は db/master/limited_items.csv の値。3 は 2099 年に始まる。
 TEST_F(Purchase, SellsOnlyFromStart) {
   ASSERT_NO_FATAL_FAILURE(
-      prepare_user(kPeriodUser, {{"paid_gems", kInitialGems}}));
+    prepare_user(kPeriodUser, {{"paid_gems", kInitialGems}})
+  );
   const auto reserve_item = [this](const std::string& id) {
     return load_
-        .send(authorized_request(kPeriodUser, "POST",
-                                 "/v1/limited-items/" + id + "/reservations"))
-        .status;
+      .send(authorized_request(
+        kPeriodUser, "POST", "/v1/limited-items/" + id + "/reservations"
+      ))
+      .status;
   };
   ASSERT_NO_FATAL_FAILURE(set_clock("2098-12-31T23:59:59Z"));
-  EXPECT_TRUE(is_error(load_.send(purchase_request(kPeriodUser, "3")), 409,
-                       "not_on_sale"));
+  EXPECT_TRUE(
+    is_error(load_.send(purchase_request(kPeriodUser, "3")), 409, "not_on_sale")
+  );
   ASSERT_NO_FATAL_FAILURE(set_clock("2099-01-01T00:00:00Z"));
   ASSERT_EQ(reserve_item("3"), 201);
   EXPECT_EQ(load_.send(purchase_request(kPeriodUser, "3")).status, 200);
@@ -198,8 +226,9 @@ TEST_F(Purchase, WaitsInLockEvenWhenRejected) {
   // キーの有無で通る処理が違うので、両方を混ぜる
   const auto start = SteadyClock::now();
   const auto results = send_together(
-      {purchase_request(kUser), with_key(purchase_request(kPoorUser), "a"),
-       with_key(purchase_request(kUnreservedUser), "b")});
+    {purchase_request(kUser), with_key(purchase_request(kPoorUser), "a"),
+     with_key(purchase_request(kUnreservedUser), "b")}
+  );
   EXPECT_GE(SteadyClock::now() - start, 300ms);
   EXPECT_EQ(outcome_of(results.at(0)), "409 already_purchased");
   EXPECT_EQ(outcome_of(results.at(1)), "422 insufficient_gems");
@@ -208,8 +237,10 @@ TEST_F(Purchase, WaitsInLockEvenWhenRejected) {
 
 TEST_F(Purchase, SellsOnceToEachConcurrentUser) {
   constexpr int kBuyers = 100;
-  constexpr UserRange kUsers{.first = kConcurrentUsers.first,
-                             .last = kConcurrentUsers.first + kBuyers - 1};
+  constexpr UserRange kUsers{
+    .first = kConcurrentUsers.first,
+    .last = kConcurrentUsers.first + kBuyers - 1
+  };
   // 同じ人の 2 件が並ぶ順に送る
   std::vector<HttpRequest> requests;
   requests.reserve(2 * std::size_t{kBuyers});
@@ -223,7 +254,8 @@ TEST_F(Purchase, SellsOnceToEachConcurrentUser) {
     for (std::int64_t user_id = kUsers.first; user_id <= kUsers.last;
          ++user_id) {
       ASSERT_NO_FATAL_FAILURE(
-          prepare_user(user_id, {{"paid_gems", kInitialGems}}));
+        prepare_user(user_id, {{"paid_gems", kInitialGems}})
+      );
       ASSERT_NO_FATAL_FAILURE(reserve(user_id));
     }
     const std::int64_t sold_before = sold_count();
@@ -231,21 +263,27 @@ TEST_F(Purchase, SellsOnceToEachConcurrentUser) {
     const std::int64_t histories_before = histories(kUsers);
 
     EXPECT_EQ(
-        count_outcomes(send_together(requests)),
-        OutcomeCounts({{"200", kBuyers}, {"409 already_purchased", kBuyers}}));
+      count_outcomes(send_together(requests)),
+      OutcomeCounts({{"200", kBuyers}, {"409 already_purchased", kBuyers}})
+    );
     EXPECT_EQ(sold_count() - sold_before, kBuyers);
     EXPECT_EQ(gems_before - paid_gems(kUsers), kBuyers * kPrice);
     EXPECT_EQ(histories(kUsers) - histories_before, kBuyers);
     // 始めに所持品を空にしたので、枠の数が、増えた数になる
     EXPECT_EQ(
-        database_.integer("SELECT count(*) FROM inventories WHERE user_id " +
-                          between(kUsers)),
-        kBuyers);
+      database_.integer(
+        "SELECT count(*) FROM inventories WHERE user_id " + between(kUsers)
+      ),
+      kBuyers
+    );
     EXPECT_EQ(
-        database_.integer("SELECT count(DISTINCT user_id) FROM inventories "
-                          "WHERE user_id " +
-                          between(kUsers)),
-        kBuyers);
+      database_.integer(
+        "SELECT count(DISTINCT user_id) FROM inventories "
+        "WHERE user_id " +
+        between(kUsers)
+      ),
+      kBuyers
+    );
   }
 }
 
@@ -262,9 +300,10 @@ TEST_F(Purchase, ReplaysResponseWithoutWaitingForLock) {
   const HttpResponse again = load_.send(purchase);
   EXPECT_EQ(again.status, 200);
   EXPECT_EQ(again.body, first.body);
-  EXPECT_TRUE(
-      is_error(load_.send(with_key(purchase_request(kUser, "2"), "key-1")), 422,
-               "idempotency_key_mismatch"));
+  EXPECT_TRUE(is_error(
+    load_.send(with_key(purchase_request(kUser, "2"), "key-1")), 422,
+    "idempotency_key_mismatch"
+  ));
   holder.execute("ROLLBACK");
 
   EXPECT_EQ(sold_count(), 1);
@@ -278,15 +317,17 @@ TEST_F(Purchase, BuysOnceForConcurrentRequestsWithSameKey) {
     ASSERT_NO_FATAL_FAILURE(reset_state({"limited_items", "idempotency"}));
     ASSERT_NO_FATAL_FAILURE(prepare_user(kUser, {{"paid_gems", kInitialGems}}));
     ASSERT_NO_FATAL_FAILURE(reserve(kUser));
-    OutcomeCounts counts = count_outcomes(send_together(
-        std::vector(10, with_key(purchase_request(kUser), "key-1"))));
+    OutcomeCounts counts = count_outcomes(
+      send_together(std::vector(10, with_key(purchase_request(kUser), "key-1")))
+    );
     EXPECT_GE(counts["200"], 1);
     // 確定したあとに届いたものは、前回の応答を返す
     EXPECT_EQ(counts["200"] + counts["409 idempotency_key_in_use"], 10)
-        << nlohmann::json(counts).dump();
+      << nlohmann::json(counts).dump();
     EXPECT_EQ(sold_count(), 1);
-    EXPECT_EQ(paid_gems({.first = kUser, .last = kUser}),
-              kInitialGems - kPrice);
+    EXPECT_EQ(
+      paid_gems({.first = kUser, .last = kUser}), kInitialGems - kPrice
+    );
   }
 }
 

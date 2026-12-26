@@ -45,6 +45,8 @@ to_login_bonus_change(const LoginBonusInput& input);
 // 今の状態 state を変えたあとの状態を返す。
 // 日付があるのに日数が 0 になるなら、400 の invalid_parameter を返す。
 [[nodiscard]] std::variant<login_bonus::State, http::Error> change_login_bonus(
-    const login_bonus::State& state, const LoginBonusChange& change);
+  const login_bonus::State& state,
+  const LoginBonusChange& change
+);
 
 }  // namespace ghost::admin

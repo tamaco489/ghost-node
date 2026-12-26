@@ -27,11 +27,16 @@ struct Progress {
 
 // user_id のユーザーの進行中のクエストを読む。なければ nullopt を返す。
 [[nodiscard]] std::optional<Progress> read_progress(
-    db::Transaction& transaction, std::int64_t user_id);
+  db::Transaction& transaction,
+  std::int64_t user_id
+);
 
 // 進行中のクエストを progress に置き換える。nullopt なら消すだけにする。
 // クエストがマスターにあるかは、呼ぶ側が先に確かめる。
-void replace_progress(db::Transaction& transaction, std::int64_t user_id,
-                      const std::optional<Progress>& progress);
+void replace_progress(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const std::optional<Progress>& progress
+);
 
 }  // namespace ghost::quest

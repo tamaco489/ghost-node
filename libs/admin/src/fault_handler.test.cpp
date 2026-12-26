@@ -17,8 +17,10 @@ using namespace std::chrono_literals;
 class FaultHandler : public ::testing::Test {
  protected:
   // 200 で state を返すかを確かめる
-  void expect_state(const std::string& body,
-                    const nlohmann::json& state) const {
+  void expect_state(
+    const std::string& body,
+    const nlohmann::json& state
+  ) const {
     SCOPED_TRACE(body);
     const http::Response response = send_body(handler_, body);
     EXPECT_EQ(response.status, 200);
@@ -42,28 +44,34 @@ class FaultHandler : public ::testing::Test {
   }
 
   sim::Random random_;
-  sim::Injection injection_{random_,
-                            {},
-                            {{"plain", {}},
-                             {"timed",
-                              {.defaults = {.min_delay = 200ms,
-                                            .max_delay = 800ms,
-                                            .error_rate = 0.25,
-                                            .timeout_rate = 0.5},
-                               .timeout = 3s}}}};
+  sim::Injection injection_{
+    random_,
+    {},
+    {{"plain", {}},
+     {"timed",
+      {.defaults =
+         {.min_delay = 200ms,
+          .max_delay = 800ms,
+          .error_rate = 0.25,
+          .timeout_rate = 0.5},
+       .timeout = 3s}}}
+  };
   server::Handler handler_ = fault_handler(injection_);
 };
 
 TEST_F(FaultHandler, ChangesOnlyGivenFieldsAndReturnsState) {
-  nlohmann::json state = {{"target", "timed"},
-                          {"latency_ms", {{"min", 200}, {"max", 800}}},
-                          {"error_rate", 0.25},
-                          {"timeout_rate", 0.5},
-                          {"fail_next", 0}};
+  nlohmann::json state = {
+    {"target", "timed"},
+    {"latency_ms", {{"min", 200}, {"max", 800}}},
+    {"error_rate", 0.25},
+    {"timeout_rate", 0.5},
+    {"fail_next", 0}
+  };
   expect_state(R"({"target":"timed"})", state);
   state["latency_ms"] = {{"min", 0}, {"max", 60000}};
-  expect_state(R"({"target":"timed","latency_ms":{"min":0,"max":60000}})",
-               state);
+  expect_state(
+    R"({"target":"timed","latency_ms":{"min":0,"max":60000}})", state
+  );
   state["error_rate"] = 0.5;
   expect_state(R"({"target":"timed","error_rate":0.5})", state);
   state["fail_next"] = 1'000'000'000;
@@ -72,30 +80,31 @@ TEST_F(FaultHandler, ChangesOnlyGivenFieldsAndReturnsState) {
   expect_state(R"({"target":"timed","timeout_rate":0})", state);
 
   // ほかの対象は変わらない
-  expect_state(R"({"target":"plain"})",
-               {{"target", "plain"},
-                {"latency_ms", {{"min", 0}, {"max", 0}}},
-                {"error_rate", 0},
-                {"timeout_rate", 0},
-                {"fail_next", 0}});
+  expect_state(
+    R"({"target":"plain"})", {{"target", "plain"},
+                              {"latency_ms", {{"min", 0}, {"max", 0}}},
+                              {"error_rate", 0},
+                              {"timeout_rate", 0},
+                              {"fail_next", 0}}
+  );
 }
 
 TEST_F(FaultHandler, ReturnsRemainingFailNext) {
   static_cast<void>(send_body(handler_, R"({"target":"plain","fail_next":3})"));
   static_cast<void>(injection_.decide_call(*injection_.settings(), "plain"));
   const auto state =
-      nlohmann::json::parse(send_body(handler_, R"({"target":"plain"})").body);
+    nlohmann::json::parse(send_body(handler_, R"({"target":"plain"})").body);
   EXPECT_EQ(state["fail_next"], 2);
 }
 
 TEST_F(FaultHandler, RejectsInvalidValuesWithoutChange) {
   constexpr auto kSum =
-      "the sum of error_rate and timeout_rate must be at most 1";
+    "the sum of error_rate and timeout_rate must be at most 1";
   constexpr auto kTarget = "target must be one of plain, timed";
   constexpr auto kErrorRate = "error_rate must be a number from 0 to 1";
   constexpr auto kTimeoutRate = "timeout_rate must be a number from 0 to 1";
   constexpr auto kFailNext =
-      "fail_next must be an integer from 0 to 1000000000";
+    "fail_next must be an integer from 0 to 1000000000";
   constexpr auto kMin = "latency_ms: min must be an integer from 0 to 60000";
   constexpr auto kMax = "latency_ms: max must be an integer from 0 to 60000";
 
@@ -115,10 +124,14 @@ TEST_F(FaultHandler, RejectsInvalidValuesWithoutChange) {
         Case{R"("latency_ms":{"min":1})", "latency_ms: max is required"},
         Case{R"("latency_ms":{"min":-1,"max":1})", kMin},
         Case{R"("latency_ms":{"min":0,"max":60001})", kMax},
-        Case{R"("latency_ms":{"min":0,"max":1,"avg":1})",
-             R"(latency_ms: unexpected field "avg" in request body)"},
-        Case{R"("latency_ms":{"min":2,"max":1})",
-             "latency_ms: min must not be greater than max"},
+        Case{
+          R"("latency_ms":{"min":0,"max":1,"avg":1})",
+          R"(latency_ms: unexpected field "avg" in request body)"
+        },
+        Case{
+          R"("latency_ms":{"min":2,"max":1})",
+          "latency_ms: min must not be greater than max"
+        },
         Case{R"("error_rate":-0.01)", kErrorRate},
         Case{R"("error_rate":1.01)", kErrorRate},
         Case{R"("timeout_rate":1.01)", kTimeoutRate},
@@ -131,8 +144,10 @@ TEST_F(FaultHandler, RejectsInvalidValuesWithoutChange) {
     expect_error(R"({"target":"timed",)" + fields + "}", message);
   }
   // 対応しない項目は、0 でも断る
-  expect_error(R"({"target":"plain","timeout_rate":0,"fail_next":1})",
-               "timeout_rate is not supported for plain");
+  expect_error(
+    R"({"target":"plain","timeout_rate":0,"fail_next":1})",
+    "timeout_rate is not supported for plain"
+  );
 }
 
 }  // namespace

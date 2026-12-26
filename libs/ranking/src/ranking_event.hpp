@@ -12,6 +12,8 @@ namespace ghost::ranking {
 // イベントはマスターから探し、DB は使わない。
 // DB の障害を引く前に呼ぶので、404 では障害を引かない。
 [[nodiscard]] std::variant<const master::Event*, http::Error> find_event(
-    const master::Events& events, std::int64_t id);
+  const master::Events& events,
+  std::int64_t id
+);
 
 }  // namespace ghost::ranking

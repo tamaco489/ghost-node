@@ -15,6 +15,7 @@ namespace ghost::sim {
 // 年は 0〜9999 で、時差を引いたあとは、その外に 1 日だけはみ出すことがある。
 // to_utc_text に渡す前に、範囲を確かめる。
 [[nodiscard]] std::optional<Clock::TimePoint> parse_rfc3339(
-    std::string_view text);
+  std::string_view text
+);
 
 }  // namespace ghost::sim

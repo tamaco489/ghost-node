@@ -22,30 +22,36 @@ std::variant<Order, http::Error> parse_order(const http::Request& request) {
 }
 
 std::variant<GrantedPurchase, http::Error> grant_purchase(
-    db::Transaction& transaction, const Purchase& purchase,
-    const sim::Clock& clock) {
+  db::Transaction& transaction,
+  const Purchase& purchase,
+  const sim::Clock& clock
+) {
   if (!auth::lock_user(transaction, purchase.user_id)) {
     // 決済を待つ間に、ほかのトランザクションがユーザーを消した
     return auth::unauthorized();
   }
   const auto now = clock.now();
   const db::Result inserted = transaction.execute(
-      "INSERT INTO paid_currency_purchases "
-      "(user_id, product_id, granted_paid_gems, purchased_at) "
-      "VALUES ($1, $2, $3, $4) RETURNING id",
-      {purchase.user_id, purchase.product_id, purchase.paid_gems, now});
+    "INSERT INTO paid_currency_purchases "
+    "(user_id, product_id, granted_paid_gems, purchased_at) "
+    "VALUES ($1, $2, $3, $4) RETURNING id",
+    {purchase.user_id, purchase.product_id, purchase.paid_gems, now}
+  );
   wallet::Balance balance = wallet::read_balance(transaction, purchase.user_id);
   balance.paid_gems += purchase.paid_gems;
-  wallet::change_balance(transaction, purchase.user_id,
-                         {.paid_gems = balance.paid_gems});
-  history::add_entry(transaction,
-                     {.user_id = purchase.user_id,
-                      .type = history::EntryType::kPaidCurrencyPurchase,
-                      .summary = "商品 " + purchase.product_id + " を購入した",
-                      .created_at = now});
+  wallet::change_balance(
+    transaction, purchase.user_id, {.paid_gems = balance.paid_gems}
+  );
+  history::add_entry(
+    transaction, {.user_id = purchase.user_id,
+                  .type = history::EntryType::kPaidCurrencyPurchase,
+                  .summary = "商品 " + purchase.product_id + " を購入した",
+                  .created_at = now}
+  );
   return GrantedPurchase{
-      .purchase_id = inserted.rows.at(0).at(0).get<std::int64_t>(),
-      .balance = balance};
+    .purchase_id = inserted.rows.at(0).at(0).get<std::int64_t>(),
+    .balance = balance
+  };
 }
 
 }  // namespace ghost::shop

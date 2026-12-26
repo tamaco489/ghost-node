@@ -38,8 +38,9 @@ UniqueFd listen_on(const std::string& address, std::uint16_t port) {
   }
   // 再起動のときに、前の接続の TIME_WAIT が残っていても待ち受けられるようにする
   enable_option(fd, SOL_SOCKET, SO_REUSEADDR);
-  if (::bind(fd.get(), reinterpret_cast<const sockaddr*>(&endpoint),
-             sizeof(endpoint)) != 0) {
+  if (::bind(
+        fd.get(), reinterpret_cast<const sockaddr*>(&endpoint), sizeof(endpoint)
+      ) != 0) {
     throw_errno("bind");
   }
   if (::listen(fd.get(), SOMAXCONN) != 0) {

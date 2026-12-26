@@ -5,8 +5,10 @@
 namespace ghost::db {
 namespace {
 
-std::string with_sqlstate(const std::string& message,
-                          std::string_view sqlstate) {
+std::string with_sqlstate(
+  const std::string& message,
+  std::string_view sqlstate
+) {
   if (sqlstate.empty()) {
     return message;
   }
@@ -15,8 +17,11 @@ std::string with_sqlstate(const std::string& message,
 
 }  // namespace
 
-Error::Error(const std::string& message, std::string_view sqlstate,
-             bool connection_lost)
+Error::Error(
+  const std::string& message,
+  std::string_view sqlstate,
+  bool connection_lost
+)
     : std::runtime_error(with_sqlstate(message, sqlstate)),
       connection_lost_(connection_lost) {
   if (sqlstate.size() == sqlstate_.size()) {

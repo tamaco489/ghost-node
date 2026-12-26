@@ -21,8 +21,11 @@ namespace ghost::test_support {
 [[nodiscard]] std::unique_ptr<db::Connection> connect();
 
 // 1 つの SQL だけのトランザクションを確定し、結果を返す。
-db::Result run(db::Connection& connection, const std::string& sql,
-               const std::vector<db::Value>& params = {});
+db::Result run(
+  db::Connection& connection,
+  const std::string& sql,
+  const std::vector<db::Value>& params = {}
+);
 
 // wait_until_blocked に渡す、接続の番号を返す。
 // 接続は同時に使えないので、別のスレッドに渡す前に呼ぶ。
@@ -39,7 +42,8 @@ db::Result run(db::Connection& connection, const std::string& sql,
 // 待ち始めなくても、release は呼ぶ。
 // action が例外を投げたら、テストを失敗にする。
 [[nodiscard]] ::testing::AssertionResult blocks_until(
-    const std::function<void(db::Transaction&)>& action,
-    const std::function<void()>& release);
+  const std::function<void(db::Transaction&)>& action,
+  const std::function<void()>& release
+);
 
 }  // namespace ghost::test_support

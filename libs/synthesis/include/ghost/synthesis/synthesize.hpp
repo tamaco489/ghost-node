@@ -16,40 +16,57 @@ namespace ghost::synthesis {
 // 待つ間にユーザーが消えたら、待ったあとに 401 を返す。
 //
 // 引数は参照を持ち続けるので、処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler synthesis_handler(const master::Recipes& recipes,
-                                                const master::Items& items,
-                                                const sim::Clock& clock,
-                                                sim::Random& random);
-server::Handler synthesis_handler(const master::Recipes&& recipes,
-                                  const master::Items& items,
-                                  const sim::Clock& clock,
-                                  sim::Random& random) = delete;
-server::Handler synthesis_handler(const master::Recipes& recipes,
-                                  const master::Items&& items,
-                                  const sim::Clock& clock,
-                                  sim::Random& random) = delete;
-server::Handler synthesis_handler(const master::Recipes& recipes,
-                                  const master::Items& items,
-                                  const sim::Clock&& clock,
-                                  sim::Random& random) = delete;
+[[nodiscard]] server::Handler synthesis_handler(
+  const master::Recipes& recipes,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+);
+server::Handler synthesis_handler(
+  const master::Recipes&& recipes,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) = delete;
+server::Handler synthesis_handler(
+  const master::Recipes& recipes,
+  const master::Items&& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) = delete;
+server::Handler synthesis_handler(
+  const master::Recipes& recipes,
+  const master::Items& items,
+  const sim::Clock&& clock,
+  sim::Random& random
+) = delete;
 
 // 本文の count の回数を、まとめて合成する処理を作る。
 // 注入した遅延には、count を件数として渡す。
 // ほかは synthesis_handler と同じ。
 [[nodiscard]] server::Handler bulk_synthesis_handler(
-    const master::Recipes& recipes, const master::Items& items,
-    const sim::Clock& clock, sim::Random& random);
-server::Handler bulk_synthesis_handler(const master::Recipes&& recipes,
-                                       const master::Items& items,
-                                       const sim::Clock& clock,
-                                       sim::Random& random) = delete;
-server::Handler bulk_synthesis_handler(const master::Recipes& recipes,
-                                       const master::Items&& items,
-                                       const sim::Clock& clock,
-                                       sim::Random& random) = delete;
-server::Handler bulk_synthesis_handler(const master::Recipes& recipes,
-                                       const master::Items& items,
-                                       const sim::Clock&& clock,
-                                       sim::Random& random) = delete;
+  const master::Recipes& recipes,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+);
+server::Handler bulk_synthesis_handler(
+  const master::Recipes&& recipes,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) = delete;
+server::Handler bulk_synthesis_handler(
+  const master::Recipes& recipes,
+  const master::Items&& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) = delete;
+server::Handler bulk_synthesis_handler(
+  const master::Recipes& recipes,
+  const master::Items& items,
+  const sim::Clock&& clock,
+  sim::Random& random
+) = delete;
 
 }  // namespace ghost::synthesis

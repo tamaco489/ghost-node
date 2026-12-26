@@ -39,8 +39,10 @@ class FakeConnection final : public db::Connection {
     explicit FakeTransaction(const FakeConnection& connection)
         : connection_(connection) {}
 
-    db::Result execute(const std::string& /*sql*/,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& /*sql*/,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       if (connection_.error_) {
         throw db::Error(*connection_.error_);
       }
@@ -94,8 +96,10 @@ std::string load_failure(FakeConnection connection) {
   return "";
 }
 
-http::Response run(const server::Handler& handler,
-                   const std::vector<http::Header>& headers = {}) {
+http::Response run(
+  const server::Handler& handler,
+  const std::vector<http::Header>& headers = {}
+) {
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.headers = headers;
   const server::Step step = handler(exchange);
@@ -149,31 +153,39 @@ TEST(NoticeList, AppearsExactlyAtPublishedTime) {
 }
 
 TEST(NoticeList, ReturnsAllFields) {
-  FakeConnection connection(std::vector<db::Row>{
+  FakeConnection connection(
+    std::vector<db::Row>{
       {std::int64_t{9'000'000'000}, "お知らせ \"1\"", "1 行目\n2 行目",
        db::Timestamp(at("2026-01-01T09:00:00.001+09:00")) +
-           std::chrono::microseconds{999}}});
+         std::chrono::microseconds{999}}
+    }
+  );
   const Notices notices(connection);
   const FakeClock clock(at("2026-06-01T00:00:00Z"));
   const http::Response response = run(notice_list_handler(notices, clock));
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.content_type, "application/json");
   EXPECT_EQ(
-      nlohmann::json::parse(response.body),
-      nlohmann::json({{"data",
-                       {{{"id", 9'000'000'000},
-                         {"title", "お知らせ \"1\""},
-                         {"body", "1 行目\n2 行目"},
-                         {"published_at", "2026-01-01T00:00:00.001Z"}}}}}));
+    nlohmann::json::parse(response.body),
+    nlohmann::json(
+      {{"data",
+        {{{"id", 9'000'000'000},
+          {"title", "お知らせ \"1\""},
+          {"body", "1 行目\n2 行目"},
+          {"published_at", "2026-01-01T00:00:00.001Z"}}}}}
+    )
+  );
 }
 
 TEST(NoticeList, SortsByNewestThenLargestId) {
   const Notices notices = make_notices(
-      {row(2, "2026-01-02T00:00:00Z"), row(4, "2026-01-01T00:00:00Z"),
-       row(3, "2026-01-02T00:00:00Z"), row(1, "2026-01-03T00:00:00Z")});
+    {row(2, "2026-01-02T00:00:00Z"), row(4, "2026-01-01T00:00:00Z"),
+     row(3, "2026-01-02T00:00:00Z"), row(1, "2026-01-03T00:00:00Z")}
+  );
   const FakeClock clock(at("2026-06-01T00:00:00Z"));
-  EXPECT_EQ(ids_of(run(notice_list_handler(notices, clock))),
-            (Ids{1, 3, 2, 4}));
+  EXPECT_EQ(
+    ids_of(run(notice_list_handler(notices, clock))), (Ids{1, 3, 2, 4})
+  );
 }
 
 TEST(NoticeList, TagsBodyWithItsHash) {
@@ -181,8 +193,10 @@ TEST(NoticeList, TagsBodyWithItsHash) {
   const FakeClock clock(at("2026-06-01T00:00:00Z"));
   const server::Handler handler = notice_list_handler(notices, clock);
   const http::Response response = run(handler);
-  EXPECT_EQ(etag_of(response),
-            "\"" + http::sha256_hex(response.body).substr(0, 12) + "\"");
+  EXPECT_EQ(
+    etag_of(response),
+    "\"" + http::sha256_hex(response.body).substr(0, 12) + "\""
+  );
   // 内容が同じなら、何度読んでも変わらない
   EXPECT_EQ(etag_of(run(handler)), etag_of(response));
 }
@@ -193,7 +207,7 @@ TEST(NoticeList, ReturnsNotModifiedWhenEtagMatches) {
   const server::Handler handler = notice_list_handler(notices, clock);
   const std::string etag = etag_of(run(handler));
   const http::Response response =
-      run(handler, {{.name = "if-none-match", .value = etag}});
+    run(handler, {{.name = "if-none-match", .value = etag}});
   EXPECT_EQ(response.status, 304);
   EXPECT_TRUE(response.body.empty());
   EXPECT_EQ(etag_of(response), etag);
@@ -201,13 +215,14 @@ TEST(NoticeList, ReturnsNotModifiedWhenEtagMatches) {
 
 TEST(NoticeList, ReturnsBodyWhenEtagIsOld) {
   const Notices notices = make_notices(
-      {row(1, "2026-01-01T00:00:00Z"), row(2, "2026-02-01T00:00:00Z")});
+    {row(1, "2026-01-01T00:00:00Z"), row(2, "2026-02-01T00:00:00Z")}
+  );
   FakeClock clock(at("2026-01-15T00:00:00Z"));
   const server::Handler handler = notice_list_handler(notices, clock);
   const std::string old_etag = etag_of(run(handler));
   clock.set(at("2026-02-01T00:00:00Z"));
   const http::Response response =
-      run(handler, {{.name = "If-None-Match", .value = old_etag}});
+    run(handler, {{.name = "If-None-Match", .value = old_etag}});
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(ids_of(response), (Ids{2, 1}));
   EXPECT_NE(etag_of(response), old_etag);
@@ -216,8 +231,9 @@ TEST(NoticeList, ReturnsBodyWhenEtagIsOld) {
 TEST(NoticeList, UsesTimeBeforeDelay) {
   const Notices notices = make_notices({row(1, "2026-01-01T00:00:00Z")});
   FakeClock clock(at("2026-01-15T00:00:00Z"));
-  const server::Step step = notice_list_handler(
-      notices, clock)(std::make_shared<const server::Exchange>());
+  const server::Step step = notice_list_handler(notices, clock)(
+    std::make_shared<const server::Exchange>()
+  );
   const auto* wait = std::get_if<server::Wait>(&step.action);
   ASSERT_NE(wait, nullptr);
   clock.set(at("2025-01-01T00:00:00Z"));
@@ -228,12 +244,16 @@ TEST(NoticeList, UsesTimeBeforeDelay) {
 }
 
 TEST(NoticeList, GuidesToLoadDataWhenNothingIsLoaded) {
-  EXPECT_EQ(load_failure(FakeConnection(std::vector<db::Row>{})),
-            "お知らせ (notices) が 1 件もない。"
-            "just db-load all でデータを入れてから、もう一度起動する");
-  EXPECT_EQ(load_failure(FakeConnection(db::Error("failed", "42P01", false))),
-            "お知らせの表 (notices) がない。"
-            "just db-load all でデータを入れてから、もう一度起動する");
+  EXPECT_EQ(
+    load_failure(FakeConnection(std::vector<db::Row>{})),
+    "お知らせ (notices) が 1 件もない。"
+    "just db-load all でデータを入れてから、もう一度起動する"
+  );
+  EXPECT_EQ(
+    load_failure(FakeConnection(db::Error("failed", "42P01", false))),
+    "お知らせの表 (notices) がない。"
+    "just db-load all でデータを入れてから、もう一度起動する"
+  );
 }
 
 TEST(NoticeList, PassesOtherDatabaseErrorThrough) {

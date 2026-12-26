@@ -18,8 +18,12 @@ class Listener final : public IoHandler {
   using OnAccept = std::function<void(UniqueFd)>;
 
   // 待ち受けを始める。例外は listen_on と同じ。
-  Listener(EventLoop::Impl& loop, const std::string& address,
-           std::uint16_t port, OnAccept on_accept);
+  Listener(
+    EventLoop::Impl& loop,
+    const std::string& address,
+    std::uint16_t port,
+    OnAccept on_accept
+  );
   ~Listener() override;
 
   Listener(const Listener&) = delete;

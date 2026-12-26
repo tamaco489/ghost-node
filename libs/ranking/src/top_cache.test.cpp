@@ -20,10 +20,13 @@ using AggregationPtr = std::shared_ptr<TopCache::Aggregation>;
 
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 6 / 1};
 
-std::shared_ptr<const Top> make_top(sim::Clock::TimePoint aggregated_at,
-                                    std::int64_t event_id = 1) {
+std::shared_ptr<const Top> make_top(
+  sim::Clock::TimePoint aggregated_at,
+  std::int64_t event_id = 1
+) {
   return std::make_shared<const Top>(
-      Top{.event_id = event_id, .aggregated_at = aggregated_at, .entries = {}});
+    Top{.event_id = event_id, .aggregated_at = aggregated_at, .entries = {}}
+  );
 }
 
 // 集計する役目を受け取り、すぐに終える。

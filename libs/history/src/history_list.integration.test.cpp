@@ -39,20 +39,28 @@ class HistoryListDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run(*connection_, "TRUNCATE users, histories");
     for (const std::int64_t id : {kUser, kOther}) {
-      run(*connection_,
-          "INSERT INTO users (id, name, level, created_at, "
-          "access_token_expires_at, refresh_token_expires_at) "
-          "VALUES ($1, 'test', 1, $2, $3, $3)",
-          {id, kNow, kNow + 1ms});
+      run(
+        *connection_,
+        "INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES ($1, 'test', 1, $2, $3, $3)",
+        {id, kNow, kNow + 1ms}
+      );
     }
   }
 
-  void insert(std::int64_t id, std::int64_t user_id, const std::string& type,
-              db::Timestamp created_at) {
-    run(*connection_,
-        "INSERT INTO histories (id, user_id, type, summary, created_at) "
-        "VALUES ($1, $2, $3, $4, $5)",
-        {id, user_id, type, "履歴 " + std::to_string(id), created_at});
+  void insert(
+    std::int64_t id,
+    std::int64_t user_id,
+    const std::string& type,
+    db::Timestamp created_at
+  ) {
+    run(
+      *connection_,
+      "INSERT INTO histories (id, user_id, type, summary, created_at) "
+      "VALUES ($1, $2, $3, $4, $5)",
+      {id, user_id, type, "履歴 " + std::to_string(id), created_at}
+    );
   }
 
   // 処理を最後まで進めた 200 の本文を返す。遅延は注入しない。
@@ -60,10 +68,11 @@ class HistoryListDatabaseTest : public ::testing::Test {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.query = query;
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(user_id)}};
+      {"Authorization", "Bearer user-" + std::to_string(user_id)}
+    };
     const server::Step first = history_list_handler(clock_)(exchange);
     const server::Step wait =
-        std::get<server::Offload>(first.action).work(*connection_)();
+      std::get<server::Offload>(first.action).work(*connection_)();
     const server::Step last = std::get<server::Wait>(wait.action).next();
     const auto& response = std::get<http::Response>(last.action);
     EXPECT_EQ(response.status, 200);
@@ -72,9 +81,10 @@ class HistoryListDatabaseTest : public ::testing::Test {
 
   Page page(const std::string& query, std::int64_t user_id = kUser) {
     const nlohmann::json body = get(query, user_id);
-    Page page{.ids = {},
-              .total_count =
-                  body.at("pagination").at("total_count").get<std::int64_t>()};
+    Page page{
+      .ids = {},
+      .total_count = body.at("pagination").at("total_count").get<std::int64_t>()
+    };
     for (const auto& row : body.at("data")) {
       page.ids.push_back(row.at("id").get<std::int64_t>());
     }
@@ -96,14 +106,16 @@ TEST_F(HistoryListDatabaseTest, ReturnsNewestFirstWithoutOthers) {
 
   EXPECT_EQ(page(""), (Page{{5, 9'000'000'004, 1, 2}, 4}));
   EXPECT_EQ(
-      get("page_size=1"),
-      nlohmann::json({{"data",
-                       {{{"id", 5},
-                         {"type", "paid_currency_purchase"},
-                         {"summary", "履歴 5"},
-                         {"created_at", "2026-01-02T00:00:00.001Z"}}}},
-                      {"pagination",
-                       {{"page", 1}, {"page_size", 1}, {"total_count", 4}}}}));
+    get("page_size=1"),
+    nlohmann::json(
+      {{"data",
+        {{{"id", 5},
+          {"type", "paid_currency_purchase"},
+          {"summary", "履歴 5"},
+          {"created_at", "2026-01-02T00:00:00.001Z"}}}},
+       {"pagination", {{"page", 1}, {"page_size", 1}, {"total_count", 4}}}}
+    )
+  );
   EXPECT_EQ(page("", kOther), (Page{{3}, 1}));
 }
 
@@ -124,10 +136,12 @@ TEST_F(HistoryListDatabaseTest, FiltersByType) {
 
 TEST_F(HistoryListDatabaseTest, ListsAddedEntry) {
   const auto transaction = connection_->begin();
-  add_entry(*transaction, {.user_id = kUser,
-                           .type = EntryType::kSynthesis,
-                           .summary = "説明",
-                           .created_at = kNow + 1ms});
+  add_entry(
+    *transaction, {.user_id = kUser,
+                   .type = EntryType::kSynthesis,
+                   .summary = "説明",
+                   .created_at = kNow + 1ms}
+  );
   transaction->commit();
   const nlohmann::json body = get("");
   ASSERT_EQ(body.at("data").size(), 1U);
@@ -157,8 +171,9 @@ TEST_F(HistoryListDatabaseTest, ReturnsTwentyRowsByDefault) {
   const nlohmann::json body = get("");
   EXPECT_EQ(body.at("data").size(), 20U);
   EXPECT_EQ(
-      body.at("pagination"),
-      nlohmann::json({{"page", 1}, {"page_size", 20}, {"total_count", 21}}));
+    body.at("pagination"),
+    nlohmann::json({{"page", 1}, {"page_size", 20}, {"total_count", 21}})
+  );
 }
 
 }  // namespace

@@ -17,7 +17,8 @@ namespace ghost::scenario {
 // PUT /admin/faults の、すべての対象。足したら、ここにも足す。
 // admin_settings.test.cpp が、GET /admin/state の一覧と同じかを確かめる
 inline constexpr std::array<std::string_view, 4> kFaultTargets = {
-    "payment", "store", "room_allocator", "database"};
+  "payment", "store", "room_allocator", "database"
+};
 
 // PUT /admin/faults の、全対象の既定値。
 // GET /admin/state の faults と同じで、target の昇順
@@ -57,11 +58,15 @@ class ScenarioTest : public ::testing::Test {
   void set_clock(const std::string& now);
 
   // endpoint の遅延を、min_delay から max_delay の間にする。
-  void set_latency(const std::string& endpoint,
-                   std::chrono::milliseconds min_delay,
-                   std::chrono::milliseconds max_delay);
-  void set_latency(const std::string& endpoint,
-                   std::chrono::milliseconds delay) {
+  void set_latency(
+    const std::string& endpoint,
+    std::chrono::milliseconds min_delay,
+    std::chrono::milliseconds max_delay
+  );
+  void set_latency(
+    const std::string& endpoint,
+    std::chrono::milliseconds delay
+  ) {
     set_latency(endpoint, delay, delay);
   }
 
@@ -70,8 +75,11 @@ class ScenarioTest : public ::testing::Test {
 
   // user_id のユーザーの状態を、change に書いた項目だけ変える。
   // changed を渡すと、変えたあとの状態を入れる
-  void change_user(std::int64_t user_id, const nlohmann::json& change,
-                   nlohmann::json* changed = nullptr);
+  void change_user(
+    std::int64_t user_id,
+    const nlohmann::json& change,
+    nlohmann::json* changed = nullptr
+  );
 
   // 管理用のポートにつなぐ
   HttpClient admin_ = admin_client();

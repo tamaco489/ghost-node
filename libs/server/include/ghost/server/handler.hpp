@@ -42,7 +42,8 @@ struct Exchange {
   // units が負なら std::invalid_argument を投げる。
   // 管理用のポートと、サーバーを使わないテストでは、いつも 0 を返す。
   [[nodiscard]] std::chrono::milliseconds take_delay(
-      std::int64_t units = 0) const;
+    std::int64_t units = 0
+  ) const;
 
   // このリクエストに掛ける、DB の障害を引く。
   // kSuccess でなければ、本来の処理をせずに 500 を返す。
@@ -182,19 +183,22 @@ template <typename Work, typename Then>
 [[nodiscard]] Offload on_worker(WorkerGroup group, Work work, Then then) {
   using Result = std::decay_t<std::invoke_result_t<Work&, db::Connection&>>;
   static_assert(
-      !std::is_convertible_v<Result, std::shared_ptr<db::Transaction>>,
-      "トランザクションは、work の中で終わらせる");
-  return {.group = group,
-          .work = [work = std::move(work), then = std::move(then)](
-                      db::Connection& connection) mutable -> Next {
-            // std::function に入れるため、コピーできない結果も共有して持つ
-            auto result =
-                std::make_shared<Result>(std::invoke(work, connection));
-            return [then = std::move(then),
-                    result = std::move(result)]() mutable -> Step {
-              return std::invoke(then, std::move(*result));
-            };
-          }};
+    !std::is_convertible_v<Result, std::shared_ptr<db::Transaction>>,
+    "トランザクションは、work の中で終わらせる"
+  );
+  return {
+    .group = group,
+    .work = [work = std::move(work),
+             then =
+               std::move(then)](db::Connection& connection) mutable -> Next {
+      // std::function に入れるため、コピーできない結果も共有して持つ
+      auto result = std::make_shared<Result>(std::invoke(work, connection));
+      return
+        [then = std::move(then), result = std::move(result)]() mutable -> Step {
+          return std::invoke(then, std::move(*result));
+        };
+    }
+  };
 }
 
 }  // namespace ghost::server

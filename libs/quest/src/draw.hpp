@@ -21,6 +21,8 @@ struct DrawnItem {
 // 当たり外れや確率によって、
 // 後ろの候補と次の抽選の結果がずれないようにするため。
 [[nodiscard]] std::vector<DrawnItem> draw_items(
-    const std::vector<master::QuestDrop>& drops, sim::Random& random);
+  const std::vector<master::QuestDrop>& drops,
+  sim::Random& random
+);
 
 }  // namespace ghost::quest

@@ -14,8 +14,8 @@ namespace {
 // 応答の組み立てで付けるので、呼ぶ側からは受け取らない。
 // 二重に付くと、応答の区切りを読み違えられる
 constexpr std::array<std::string_view, 5> kReservedHeaders = {
-    "Date", "Content-Length", "Content-Type", "Connection",
-    "Transfer-Encoding"};
+  "Date", "Content-Length", "Content-Type", "Connection", "Transfer-Encoding"
+};
 
 // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-15
 std::string_view reason_phrase(int status) {
@@ -80,23 +80,28 @@ std::string_view reason_phrase(int status) {
 std::string format_date(std::chrono::sys_seconds time) {
   constexpr std::array<std::string_view, 7> kDays = {"Sun", "Mon", "Tue", "Wed",
                                                      "Thu", "Fri", "Sat"};
-  constexpr std::array<std::string_view, 12> kMonths = {
-      "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  constexpr std::array<std::string_view, 12> kMonths = {"Jan", "Feb", "Mar",
+                                                        "Apr", "May", "Jun",
+                                                        "Jul", "Aug", "Sep",
+                                                        "Oct", "Nov", "Dec"};
   const auto day = std::chrono::floor<std::chrono::days>(time);
   const std::chrono::year_month_day date{day};
   const std::chrono::weekday weekday{day};
   const std::chrono::hh_mm_ss clock{time - day};
-  return std::format("{}, {:02} {} {:04} {:02}:{:02}:{:02} GMT",
-                     kDays.at(weekday.c_encoding()),
-                     static_cast<unsigned>(date.day()),
-                     kMonths.at(static_cast<unsigned>(date.month()) - 1),
-                     static_cast<int>(date.year()), clock.hours().count(),
-                     clock.minutes().count(), clock.seconds().count());
+  return std::format(
+    "{}, {:02} {} {:04} {:02}:{:02}:{:02} GMT", kDays.at(weekday.c_encoding()),
+    static_cast<unsigned>(date.day()),
+    kMonths.at(static_cast<unsigned>(date.month()) - 1),
+    static_cast<int>(date.year()), clock.hours().count(),
+    clock.minutes().count(), clock.seconds().count()
+  );
 }
 
-void append_header(std::string& output, std::string_view name,
-                   std::string_view value) {
+void append_header(
+  std::string& output,
+  std::string_view name,
+  std::string_view value
+) {
   // 改行が混ざると、別のヘッダーや応答を差し込まれる
   if (!is_token(name) || !is_field_value(value)) {
     throw std::invalid_argument("invalid response header");
@@ -107,7 +112,9 @@ void append_header(std::string& output, std::string_view name,
 }  // namespace
 
 std::string ResponseWriter::serialize(
-    const Response& response, std::chrono::system_clock::time_point now) {
+  const Response& response,
+  std::chrono::system_clock::time_point now
+) {
   if (response.status < 200 || response.status > 599) {
     throw std::invalid_argument("invalid response status");
   }
@@ -125,14 +132,15 @@ std::string ResponseWriter::serialize(
   std::string output;
   output.reserve(kTypicalHeadSize + (sends_body ? response.body.size() : 0));
   output.append("HTTP/1.1 ")
-      .append(std::to_string(response.status))
-      .append(" ")
-      .append(reason_phrase(response.status))
-      .append("\r\n");
+    .append(std::to_string(response.status))
+    .append(" ")
+    .append(reason_phrase(response.status))
+    .append("\r\n");
   append_header(output, "Date", date_);
   if (has_body) {
-    append_header(output, "Content-Length",
-                  std::to_string(response.body.size()));
+    append_header(
+      output, "Content-Length", std::to_string(response.body.size())
+    );
     if (!response.content_type.empty()) {
       append_header(output, "Content-Type", response.content_type);
     }
@@ -141,10 +149,10 @@ std::string ResponseWriter::serialize(
     append_header(output, "Connection", "close");
   }
   for (const auto& [name, value] : response.headers) {
-    const bool is_reserved = std::ranges::any_of(
-        kReservedHeaders, [&name](std::string_view reserved) {
-          return equals_ignore_case(name, reserved);
-        });
+    const bool is_reserved =
+      std::ranges::any_of(kReservedHeaders, [&name](std::string_view reserved) {
+        return equals_ignore_case(name, reserved);
+      });
     if (is_reserved) {
       throw std::invalid_argument("reserved response header");
     }

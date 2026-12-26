@@ -16,7 +16,8 @@ namespace ghost::test_support {
 // 接続に失敗したスレッドでは、work を呼ばない。
 // すべてのスレッドが終わってから、番号の順に並べた結果を返す。
 [[nodiscard]] std::vector<std::string> run_concurrently(
-    std::int64_t count,
-    const std::function<std::string(db::Connection&, std::int64_t)>& work);
+  std::int64_t count,
+  const std::function<std::string(db::Connection&, std::int64_t)>& work
+);
 
 }  // namespace ghost::test_support

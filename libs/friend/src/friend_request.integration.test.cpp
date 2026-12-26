@@ -24,18 +24,20 @@ using test_support::run;
 using RequestResult = std::variant<FriendRequest, http::Error>;
 
 constexpr sim::Clock::TimePoint kNow =
-    std::chrono::sys_days{2026y / 1 / 1} + 1ms;
+  std::chrono::sys_days{2026y / 1 / 1} + 1ms;
 
 class FriendRequestDatabaseTest : public ::testing::Test {
  protected:
   // ユーザー 1〜100 を入れる。フレンドと申請はない
   void SetUp() override {
     run(*connection_, "TRUNCATE users, friendships, friend_requests");
-    run(*connection_,
-        "INSERT INTO users (id, name, level, created_at, "
-        "access_token_expires_at, refresh_token_expires_at) "
-        "SELECT id, 'a', 1, $1, $1, $1 FROM generate_series(1, 100) AS id",
-        {kNow});
+    run(
+      *connection_,
+      "INSERT INTO users (id, name, level, created_at, "
+      "access_token_expires_at, refresh_token_expires_at) "
+      "SELECT id, 'a', 1, $1, $1, $1 FROM generate_series(1, 100) AS id",
+      {kNow}
+    );
   }
 
   // 申請して確定する。
@@ -47,20 +49,25 @@ class FriendRequestDatabaseTest : public ::testing::Test {
   }
 
   // user_id と、first から last までのユーザーを、フレンドにする。
-  void add_friends(std::int64_t user_id, std::int64_t first,
-                   std::int64_t last) {
-    run(*connection_,
-        "INSERT INTO friendships (user_id, friend_user_id) "
-        "SELECT $1, id FROM generate_series($2, $3) AS id "
-        "UNION ALL SELECT id, $1 FROM generate_series($2, $3) AS id",
-        {user_id, first, last});
+  void add_friends(
+    std::int64_t user_id,
+    std::int64_t first,
+    std::int64_t last
+  ) {
+    run(
+      *connection_,
+      "INSERT INTO friendships (user_id, friend_user_id) "
+      "SELECT $1, id FROM generate_series($2, $3) AS id "
+      "UNION ALL SELECT id, $1 FROM generate_series($2, $3) AS id",
+      {user_id, first, last}
+    );
   }
 
   std::int64_t count(const std::string& table) {
     return run(*connection_, "SELECT count(*) FROM " + table)
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   }
 
   const test_support::FixedClock clock_{kNow};
@@ -73,10 +80,11 @@ TEST_F(FriendRequestDatabaseTest, AddsRequest) {
   EXPECT_EQ(added.target_user_id, 2);
   EXPECT_TRUE(added.created_at == kNow);
 
-  const db::Result saved =
-      run(*connection_,
-          "SELECT id, from_user_id, target_user_id, status, created_at "
-          "FROM friend_requests");
+  const db::Result saved = run(
+    *connection_,
+    "SELECT id, from_user_id, target_user_id, status, created_at "
+    "FROM friend_requests"
+  );
   ASSERT_EQ(saved.rows.size(), 1);
   const db::Row& row = saved.rows.at(0);
   EXPECT_EQ(row.at(0).get<std::int64_t>(), added.id);
@@ -128,11 +136,12 @@ TEST_F(FriendRequestDatabaseTest, SeesRequestCommittedWhileWaitingForLock) {
   std::string same_user;
   std::string other_user;
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) {
-        same_user = code_of(request_friend(transaction, 60, 1, clock_));
-        other_user = code_of(request_friend(transaction, 61, 1, clock_));
-      },
-      [&] { holder->commit(); }));
+    [&](db::Transaction& transaction) {
+      same_user = code_of(request_friend(transaction, 60, 1, clock_));
+      other_user = code_of(request_friend(transaction, 61, 1, clock_));
+    },
+    [&] { holder->commit(); }
+  ));
   EXPECT_EQ(same_user, "already_requested");
   EXPECT_EQ(other_user, "friend_limit_reached");
   EXPECT_EQ(count("friend_requests"), 1);

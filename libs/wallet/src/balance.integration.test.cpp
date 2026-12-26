@@ -29,18 +29,21 @@ class BalanceDatabaseTest : public ::testing::Test {
   // ユーザー 1 と 2 を入れる。2 の期限は切れている
   void SetUp() override {
     run(*connection_, "TRUNCATE users, wallets");
-    run(*connection_,
-        "INSERT INTO users (id, name, level, created_at, "
-        "access_token_expires_at, refresh_token_expires_at) "
-        "VALUES (1, 'a', 1, $1, $2, $2), (2, 'b', 1, $1, $1, $2)",
-        {kNow, kNow + 1ms});
+    run(
+      *connection_,
+      "INSERT INTO users (id, name, level, created_at, "
+      "access_token_expires_at, refresh_token_expires_at) "
+      "VALUES (1, 'a', 1, $1, $2, $2), (2, 'b', 1, $1, $1, $2)",
+      {kNow, kNow + 1ms}
+    );
   }
 
   // ワーカーの処理を終えた次の 1 歩を返す。
   server::Step send(std::int64_t user_id) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(user_id)}};
+      {"Authorization", "Bearer user-" + std::to_string(user_id)}
+    };
     const server::Step first = balance_handler(clock_)(exchange);
     return std::get<server::Offload>(first.action).work(*connection_)();
   }
@@ -60,31 +63,40 @@ class BalanceDatabaseTest : public ::testing::Test {
 };
 
 TEST_F(BalanceDatabaseTest, ReturnsBalanceOfTokenUser) {
-  run(*connection_, "UPDATE users SET access_token_expires_at = $1",
-      {kNow + 1ms});
-  run(*connection_,
-      "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
-      "VALUES (1, 0, 2, 1000000000000000), (2, 4, 5, 6)");
-  EXPECT_EQ(get(1), nlohmann::json({{"paid_gems", 0},
-                                    {"free_gems", 2},
-                                    {"coins", 1'000'000'000'000'000}}));
-  EXPECT_EQ(get(2),
-            nlohmann::json({{"paid_gems", 4}, {"free_gems", 5}, {"coins", 6}}));
+  run(
+    *connection_, "UPDATE users SET access_token_expires_at = $1", {kNow + 1ms}
+  );
+  run(
+    *connection_,
+    "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+    "VALUES (1, 0, 2, 1000000000000000), (2, 4, 5, 6)"
+  );
+  EXPECT_EQ(
+    get(1),
+    nlohmann::json(
+      {{"paid_gems", 0}, {"free_gems", 2}, {"coins", 1'000'000'000'000'000}}
+    )
+  );
+  EXPECT_EQ(
+    get(2), nlohmann::json({{"paid_gems", 4}, {"free_gems", 5}, {"coins", 6}})
+  );
 }
 
 TEST_F(BalanceDatabaseTest, RejectsExpiredTokenWithoutDelay) {
   const server::Step step = send(2);
   const auto& response = std::get<http::Response>(step.action);
   EXPECT_EQ(response.status, 401);
-  EXPECT_EQ(nlohmann::json::parse(response.body)["error"]["code"],
-            "token_expired");
+  EXPECT_EQ(
+    nlohmann::json::parse(response.body)["error"]["code"], "token_expired"
+  );
 }
 
 TEST_F(BalanceDatabaseTest, FailsWithoutRow) {
   EXPECT_THROW(send(1), std::runtime_error);
   const auto transaction = connection_->begin();
-  EXPECT_THROW(change_balance(*transaction, 1, {.coins = 1}),
-               std::runtime_error);
+  EXPECT_THROW(
+    change_balance(*transaction, 1, {.coins = 1}), std::runtime_error
+  );
 }
 
 }  // namespace

@@ -69,7 +69,8 @@ struct Drawn {
 };
 
 std::variant<Request, http::Error> parse_request(
-    const server::Exchange& exchange) {
+  const server::Exchange& exchange
+) {
   const auto gacha_id = server::parse_path_id(exchange, "gacha_id");
   if (const auto* error = std::get_if<http::Error>(&gacha_id)) {
     return *error;
@@ -82,24 +83,29 @@ std::variant<Request, http::Error> parse_request(
   if (count != 1 && count != 10) {
     return http::invalid_parameter("count must be 1 or 10");
   }
-  Request request{.gacha_id = std::get<std::int64_t>(gacha_id),
-                  .count = count,
-                  .key = std::nullopt};
+  Request request{
+    .gacha_id = std::get<std::int64_t>(gacha_id),
+    .count = count,
+    .key = std::nullopt
+  };
   if (const auto* key = exchange.request.find_header("Idempotency-Key")) {
     request.key = *key;
   }
   return request;
 }
 
-std::variant<Decision, http::Error> accept(db::Transaction& transaction,
-                                           const server::Exchange& exchange,
-                                           const master::Gachas& gachas,
-                                           const auth::Authenticated& caller,
-                                           const Request& request) {
+std::variant<Decision, http::Error> accept(
+  db::Transaction& transaction,
+  const server::Exchange& exchange,
+  const master::Gachas& gachas,
+  const auth::Authenticated& caller,
+  const Request& request
+) {
   std::optional<idempotency::Attempt> attempt;
   if (request.key) {
     auto registered = idempotency::register_key(
-        transaction, caller.user_id, *request.key, exchange, caller.now);
+      transaction, caller.user_id, *request.key, exchange, caller.now
+    );
     if (auto* error = std::get_if<http::Error>(&registered)) {
       return std::move(*error);
     }
@@ -113,47 +119,62 @@ std::variant<Decision, http::Error> accept(db::Transaction& transaction,
   // Error を返すと登録も取り消されるので、キーを消さなくてよい
   const master::Gacha* gacha = gachas.find(request.gacha_id);
   if (gacha == nullptr || !is_open(*gacha, caller.now)) {
-    return http::Error{.status = 404,
-                       .code = "gacha_not_found",
-                       .message = "gacha " + std::to_string(request.gacha_id) +
-                                  " was not found or is not open"};
+    return http::Error{
+      .status = 404,
+      .code = "gacha_not_found",
+      .message = "gacha " + std::to_string(request.gacha_id) +
+                 " was not found or is not open"
+    };
   }
-  return Decision(Accepted{.user_id = caller.user_id,
-                           .gacha = gacha,
-                           .count = request.count,
-                           .attempt = std::move(attempt)});
+  return Decision(
+    Accepted{
+      .user_id = caller.user_id,
+      .gacha = gacha,
+      .count = request.count,
+      .attempt = std::move(attempt)
+    }
+  );
 }
 
 http::Response to_response(const Drawn& drawn) {
   nlohmann::json items = nlohmann::json::array();
   for (const DrawnItem& drawn_item : drawn.items) {
-    items.push_back({{"item_id", drawn_item.slot.item_id},
-                     {"rarity", drawn_item.rarity},
-                     {"item_uid", drawn_item.slot.item_uid}});
+    items.push_back(
+      {{"item_id", drawn_item.slot.item_id},
+       {"rarity", drawn_item.rarity},
+       {"item_uid", drawn_item.slot.item_uid}}
+    );
   }
-  return http::json_response(200, {{"gacha_id", drawn.gacha_id},
-                                   {"items", std::move(items)},
-                                   {"wallet", wallet::to_json(drawn.balance)}});
+  return http::json_response(
+    200, {{"gacha_id", drawn.gacha_id},
+          {"items", std::move(items)},
+          {"wallet", wallet::to_json(drawn.balance)}}
+  );
 }
 
 // work をワーカーで 1 つのトランザクションにして行い、確定して応答にする。
 // キーがあれば、応答も保存する。
 // fault が失敗なら、work を呼ばずに 500 を返す。
-server::Step run_on_worker(const std::optional<idempotency::Attempt>& attempt,
-                           sim::CallDecision fault, idempotency::Work work) {
+server::Step run_on_worker(
+  const std::optional<idempotency::Attempt>& attempt,
+  sim::CallDecision fault,
+  idempotency::Work work
+) {
   if (attempt) {
     return idempotency::run_registered_on_worker(
-        server::WorkerGroup::kGeneral, *attempt, fault, std::move(work));
+      server::WorkerGroup::kGeneral, *attempt, fault, std::move(work)
+    );
   }
   return server::on_transaction(
-      server::WorkerGroup::kGeneral,
-      [fault, work = std::move(work)](db::Transaction& transaction) -> Outcome {
-        if (fault.result != sim::CallResult::kSuccess) {
-          return http::internal_error();
-        }
-        return work(transaction);
-      },
-      [](http::Response response) { return response; });
+    server::WorkerGroup::kGeneral,
+    [fault, work = std::move(work)](db::Transaction& transaction) -> Outcome {
+      if (fault.result != sim::CallResult::kSuccess) {
+        return http::internal_error();
+      }
+      return work(transaction);
+    },
+    [](http::Response response) { return response; }
+  );
 }
 
 // user_id のユーザーのジェムを使って、gacha を count 回引く。
@@ -174,9 +195,14 @@ server::Step run_on_worker(const std::optional<idempotency::Attempt>& attempt,
 //
 // 出たアイテムがマスターになければ std::runtime_error を投げる。
 [[nodiscard]] std::variant<Drawn, http::Error> draw(
-    db::Transaction& transaction, const master::Items& items,
-    std::int64_t user_id, const master::Gacha& gacha, std::int64_t count,
-    const sim::Clock& clock, sim::Random& random) {
+  db::Transaction& transaction,
+  const master::Items& items,
+  std::int64_t user_id,
+  const master::Gacha& gacha,
+  std::int64_t count,
+  const sim::Clock& clock,
+  sim::Random& random
+) {
   if (!auth::lock_user(transaction, user_id)) {
     return auth::unauthorized();
   }
@@ -184,83 +210,94 @@ server::Step run_on_worker(const std::optional<idempotency::Attempt>& attempt,
 
   const std::int64_t price = count == 1 ? gacha.price_single : gacha.price_ten;
   const auto balance =
-      pay_gems(wallet::read_balance(transaction, user_id), price);
+    pay_gems(wallet::read_balance(transaction, user_id), price);
   if (!balance) {
-    return http::Error{.status = 422,
-                       .code = "insufficient_gems",
-                       .message = std::to_string(price) + " gems are required"};
+    return http::Error{
+      .status = 422,
+      .code = "insufficient_gems",
+      .message = std::to_string(price) + " gems are required"
+    };
   }
   wallet::change_balance(
-      transaction, user_id,
-      {.paid_gems = balance->paid_gems, .free_gems = balance->free_gems});
+    transaction, user_id,
+    {.paid_gems = balance->paid_gems, .free_gems = balance->free_gems}
+  );
 
   Drawn drawn{.gacha_id = gacha.id, .items = {}, .balance = *balance};
   drawn.items.reserve(static_cast<std::size_t>(count));
   for (std::int64_t i = 0; i < count; ++i) {
-    const std::int64_t item_id =
-        pick_item(gacha, random.uniform(sim::kDrawStream, 0,
-                                        master::kGachaProbabilityTotal - 1));
+    const std::int64_t item_id = pick_item(
+      gacha,
+      random.uniform(sim::kDrawStream, 0, master::kGachaProbabilityTotal - 1)
+    );
     const master::Item& item =
-        items.get(item_id, "ガチャのアイテムが items のマスターにない");
+      items.get(item_id, "ガチャのアイテムが items のマスターにない");
     const auto granted =
-        inventory::grant_item(transaction, user_id, item_id, item, 1, now);
+      inventory::grant_item(transaction, user_id, item_id, item, 1, now);
     drawn.items.push_back({.slot = granted.slots.at(0), .rarity = item.rarity});
   }
-  history::add_entry(transaction,
-                     {.user_id = user_id,
-                      .type = history::EntryType::kGacha,
-                      .summary = "ガチャ " + std::to_string(gacha.id) + " を " +
-                                 std::to_string(count) + " 回引いた",
-                      .created_at = now});
+  history::add_entry(
+    transaction, {.user_id = user_id,
+                  .type = history::EntryType::kGacha,
+                  .summary = "ガチャ " + std::to_string(gacha.id) + " を " +
+                             std::to_string(count) + " 回引いた",
+                  .created_at = now}
+  );
   return drawn;
 }
 
 }  // namespace
 
-server::Handler draw_handler(const master::Gachas& gachas,
-                             const master::Items& items,
-                             const sim::Clock& clock, sim::Random& random) {
+server::Handler draw_handler(
+  const master::Gachas& gachas,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) {
   return [&gachas, &items, &clock,
           &random](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_precheck(
-        server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange](const auth::Authenticated& /*caller*/) {
-          return parse_request(*exchange);
-        },
-        [exchange, &gachas](db::Transaction& transaction,
-                            const auth::Authenticated& caller,
-                            const Request& request) {
-          return accept(transaction, *exchange, gachas, caller, request);
-        },
-        [exchange, &items, &clock, &random](Decision decision) -> server::Step {
-          if (auto* previous = std::get_if<http::Response>(&decision)) {
-            return std::move(*previous);
+      server::WorkerGroup::kGeneral, exchange, clock,
+      [exchange](const auth::Authenticated& /*caller*/) {
+        return parse_request(*exchange);
+      },
+      [exchange, &gachas](
+        db::Transaction& transaction, const auth::Authenticated& caller,
+        const Request& request
+      ) { return accept(transaction, *exchange, gachas, caller, request); },
+      [exchange, &items, &clock, &random](Decision decision) -> server::Step {
+        if (auto* previous = std::get_if<http::Response>(&decision)) {
+          return std::move(*previous);
+        }
+        const auto fault = exchange->take_database_fault();
+        auto delay = fault.delay;
+        // DB の失敗では、障害の遅延だけを待つ
+        if (fault.result == sim::CallResult::kSuccess) {
+          delay += exchange->take_delay();
+        }
+        return server::Wait{
+          .delay = delay,
+          .next = [fault, &items, &clock, &random,
+                   accepted = std::get<Accepted>(std::move(decision))]()
+            -> server::Step {
+            return run_on_worker(
+              accepted.attempt, fault,
+              [&items, &clock, &random,
+               accepted](db::Transaction& transaction) -> Outcome {
+                auto result = draw(
+                  transaction, items, accepted.user_id, *accepted.gacha,
+                  accepted.count, clock, random
+                );
+                if (auto* error = std::get_if<http::Error>(&result)) {
+                  return std::move(*error);
+                }
+                return to_response(std::get<Drawn>(result));
+              }
+            );
           }
-          const auto fault = exchange->take_database_fault();
-          auto delay = fault.delay;
-          // DB の失敗では、障害の遅延だけを待つ
-          if (fault.result == sim::CallResult::kSuccess) {
-            delay += exchange->take_delay();
-          }
-          return server::Wait{
-              .delay = delay,
-              .next = [fault, &items, &clock, &random,
-                       accepted = std::get<Accepted>(
-                           std::move(decision))]() -> server::Step {
-                return run_on_worker(
-                    accepted.attempt, fault,
-                    [&items, &clock, &random,
-                     accepted](db::Transaction& transaction) -> Outcome {
-                      auto result =
-                          draw(transaction, items, accepted.user_id,
-                               *accepted.gacha, accepted.count, clock, random);
-                      if (auto* error = std::get_if<http::Error>(&result)) {
-                        return std::move(*error);
-                      }
-                      return to_response(std::get<Drawn>(result));
-                    });
-              }};
-        });
+        };
+      }
+    );
   };
 }
 

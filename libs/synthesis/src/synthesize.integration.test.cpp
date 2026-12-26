@@ -58,8 +58,11 @@ constexpr std::int64_t kBrokenRecipe = 5;
 // 必ず成功し、石 1 個から石 1 個を作る
 constexpr std::int64_t kStoneRecipe = 6;
 
-void expect_error(const http::Response& response, int status,
-                  const std::string& code) {
+void expect_error(
+  const http::Response& response,
+  int status,
+  const std::string& code
+) {
   EXPECT_EQ(response.status, status) << response.body;
   EXPECT_EQ(nlohmann::json::parse(response.body)["error"]["code"], code);
 }
@@ -83,22 +86,30 @@ class SynthesizeDatabaseTest : public ::testing::Test {
   };
 
   void SetUp() override {
-    run(*connection_,
-        "TRUNCATE users, wallets, inventories, histories RESTART IDENTITY");
+    run(
+      *connection_,
+      "TRUNCATE users, wallets, inventories, histories RESTART IDENTITY"
+    );
     for (const std::int64_t id : {kUser, kOther}) {
-      run(*connection_,
-          "INSERT INTO users (id, name, level, created_at, "
-          "access_token_expires_at, refresh_token_expires_at) "
-          "VALUES ($1, 'test', 1, $2, $3, $3)",
-          {id, kNow, kNow + 24h});
-      run(*connection_,
-          "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
-          "VALUES ($1, 1, 2, 1000)",
-          {id});
+      run(
+        *connection_,
+        "INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES ($1, 'test', 1, $2, $3, $3)",
+        {id, kNow, kNow + 24h}
+      );
+      run(
+        *connection_,
+        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+        "VALUES ($1, 1, 2, 1000)",
+        {id}
+      );
     }
     // add_slot で決める番号と重ならないようにする
-    run(*connection_,
-        "ALTER TABLE inventories ALTER COLUMN item_uid RESTART WITH 100");
+    run(
+      *connection_,
+      "ALTER TABLE inventories ALTER COLUMN item_uid RESTART WITH 100"
+    );
     clock_.set_fixed(kNow);
   }
 
@@ -109,25 +120,28 @@ class SynthesizeDatabaseTest : public ::testing::Test {
     sim::Clock::TimePoint acquired_at = kNow - 1h;
   };
   void add_slot(const NewSlot& slot, std::int64_t user_id = kUser) {
-    run(*connection_,
-        "INSERT INTO inventories "
-        "(item_uid, user_id, item_id, quantity, acquired_at) "
-        "VALUES ($1, $2, $3, $4, $5)",
-        {slot.item_uid, user_id, slot.item_id, slot.quantity,
-         slot.acquired_at});
+    run(
+      *connection_,
+      "INSERT INTO inventories "
+      "(item_uid, user_id, item_id, quantity, acquired_at) "
+      "VALUES ($1, $2, $3, $4, $5)",
+      {slot.item_uid, user_id, slot.item_id, slot.quantity, slot.acquired_at}
+    );
   }
 
   State state(std::int64_t user_id = kUser) {
     const auto transaction = connection_->begin();
-    State state{.slots = {},
-                .coins = wallet::read_balance(*transaction, user_id).coins,
-                .summaries = {}};
+    State state{
+      .slots = {},
+      .coins = wallet::read_balance(*transaction, user_id).coins,
+      .summaries = {}
+    };
     for (const auto& slot : inventory::read_slots(*transaction, user_id)) {
       state.slots.emplace_back(slot.item_uid, slot.item_id, slot.quantity);
     }
     const db::Result histories = transaction->execute(
-        "SELECT summary FROM histories WHERE user_id = $1 ORDER BY id",
-        {user_id});
+      "SELECT summary FROM histories WHERE user_id = $1 ORDER BY id", {user_id}
+    );
     for (const db::Row& row : histories.rows) {
       state.summaries.push_back(row.at(0).get<std::string>());
     }
@@ -137,27 +151,34 @@ class SynthesizeDatabaseTest : public ::testing::Test {
   static server::ExchangePtr make_exchange(const std::string& body) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(kUser)}};
+      {"Authorization", "Bearer user-" + std::to_string(kUser)}
+    };
     exchange->request.body = body;
     return exchange;
   }
 
   http::Response single(std::int64_t recipe_id) {
     return run_steps(
-        synthesis_handler(recipes_, items_, clock_, random_)(
-            make_exchange(nlohmann::json({{"recipe_id", recipe_id}}).dump())),
-        *connection_);
+      synthesis_handler(recipes_, items_, clock_, random_)(
+        make_exchange(nlohmann::json({{"recipe_id", recipe_id}}).dump())
+      ),
+      *connection_
+    );
   }
 
   // レシピは定数で渡すので、回数と取り違えにくい
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-  http::Response bulk(std::int64_t recipe_id, int count,
-                      db::Connection& connection) {
+  http::Response bulk(
+    std::int64_t recipe_id,
+    int count,
+    db::Connection& connection
+  ) {
     return run_steps(
-        bulk_synthesis_handler(recipes_, items_, clock_, random_)(make_exchange(
-            nlohmann::json({{"recipe_id", recipe_id}, {"count", count}})
-                .dump())),
-        connection);
+      bulk_synthesis_handler(recipes_, items_, clock_, random_)(make_exchange(
+        nlohmann::json({{"recipe_id", recipe_id}, {"count", count}}).dump()
+      )),
+      connection
+    );
   }
   // レシピは定数で渡すので、回数と取り違えにくい
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -180,26 +201,32 @@ class SynthesizeDatabaseTest : public ::testing::Test {
  private:
   master::Items make_items() {
     run(*connection_, "TRUNCATE items");
-    run(*connection_,
-        "INSERT INTO items "
-        "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
-        "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
-        "(3001, '鉄鉱石', 'material', 1, 999, NULL), "
-        "(3002, '宝石', 'material', 2, 999, NULL), "
-        "(4001, '水薬', 'consumable', 1, 99, 10)");
+    run(
+      *connection_,
+      "INSERT INTO items "
+      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+      "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
+      "(3001, '鉄鉱石', 'material', 1, 999, NULL), "
+      "(3002, '宝石', 'material', 2, 999, NULL), "
+      "(4001, '水薬', 'consumable', 1, 99, 10)"
+    );
     return master::Items(*connection_);
   }
 
   master::Recipes make_recipes() {
     run(*connection_, "TRUNCATE recipes, recipe_materials");
-    run(*connection_,
-        "INSERT INTO recipes (id, output_item_id, coins_cost, success_rate) "
-        "VALUES (1, 1001, 100, 10000), (2, 4001, 0, 10000), (3, 4001, 10, 0), "
-        "(4, 4001, 1, 5000), (5, 9999, 0, 10000), (6, 3001, 0, 10000)");
-    run(*connection_,
-        "INSERT INTO recipe_materials (recipe_id, item_id, quantity) VALUES "
-        "(1, 3002, 2), (1, 3001, 10), (2, 3001, 1), (3, 3001, 1), "
-        "(4, 3001, 1), (5, 3001, 1), (6, 3001, 1)");
+    run(
+      *connection_,
+      "INSERT INTO recipes (id, output_item_id, coins_cost, success_rate) "
+      "VALUES (1, 1001, 100, 10000), (2, 4001, 0, 10000), (3, 4001, 10, 0), "
+      "(4, 4001, 1, 5000), (5, 9999, 0, 10000), (6, 3001, 0, 10000)"
+    );
+    run(
+      *connection_,
+      "INSERT INTO recipe_materials (recipe_id, item_id, quantity) VALUES "
+      "(1, 3002, 2), (1, 3001, 10), (2, 3001, 1), (3, 3001, 1), "
+      "(4, 3001, 1), (5, 3001, 1), (6, 3001, 1)"
+    );
     return master::Recipes(*connection_);
   }
 };
@@ -211,27 +238,34 @@ TEST_F(SynthesizeDatabaseTest, ConsumesAndGrantsOnce) {
   const State other = state(kOther);
 
   EXPECT_EQ(
-      body_of(single(kSwordRecipe)),
-      nlohmann::json(
-          {{"recipe_id", kSwordRecipe},
-           {"success", true},
-           {"item",
-            {{"item_uid", 100},
-             {"item_id", kSword},
-             {"quantity", 1},
-             {"acquired_at", "2026-01-02T00:00:00.000Z"}}},
-           {"consumed", nlohmann::json::array(
-                            {quantity_of({.item_id = kStone, .quantity = 10}),
-                             quantity_of({.item_id = kGem, .quantity = 2})})},
-           {"coins", 900}}));
+    body_of(single(kSwordRecipe)),
+    nlohmann::json(
+      {{"recipe_id", kSwordRecipe},
+       {"success", true},
+       {"item",
+        {{"item_uid", 100},
+         {"item_id", kSword},
+         {"quantity", 1},
+         {"acquired_at", "2026-01-02T00:00:00.000Z"}}},
+       {"consumed", nlohmann::json::array(
+                      {quantity_of({.item_id = kStone, .quantity = 10}),
+                       quantity_of({.item_id = kGem, .quantity = 2})}
+                    )},
+       {"coins", 900}}
+    )
+  );
   // 0 個になった枠は消える
-  EXPECT_EQ(state(), (State{.slots = {{100, kSword, 1}, {1, kStone, 5}},
-                            .coins = 900,
-                            .summaries = {"レシピ 1 の合成に成功した"}}));
+  EXPECT_EQ(
+    state(), (State{
+               .slots = {{100, kSword, 1}, {1, kStone, 5}},
+               .coins = 900,
+               .summaries = {"レシピ 1 の合成に成功した"}
+             })
+  );
   EXPECT_EQ(state(kOther), other);
 
-  const auto history = connection_->begin()->execute(
-      "SELECT type, created_at FROM histories", {});
+  const auto history =
+    connection_->begin()->execute("SELECT type, created_at FROM histories", {});
   ASSERT_EQ(history.rows.size(), 1U);
   EXPECT_EQ(history.rows[0].at(0).get<std::string>(), "synthesis");
   EXPECT_EQ(history.rows[0].at(1).get<db::Timestamp>(), kNow);
@@ -246,8 +280,9 @@ TEST_F(SynthesizeDatabaseTest, TakesAllMaterialsBeforeGrantingSameItem) {
 
   const nlohmann::json body = body_of(bulk(kStoneRecipe, 3));
   EXPECT_EQ(
-      body.at("consumed"),
-      nlohmann::json::array({quantity_of({.item_id = kStone, .quantity = 3})}));
+    body.at("consumed"),
+    nlohmann::json::array({quantity_of({.item_id = kStone, .quantity = 3})})
+  );
   // 先に 3 個とも使うので、元の枠は消え、新しい枠に 1 個ずつ増える
   std::vector<std::int32_t> quantities;
   for (const nlohmann::json& item : body.at("items")) {
@@ -260,39 +295,51 @@ TEST_F(SynthesizeDatabaseTest, TakesAllMaterialsBeforeGrantingSameItem) {
 TEST_F(SynthesizeDatabaseTest, ConsumesEvenWhenFailed) {
   add_slot({.item_uid = 1, .item_id = kStone, .quantity = 5});
   EXPECT_EQ(
-      body_of(single(kFailingRecipe)),
-      nlohmann::json({{"recipe_id", kFailingRecipe},
-                      {"success", false},
-                      {"item", nullptr},
-                      {"consumed", nlohmann::json::array({quantity_of(
-                                       {.item_id = kStone, .quantity = 1})})},
-                      {"coins", 990}}));
+    body_of(single(kFailingRecipe)),
+    nlohmann::json(
+      {{"recipe_id", kFailingRecipe},
+       {"success", false},
+       {"item", nullptr},
+       {"consumed", nlohmann::json::array(
+                      {quantity_of({.item_id = kStone, .quantity = 1})}
+                    )},
+       {"coins", 990}}
+    )
+  );
   EXPECT_EQ(
-      body_of(bulk(kFailingRecipe, 2)),
-      nlohmann::json({{"recipe_id", kFailingRecipe},
-                      {"success_count", 0},
-                      {"failure_count", 2},
-                      {"items", nlohmann::json::array()},
-                      {"consumed", nlohmann::json::array({quantity_of(
-                                       {.item_id = kStone, .quantity = 2})})},
-                      {"coins", 970}}));
-  EXPECT_EQ(state(), (State{.slots = {{1, kStone, 2}},
-                            .coins = 970,
-                            .summaries = std::vector<std::string>(
-                                3, "レシピ 3 の合成に失敗した")}));
+    body_of(bulk(kFailingRecipe, 2)),
+    nlohmann::json(
+      {{"recipe_id", kFailingRecipe},
+       {"success_count", 0},
+       {"failure_count", 2},
+       {"items", nlohmann::json::array()},
+       {"consumed", nlohmann::json::array(
+                      {quantity_of({.item_id = kStone, .quantity = 2})}
+                    )},
+       {"coins", 970}}
+    )
+  );
+  EXPECT_EQ(
+    state(),
+    (State{
+      .slots = {{1, kStone, 2}},
+      .coins = 970,
+      .summaries = std::vector<std::string>(3, "レシピ 3 の合成に失敗した")
+    })
+  );
 }
 
 TEST_F(SynthesizeDatabaseTest, TakesMaterialsFromOldestSlots) {
   add_slot({.item_uid = 1, .item_id = kStone, .quantity = 3});
-  add_slot({.item_uid = 2,
-            .item_id = kStone,
-            .quantity = 3,
-            .acquired_at = kNow - 2h});
+  add_slot(
+    {.item_uid = 2, .item_id = kStone, .quantity = 3, .acquired_at = kNow - 2h}
+  );
   add_slot({.item_uid = 3, .item_id = kStone, .quantity = 3});
   // 2 の全部と、同じ時刻なら番号の小さい 1 の一部を減らす
   body_of(bulk(kFailingRecipe, 5));
-  EXPECT_EQ(state().slots,
-            (std::vector<SlotRow>{{1, kStone, 1}, {3, kStone, 3}}));
+  EXPECT_EQ(
+    state().slots, (std::vector<SlotRow>{{1, kStone, 1}, {3, kStone, 3}})
+  );
   // 残りをちょうど使い切る
   body_of(bulk(kFailingRecipe, 4));
   EXPECT_TRUE(state().slots.empty());
@@ -313,21 +360,25 @@ TEST_F(SynthesizeDatabaseTest, ReturnsSlotAfterEachSuccess) {
   }
   // 上限を超える分は切り捨てる。成功の数には入れる
   EXPECT_EQ(quantities, (std::vector<std::int64_t>{98, 99, 99, 99}));
-  EXPECT_EQ(state().slots,
-            (std::vector<SlotRow>{{1, kStone, 6}, {2, kPotion, 99}}));
+  EXPECT_EQ(
+    state().slots, (std::vector<SlotRow>{{1, kStone, 6}, {2, kPotion, 99}})
+  );
 }
 
 TEST_F(SynthesizeDatabaseTest, GrantsSeparateSlotsForUnstackableItem) {
   add_slot({.item_uid = 1, .item_id = kStone, .quantity = 200});
   add_slot({.item_uid = 2, .item_id = kGem, .quantity = 40});
-  run(*connection_, "UPDATE wallets SET coins = 2000 WHERE user_id = $1",
-      {kUser});
+  run(
+    *connection_, "UPDATE wallets SET coins = 2000 WHERE user_id = $1", {kUser}
+  );
   const nlohmann::json body = body_of(bulk(kSwordRecipe, 20));
   ASSERT_EQ(body["items"].size(), 20U);
   EXPECT_EQ(
-      body["consumed"],
-      nlohmann::json::array({quantity_of({.item_id = kStone, .quantity = 200}),
-                             quantity_of({.item_id = kGem, .quantity = 40})}));
+    body["consumed"], nlohmann::json::array(
+                        {quantity_of({.item_id = kStone, .quantity = 200}),
+                         quantity_of({.item_id = kGem, .quantity = 40})}
+                      )
+  );
   EXPECT_EQ(body["coins"], 0);
   const State after = state();
   ASSERT_EQ(after.slots.size(), 20U);
@@ -349,8 +400,9 @@ TEST_F(SynthesizeDatabaseTest, ChangesNothingWhenShort) {
   expect_error(bulk(kSwordRecipe, 3), 422, "insufficient_materials");
   EXPECT_EQ(state(), before);
 
-  run(*connection_, "UPDATE wallets SET coins = 199 WHERE user_id = $1",
-      {kUser});
+  run(
+    *connection_, "UPDATE wallets SET coins = 199 WHERE user_id = $1", {kUser}
+  );
   expect_error(bulk(kSwordRecipe, 2), 422, "insufficient_coins");
   expect_error(bulk(kSwordRecipe, 3), 422, "insufficient_materials");
   EXPECT_EQ(state().slots, before.slots);
@@ -359,8 +411,9 @@ TEST_F(SynthesizeDatabaseTest, ChangesNothingWhenShort) {
 
   // 422 では乱数を引かない
   sim::Random untouched;
-  EXPECT_EQ(random_.fraction(sim::kDrawStream),
-            untouched.fraction(sim::kDrawStream));
+  EXPECT_EQ(
+    random_.fraction(sim::kDrawStream), untouched.fraction(sim::kDrawStream)
+  );
 }
 
 TEST_F(SynthesizeDatabaseTest, RejectsBeforeWaiting) {
@@ -371,12 +424,15 @@ TEST_F(SynthesizeDatabaseTest, RejectsBeforeWaiting) {
     // 待つなら、ここで std::bad_variant_access になる
     return std::get<http::Response>(step.action);
   };
-  expect_error(respond(make_exchange(R"({"recipe_id":0})")), 400,
-               "invalid_parameter");
-  expect_error(respond(make_exchange(R"({"recipe_id":99})")), 404,
-               "recipe_not_found");
-  expect_error(respond(std::make_shared<server::Exchange>()), 401,
-               "unauthorized");
+  expect_error(
+    respond(make_exchange(R"({"recipe_id":0})")), 400, "invalid_parameter"
+  );
+  expect_error(
+    respond(make_exchange(R"({"recipe_id":99})")), 404, "recipe_not_found"
+  );
+  expect_error(
+    respond(std::make_shared<server::Exchange>()), 401, "unauthorized"
+  );
 }
 
 TEST_F(SynthesizeDatabaseTest, FailureKeepsEverything) {
@@ -386,13 +442,17 @@ TEST_F(SynthesizeDatabaseTest, FailureKeepsEverything) {
   EXPECT_EQ(state(), before);
 
   // 3 回目の履歴を書く所で失敗する
-  run(*connection_,
-      "CREATE FUNCTION fail_third() RETURNS trigger LANGUAGE plpgsql AS "
-      "'BEGIN IF (SELECT count(*) FROM histories) >= 2 THEN "
-      "RAISE EXCEPTION ''test''; END IF; RETURN NEW; END'");
-  run(*connection_,
-      "CREATE TRIGGER fail_third BEFORE INSERT ON histories "
-      "FOR EACH ROW EXECUTE FUNCTION fail_third()");
+  run(
+    *connection_,
+    "CREATE FUNCTION fail_third() RETURNS trigger LANGUAGE plpgsql AS "
+    "'BEGIN IF (SELECT count(*) FROM histories) >= 2 THEN "
+    "RAISE EXCEPTION ''test''; END IF; RETURN NEW; END'"
+  );
+  run(
+    *connection_,
+    "CREATE TRIGGER fail_third BEFORE INSERT ON histories "
+    "FOR EACH ROW EXECUTE FUNCTION fail_third()"
+  );
   EXPECT_THROW(bulk(kHalfRecipe, 3), std::exception);
   run(*connection_, "DROP TRIGGER fail_third ON histories");
   run(*connection_, "DROP FUNCTION fail_third()");
@@ -407,8 +467,9 @@ TEST_F(SynthesizeDatabaseTest, ReadsMaterialsAfterWaitingForLock) {
   locked->execute("UPDATE inventories SET quantity = 2 WHERE item_uid = 1", {});
   const auto worker = connect();
   const auto pid = backend_pid(*worker->begin());
-  auto response = std::async(std::launch::async,
-                             [&] { return bulk(kPotionRecipe, 3, *worker); });
+  auto response = std::async(std::launch::async, [&] {
+    return bulk(kPotionRecipe, 3, *worker);
+  });
   EXPECT_TRUE(wait_until_blocked(pid));
   locked->commit();
   expect_error(response.get(), 422, "insufficient_materials");
@@ -416,8 +477,9 @@ TEST_F(SynthesizeDatabaseTest, ReadsMaterialsAfterWaitingForLock) {
 }
 
 TEST_F(SynthesizeDatabaseTest, ReturnsUnauthorizedWhenUserDisappears) {
-  server::Step step = synthesis_handler(
-      recipes_, items_, clock_, random_)(make_exchange(R"({"recipe_id":1})"));
+  server::Step step = synthesis_handler(recipes_, items_, clock_, random_)(
+    make_exchange(R"({"recipe_id":1})")
+  );
   step = std::get<server::Offload>(step.action).work(*connection_)();
   run(*connection_, "DELETE FROM users WHERE id = $1", {kUser});
   expect_error(run_steps(std::move(step), *connection_), 401, "unauthorized");

@@ -18,6 +18,7 @@ using Environment = std::function<const char*(const char* name)>;
 // ポートが 1 から 65535 の整数でないときも同じ例外を投げる。
 // どちらの文章にも、値は入れない。
 [[nodiscard]] ConnectionOptions connection_options_from(
-    const Environment& environment);
+  const Environment& environment
+);
 
 }  // namespace ghost::db

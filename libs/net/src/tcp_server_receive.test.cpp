@@ -22,8 +22,9 @@ TEST(TcpServerTest, KeepsPartialDataUntilHandlerUsesIt) {
     if (end == std::string_view::npos) {
       return used(0);
     }
-    EXPECT_EQ(server.write(id, data.substr(0, end + 1)),
-              WriteResult::kAccepted);
+    EXPECT_EQ(
+      server.write(id, data.substr(0, end + 1)), WriteResult::kAccepted
+    );
     return used(end + 1);
   };
   const LoopThread thread(loop);
@@ -36,8 +37,10 @@ TEST(TcpServerTest, KeepsPartialDataUntilHandlerUsesIt) {
   EXPECT_EQ(client.receive_exactly(7), "abc\nde\n");
 
   ASSERT_TRUE(handler.wait_received(4));
-  EXPECT_EQ(handler.received(),
-            (std::vector<std::string>{"ab", "abc\nde\nf", "de\nf", "f"}));
+  EXPECT_EQ(
+    handler.received(),
+    (std::vector<std::string>{"ab", "abc\nde\nf", "de\nf", "f"})
+  );
 }
 
 TEST(TcpServerTest, HoldsNextDataWhileProcessing) {
@@ -175,8 +178,8 @@ TEST(TcpServerTest, RedeliversUnusedDataAfterProcessing) {
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
-  handler.react = [&, first = true](ConnectionId id,
-                                    std::string_view data) mutable {
+  handler.react = [&, first =
+                        true](ConnectionId id, std::string_view data) mutable {
     if (std::exchange(first, false)) {
       server.set_processing(id, true);
       return used(0);
@@ -202,8 +205,10 @@ TEST(TcpServerTest, DeliversPipelinedDataAfterLargeResponse) {
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
   handler.react = [&](ConnectionId id, std::string_view data) {
-    EXPECT_EQ(server.write(id, data.front() == '1' ? response : "second"),
-              WriteResult::kAccepted);
+    EXPECT_EQ(
+      server.write(id, data.front() == '1' ? response : "second"),
+      WriteResult::kAccepted
+    );
     return used(1);
   };
   const LoopThread thread(loop);

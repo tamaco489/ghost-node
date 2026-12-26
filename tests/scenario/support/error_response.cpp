@@ -24,8 +24,11 @@ std::string error_code(const HttpResponse& response) {
 
 }  // namespace
 
-::testing::AssertionResult is_error(const HttpResponse& response, int status,
-                                    std::string_view code) {
+::testing::AssertionResult is_error(
+  const HttpResponse& response,
+  int status,
+  std::string_view code
+) {
   const auto content_type = response.header("Content-Type");
   const auto content_types = response.headers.count("Content-Type");
   if (response.status == status && content_types == 1 &&

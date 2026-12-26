@@ -109,9 +109,9 @@ std::optional<ParseError> find_framing_error(const FramingHeaders& framing) {
 
 const std::string* Request::find_header(std::string_view name) const {
   const auto found =
-      std::ranges::find_if(headers, [name](const Header& header) {
-        return equals_ignore_case(header.name, name);
-      });
+    std::ranges::find_if(headers, [name](const Header& header) {
+      return equals_ignore_case(header.name, name);
+    });
   return found == headers.end() ? nullptr : &found->value;
 }
 
@@ -237,7 +237,7 @@ void RequestParser::parse_request_line(std::string_view line) {
   // DOC: https://www.rfc-editor.org/rfc/rfc9112.html#section-3.2.2
   constexpr std::string_view kScheme = "http://";
   const bool is_absolute =
-      equals_ignore_case(target.substr(0, kScheme.size()), kScheme);
+    equals_ignore_case(target.substr(0, kScheme.size()), kScheme);
   if (is_absolute) {
     target.remove_prefix(kScheme.size());
     const auto host_end = std::min(target.find_first_of("/?"), target.size());
@@ -276,7 +276,8 @@ void RequestParser::parse_header_line(std::string_view line) {
     return fail(400, "bad_request");
   }
   request_.headers.push_back(
-      {std::string(line.substr(0, colon)), std::string(value)});
+    {std::string(line.substr(0, colon)), std::string(value)}
+  );
 }
 
 void RequestParser::finish_head() {
@@ -291,7 +292,7 @@ void RequestParser::finish_head() {
   }
   request_.keep_alive = !framing.wants_close;
   content_length_ =
-      static_cast<std::size_t>(framing.content_length.value_or(0));
+    static_cast<std::size_t>(framing.content_length.value_or(0));
   expects_continue_ = framing.wants_continue && content_length_ > 0;
   state_ = State::kBody;
 }

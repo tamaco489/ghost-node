@@ -24,7 +24,8 @@ struct Order {
 // - Idempotency-Key がない
 // - 本文が誤り
 [[nodiscard]] std::variant<Order, http::Error> parse_order(
-    const http::Request& request);
+  const http::Request& request
+);
 
 // 商品を確かめた購入。
 struct Purchase {
@@ -48,7 +49,9 @@ struct GrantedPurchase {
 //
 // ユーザーがいなければ、何も変えずに 401 の unauthorized を返す。
 [[nodiscard]] std::variant<GrantedPurchase, http::Error> grant_purchase(
-    db::Transaction& transaction, const Purchase& purchase,
-    const sim::Clock& clock);
+  db::Transaction& transaction,
+  const Purchase& purchase,
+  const sim::Clock& clock
+);
 
 }  // namespace ghost::shop

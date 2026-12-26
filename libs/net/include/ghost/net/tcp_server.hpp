@@ -16,7 +16,7 @@ enum class ConnectionId : std::uint64_t {};
 
 // 送信側を閉じたあと、相手が閉じるのを待つ時間の既定値。
 inline constexpr std::chrono::steady_clock::duration kDefaultDrainTimeout =
-    std::chrono::seconds{1};
+  std::chrono::seconds{1};
 
 // 1 つのポートの設定。上限と期限には、必ず 0 より大きい値を入れる。
 struct TcpServerOptions {
@@ -117,8 +117,10 @@ class ConnectionHandler {
   // - 書き終える前に接続が閉じるときは、呼ばれず、on_close だけが呼ばれる。
   //   書き終える前に相手の FIN を受けていたときも同じ。
   //   close で閉じたときは、どちらも呼ばれない
-  virtual void on_sent(ConnectionId id,
-                       std::chrono::steady_clock::time_point sent_at) = 0;
+  virtual void on_sent(
+    ConnectionId id,
+    std::chrono::steady_clock::time_point sent_at
+  ) = 0;
 
   // 接続が閉じたあとに、1 回だけ呼ばれる。close で閉じた接続では呼ばれない。
   // TcpServer の関数の中から呼ばれることはない。
@@ -136,8 +138,11 @@ class TcpServer {
   // 待ち受けを始める。
   // 設定の誤りは std::invalid_argument を投げる。
   // 待ち受けの失敗は std::system_error を投げる。
-  TcpServer(EventLoop& loop, const TcpServerOptions& options,
-            ConnectionHandler& handler);
+  TcpServer(
+    EventLoop& loop,
+    const TcpServerOptions& options,
+    ConnectionHandler& handler
+  );
   // 残っている接続を、知らせずに閉じる。
   ~TcpServer();
 

@@ -21,28 +21,29 @@ TEST(TokenTest, ReadsUserId) {
 }
 
 TEST(TokenTest, RejectsInvalidUserId) {
-  for (const std::string user_id : {"",
-                                    "0",
-                                    "-1",
-                                    "+1",
-                                    "01",
-                                    "00",
-                                    " 1",
-                                    "1 ",
-                                    "\t1",
-                                    "1\t",
-                                    " ",
-                                    "abc",
-                                    "1a",
-                                    "1-",
-                                    "1.0",
-                                    "1e3",
-                                    "0x1",
-                                    "1,2",
-                                    "１",
-                                    "9223372036854775808",
-                                    "18446744073709551617",
-                                    "100000000000000000000000000000"}) {
+  for (const std::string user_id :
+       {"",
+        "0",
+        "-1",
+        "+1",
+        "01",
+        "00",
+        " 1",
+        "1 ",
+        "\t1",
+        "1\t",
+        " ",
+        "abc",
+        "1a",
+        "1-",
+        "1.0",
+        "1e3",
+        "0x1",
+        "1,2",
+        "１",
+        "9223372036854775808",
+        "18446744073709551617",
+        "100000000000000000000000000000"}) {
     SCOPED_TRACE("[" + user_id + "]");
     EXPECT_EQ(parse_authorization("Bearer user-" + user_id), std::nullopt);
     EXPECT_EQ(parse_refresh_token("refresh-" + user_id), std::nullopt);

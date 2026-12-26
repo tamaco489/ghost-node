@@ -51,14 +51,19 @@ struct Waiting {
 };
 
 std::variant<Waiting, http::Error> count_receivable(
-    db::Transaction& transaction, const auth::Authenticated& caller) {
+  db::Transaction& transaction,
+  const auth::Authenticated& caller
+) {
   const db::Result result = transaction.execute(
-      "SELECT count(*) FROM (SELECT 1 FROM presents WHERE user_id = $1 "
-      "AND received_at IS NULL AND (expires_at IS NULL OR expires_at > $2) "
-      "LIMIT $3) AS receivable",
-      {caller.user_id, caller.now, kMaxReceived});
-  return Waiting{.user_id = caller.user_id,
-                 .count = result.rows.at(0).at(0).get<std::int64_t>()};
+    "SELECT count(*) FROM (SELECT 1 FROM presents WHERE user_id = $1 "
+    "AND received_at IS NULL AND (expires_at IS NULL OR expires_at > $2) "
+    "LIMIT $3) AS receivable",
+    {caller.user_id, caller.now, kMaxReceived}
+  );
+  return Waiting{
+    .user_id = caller.user_id,
+    .count = result.rows.at(0).at(0).get<std::int64_t>()
+  };
 }
 
 // 種類とアイテムごとの合計。
@@ -90,48 +95,60 @@ Totals sum(const std::vector<Present>& presents) {
 }
 
 // 所持品と通貨に加え、実際に加えたものを返す。
-std::vector<Reward> give(db::Transaction& transaction,
-                         const master::Items& items, std::int64_t user_id,
-                         const Totals& totals, sim::Clock::TimePoint now) {
+std::vector<Reward> give(
+  db::Transaction& transaction,
+  const master::Items& items,
+  std::int64_t user_id,
+  const Totals& totals,
+  sim::Clock::TimePoint now
+) {
   std::vector<Reward> rewards;
   if (totals.income.coins > 0) {
-    rewards.push_back({.type = RewardType::kCoins,
-                       .item_id = std::nullopt,
-                       .quantity = totals.income.coins});
+    rewards.push_back(
+      {.type = RewardType::kCoins,
+       .item_id = std::nullopt,
+       .quantity = totals.income.coins}
+    );
   }
   if (totals.income.free_gems > 0) {
-    rewards.push_back({.type = RewardType::kFreeGems,
-                       .item_id = std::nullopt,
-                       .quantity = totals.income.free_gems});
+    rewards.push_back(
+      {.type = RewardType::kFreeGems,
+       .item_id = std::nullopt,
+       .quantity = totals.income.free_gems}
+    );
   }
   wallet::add_balance(transaction, user_id, totals.income);
   for (const auto& [item_id, quantity] : totals.items) {
     const master::Item& item =
-        items.get(item_id, "プレゼントのアイテムが items のマスターにない");
+      items.get(item_id, "プレゼントのアイテムが items のマスターにない");
     // 合計してから上限で切っても、1 件ずつ加えたときと同じ数になる
-    const auto added = inventory::grant_item(transaction, user_id, item_id,
-                                             item, quantity, now)
-                           .added;
+    const auto added =
+      inventory::grant_item(transaction, user_id, item_id, item, quantity, now)
+        .added;
     if (added > 0) {
       rewards.push_back(
-          {.type = RewardType::kItem, .item_id = item_id, .quantity = added});
+        {.type = RewardType::kItem, .item_id = item_id, .quantity = added}
+      );
     }
   }
   return rewards;
 }
 
-void mark_received(db::Transaction& transaction,
-                   const std::vector<Present>& presents,
-                   sim::Clock::TimePoint now) {
+void mark_received(
+  db::Transaction& transaction,
+  const std::vector<Present>& presents,
+  sim::Clock::TimePoint now
+) {
   std::vector<std::int64_t> ids;
   ids.reserve(presents.size());
   for (const Present& present : presents) {
     ids.push_back(present.id);
   }
   const db::Result updated = transaction.execute(
-      "UPDATE presents SET received_at = $2 "
-      "WHERE id = ANY($1::bigint[]) AND received_at IS NULL",
-      {db::to_array_text(ids), now});
+    "UPDATE presents SET received_at = $2 "
+    "WHERE id = ANY($1::bigint[]) AND received_at IS NULL",
+    {db::to_array_text(ids), now}
+  );
   if (std::cmp_not_equal(updated.affected_rows, ids.size())) {
     throw std::runtime_error("ロックの中で読んだプレゼントがない");
   }
@@ -142,10 +159,11 @@ http::Response to_response(const Received& received) {
   for (const Reward& reward : received.rewards) {
     rewards.push_back(to_json(reward));
   }
-  return http::json_response(200,
-                             {{"received_count", received.received_count},
-                              {"remaining_count", received.remaining_count},
-                              {"rewards", std::move(rewards)}});
+  return http::json_response(
+    200, {{"received_count", received.received_count},
+          {"remaining_count", received.remaining_count},
+          {"rewards", std::move(rewards)}}
+  );
 }
 
 // user_id のユーザーの、受け取っていないプレゼントを受け取る。
@@ -160,29 +178,32 @@ http::Response to_response(const Received& received) {
 // ユーザーがいなければ auth::unauthorized() を返す。
 // clock は、ロックを取ったあとに 1 回だけ読む。
 // アイテムがマスターになければ std::runtime_error を投げる。
-std::variant<Received, http::Error> receive_all(db::Transaction& transaction,
-                                                const master::Items& items,
-                                                std::int64_t user_id,
-                                                const sim::Clock& clock) {
+std::variant<Received, http::Error> receive_all(
+  db::Transaction& transaction,
+  const master::Items& items,
+  std::int64_t user_id,
+  const sim::Clock& clock
+) {
   if (!auth::lock_user(transaction, user_id)) {
     return auth::unauthorized();
   }
   // ロックを待つ間にも期限が切れるので、ロックのあとに読む
   const auto now = clock.now();
   const db::Result rows = transaction.execute(
-      "SELECT id, reward_type, item_id, quantity, message, created_at, "
-      "expires_at FROM presents WHERE user_id = $1 "
-      "AND received_at IS NULL AND (expires_at IS NULL OR expires_at > $2) "
-      "ORDER BY created_at, id LIMIT $3",
-      {user_id, now, kMaxReceived});
+    "SELECT id, reward_type, item_id, quantity, message, created_at, "
+    "expires_at FROM presents WHERE user_id = $1 "
+    "AND received_at IS NULL AND (expires_at IS NULL OR expires_at > $2) "
+    "ORDER BY created_at, id LIMIT $3",
+    {user_id, now, kMaxReceived}
+  );
   std::vector<Present> presents;
   presents.reserve(rows.rows.size());
   for (const db::Row& row : rows.rows) {
     presents.push_back(to_present(row));
   }
-  Received received{.received_count = std::ssize(presents),
-                    .remaining_count = 0,
-                    .rewards = {}};
+  Received received{
+    .received_count = std::ssize(presents), .remaining_count = 0, .rewards = {}
+  };
   if (!presents.empty()) {
     received.rewards = give(transaction, items, user_id, sum(presents), now);
     mark_received(transaction, presents, now);
@@ -193,26 +214,31 @@ std::variant<Received, http::Error> receive_all(db::Transaction& transaction,
 
 }  // namespace
 
-server::Handler receive_all_handler(const master::Items& items,
-                                    const sim::Clock& clock) {
+server::Handler receive_all_handler(
+  const master::Items& items,
+  const sim::Clock& clock
+) {
   return [&items, &clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
-        server::WorkerGroup::kGeneral, exchange, clock, count_receivable,
-        [&items, &clock, exchange](const Waiting& waiting) {
-          return server::Wait{
-              .delay = exchange->take_delay(waiting.count),
-              .next = [&items, &clock,
-                       user_id = waiting.user_id]() -> server::Step {
-                // 待つ間に、ユーザーが消されることがある。
-                // ほかのトランザクションが消すと、エラーになる
-                return server::on_transaction(
-                    server::WorkerGroup::kGeneral,
-                    [&items, &clock, user_id](db::Transaction& transaction) {
-                      return receive_all(transaction, items, user_id, clock);
-                    },
-                    to_response);
-              }};
-        });
+      server::WorkerGroup::kGeneral, exchange, clock, count_receivable,
+      [&items, &clock, exchange](const Waiting& waiting) {
+        return server::Wait{
+          .delay = exchange->take_delay(waiting.count),
+          .next = [&items, &clock,
+                   user_id = waiting.user_id]() -> server::Step {
+            // 待つ間に、ユーザーが消されることがある。
+            // ほかのトランザクションが消すと、エラーになる
+            return server::on_transaction(
+              server::WorkerGroup::kGeneral,
+              [&items, &clock, user_id](db::Transaction& transaction) {
+                return receive_all(transaction, items, user_id, clock);
+              },
+              to_response
+            );
+          }
+        };
+      }
+    );
   };
 }
 

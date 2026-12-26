@@ -13,16 +13,20 @@ struct Rows {
 // 2 つの表を同じトランザクションで読み、途中の入れ直しを見ないようにする。
 Rows read_rows(db::Connection& connection) {
   const auto transaction = connection.begin();
-  Rows rows{.recipes = db::execute_on_loaded_table(
-                *transaction,
-                "SELECT id, output_item_id, coins_cost, success_rate "
-                "FROM recipes",
-                "レシピのマスターの表 (recipes、recipe_materials) がない"),
-            .materials = db::execute_on_loaded_table(
-                *transaction,
-                "SELECT recipe_id, item_id, quantity FROM recipe_materials "
-                "ORDER BY recipe_id, item_id",
-                "レシピのマスターの表 (recipes、recipe_materials) がない")};
+  Rows rows{
+    .recipes = db::execute_on_loaded_table(
+      *transaction,
+      "SELECT id, output_item_id, coins_cost, success_rate "
+      "FROM recipes",
+      "レシピのマスターの表 (recipes、recipe_materials) がない"
+    ),
+    .materials = db::execute_on_loaded_table(
+      *transaction,
+      "SELECT recipe_id, item_id, quantity FROM recipe_materials "
+      "ORDER BY recipe_id, item_id",
+      "レシピのマスターの表 (recipes、recipe_materials) がない"
+    )
+  };
   transaction->commit();
   return rows;
 }
@@ -38,11 +42,14 @@ Recipes::Recipes(db::Connection& connection) {
   for (const db::Row& row : rows.recipes.rows) {
     const auto id = row.at(0).get<std::int64_t>();
     recipes_.emplace(
-        id, Recipe{.id = id,
-                   .output_item_id = row.at(1).get<std::int64_t>(),
-                   .coins_cost = row.at(2).get<std::int64_t>(),
-                   .success_rate_basis_points = row.at(3).get<std::int32_t>(),
-                   .materials = {}});
+      id, Recipe{
+            .id = id,
+            .output_item_id = row.at(1).get<std::int64_t>(),
+            .coins_cost = row.at(2).get<std::int64_t>(),
+            .success_rate_basis_points = row.at(3).get<std::int32_t>(),
+            .materials = {}
+          }
+    );
   }
   for (const db::Row& row : rows.materials.rows) {
     const auto found = recipes_.find(row.at(0).get<std::int64_t>());
@@ -51,8 +58,9 @@ Recipes::Recipes(db::Connection& connection) {
       continue;
     }
     found->second.materials.push_back(
-        {.item_id = row.at(1).get<std::int64_t>(),
-         .quantity = row.at(2).get<std::int32_t>()});
+      {.item_id = row.at(1).get<std::int64_t>(),
+       .quantity = row.at(2).get<std::int32_t>()}
+    );
   }
 }
 

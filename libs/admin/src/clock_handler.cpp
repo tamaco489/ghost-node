@@ -34,15 +34,19 @@ http::Response set_fixed(sim::AdjustableClock& clock, http::JsonBody& body) {
 
 http::Response advance(sim::AdjustableClock& clock, http::JsonBody& body) {
   const std::chrono::seconds seconds{
-      body.required_integer("advance_seconds", 0, kMaxAdvanceSeconds)};
+    body.required_integer("advance_seconds", 0, kMaxAdvanceSeconds)
+  };
   if (const auto error = body.finish(http::UnknownFields::kReject)) {
     return http::error_response(*error);
   }
   // 時刻を変える処理はループのスレッドだけで動く。
   // そのため、確かめてから進めるまでに、ほかの変更は挟まらない
   if (!is_in_clock_range(clock.now() + seconds)) {
-    return http::error_response(http::invalid_parameter(
-        "advance_seconds must keep the clock " + clock_range_text()));
+    return http::error_response(
+      http::invalid_parameter(
+        "advance_seconds must keep the clock " + clock_range_text()
+      )
+    );
   }
   clock.advance(seconds);
   return http::json_response(200, clock_json(clock));
@@ -56,8 +60,10 @@ http::Response use_real(sim::AdjustableClock& clock, http::JsonBody& body) {
   return http::json_response(200, clock_json(clock));
 }
 
-server::Step change_clock(sim::AdjustableClock& clock,
-                          const server::ExchangePtr& exchange) {
+server::Step change_clock(
+  sim::AdjustableClock& clock,
+  const server::ExchangePtr& exchange
+) {
   http::JsonBody body(exchange->request.body);
   const auto mode = body.required_string("mode");
   // mode に合わない項目は読まないので、知らない項目として断る
@@ -73,7 +79,8 @@ server::Step change_clock(sim::AdjustableClock& clock,
   // どの項目が要るか分からないので、知らない項目は断らない
   const auto error = body.finish(http::UnknownFields::kIgnore);
   return http::error_response(error.value_or(
-      http::invalid_parameter(R"(mode must be "fixed", "offset", or "real")")));
+    http::invalid_parameter(R"(mode must be "fixed", "offset", or "real")")
+  ));
 }
 
 }  // namespace

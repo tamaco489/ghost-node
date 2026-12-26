@@ -16,8 +16,10 @@ constexpr sim::Clock::TimePoint kNow{};
 // どの SQL も失敗する。
 class FailingTransaction final : public db::Transaction {
  public:
-  db::Result execute(const std::string& /*sql*/,
-                     const std::vector<db::Value>& /*params*/) override {
+  db::Result execute(
+    const std::string& /*sql*/,
+    const std::vector<db::Value>& /*params*/
+  ) override {
     ++executed;
     throw db::Error("failed", "55P03", false);
   }
@@ -45,7 +47,8 @@ TEST(AuthTest, RejectsMalformedTokenWithoutReadingDatabase) {
   const auto malformed = authenticate(transaction, &authorization, kNow);
   ASSERT_TRUE(std::holds_alternative<http::Error>(malformed));
   ASSERT_NO_FATAL_FAILURE(
-      expect_unauthorized(std::get<http::Error>(malformed)));
+    expect_unauthorized(std::get<http::Error>(malformed))
+  );
 
   EXPECT_EQ(transaction.executed, 0);
 }
@@ -53,8 +56,9 @@ TEST(AuthTest, RejectsMalformedTokenWithoutReadingDatabase) {
 TEST(AuthTest, PassesDatabaseErrorThrough) {
   FailingTransaction transaction;
   const std::string authorization = "Bearer user-1";
-  EXPECT_THROW((void)authenticate(transaction, &authorization, kNow),
-               db::Error);
+  EXPECT_THROW(
+    (void)authenticate(transaction, &authorization, kNow), db::Error
+  );
   EXPECT_THROW((void)refresh(transaction, 1, kNow), db::Error);
   EXPECT_THROW((void)lock_user(transaction, 1), db::Error);
   EXPECT_EQ(transaction.executed, 3);

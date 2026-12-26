@@ -28,11 +28,17 @@ namespace ghost::shop {
 //
 // products と clock は参照を持ち続けるので、
 // 処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler paid_currency_handler(const Products& products,
-                                                    const sim::Clock& clock);
-server::Handler paid_currency_handler(const Products&& products,
-                                      const sim::Clock& clock) = delete;
-server::Handler paid_currency_handler(const Products& products,
-                                      const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler paid_currency_handler(
+  const Products& products,
+  const sim::Clock& clock
+);
+server::Handler paid_currency_handler(
+  const Products&& products,
+  const sim::Clock& clock
+) = delete;
+server::Handler paid_currency_handler(
+  const Products& products,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::shop

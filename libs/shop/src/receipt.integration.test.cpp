@@ -32,28 +32,34 @@ using test_support::run;
 using test_support::wait_until_blocked;
 
 constexpr sim::Clock::TimePoint kNow =
-    std::chrono::sys_days{2026y / 1 / 1} + 1ms;
+  std::chrono::sys_days{2026y / 1 / 1} + 1ms;
 
 const std::string kEndpoint = "POST /v1/shop/receipts/verify";
 
 // 商品と、有償ジェムを 5 個持つユーザー 1 と 2 を入れる。
 void prepare(db::Connection& connection) {
   run(connection, "TRUNCATE users, wallets, products, receipts");
-  run(connection,
-      "INSERT INTO products (id, paid_gems) VALUES ('gems_120', 120)");
-  run(connection,
-      "INSERT INTO users (id, name, level, created_at, "
-      "access_token_expires_at, refresh_token_expires_at) "
-      "SELECT id, 'a', 1, $1, $2, $2 FROM generate_series(1, 2) AS id",
-      {kNow, kNow + 24h});
-  run(connection,
-      "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
-      "SELECT id, 5, 6, 7 FROM generate_series(1, 2) AS id");
+  run(
+    connection, "INSERT INTO products (id, paid_gems) VALUES ('gems_120', 120)"
+  );
+  run(
+    connection,
+    "INSERT INTO users (id, name, level, created_at, "
+    "access_token_expires_at, refresh_token_expires_at) "
+    "SELECT id, 'a', 1, $1, $2, $2 FROM generate_series(1, 2) AS id",
+    {kNow, kNow + 24h}
+  );
+  run(
+    connection,
+    "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+    "SELECT id, 5, 6, 7 FROM generate_series(1, 2) AS id"
+  );
 }
 
 // 結果の形。付与できれば増えたあとの有償ジェムの数、できなければ code。
 std::string outcome_of(
-    const std::variant<wallet::Balance, http::Error>& result) {
+  const std::variant<wallet::Balance, http::Error>& result
+) {
   if (const auto* error = std::get_if<http::Error>(&result)) {
     return error->code;
   }
@@ -76,10 +82,12 @@ class ReceiptDatabaseTest : public ::testing::Test {
   }
 
   const test_support::FixedClock clock_{kNow};
-  const Receipt receipt_{.store = "apple",
-                         .receipt = "gems_120:a",
-                         .product_id = "gems_120",
-                         .paid_gems = 120};
+  const Receipt receipt_{
+    .store = "apple",
+    .receipt = "gems_120:a",
+    .product_id = "gems_120",
+    .paid_gems = 120
+  };
   std::unique_ptr<db::Connection> connection_ = connect();
 };
 
@@ -94,10 +102,12 @@ TEST_F(ReceiptDatabaseTest, GrantsOnceAndRecords) {
   EXPECT_EQ(used->code, "receipt_already_used");
 
   const db::Row row =
-      run(*connection_,
-          "SELECT store, receipt, user_id, product_id, granted_paid_gems, "
-          "verified_at FROM receipts")
-          .rows.at(0);
+    run(
+      *connection_,
+      "SELECT store, receipt, user_id, product_id, granted_paid_gems, "
+      "verified_at FROM receipts"
+    )
+      .rows.at(0);
   EXPECT_EQ(row.at(0).get<std::string>(), "apple");
   EXPECT_EQ(row.at(1).get<std::string>(), "gems_120:a");
   EXPECT_EQ(row.at(2).get<std::int64_t>(), 1);
@@ -180,14 +190,16 @@ class ReceiptHandlerDatabaseTest : public ::testing::Test {
   // before_grant は、ストアを待つ代わりに呼ぶ。
   // 本文は JSON なので、トークンと取り違えにくい
   Outcome send(
-      // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-      const std::string& body, const std::string& token = "user-1",
-      const std::function<void()>& before_grant = [] {}) {
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    const std::string& body,
+    const std::string& token = "user-1",
+    const std::function<void()>& before_grant = [] {}
+  ) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.headers = {{"Authorization", "Bearer " + token}};
     exchange->request.body = body;
     exchange->injection =
-        std::make_shared<server::EndpointInjection>(injection_, kEndpoint);
+      std::make_shared<server::EndpointInjection>(injection_, kEndpoint);
     Outcome outcome;
     server::Step step = handler_(exchange);
     while (true) {
@@ -205,32 +217,37 @@ class ReceiptHandlerDatabaseTest : public ::testing::Test {
         before_grant();
       }
       outcome.waits.push_back(
-          std::chrono::duration_cast<milliseconds>(wait.delay));
+        std::chrono::duration_cast<milliseconds>(wait.delay)
+      );
       const server::Next next = std::move(wait.next);
       step = next();
     }
   }
 
-  void change_target(const std::string& target,
-                     const sim::TargetChange& change) {
-    ASSERT_EQ(injection_.change_target(target, change),
-              sim::ChangeResult::kChanged);
+  void change_target(
+    const std::string& target,
+    const sim::TargetChange& change
+  ) {
+    ASSERT_EQ(
+      injection_.change_target(target, change), sim::ChangeResult::kChanged
+    );
   }
 
   std::int64_t paid_gems() {
     return run(*connection_, "SELECT paid_gems FROM wallets WHERE user_id = 1")
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   }
 
   const test_support::FixedClock clock_{kNow};
   sim::Random random_{1};
   sim::Injection injection_{
-      random_,
-      {{kEndpoint, {.defaults = {.min_delay = 30ms, .max_delay = 30ms}}}},
-      {{"store", {.defaults = {.min_delay = 400ms, .max_delay = 400ms}}},
-       {std::string(server::kDatabaseTarget), {}}}};
+    random_,
+    {{kEndpoint, {.defaults = {.min_delay = 30ms, .max_delay = 30ms}}}},
+    {{"store", {.defaults = {.min_delay = 400ms, .max_delay = 400ms}}},
+     {std::string(server::kDatabaseTarget), {}}}
+  };
   std::unique_ptr<db::Connection> connection_ = connect();
   std::unique_ptr<Products> products_;
   server::Handler handler_;
@@ -240,8 +257,9 @@ constexpr auto kBody = R"({"store":"apple","receipt":"gems_120:a"})";
 
 void expect_error(const Outcome& outcome, int status, const std::string& code) {
   EXPECT_EQ(outcome.response.status, status);
-  EXPECT_EQ(nlohmann::json::parse(outcome.response.body).at("error").at("code"),
-            code);
+  EXPECT_EQ(
+    nlohmann::json::parse(outcome.response.body).at("error").at("code"), code
+  );
 }
 
 TEST_F(ReceiptHandlerDatabaseTest, WaitsForStoreAndGrants) {
@@ -249,11 +267,13 @@ TEST_F(ReceiptHandlerDatabaseTest, WaitsForStoreAndGrants) {
   EXPECT_EQ(outcome.response.status, 200);
   EXPECT_EQ(outcome.response.content_type, "application/json");
   EXPECT_EQ(
-      nlohmann::json::parse(outcome.response.body),
-      nlohmann::json(
-          {{"product_id", "gems_120"},
-           {"granted_paid_gems", 120},
-           {"wallet", {{"paid_gems", 125}, {"free_gems", 6}, {"coins", 7}}}}));
+    nlohmann::json::parse(outcome.response.body),
+    nlohmann::json(
+      {{"product_id", "gems_120"},
+       {"granted_paid_gems", 120},
+       {"wallet", {{"paid_gems", 125}, {"free_gems", 6}, {"coins", 7}}}}
+    )
+  );
   // ストアとエンドポイントの遅延を 1 回で待ち、次は DB の障害の遅延
   EXPECT_EQ(outcome.waits, (std::vector{milliseconds{430}, milliseconds{0}}));
   EXPECT_EQ(paid_gems(), 125);
@@ -272,8 +292,10 @@ TEST_F(ReceiptHandlerDatabaseTest, DoesNotCallStoreWhenFailureIsKnown) {
   for (const auto& [body, token, status, code] :
        {Case{"{}", "user-9", 401, "unauthorized"},
         Case{"{}", "user-1", 400, "invalid_parameter"},
-        Case{R"({"store":"apple","receipt":"none:a"})", "user-1", 422,
-             "invalid_receipt"},
+        Case{
+          R"({"store":"apple","receipt":"none:a"})", "user-1", 422,
+          "invalid_receipt"
+        },
         Case{kBody, "user-1", 409, "receipt_already_used"}}) {
     SCOPED_TRACE(code);
     const Outcome outcome = send(body, token);
@@ -292,7 +314,8 @@ TEST_F(ReceiptHandlerDatabaseTest, CanSendAgainAfterFailure) {
   EXPECT_EQ(paid_gems(), 5);
 
   ASSERT_NO_FATAL_FAILURE(change_target(
-      "database", {.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1}));
+    "database", {.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1}
+  ));
   const Outcome failed = send(kBody);
   expect_error(failed, 500, "internal_error");
   EXPECT_EQ(failed.waits, (std::vector{milliseconds{430}, milliseconds{50}}));

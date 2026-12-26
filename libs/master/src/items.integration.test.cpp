@@ -34,33 +34,41 @@ class ItemsDatabaseTest : public ::testing::Test {
 };
 
 TEST_F(ItemsDatabaseTest, ReadsAllItemsOnce) {
-  run(*connection_,
-      "INSERT INTO items "
-      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
-      "(1, '鉄の剣', 'weapon', 5, 1, NULL), "
-      "(9000000000, '水薬 \"大\"', 'consumable', 2, 99, 40)");
+  run(
+    *connection_,
+    "INSERT INTO items "
+    "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+    "(1, '鉄の剣', 'weapon', 5, 1, NULL), "
+    "(9000000000, '水薬 \"大\"', 'consumable', 2, 99, 40)"
+  );
   const Items items(*connection_);
   // 読んだあとの変更は、見えない
   run(*connection_, "TRUNCATE items");
 
   const http::Response* weapon = items.find_response(1);
   ASSERT_NE(weapon, nullptr);
-  EXPECT_EQ(nlohmann::json::parse(weapon->body),
-            nlohmann::json({{"id", 1},
-                            {"name", "鉄の剣"},
-                            {"category", "weapon"},
-                            {"rarity", 5},
-                            {"max_stack", 1},
-                            {"stamina_recovery", nullptr}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(weapon->body), nlohmann::json(
+                                           {{"id", 1},
+                                            {"name", "鉄の剣"},
+                                            {"category", "weapon"},
+                                            {"rarity", 5},
+                                            {"max_stack", 1},
+                                            {"stamina_recovery", nullptr}}
+                                         )
+  );
   const http::Response* potion = items.find_response(9'000'000'000);
   ASSERT_NE(potion, nullptr);
-  EXPECT_EQ(nlohmann::json::parse(potion->body),
-            nlohmann::json({{"id", 9'000'000'000},
-                            {"name", "水薬 \"大\""},
-                            {"category", "consumable"},
-                            {"rarity", 2},
-                            {"max_stack", 99},
-                            {"stamina_recovery", 40}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(potion->body), nlohmann::json(
+                                           {{"id", 9'000'000'000},
+                                            {"name", "水薬 \"大\""},
+                                            {"category", "consumable"},
+                                            {"rarity", 2},
+                                            {"max_stack", 99},
+                                            {"stamina_recovery", 40}}
+                                         )
+  );
   EXPECT_EQ(items.find_response(2), nullptr);
 
   const Item* weapon_values = items.find(1);
@@ -75,10 +83,12 @@ TEST_F(ItemsDatabaseTest, ReadsAllItemsOnce) {
   EXPECT_EQ(potion_values->stamina_recovery, 40);
   EXPECT_EQ(items.find(2), nullptr);
 
-  const Items::IdsByCategory ids{{"weapon", {1}},
-                                 {"armor", {}},
-                                 {"material", {}},
-                                 {"consumable", {9'000'000'000}}};
+  const Items::IdsByCategory ids{
+    {"weapon", {1}},
+    {"armor", {}},
+    {"material", {}},
+    {"consumable", {9'000'000'000}}
+  };
   EXPECT_EQ(items.ids_by_category(), ids);
 }
 

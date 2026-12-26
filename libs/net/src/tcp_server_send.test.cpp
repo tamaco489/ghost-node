@@ -24,8 +24,9 @@ std::chrono::microseconds thread_cpu_time() {
   rusage usage{};
   EXPECT_EQ(::getrusage(RUSAGE_THREAD, &usage), 0);
   return seconds{usage.ru_utime.tv_sec + usage.ru_stime.tv_sec} +
-         std::chrono::microseconds{usage.ru_utime.tv_usec +
-                                   usage.ru_stime.tv_usec};
+         std::chrono::microseconds{
+           usage.ru_utime.tv_usec + usage.ru_stime.tv_usec
+         };
 }
 
 TEST(TcpServerTest, WritesLargeResponseToSlowReader) {
@@ -36,10 +37,12 @@ TEST(TcpServerTest, WritesLargeResponseToSlowReader) {
   handler.react = [&](ConnectionId id, std::string_view data) {
     // 2 回に分けても、順番どおりに届く
     const std::string_view all = response;
-    EXPECT_EQ(server.write(id, all.substr(0, kLargeSize / 2)),
-              WriteResult::kAccepted);
-    EXPECT_EQ(server.write(id, all.substr(kLargeSize / 2)),
-              WriteResult::kAccepted);
+    EXPECT_EQ(
+      server.write(id, all.substr(0, kLargeSize / 2)), WriteResult::kAccepted
+    );
+    EXPECT_EQ(
+      server.write(id, all.substr(kLargeSize / 2)), WriteResult::kAccepted
+    );
     return used(data.size());
   };
   const LoopThread thread(loop);
@@ -50,7 +53,7 @@ TEST(TcpServerTest, WritesLargeResponseToSlowReader) {
   std::string actual;
   while (actual.size() < kLargeSize) {
     const std::string part =
-        client.receive_some(std::size_t{16} * 1024).value_or("");
+      client.receive_some(std::size_t{16} * 1024).value_or("");
     ASSERT_FALSE(part.empty());
     actual += part;
   }
@@ -271,8 +274,9 @@ TEST(TcpServerSentTest, WaitsUntilSlowReaderTakesEverything) {
   TcpServer server(loop, make_options(), handler);
   handler.react = [&](ConnectionId id, std::string_view data) {
     EXPECT_EQ(
-        data == "w" ? server.write(id, response) : server.finish(id, response),
-        WriteResult::kAccepted);
+      data == "w" ? server.write(id, response) : server.finish(id, response),
+      WriteResult::kAccepted
+    );
     return used(data.size());
   };
   LoopThread thread(loop);
@@ -385,8 +389,10 @@ TEST(TcpServerSentTest, NotifiesFinishedWriteBeforeHandlingLaterFin) {
     ++count;
     const auto reason = handler.wait_closed(count);
     EXPECT_TRUE(fin_arrived);
-    EXPECT_EQ(reason, next.empty() ? CloseReason::kCompleted
-                                   : CloseReason::kDisconnected);
+    EXPECT_EQ(
+      reason,
+      next.empty() ? CloseReason::kCompleted : CloseReason::kDisconnected
+    );
     EXPECT_EQ(handler.sent_count(), count);
   }
 }

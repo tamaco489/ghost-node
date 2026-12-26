@@ -12,11 +12,13 @@ namespace {
 using Variables = std::map<std::string, std::string>;
 
 Variables make_variables() {
-  return {{"GHOST_DB_HOST", "db.test"},
-          {"GHOST_DB_PORT", "15432"},
-          {"GHOST_DB_USER", "test-user"},
-          {"GHOST_DB_PASSWORD", "secret-password"},
-          {"GHOST_DB_NAME", "test-database"}};
+  return {
+    {"GHOST_DB_HOST", "db.test"},
+    {"GHOST_DB_PORT", "15432"},
+    {"GHOST_DB_USER", "test-user"},
+    {"GHOST_DB_PASSWORD", "secret-password"},
+    {"GHOST_DB_NAME", "test-database"}
+  };
 }
 
 ConnectionOptions read(const Variables& variables) {
@@ -47,16 +49,19 @@ TEST(ConnectionOptionsFrom, ReadsAllVariables) {
 }
 
 TEST(ConnectionOptionsFrom, NamesAllMissingVariables) {
-  EXPECT_EQ(read_failure({}),
-            "環境変数が足りない: GHOST_DB_HOST, GHOST_DB_PORT, GHOST_DB_USER, "
-            "GHOST_DB_PASSWORD, GHOST_DB_NAME");
+  EXPECT_EQ(
+    read_failure({}),
+    "環境変数が足りない: GHOST_DB_HOST, GHOST_DB_PORT, GHOST_DB_USER, "
+    "GHOST_DB_PASSWORD, GHOST_DB_NAME"
+  );
 
   // 空も、足りないとみなす。ある変数の値は出さない
   Variables variables = make_variables();
   variables["GHOST_DB_USER"] = "";
   variables.erase("GHOST_DB_NAME");
-  EXPECT_EQ(read_failure(variables),
-            "環境変数が足りない: GHOST_DB_USER, GHOST_DB_NAME");
+  EXPECT_EQ(
+    read_failure(variables), "環境変数が足りない: GHOST_DB_USER, GHOST_DB_NAME"
+  );
 }
 
 TEST(ConnectionOptionsFrom, RejectsInvalidPortWithoutShowingIt) {
@@ -65,8 +70,9 @@ TEST(ConnectionOptionsFrom, RejectsInvalidPortWithoutShowingIt) {
        {"0", "65536", "-1", "+5432", " 5432", "5432 ", "54x", "port"}) {
     SCOPED_TRACE(port);
     variables["GHOST_DB_PORT"] = port;
-    EXPECT_EQ(read_failure(variables),
-              "GHOST_DB_PORT は 1 から 65535 の整数にする");
+    EXPECT_EQ(
+      read_failure(variables), "GHOST_DB_PORT は 1 から 65535 の整数にする"
+    );
   }
 }
 

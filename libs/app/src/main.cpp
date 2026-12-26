@@ -127,131 +127,203 @@ struct Master {
 // ワーカーの接続とは別の接続で読み、読み終えたら閉じる。
 Master load_master(const ghost::db::ConnectionOptions& database) {
   const auto connection = ghost::db::connect(database);
-  return {.version = ghost::master::Version(*connection),
-          .items = ghost::master::Items(*connection),
-          .quests = ghost::master::Quests(*connection),
-          .recipes = ghost::master::Recipes(*connection),
-          .events = ghost::master::Events(*connection),
-          .gachas = ghost::master::Gachas(*connection),
-          .login_bonus_rewards = ghost::master::LoginBonusRewards(*connection),
-          .notices = ghost::notice::Notices(*connection),
-          .products = ghost::shop::Products(*connection)};
+  return {
+    .version = ghost::master::Version(*connection),
+    .items = ghost::master::Items(*connection),
+    .quests = ghost::master::Quests(*connection),
+    .recipes = ghost::master::Recipes(*connection),
+    .events = ghost::master::Events(*connection),
+    .gachas = ghost::master::Gachas(*connection),
+    .login_bonus_rewards = ghost::master::LoginBonusRewards(*connection),
+    .notices = ghost::notice::Notices(*connection),
+    .products = ghost::shop::Products(*connection)
+  };
 }
 
 // 負荷用のルート。
 // 処理が引数を参照し続けるので、引数は、サーバーより長く生かす。
 ghost::server::Server::Router load_routes(
-    const Master& master, const ghost::sim::Clock& clock,
-    ghost::sim::Random& random, ghost::ranking::TopCache& ranking_cache) {
+  const Master& master,
+  const ghost::sim::Clock& clock,
+  ghost::sim::Random& random,
+  ghost::ranking::TopCache& ranking_cache
+) {
   ghost::server::Server::Router load;
   load.add("GET", "/v1/health", ghost::app::health);
-  load.add("GET", "/v1/master/version",
-           ghost::master::version_handler(master.version));
-  load.add("GET", "/v1/master/items",
-           ghost::master::item_list_handler(master.items, master.version));
-  load.add("GET", "/v1/master/items/{item_id}",
-           ghost::master::item_handler(master.items));
-  load.add("GET", "/v1/master/quests",
-           ghost::master::quest_list_handler(master.quests));
-  load.add("GET", "/v1/notices",
-           ghost::notice::notice_list_handler(master.notices, clock));
-  load.add("GET", "/v1/events",
-           ghost::master::event_list_handler(master.events, clock));
+  load.add(
+    "GET", "/v1/master/version", ghost::master::version_handler(master.version)
+  );
+  load.add(
+    "GET", "/v1/master/items",
+    ghost::master::item_list_handler(master.items, master.version)
+  );
+  load.add(
+    "GET", "/v1/master/items/{item_id}",
+    ghost::master::item_handler(master.items)
+  );
+  load.add(
+    "GET", "/v1/master/quests", ghost::master::quest_list_handler(master.quests)
+  );
+  load.add(
+    "GET", "/v1/notices",
+    ghost::notice::notice_list_handler(master.notices, clock)
+  );
+  load.add(
+    "GET", "/v1/events", ghost::master::event_list_handler(master.events, clock)
+  );
   load.add("GET", "/v1/users/me", ghost::user::profile_handler(clock));
-  load.add("GET", "/v1/users/me/histories",
-           ghost::history::history_list_handler(clock));
-  load.add("GET", "/v1/users/me/inventory",
-           ghost::inventory::inventory_list_handler(master.items, clock));
-  load.add("DELETE", "/v1/users/me/inventory/{item_uid}",
-           ghost::inventory::discard_handler(clock));
-  load.add("POST", "/v1/items/{item_uid}/use",
-           ghost::item_use::use_item_handler(master.items, clock));
-  load.add("GET", "/v1/users/me/presents",
-           ghost::present::present_list_handler(clock));
-  load.add("POST", "/v1/presents/receive-all",
-           ghost::present::receive_all_handler(master.items, clock));
-  load.add("POST", "/v1/synthesis",
-           ghost::synthesis::synthesis_handler(master.recipes, master.items,
-                                               clock, random));
-  load.add("POST", "/v1/synthesis/bulk",
-           ghost::synthesis::bulk_synthesis_handler(
-               master.recipes, master.items, clock, random));
   load.add(
-      "POST", "/v1/gacha/{gacha_id}/draws",
-      ghost::gacha::draw_handler(master.gachas, master.items, clock, random));
+    "GET", "/v1/users/me/histories", ghost::history::history_list_handler(clock)
+  );
   load.add(
-      "POST", "/v1/login-bonus",
-      ghost::login_bonus::receive_handler(master.login_bonus_rewards, clock));
-  load.add("GET", "/v1/users/me/quests",
-           ghost::quest::progress_list_handler(clock));
-  load.add("POST", "/v1/quests/{quest_id}/start",
-           ghost::quest::start_handler(master.quests, clock));
+    "GET", "/v1/users/me/inventory",
+    ghost::inventory::inventory_list_handler(master.items, clock)
+  );
   load.add(
-      "POST", "/v1/quests/{quest_id}/finish",
-      ghost::quest::finish_handler(master.quests, master.items, clock, random));
+    "DELETE", "/v1/users/me/inventory/{item_uid}",
+    ghost::inventory::discard_handler(clock)
+  );
+  load.add(
+    "POST", "/v1/items/{item_uid}/use",
+    ghost::item_use::use_item_handler(master.items, clock)
+  );
+  load.add(
+    "GET", "/v1/users/me/presents", ghost::present::present_list_handler(clock)
+  );
+  load.add(
+    "POST", "/v1/presents/receive-all",
+    ghost::present::receive_all_handler(master.items, clock)
+  );
+  load.add(
+    "POST", "/v1/synthesis",
+    ghost::synthesis::synthesis_handler(
+      master.recipes, master.items, clock, random
+    )
+  );
+  load.add(
+    "POST", "/v1/synthesis/bulk",
+    ghost::synthesis::bulk_synthesis_handler(
+      master.recipes, master.items, clock, random
+    )
+  );
+  load.add(
+    "POST", "/v1/gacha/{gacha_id}/draws",
+    ghost::gacha::draw_handler(master.gachas, master.items, clock, random)
+  );
+  load.add(
+    "POST", "/v1/login-bonus",
+    ghost::login_bonus::receive_handler(master.login_bonus_rewards, clock)
+  );
+  load.add(
+    "GET", "/v1/users/me/quests", ghost::quest::progress_list_handler(clock)
+  );
+  load.add(
+    "POST", "/v1/quests/{quest_id}/start",
+    ghost::quest::start_handler(master.quests, clock)
+  );
+  load.add(
+    "POST", "/v1/quests/{quest_id}/finish",
+    ghost::quest::finish_handler(master.quests, master.items, clock, random)
+  );
   load.add("GET", "/v1/users/me/wallet", ghost::wallet::balance_handler(clock));
   load.add("GET", "/v1/users/me/stamina", ghost::user::stamina_handler(clock));
-  load.add("POST", "/v1/auth/token/refresh",
-           ghost::auth::token_refresh_handler(clock));
-  load.add("GET", "/v1/limited-items/{limited_item_id}",
-           ghost::limited_item::status_handler(clock));
-  load.add("POST", "/v1/limited-items/{limited_item_id}/reservations",
-           ghost::limited_item::reservation_handler(clock));
-  load.add("POST", "/v1/limited-items/{limited_item_id}/purchases",
-           ghost::limited_item::purchase_handler(master.items, clock));
+  load.add(
+    "POST", "/v1/auth/token/refresh", ghost::auth::token_refresh_handler(clock)
+  );
+  load.add(
+    "GET", "/v1/limited-items/{limited_item_id}",
+    ghost::limited_item::status_handler(clock)
+  );
+  load.add(
+    "POST", "/v1/limited-items/{limited_item_id}/reservations",
+    ghost::limited_item::reservation_handler(clock)
+  );
+  load.add(
+    "POST", "/v1/limited-items/{limited_item_id}/purchases",
+    ghost::limited_item::purchase_handler(master.items, clock)
+  );
   load.add("GET", "/v1/guilds/{guild_id}", ghost::guild::guild_handler(clock));
-  load.add("POST", "/v1/guilds/{guild_id}/join",
-           ghost::guild::join_handler(clock));
-  load.add("POST", "/v1/guilds/{guild_id}/donations",
-           ghost::guild::donate_handler(clock));
-  load.add("POST", "/v1/friends/requests",
-           ghost::friends::friend_request_handler(clock));
+  load.add(
+    "POST", "/v1/guilds/{guild_id}/join", ghost::guild::join_handler(clock)
+  );
+  load.add(
+    "POST", "/v1/guilds/{guild_id}/donations",
+    ghost::guild::donate_handler(clock)
+  );
+  load.add(
+    "POST", "/v1/friends/requests",
+    ghost::friends::friend_request_handler(clock)
+  );
   load.add("GET", "/v1/raids/{raid_id}", ghost::raid::status_handler(clock));
-  load.add("POST", "/v1/raids/{raid_id}/attacks",
-           ghost::raid::attack_handler(clock));
-  load.add("POST", "/v1/rankings/{event_id}/scores",
-           ghost::ranking::score_handler(master.events, clock));
-  load.add("GET", "/v1/rankings/{event_id}",
-           ghost::ranking::top_handler(master.events, clock, ranking_cache));
-  load.add("GET", "/v1/rankings/{event_id}/me",
-           ghost::ranking::my_rank_handler(master.events, clock));
+  load.add(
+    "POST", "/v1/raids/{raid_id}/attacks", ghost::raid::attack_handler(clock)
+  );
+  load.add(
+    "POST", "/v1/rankings/{event_id}/scores",
+    ghost::ranking::score_handler(master.events, clock)
+  );
+  load.add(
+    "GET", "/v1/rankings/{event_id}",
+    ghost::ranking::top_handler(master.events, clock, ranking_cache)
+  );
+  load.add(
+    "GET", "/v1/rankings/{event_id}/me",
+    ghost::ranking::my_rank_handler(master.events, clock)
+  );
   load.add("POST", "/v1/rooms", ghost::room::create_handler(clock, random));
   load.add("GET", "/v1/rooms/{room_id}", ghost::room::room_handler(clock));
-  load.add("POST", "/v1/rooms/{room_id}/join",
-           ghost::room::join_handler(clock));
-  load.add("POST", "/v1/shop/paid-currency/purchases",
-           ghost::shop::paid_currency_handler(master.products, clock));
-  load.add("POST", "/v1/shop/receipts/verify",
-           ghost::shop::receipt_handler(master.products, clock));
+  load.add(
+    "POST", "/v1/rooms/{room_id}/join", ghost::room::join_handler(clock)
+  );
+  load.add(
+    "POST", "/v1/shop/paid-currency/purchases",
+    ghost::shop::paid_currency_handler(master.products, clock)
+  );
+  load.add(
+    "POST", "/v1/shop/receipts/verify",
+    ghost::shop::receipt_handler(master.products, clock)
+  );
   return load;
 }
 
 // 管理用のルート。引数の寿命は load_routes と同じ。
 // connections は、今の接続の数を返す。リクエストを受けるたびに呼ばれる。
 ghost::server::Server::Router admin_routes(
-    const Master& master, ghost::sim::AdjustableClock& clock,
-    ghost::sim::Random& random, ghost::sim::Injection& injection,
-    ghost::ranking::TopCache& ranking_cache,
-    const ghost::metrics::Metrics& metrics,
-    std::function<ghost::metrics::ConnectionCounts()> connections) {
+  const Master& master,
+  ghost::sim::AdjustableClock& clock,
+  ghost::sim::Random& random,
+  ghost::sim::Injection& injection,
+  ghost::ranking::TopCache& ranking_cache,
+  const ghost::metrics::Metrics& metrics,
+  std::function<ghost::metrics::ConnectionCounts()> connections
+) {
   ghost::server::Server::Router admin;
-  admin.add("GET", "/metrics",
-            ghost::admin::metrics_handler(metrics, std::move(connections)));
+  admin.add(
+    "GET", "/metrics",
+    ghost::admin::metrics_handler(metrics, std::move(connections))
+  );
   admin.add("PUT", "/admin/clock", ghost::admin::clock_handler(clock));
   admin.add("PUT", "/admin/random", ghost::admin::random_handler(random));
   admin.add("PUT", "/admin/latency", ghost::admin::latency_handler(injection));
   admin.add("PUT", "/admin/faults", ghost::admin::fault_handler(injection));
-  admin.add("PUT", "/admin/limited-items/{limited_item_id}",
-            ghost::admin::limited_item_handler());
-  admin.add("PUT", "/admin/raids/{raid_id}", ghost::admin::raid_handler(clock));
-  admin.add("PUT", "/admin/users/{user_id}",
-            ghost::admin::user_handler(master.items, master.quests, clock));
-  admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
-  admin.add("GET", "/admin/state",
-            ghost::admin::settings_handler(clock, random, injection));
   admin.add(
-      "POST", "/admin/reset",
-      ghost::admin::reset_handler(clock, random, injection, ranking_cache));
+    "PUT", "/admin/limited-items/{limited_item_id}",
+    ghost::admin::limited_item_handler()
+  );
+  admin.add("PUT", "/admin/raids/{raid_id}", ghost::admin::raid_handler(clock));
+  admin.add(
+    "PUT", "/admin/users/{user_id}",
+    ghost::admin::user_handler(master.items, master.quests, clock)
+  );
+  admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));
+  admin.add(
+    "GET", "/admin/state",
+    ghost::admin::settings_handler(clock, random, injection)
+  );
+  admin.add(
+    "POST", "/admin/reset",
+    ghost::admin::reset_handler(clock, random, injection, ranking_cache)
+  );
   return admin;
 }
 
@@ -261,10 +333,10 @@ int main() {
   try {
     const sigset_t signals = block_stop_signals();
     const auto database =
-        ghost::db::connection_options_from([](const char* name) {
-          // NOLINTNEXTLINE(concurrency-mt-unsafe): スレッドを作る前に読む
-          return std::getenv(name);
-        });
+      ghost::db::connection_options_from([](const char* name) {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): スレッドを作る前に読む
+        return std::getenv(name);
+      });
     // ルートの処理が参照するので、サーバーより先に作り、あとに壊す
     const Master master = load_master(database);
     // このサーバーは、まだリクエストを受け付けていない。
@@ -274,24 +346,27 @@ int main() {
     ghost::sim::AdjustableClock clock(system_clock);
     ghost::metrics::Metrics metrics;
     ghost::sim::Random random;
-    ghost::sim::Injection injection(random, ghost::app::endpoint_specs(),
-                                    ghost::app::target_specs());
+    ghost::sim::Injection injection(
+      random, ghost::app::endpoint_specs(), ghost::app::target_specs()
+    );
     ghost::ranking::TopCache ranking_cache;
     // 管理用の処理が接続の数を読むので、ルートより先に置き場所を作る。
     // 処理が動くのは run の中だけなので、そのときには必ず入っている
     std::optional<ghost::server::Server> server;
 
     auto load = load_routes(master, clock, random, ranking_cache);
-    auto admin =
-        admin_routes(master, clock, random, injection, ranking_cache, metrics,
-                     [&server] { return server->load_connections(); });
+    auto admin = admin_routes(
+      master, clock, random, injection, ranking_cache, metrics,
+      [&server] { return server->load_connections(); }
+    );
 
     // DB の接続をすべて開き終えるまで戻らない。
     // マスターの読み込みからここまでに届いた止めるシグナルも、
     // 開き終えてから効く
-    server.emplace(ghost::server::ServerOptions{}, std::move(load),
-                   std::move(admin), metrics, injection,
-                   [&database] { return ghost::db::connect(database); });
+    server.emplace(
+      ghost::server::ServerOptions{}, std::move(load), std::move(admin),
+      metrics, injection, [&database] { return ghost::db::connect(database); }
+    );
     const int code = run_until_signal(*server, signals);
     if (server->has_running_work()) {
       // 期限までに終わらなかった処理を打ち切る。

@@ -48,14 +48,15 @@ inline constexpr UserRange kPaidCurrencyUsers{.first = 181, .last = 190};
 inline constexpr UserRange kQuestUsers{.first = 481, .last = 500};
 
 inline constexpr std::array kUserRanges{
-    kTokenRefreshUsers, kAdminStateUsers,    kReservationUsers,
-    kUsersMeUsers,      kAdminTokensUsers,   kWalletStaminaUsers,
-    kFaultsUsers,       kFriendRequestUsers, kLimitedItemUsers,
-    kRaidUsers,         kGuildUsers,         kRankingUsers,
-    kReceiptUsers,      kItemUseUsers,       kRoomUsers,
-    kDonationUsers,     kPurchaseUsers,      kPresentUsers,
-    kSynthesisUsers,    kLoginBonusUsers,    kPaidCurrencyUsers,
-    kQuestUsers,        kGachaUsers};
+  kTokenRefreshUsers, kAdminStateUsers,    kReservationUsers,
+  kUsersMeUsers,      kAdminTokensUsers,   kWalletStaminaUsers,
+  kFaultsUsers,       kFriendRequestUsers, kLimitedItemUsers,
+  kRaidUsers,         kGuildUsers,         kRankingUsers,
+  kReceiptUsers,      kItemUseUsers,       kRoomUsers,
+  kDonationUsers,     kPurchaseUsers,      kPresentUsers,
+  kSynthesisUsers,    kLoginBonusUsers,    kPaidCurrencyUsers,
+  kQuestUsers,        kGachaUsers
+};
 
 // 同時に送るテストで使う 500 人。
 // どのファイルのテストも同じ人を使うので、始める前に、使う状態を戻す。

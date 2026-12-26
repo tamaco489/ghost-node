@@ -24,13 +24,16 @@ using SteadyClock = std::chrono::steady_clock;
 constexpr std::int64_t kUser = kReceiptUsers.first;
 
 constexpr auto kStoreErrors =
-    R"(ghost_node_fault_injections_total{target="store",kind="error"})";
+  R"(ghost_node_fault_injections_total{target="store",kind="error"})";
 
-HttpRequest verify_request(const std::string& receipt,
-                           const std::string& store = "apple") {
+HttpRequest verify_request(
+  const std::string& receipt,
+  const std::string& store = "apple"
+) {
   return authorized_json_request(
-      kUser, "POST", "/v1/shop/receipts/verify",
-      nlohmann::json({{"store", store}, {"receipt", receipt}}).dump());
+    kUser, "POST", "/v1/shop/receipts/verify",
+    nlohmann::json({{"store", store}, {"receipt", receipt}}).dump()
+  );
 }
 
 class Receipts : public ScenarioTest {
@@ -41,8 +44,9 @@ class Receipts : public ScenarioTest {
   }
 
   void reset_wallet() {
-    change_user(kUser, {{"wallet",
-                         {{"paid_gems", 5}, {"free_gems", 6}, {"coins", 7}}}});
+    change_user(
+      kUser, {{"wallet", {{"paid_gems", 5}, {"free_gems", 6}, {"coins", 7}}}}
+    );
   }
 
   void change_store(nlohmann::json fields) {
@@ -53,8 +57,8 @@ class Receipts : public ScenarioTest {
 
   std::int64_t paid_gems() {
     return load_.send(authorized_request(kUser, "GET", "/v1/users/me/wallet"))
-        .json()
-        .at("paid_gems");
+      .json()
+      .at("paid_gems");
   }
 
   HttpClient load_ = load_client();
@@ -67,11 +71,13 @@ TEST_F(Receipts, GrantsOnceUntilReset) {
   ASSERT_EQ(response.status, 200) << response.body;
   EXPECT_EQ(response.header("content-type"), "application/json");
   EXPECT_EQ(
-      response.json(),
-      nlohmann::json(
-          {{"product_id", "gems_1200"},
-           {"granted_paid_gems", 1200},
-           {"wallet", {{"paid_gems", 1205}, {"free_gems", 6}, {"coins", 7}}}}));
+    response.json(),
+    nlohmann::json(
+      {{"product_id", "gems_1200"},
+       {"granted_paid_gems", 1200},
+       {"wallet", {{"paid_gems", 1205}, {"free_gems", 6}, {"coins", 7}}}}
+    )
+  );
   EXPECT_TRUE(is_error(load_.send(request), 409, "receipt_already_used"));
   EXPECT_EQ(paid_gems(), 1205);
 
@@ -85,12 +91,16 @@ TEST_F(Receipts, RecordsTimeOfVerification) {
   const HttpResponse response = load_.send(verify_request("gems_120:time"));
   ASSERT_EQ(response.status, 200) << response.body;
   // 検証した日時は、応答に出ない
-  EXPECT_EQ(database_.integer("SELECT count(*) FROM receipts WHERE "
-                              "receipt = 'gems_120:time' AND "
-                              "verified_at = '2030-01-02T03:04:05.678Z' AND "
-                              "user_id = " +
-                              std::to_string(kUser)),
-            1);
+  EXPECT_EQ(
+    database_.integer(
+      "SELECT count(*) FROM receipts WHERE "
+      "receipt = 'gems_120:time' AND "
+      "verified_at = '2030-01-02T03:04:05.678Z' AND "
+      "user_id = " +
+      std::to_string(kUser)
+    ),
+    1
+  );
 }
 
 TEST_F(Receipts, RejectsInvalidRequest) {
@@ -98,18 +108,22 @@ TEST_F(Receipts, RejectsInvalidRequest) {
   const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
-  EXPECT_TRUE(is_error(load_.send(verify_request("gems_120:a", "steam")), 400,
-                       "invalid_parameter"));
-  EXPECT_TRUE(is_error(load_.send(verify_request("gems_120: ")), 400,
-                       "invalid_parameter"));
+  EXPECT_TRUE(is_error(
+    load_.send(verify_request("gems_120:a", "steam")), 400, "invalid_parameter"
+  ));
   EXPECT_TRUE(
-      is_error(load_.send(verify_request("gems_1:a")), 422, "invalid_receipt"));
+    is_error(load_.send(verify_request("gems_120: ")), 400, "invalid_parameter")
+  );
+  EXPECT_TRUE(
+    is_error(load_.send(verify_request("gems_1:a")), 422, "invalid_receipt")
+  );
   EXPECT_EQ(paid_gems(), 5);
 }
 
 TEST_F(Receipts, StoreFailureIsCountedAndCanBeSentAgain) {
   ASSERT_NO_FATAL_FAILURE(change_store(
-      {{"latency_ms", {{"min", 200}, {"max", 200}}}, {"fail_next", 1}}));
+    {{"latency_ms", {{"min", 200}, {"max", 200}}}, {"fail_next", 1}}
+  ));
   const auto before = MetricsSnapshot(admin_).value(kStoreErrors);
   const HttpRequest request = verify_request("gems_600:a");
   auto start = SteadyClock::now();
@@ -126,23 +140,33 @@ TEST_F(Receipts, StoreFailureIsCountedAndCanBeSentAgain) {
 TEST_F(Receipts, GrantsOnceWhenSentTogether) {
   // どのリクエストも、使用済みになる前にストアを呼ぶ
   ASSERT_NO_FATAL_FAILURE(
-      change_store({{"latency_ms", {{"min", 500}, {"max", 500}}}}));
+    change_store({{"latency_ms", {{"min", 500}, {"max", 500}}}})
+  );
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"receipts"}));
     ASSERT_NO_FATAL_FAILURE(reset_wallet());
-    EXPECT_EQ(count_outcomes(send_together(
-                  std::vector(10, verify_request("gems_120:same")))),
-              OutcomeCounts({{"200", 1}, {"409 receipt_already_used", 9}}));
+    EXPECT_EQ(
+      count_outcomes(
+        send_together(std::vector(10, verify_request("gems_120:same")))
+      ),
+      OutcomeCounts({{"200", 1}, {"409 receipt_already_used", 9}})
+    );
     EXPECT_EQ(paid_gems(), 125);
     EXPECT_EQ(
-        database_.integer("SELECT paid_gems FROM wallets WHERE user_id = " +
-                          std::to_string(kUser)),
-        125);
-    EXPECT_EQ(database_.integer("SELECT count(*) FROM receipts WHERE "
-                                "receipt = 'gems_120:same' AND user_id = " +
-                                std::to_string(kUser)),
-              1);
+      database_.integer(
+        "SELECT paid_gems FROM wallets WHERE user_id = " + std::to_string(kUser)
+      ),
+      125
+    );
+    EXPECT_EQ(
+      database_.integer(
+        "SELECT count(*) FROM receipts WHERE "
+        "receipt = 'gems_120:same' AND user_id = " +
+        std::to_string(kUser)
+      ),
+      1
+    );
   }
 }
 

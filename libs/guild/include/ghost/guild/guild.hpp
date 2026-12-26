@@ -47,7 +47,9 @@ struct Membership {
 // ギルド 1 つの状態を読む。行はロックしない。
 // ギルドがなければ、404 の guild_not_found を返す。
 [[nodiscard]] std::variant<Guild, http::Error> read_guild(
-    db::Transaction& transaction, std::int64_t id);
+  db::Transaction& transaction,
+  std::int64_t id
+);
 
 // user_id のユーザーを、ギルドに加入させる。
 //
@@ -61,8 +63,12 @@ struct Membership {
 // - どこかのギルドに加入済み: 409 の already_in_guild
 // - 定員に達している: 409 の guild_full
 [[nodiscard]] std::variant<Membership, http::Error> join(
-    db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
-    const sim::Clock& clock, const std::function<void()>& wait_in_lock);
+  db::Transaction& transaction,
+  std::int64_t id,
+  std::int64_t user_id,
+  const sim::Clock& clock,
+  const std::function<void()>& wait_in_lock
+);
 
 // 1 回の寄付で渡せるコインの上限。
 inline constexpr std::int64_t kMaxDonationCoins = 1'000'000;
@@ -87,8 +93,12 @@ struct Donation {
 // - ギルドのメンバーでない: 409 の not_a_member
 // - コインが足りない: 422 の insufficient_coins
 [[nodiscard]] std::variant<Donation, http::Error> donate(
-    db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
-    std::int64_t coins, const std::function<void()>& wait_in_lock);
+  db::Transaction& transaction,
+  std::int64_t id,
+  std::int64_t user_id,
+  std::int64_t coins,
+  const std::function<void()>& wait_in_lock
+);
 
 // すべてのギルドのメンバーを消し、人数を 0、共有のコインを初期値に戻す。
 // ギルドの行は、番号の昇順にロックする。

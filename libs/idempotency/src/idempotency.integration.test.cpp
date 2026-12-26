@@ -35,15 +35,17 @@ using Started = std::variant<Registration, http::Error>;
 using Finished = std::variant<http::Response, http::Error>;
 
 constexpr TimePoint kNow =
-    std::chrono::sys_days{2026y / 1 / 2} + 3h + 4min + 5s + 678ms;
+  std::chrono::sys_days{2026y / 1 / 2} + 3h + 4min + 5s + 678ms;
 constexpr TimePoint kFar = std::chrono::sys_days{2099y / 12 / 31};
 
 // キーの順と空白がふつうの JSON と違う本文。解析し直すと、同じ本文にならない
 const std::string kBody = "{ \"b\":1,\n  \"a\" : [2, 1.0], \"名前\": \"剣\"} ";
 
-server::Exchange make_exchange(const std::string& body = "{}",
-                               const std::string& path = "/v1/things/1",
-                               const std::string& method = "POST") {
+server::Exchange make_exchange(
+  const std::string& body = "{}",
+  const std::string& path = "/v1/things/1",
+  const std::string& method = "POST"
+) {
   server::Exchange exchange;
   exchange.request.method = method;
   exchange.request.path = path;
@@ -52,10 +54,13 @@ server::Exchange make_exchange(const std::string& body = "{}",
   return exchange;
 }
 
-Started start(db::Connection& connection, const std::string& key,
-              TimePoint now = kNow,
-              const server::Exchange& exchange = make_exchange(),
-              std::int64_t user_id = 1) {
+Started start(
+  db::Connection& connection,
+  const std::string& key,
+  TimePoint now = kNow,
+  const server::Exchange& exchange = make_exchange(),
+  std::int64_t user_id = 1
+) {
   const auto transaction = connection.begin();
   auto result = register_key(*transaction, user_id, key, exchange, now);
   if (!std::holds_alternative<http::Error>(result)) {
@@ -75,8 +80,8 @@ std::string outcome(const Started& started) {
     return std::to_string(error->status) + " " + error->code;
   }
   return std::holds_alternative<Attempt>(std::get<Registration>(started))
-             ? "registered"
-             : "replayed";
+           ? "registered"
+           : "replayed";
 }
 
 http::Response success() {
@@ -95,35 +100,42 @@ class IdempotencyDatabaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
     run(*connection_, "TRUNCATE users, idempotency_keys");
-    run(*connection_,
-        "INSERT INTO users (id, name, level, created_at, "
-        "access_token_expires_at, refresh_token_expires_at) "
-        "VALUES (1, 'a', 1, $1, $2, $2)",
-        {kNow, kFar});
+    run(
+      *connection_,
+      "INSERT INTO users (id, name, level, created_at, "
+      "access_token_expires_at, refresh_token_expires_at) "
+      "VALUES (1, 'a', 1, $1, $2, $2)",
+      {kNow, kFar}
+    );
   }
 
   std::int32_t level() {
     return run(*connection_, "SELECT level FROM users WHERE id = 1")
-        .rows.at(0)
-        .at(0)
-        .get<std::int32_t>();
+      .rows.at(0)
+      .at(0)
+      .get<std::int32_t>();
   }
 
   // 記録のすべての列を文字列にしたもの。user_id とキーの順に並べる。
   std::vector<std::string> records() {
     std::vector<std::string> texts;
-    for (const db::Row& row : run(*connection_,
-                                  "SELECT i::text FROM idempotency_keys AS i "
-                                  "ORDER BY user_id, key")
-                                  .rows) {
+    for (const db::Row& row : run(
+                                *connection_,
+                                "SELECT i::text FROM idempotency_keys AS i "
+                                "ORDER BY user_id, key"
+         )
+                                .rows) {
       texts.push_back(row.at(0).get<std::string>());
     }
     return texts;
   }
 
   void complete(const Attempt& attempt) {
-    EXPECT_TRUE(std::holds_alternative<http::Response>(
-        run_registered(*connection_, attempt, level_up())));
+    EXPECT_TRUE(
+      std::holds_alternative<http::Response>(
+        run_registered(*connection_, attempt, level_up())
+      )
+    );
   }
 
   std::unique_ptr<db::Connection> connection_ = connect();
@@ -138,7 +150,7 @@ TEST_F(IdempotencyDatabaseTest, ReplaysSameBytesWithoutWork) {
   const auto again = start(*connection_, "k");
   ASSERT_EQ(outcome(again), "replayed");
   const auto& response =
-      std::get<http::Response>(std::get<Registration>(again));
+    std::get<http::Response>(std::get<Registration>(again));
   EXPECT_EQ(response.status, 201);
   EXPECT_EQ(response.body, kBody);
   EXPECT_EQ(response.content_type, http::json_response(200, {}).content_type);
@@ -148,28 +160,35 @@ TEST_F(IdempotencyDatabaseTest, ReplaysSameBytesWithoutWork) {
 
 TEST_F(IdempotencyDatabaseTest, StoresEndpointPattern) {
   attempt_of(start(*connection_, "k"));
-  EXPECT_EQ(run(*connection_, "SELECT endpoint FROM idempotency_keys")
-                .rows.at(0)
-                .at(0)
-                .get<std::string>(),
-            "POST /v1/things/{id}");
+  EXPECT_EQ(
+    run(*connection_, "SELECT endpoint FROM idempotency_keys")
+      .rows.at(0)
+      .at(0)
+      .get<std::string>(),
+    "POST /v1/things/{id}"
+  );
 }
 
 TEST_F(IdempotencyDatabaseTest, RejectsDifferentRequestBeforeInUse) {
   const std::vector<server::Exchange> others = {
-      make_exchange("{ }"), make_exchange("{}", "/v1/things/2"),
-      make_exchange("{}", "/v1/things/1", "PUT")};
+    make_exchange("{ }"), make_exchange("{}", "/v1/things/2"),
+    make_exchange("{}", "/v1/things/1", "PUT")
+  };
   const Attempt attempt = attempt_of(start(*connection_, "k"));
   EXPECT_EQ(outcome(start(*connection_, "k")), "409 idempotency_key_in_use");
   for (const auto& other : others) {
-    EXPECT_EQ(outcome(start(*connection_, "k", kNow, other)),
-              "422 idempotency_key_mismatch");
+    EXPECT_EQ(
+      outcome(start(*connection_, "k", kNow, other)),
+      "422 idempotency_key_mismatch"
+    );
   }
   complete(attempt);
   const auto before = records();
   for (const auto& other : others) {
-    EXPECT_EQ(outcome(start(*connection_, "k", kNow, other)),
-              "422 idempotency_key_mismatch");
+    EXPECT_EQ(
+      outcome(start(*connection_, "k", kNow, other)),
+      "422 idempotency_key_mismatch"
+    );
   }
   EXPECT_EQ(records(), before);
 }
@@ -182,20 +201,24 @@ TEST_F(IdempotencyDatabaseTest, ForgetsCompletedKeyAfterExactly24Hours) {
   // 取り直すと、違うリクエストにも使え、期限も数え直す
   const auto other = make_exchange("{ }");
   const Attempt second =
-      attempt_of(start(*connection_, "k", kNow + 24h, other));
+    attempt_of(start(*connection_, "k", kNow + 24h, other));
   EXPECT_NE(second.attempt_id, first.attempt_id);
-  EXPECT_EQ(outcome(start(*connection_, "k", kNow + 24h, other)),
-            "409 idempotency_key_in_use");
+  EXPECT_EQ(
+    outcome(start(*connection_, "k", kNow + 24h, other)),
+    "409 idempotency_key_in_use"
+  );
   complete(second);
-  EXPECT_EQ(outcome(start(*connection_, "k", kNow + 48h - 1ms, other)),
-            "replayed");
+  EXPECT_EQ(
+    outcome(start(*connection_, "k", kNow + 48h - 1ms, other)), "replayed"
+  );
   EXPECT_EQ(level(), 3);
 }
 
 TEST_F(IdempotencyDatabaseTest, KeepsUnfinishedKeyAfter24Hours) {
   const Attempt attempt = attempt_of(start(*connection_, "k"));
-  EXPECT_EQ(outcome(start(*connection_, "k", kNow + 48h)),
-            "409 idempotency_key_in_use");
+  EXPECT_EQ(
+    outcome(start(*connection_, "k", kNow + 48h)), "409 idempotency_key_in_use"
+  );
   complete(attempt);
 }
 
@@ -204,8 +227,10 @@ TEST_F(IdempotencyDatabaseTest, SeparatesKeysOfUsers) {
   const auto other = make_exchange("{ }");
   const Attempt attempt = attempt_of(start(*connection_, "k", kNow, other, 2));
   EXPECT_EQ(outcome(start(*connection_, "k")), "replayed");
-  EXPECT_EQ(outcome(start(*connection_, "k", kNow, other, 2)),
-            "409 idempotency_key_in_use");
+  EXPECT_EQ(
+    outcome(start(*connection_, "k", kNow, other, 2)),
+    "409 idempotency_key_in_use"
+  );
   release(*connection_, attempt);
   EXPECT_EQ(outcome(start(*connection_, "k")), "replayed");
 }
@@ -223,12 +248,14 @@ TEST_F(IdempotencyDatabaseTest, OldAttemptCannotTouchNewRegistration) {
       run(*connection_, "DELETE FROM idempotency_keys");
     }
     const Attempt new_attempt =
-        attempt_of(start(*connection_, "k", kNow + 24h));
+      attempt_of(start(*connection_, "k", kNow + 24h));
     const auto before = records();
     const std::int32_t level_before = level();
 
-    EXPECT_THROW((void)run_registered(*connection_, old_attempt, level_up()),
-                 std::runtime_error);
+    EXPECT_THROW(
+      (void)run_registered(*connection_, old_attempt, level_up()),
+      std::runtime_error
+    );
     EXPECT_EQ(records(), before);
     EXPECT_EQ(level(), level_before);
     release(*connection_, old_attempt);
@@ -244,8 +271,9 @@ TEST_F(IdempotencyDatabaseTest, CompletedAttemptCannotRunOrBeReleased) {
   const Attempt attempt = attempt_of(start(*connection_, "k"));
   complete(attempt);
   const auto before = records();
-  EXPECT_THROW((void)run_registered(*connection_, attempt, level_up()),
-               std::runtime_error);
+  EXPECT_THROW(
+    (void)run_registered(*connection_, attempt, level_up()), std::runtime_error
+  );
   release(*connection_, attempt);
   EXPECT_EQ(records(), before);
   EXPECT_EQ(level(), 2);
@@ -254,15 +282,19 @@ TEST_F(IdempotencyDatabaseTest, CompletedAttemptCannotRunOrBeReleased) {
 TEST_F(IdempotencyDatabaseTest, UndoesWorkWhenRecordsAreClearedDuringWork) {
   const Attempt attempt = attempt_of(start(*connection_, "k"));
   const auto admin = connect();
-  EXPECT_THROW((void)run_registered(*connection_, attempt,
-                                    [&](db::Transaction& transaction) {
-                                      auto result = level_up()(transaction);
-                                      const auto clearing = admin->begin();
-                                      clear(*clearing);
-                                      clearing->commit();
-                                      return result;
-                                    }),
-               std::runtime_error);
+  EXPECT_THROW(
+    (void)run_registered(
+      *connection_, attempt,
+      [&](db::Transaction& transaction) {
+        auto result = level_up()(transaction);
+        const auto clearing = admin->begin();
+        clear(*clearing);
+        clearing->commit();
+        return result;
+      }
+    ),
+    std::runtime_error
+  );
   EXPECT_TRUE(records().empty());
   EXPECT_EQ(level(), 1);
 }
@@ -270,28 +302,35 @@ TEST_F(IdempotencyDatabaseTest, UndoesWorkWhenRecordsAreClearedDuringWork) {
 TEST_F(IdempotencyDatabaseTest, FailedWorkCanBeRetriedWithSameKey) {
   struct Failure : std::exception {};
   const auto result = run_registered(
-      *connection_, attempt_of(start(*connection_, "k")),
-      level_up(http::Error{.status = 409, .code = "sold_out", .message = "x"}));
+    *connection_, attempt_of(start(*connection_, "k")),
+    level_up(http::Error{.status = 409, .code = "sold_out", .message = "x"})
+  );
   EXPECT_EQ(std::get<http::Error>(result).code, "sold_out");
   EXPECT_TRUE(records().empty());
 
   EXPECT_THROW(
-      (void)run_registered(*connection_, attempt_of(start(*connection_, "k")),
-                           [](db::Transaction& transaction) -> Finished {
-                             level_up()(transaction);
-                             throw Failure();
-                           }),
-      Failure);
+    (void)run_registered(
+      *connection_, attempt_of(start(*connection_, "k")),
+      [](db::Transaction& transaction) -> Finished {
+        level_up()(transaction);
+        throw Failure();
+      }
+    ),
+    Failure
+  );
   EXPECT_TRUE(records().empty());
 
   // SQL の失敗のあとも、同じ接続で消せる
   EXPECT_THROW(
-      (void)run_registered(*connection_, attempt_of(start(*connection_, "k")),
-                           [](db::Transaction& transaction) -> Finished {
-                             transaction.execute("SELECT 1 / 0", {});
-                             return success();
-                           }),
-      db::Error);
+    (void)run_registered(
+      *connection_, attempt_of(start(*connection_, "k")),
+      [](db::Transaction& transaction) -> Finished {
+        transaction.execute("SELECT 1 / 0", {});
+        return success();
+      }
+    ),
+    db::Error
+  );
   EXPECT_EQ(level(), 1);
 
   complete(attempt_of(start(*connection_, "k")));
@@ -314,9 +353,12 @@ TEST_F(IdempotencyDatabaseTest, RejectsResponseThatCannotBeReplayed) {
   for (std::size_t i = 0; i < responses.size(); ++i) {
     SCOPED_TRACE(i);
     EXPECT_THROW(
-        (void)run_registered(*connection_, attempt_of(start(*connection_, "k")),
-                             level_up(responses.at(i))),
-        std::logic_error);
+      (void)run_registered(
+        *connection_, attempt_of(start(*connection_, "k")),
+        level_up(responses.at(i))
+      ),
+      std::logic_error
+    );
     EXPECT_TRUE(records().empty());
     EXPECT_EQ(level(), 1);
   }
@@ -347,8 +389,10 @@ class LosingConnection final : public db::Connection {
    public:
     LosingTransaction(std::unique_ptr<db::Transaction> real, Fault fault)
         : real_(std::move(real)), fault_(fault) {}
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& params) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& params
+    ) override {
       return real_->execute(sql, params);
     }
     void commit() override {
@@ -370,15 +414,21 @@ class LosingConnection final : public db::Connection {
 
 TEST_F(IdempotencyDatabaseTest, KeepsRecordOnlyIfUnknownCommitSucceeded) {
   LosingConnection undone(*connection_, LosingConnection::Fault::kBeforeCommit);
-  EXPECT_THROW((void)run_registered(
-                   undone, attempt_of(start(*connection_, "k")), level_up()),
-               db::Error);
+  EXPECT_THROW(
+    (void)run_registered(
+      undone, attempt_of(start(*connection_, "k")), level_up()
+    ),
+    db::Error
+  );
   EXPECT_EQ(level(), 1);
 
   LosingConnection done(*connection_, LosingConnection::Fault::kAfterCommit);
-  EXPECT_THROW((void)run_registered(done, attempt_of(start(*connection_, "k")),
-                                    level_up()),
-               db::Error);
+  EXPECT_THROW(
+    (void)run_registered(
+      done, attempt_of(start(*connection_, "k")), level_up()
+    ),
+    db::Error
+  );
   EXPECT_EQ(level(), 2);
   EXPECT_EQ(outcome(start(*connection_, "k")), "replayed");
 }
@@ -388,15 +438,19 @@ TEST_F(IdempotencyDatabaseTest, FailedReleaseKeepsOriginalFailure) {
   const auto fault = LosingConnection::Fault::kSecondBegin;
   LosingConnection first(*connection_, fault);
   const auto result = run_registered(
-      first, attempt_of(start(*connection_, "a")),
-      level_up(http::Error{.status = 409, .code = "sold_out", .message = "x"}));
+    first, attempt_of(start(*connection_, "a")),
+    level_up(http::Error{.status = 409, .code = "sold_out", .message = "x"})
+  );
   EXPECT_EQ(std::get<http::Error>(result).code, "sold_out");
 
   LosingConnection second(*connection_, fault);
-  EXPECT_THROW((void)run_registered(
-                   second, attempt_of(start(*connection_, "b")),
-                   [](db::Transaction&) -> Finished { throw Failure(); }),
-               Failure);
+  EXPECT_THROW(
+    (void)run_registered(
+      second, attempt_of(start(*connection_, "b")),
+      [](db::Transaction&) -> Finished { throw Failure(); }
+    ),
+    Failure
+  );
 
   // 消せなかったので、処理中のまま残る
   EXPECT_EQ(outcome(start(*connection_, "a")), "409 idempotency_key_in_use");
@@ -417,8 +471,10 @@ TEST_F(IdempotencyDatabaseTest, StartupDiscardsOnlyUnfinishedRecords) {
 TEST_F(IdempotencyDatabaseTest, LocksRecordEvenWhenNotRegistered) {
   complete(attempt_of(start(*connection_, "k")));
   const auto transaction = connection_->begin();
-  ASSERT_EQ(outcome(register_key(*transaction, 1, "k", make_exchange(), kNow)),
-            "replayed");
+  ASSERT_EQ(
+    outcome(register_key(*transaction, 1, "k", make_exchange(), kNow)),
+    "replayed"
+  );
 
   const auto other = connect();
   const auto deleting = other->begin();
@@ -435,18 +491,20 @@ TEST_F(IdempotencyDatabaseTest, OnlyOneOfConcurrentRegistrationsProceeds) {
   constexpr std::size_t kRounds = 50;
   // 奇数の回は、期限の切れた記録を取り合う
   for (std::size_t round = 1; round < kRounds; round += 2) {
-    complete(attempt_of(
-        start(*connection_, "k" + std::to_string(round), kNow - 24h)));
+    complete(
+      attempt_of(start(*connection_, "k" + std::to_string(round), kNow - 24h))
+    );
   }
 
   for (std::size_t round = 0; round < kRounds; ++round) {
     SCOPED_TRACE(round);
     const std::string key = "k" + std::to_string(round);
-    const std::vector<std::string> outcomes =
-        run_concurrently(static_cast<std::int64_t>(kThreads),
-                         [&](db::Connection& connection, std::int64_t /*i*/) {
-                           return outcome(start(connection, key));
-                         });
+    const std::vector<std::string> outcomes = run_concurrently(
+      static_cast<std::int64_t>(kThreads),
+      [&](db::Connection& connection, std::int64_t /*i*/) {
+        return outcome(start(connection, key));
+      }
+    );
     // 接続の失敗も結果の文になるので、失敗の出力に出す
     SCOPED_TRACE(::testing::PrintToString(outcomes));
     std::size_t registered = 0;
@@ -469,45 +527,52 @@ TEST_F(IdempotencyDatabaseTest, WorksWithAuthenticatedPrecheck) {
   exchange->request.headers = {{"Authorization", "Bearer user-1"}};
   const auto send = [&](sim::CallResult fault) {
     const server::Offload first = auth::on_authenticated_precheck(
-        server::WorkerGroup::kGeneral, exchange, clock,
-        [](const auth::Authenticated& /*unused*/) {
-          return std::variant<std::string, http::Error>("k");
-        },
-        [exchange](db::Transaction& transaction,
-                   const auth::Authenticated& caller, const std::string& key) {
-          return register_key(transaction, caller.user_id, key, *exchange,
-                              caller.now);
-        },
-        [fault](Registration registration) -> server::Step {
-          if (auto* previous = std::get_if<http::Response>(&registration)) {
-            return std::move(*previous);
-          }
-          return server::on_worker(
-              server::WorkerGroup::kGeneral,
-              [fault, attempt = std::get<Attempt>(registration)](
-                  db::Connection& connection) {
-                return run_registered(
-                    connection, attempt,
-                    [fault](db::Transaction& transaction) -> Finished {
-                      if (fault != sim::CallResult::kSuccess) {
-                        return http::internal_error();
-                      }
-                      return level_up()(transaction);
-                    });
-              },
-              [](const Finished& finished) -> server::Step {
-                if (const auto* error = std::get_if<http::Error>(&finished)) {
-                  return http::error_response(*error);
+      server::WorkerGroup::kGeneral, exchange, clock,
+      [](const auth::Authenticated& /*unused*/) {
+        return std::variant<std::string, http::Error>("k");
+      },
+      [exchange](
+        db::Transaction& transaction, const auth::Authenticated& caller,
+        const std::string& key
+      ) {
+        return register_key(
+          transaction, caller.user_id, key, *exchange, caller.now
+        );
+      },
+      [fault](Registration registration) -> server::Step {
+        if (auto* previous = std::get_if<http::Response>(&registration)) {
+          return std::move(*previous);
+        }
+        return server::on_worker(
+          server::WorkerGroup::kGeneral,
+          [fault,
+           attempt =
+             std::get<Attempt>(registration)](db::Connection& connection) {
+            return run_registered(
+              connection, attempt,
+              [fault](db::Transaction& transaction) -> Finished {
+                if (fault != sim::CallResult::kSuccess) {
+                  return http::internal_error();
                 }
-                return std::get<http::Response>(finished);
-              });
-        });
+                return level_up()(transaction);
+              }
+            );
+          },
+          [](const Finished& finished) -> server::Step {
+            if (const auto* error = std::get_if<http::Error>(&finished)) {
+              return http::error_response(*error);
+            }
+            return std::get<http::Response>(finished);
+          }
+        );
+      }
+    );
     return first.work(*connection_)();
   };
   const auto finish = [&](const server::Step& registered) {
-    return std::get<http::Response>(std::get<server::Offload>(registered.action)
-                                        .work(*connection_)()
-                                        .action);
+    return std::get<http::Response>(
+      std::get<server::Offload>(registered.action).work(*connection_)().action
+    );
   };
 
   // 障害に当たると、キーが消え、同じキーでやり直せる

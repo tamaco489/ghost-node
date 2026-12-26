@@ -25,8 +25,11 @@ using std::chrono::milliseconds;
 // 注入した失敗の件数。数えていなければ 0 を返す。
 // 取り違えると 0 になり、件数を確かめるテストが失敗する
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-int fault_count(const std::string& metrics, const std::string& target,
-                const std::string& kind) {
+int fault_count(
+  const std::string& metrics,
+  const std::string& target,
+  const std::string& kind
+) {
   const std::string name = "\nghost_node_fault_injections_total{target=\"" +
                            target + "\",kind=\"" + kind + "\"} ";
   const auto at = metrics.find(name);
@@ -42,13 +45,15 @@ int reset_count(const std::string& metrics) {
 // 選ばれた遅延をループのタイマーで待ち、その長さを返す。
 Step wait_and_respond(const ExchangePtr& exchange) {
   const auto delay = exchange->take_delay();
-  return Wait{.delay = delay,
-              .next = [delay] { return text(std::to_string(delay.count())); }};
+  return Wait{.delay = delay, .next = [delay] {
+                return text(std::to_string(delay.count()));
+              }};
 }
 
 TEST(ServerInjection, WaitsForSelectedDelay) {
-  constexpr sim::EndpointChange kChange{.min_delay = milliseconds{1},
-                                        .max_delay = milliseconds{30}};
+  constexpr sim::EndpointChange kChange{
+    .min_delay = milliseconds{1}, .max_delay = milliseconds{30}
+  };
   Server::Router load;
   load.add("GET", "/items/{id}", wait_and_respond);
   TestInjection expected(make_endpoint_specs(load));
@@ -82,8 +87,10 @@ TEST(ServerInjection, ContinuesAtOnceWhenDelayIsZero) {
   });
   metrics::Metrics metrics;
   TestInjection injection(make_endpoint_specs(load));
-  Server server(make_options(), std::move(load), {}, metrics,
-                injection.injection, fake_connect);
+  Server server(
+    make_options(), std::move(load), {}, metrics, injection.injection,
+    fake_connect
+  );
   // すべて届いてから、サーバーを動かす
   std::array<std::unique_ptr<Client>, 4> clients;
   for (auto& client : clients) {
@@ -101,16 +108,19 @@ TEST(ServerInjection, ContinuesAtOnceWhenDelayIsZero) {
 }
 
 TEST(ServerInjection, PassesDelayWithUnitsToWorker) {
-  constexpr sim::EndpointChange kChange{.min_delay = milliseconds{0},
-                                        .max_delay = milliseconds{1000},
-                                        .delay_per_unit = milliseconds{7}};
+  constexpr sim::EndpointChange kChange{
+    .min_delay = milliseconds{0},
+    .max_delay = milliseconds{1000},
+    .delay_per_unit = milliseconds{7}
+  };
   constexpr int kUnits = 5;
   Server::Router load;
   load.add("GET", "/", [](const ExchangePtr& exchange) {
     return on_worker(
-        WorkerGroup::kContention,
-        [exchange](db::Connection&) { return exchange->take_delay(kUnits); },
-        [](milliseconds delay) { return text(std::to_string(delay.count())); });
+      WorkerGroup::kContention,
+      [exchange](db::Connection&) { return exchange->take_delay(kUnits); },
+      [](milliseconds delay) { return text(std::to_string(delay.count())); }
+    );
   });
   TestInjection expected(make_endpoint_specs(load));
   expected.change("GET /", kChange);
@@ -122,8 +132,10 @@ TEST(ServerInjection, PassesDelayWithUnitsToWorker) {
   for (int i = 0; i < kRequests; ++i) {
     SCOPED_TRACE(i);
     client.send(request("GET", "/"));
-    EXPECT_EQ(client.receive().body,
-              std::to_string(expected.next("GET /", kUnits).delay.count()));
+    EXPECT_EQ(
+      client.receive().body,
+      std::to_string(expected.next("GET /", kUnits).delay.count())
+    );
   }
 }
 
@@ -139,8 +151,9 @@ TEST(ServerInjection, AnswersOthersWhileWaiting) {
   // 長い遅延の終わりを待たずに止める
   options.stop_timeout = milliseconds{1};
   RunningServer server(std::move(load), {}, options);
-  server.change("GET /slow",
-                {.min_delay = sim::kMaxDelay, .max_delay = sim::kMaxDelay});
+  server.change(
+    "GET /slow", {.min_delay = sim::kMaxDelay, .max_delay = sim::kMaxDelay}
+  );
 
   Client slow(server->load_port());
   slow.send(request("GET", "/slow"));
@@ -151,8 +164,10 @@ TEST(ServerInjection, AnswersOthersWhileWaiting) {
     fast.send(request("GET", "/fast"));
     EXPECT_EQ(fast.receive().body, "0");
   }
-  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-            (Counts{{labels("GET", "/fast", 200), kRequests}}));
+  EXPECT_EQ(
+    request_counts(server.stop_and_read_metrics()),
+    (Counts{{labels("GET", "/fast", 200), kRequests}})
+  );
 }
 
 TEST(ServerInjection, ResetsWithoutResponseAfterFinishingWork) {
@@ -162,11 +177,12 @@ TEST(ServerInjection, ResetsWithoutResponseAfterFinishingWork) {
   load.add("GET", "/", [&](const ExchangePtr&) {
     ++started;
     return on_worker(
-        WorkerGroup::kGeneral, [](db::Connection&) { return 1; },
-        [&](int) {
-          ++finished;
-          return text("ok");
-        });
+      WorkerGroup::kGeneral, [](db::Connection&) { return 1; },
+      [&](int) {
+        ++finished;
+        return text("ok");
+      }
+    );
   });
   RunningServer server(std::move(load));
   server.change("GET /", {.reset_rate = 1.0});
@@ -175,8 +191,9 @@ TEST(ServerInjection, ResetsWithoutResponseAfterFinishingWork) {
     SCOPED_TRACE(i);
     Client client(server->load_port());
     // 続けて届いた 2 件目と 3 件目は、処理しない
-    client.send(request("GET", "/") + request("GET", "/") +
-                request("GET", "/missing"));
+    client.send(
+      request("GET", "/") + request("GET", "/") + request("GET", "/missing")
+    );
     EXPECT_TRUE(client.is_closed_by_peer());
   }
   EXPECT_TRUE(server.wait_no_connections());
@@ -188,22 +205,29 @@ TEST(ServerInjection, ResetsWithoutResponseAfterFinishingWork) {
   EXPECT_EQ(started, kRequests + 1);
   EXPECT_EQ(finished, kRequests + 1);
   const auto metrics = server.stop_and_read_metrics();
-  EXPECT_EQ(request_counts(metrics),
-            (Counts{{labels("GET", "/", 499), kRequests},
-                    {labels("GET", "/", 200), 1}}));
+  EXPECT_EQ(
+    request_counts(metrics),
+    (Counts{{labels("GET", "/", 499), kRequests}, {labels("GET", "/", 200), 1}})
+  );
   EXPECT_EQ(reset_count(metrics), kRequests);
 }
 
-constexpr sim::EndpointChange kHalfReset{.min_delay = milliseconds{0},
-                                         .max_delay = milliseconds{1},
-                                         .reset_rate = 0.5};
+constexpr sim::EndpointChange kHalfReset{
+  .min_delay = milliseconds{0},
+  .max_delay = milliseconds{1},
+  .reset_rate = 0.5
+};
 
 // path に続けて送り、切れた順番が、
 // 1 件に 1 回ずつ引いたときと同じかを確かめる。
 // 1 件でも 2 回引くか、引かないと、そのあとの順番がずれる。
 // 切れた数を返す。
-int expect_one_draw_per_request(std::uint16_t port, TestInjection& expected,
-                                const std::string& path, int status) {
+int expect_one_draw_per_request(
+  std::uint16_t port,
+  TestInjection& expected,
+  const std::string& path,
+  int status
+) {
   constexpr int kRequests = 40;
   int resets = 0;
   std::string actual_order;
@@ -235,18 +259,21 @@ TEST(ServerInjection, DrawsOncePerRequestOnEveryPath) {
   };
   const auto fail = []() -> Step { throw std::runtime_error("x"); };
   add("/timer", 200, wait_and_respond);
-  add("/without-delay", 400,
-      [](const ExchangePtr&) { return http::Response{.status = 400}; });
+  add("/without-delay", 400, [](const ExchangePtr&) {
+    return http::Response{.status = 400};
+  });
   add("/worker", 200, [](const ExchangePtr& exchange) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [exchange](db::Connection&) { return exchange->take_delay(); },
-        [](milliseconds) { return text("ok"); });
+      WorkerGroup::kGeneral,
+      [exchange](db::Connection&) { return exchange->take_delay(); },
+      [](milliseconds) { return text("ok"); }
+    );
   });
   add("/worker-then-timer", 200, [](const ExchangePtr& exchange) {
     return on_worker(
-        WorkerGroup::kGeneral, [](db::Connection&) { return 1; },
-        [exchange](int) { return wait_and_respond(exchange); });
+      WorkerGroup::kGeneral, [](db::Connection&) { return 1; },
+      [exchange](int) { return wait_and_respond(exchange); }
+    );
   });
   add("/throws", 500, [=](const ExchangePtr&) { return fail(); });
   add("/throws-after-delay", 500, [=](const ExchangePtr& exchange) {
@@ -254,26 +281,29 @@ TEST(ServerInjection, DrawsOncePerRequestOnEveryPath) {
   });
   add("/worker-throws", 500, [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [](db::Connection&) -> int { throw std::runtime_error("x"); },
-        [](int) { return text("unreachable"); });
+      WorkerGroup::kGeneral,
+      [](db::Connection&) -> int { throw std::runtime_error("x"); },
+      [](int) { return text("unreachable"); }
+    );
   });
   add("/worker-throws-after-delay", 500, [](const ExchangePtr& exchange) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [exchange](db::Connection&) -> int {
-          static_cast<void>(exchange->take_delay());
-          throw std::runtime_error("x");
-        },
-        [](int) { return text("unreachable"); });
+      WorkerGroup::kGeneral,
+      [exchange](db::Connection&) -> int {
+        static_cast<void>(exchange->take_delay());
+        throw std::runtime_error("x");
+      },
+      [](int) { return text("unreachable"); }
+    );
   });
   add("/takes-twice", 500, [](const ExchangePtr& exchange) {
     static_cast<void>(exchange->take_delay());
     return wait_and_respond(exchange);
   });
   add("/negative-units", 500, [](const ExchangePtr& exchange) {
-    return Wait{.delay = exchange->take_delay(-1),
-                .next = [] { return text("unreachable"); }};
+    return Wait{.delay = exchange->take_delay(-1), .next = [] {
+                  return text("unreachable");
+                }};
   });
 
   TestInjection expected(make_endpoint_specs(load));
@@ -285,8 +315,8 @@ TEST(ServerInjection, DrawsOncePerRequestOnEveryPath) {
   int resets = 0;
   for (const auto& [path, status] : statuses) {
     SCOPED_TRACE(path);
-    resets += expect_one_draw_per_request(server->load_port(), expected, path,
-                                          status);
+    resets +=
+      expect_one_draw_per_request(server->load_port(), expected, path, status);
   }
 
   // 切断した件数が、2 つのメトリクスで合う
@@ -310,14 +340,16 @@ TEST(ServerInjection, DrawsOncePerRequestWhenQueueIsFull) {
   load.add("GET", "/queued", [&](const ExchangePtr&) {
     queued.count_down();
     return on_worker(
-        WorkerGroup::kGeneral, [](db::Connection&) { return 1; },
-        [](int) { return text("ok"); });
+      WorkerGroup::kGeneral, [](db::Connection&) { return 1; },
+      [](int) { return text("ok"); }
+    );
   });
   load.add("GET", "/full", [](const ExchangePtr& exchange) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [exchange](db::Connection&) { return exchange->take_delay(); },
-        [](milliseconds) { return text("unreachable"); });
+      WorkerGroup::kGeneral,
+      [exchange](db::Connection&) { return exchange->take_delay(); },
+      [](milliseconds) { return text("unreachable"); }
+    );
   });
   TestInjection expected(make_endpoint_specs(load));
   expected.change("GET /full", kHalfReset);
@@ -346,13 +378,16 @@ TEST(ServerInjection, AppliesOnlyToMatchedRequestsOnLoadPort) {
   TestInjection expected(make_endpoint_specs(load));
   expected.change("GET /items", kHalfReset);
   RunningServer server(std::move(load), std::move(admin));
-  server.change("GET /items", {.min_delay = milliseconds{1},
-                               .max_delay = milliseconds{1},
-                               .reset_rate = 1.0});
+  server.change(
+    "GET /items", {.min_delay = milliseconds{1},
+                   .max_delay = milliseconds{1},
+                   .reset_rate = 1.0}
+  );
 
   Client client(server->load_port());
-  client.send(request("GET", "/missing") + request("DELETE", "/items") +
-              "broken\r\n");
+  client.send(
+    request("GET", "/missing") + request("DELETE", "/items") + "broken\r\n"
+  );
   for (const int status : {404, 405, 400}) {
     EXPECT_EQ(client.receive().status, status);
   }
@@ -366,7 +401,7 @@ TEST(ServerInjection, AppliesOnlyToMatchedRequestsOnLoadPort) {
   // ここまでのリクエストでは、1 回も引いていない
   server.change("GET /items", kHalfReset);
   const int resets =
-      expect_one_draw_per_request(server->load_port(), expected, "/items", 200);
+    expect_one_draw_per_request(server->load_port(), expected, "/items", 200);
   EXPECT_EQ(reset_count(server.stop_and_read_metrics()), resets);
 }
 
@@ -390,9 +425,12 @@ TEST(ServerInjection, CountsResetWhenClientLeavesFirst) {
   gate.open();
 
   const auto metrics = server.stop_and_read_metrics();
-  EXPECT_EQ(request_counts(metrics),
-            (Counts{{labels("GET", "/reset", 499), 1},
-                    {labels("GET", "/plain", 499), 1}}));
+  EXPECT_EQ(
+    request_counts(metrics),
+    (Counts{
+      {labels("GET", "/reset", 499), 1}, {labels("GET", "/plain", 499), 1}
+    })
+  );
   EXPECT_EQ(reset_count(metrics), 1);
 }
 
@@ -419,9 +457,10 @@ TEST(ServerInjection, ResetsRequestsFinishedWhileStopping) {
   // 処理中の数が残っていると、止める期限まで待つ
   EXPECT_LT(Clock::now() - start, kGuard / 2);
   const auto metrics = server.stop_and_read_metrics();
-  EXPECT_EQ(request_counts(metrics),
-            (Counts{{labels("GET", "unmatched", 404), 1},
-                    {labels("GET", "/", 499), 1}}));
+  EXPECT_EQ(
+    request_counts(metrics),
+    (Counts{{labels("GET", "unmatched", 404), 1}, {labels("GET", "/", 499), 1}})
+  );
   EXPECT_EQ(reset_count(metrics), 1);
 }
 
@@ -430,12 +469,13 @@ TEST(ServerInjection, UsesSettingsFromStartOfRequest) {
   Server::Router load;
   load.add("GET", "/", [&gate](const ExchangePtr& exchange) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [&gate, exchange](db::Connection&) {
-          gate.pass();
-          return exchange->take_delay();
-        },
-        [](milliseconds delay) { return text(std::to_string(delay.count())); });
+      WorkerGroup::kGeneral,
+      [&gate, exchange](db::Connection&) {
+        gate.pass();
+        return exchange->take_delay();
+      },
+      [](milliseconds delay) { return text(std::to_string(delay.count())); }
+    );
   });
   RunningServer server(std::move(load));
   const GateOpener opener(gate);
@@ -453,14 +493,13 @@ TEST(ServerInjection, CountsDatabaseErrorsOfRequestsThatTakeThem) {
   Server::Router load;
   load.add("GET", "/", [](const ExchangePtr& exchange) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [exchange](db::Connection&) {
-          return exchange->take_database_fault().result ==
-                 sim::CallResult::kSuccess;
-        },
-        [](bool success) {
-          return http::Response{.status = success ? 200 : 500};
-        });
+      WorkerGroup::kGeneral,
+      [exchange](db::Connection&) {
+        return exchange->take_database_fault().result ==
+               sim::CallResult::kSuccess;
+      },
+      [](bool success) { return http::Response{.status = success ? 200 : 500}; }
+    );
   });
   load.add("GET", "/without-database", respond_with("ok"));
   RunningServer server(std::move(load));
@@ -491,11 +530,12 @@ TEST(ServerInjection, CountsFailedCallsByTargetAndKind) {
   load.add("GET", "/", [](const ExchangePtr& exchange) -> Step {
     const auto call = exchange->take_call(kExternalTarget);
     const auto database = exchange->take_database_fault();
-    return http::Response{.status = call.result == sim::CallResult::kSuccess &&
-                                            database.result ==
-                                                sim::CallResult::kSuccess
-                                        ? 200
-                                        : 503};
+    return http::Response{
+      .status = call.result == sim::CallResult::kSuccess &&
+                    database.result == sim::CallResult::kSuccess
+                  ? 200
+                  : 503
+    };
   });
   RunningServer server(std::move(load));
   server.change_target(kExternalTarget, {.fail_next = 2});
@@ -520,12 +560,16 @@ TEST(ServerInjection, RejectsListWithoutDatabase) {
   sim::Random random;
   sim::Injection injection(random, {}, {});
   int opened = 0;
-  EXPECT_THROW(Server(make_options(), {}, {}, metrics, injection,
-                      [&opened] {
-                        ++opened;
-                        return fake_connect();
-                      }),
-               std::invalid_argument);
+  EXPECT_THROW(
+    Server(
+      make_options(), {}, {}, metrics, injection,
+      [&opened] {
+        ++opened;
+        return fake_connect();
+      }
+    ),
+    std::invalid_argument
+  );
   EXPECT_EQ(opened, 0);
 }
 
@@ -537,15 +581,18 @@ TEST(ServerInjection, RejectsLoadRouteMissingFromList) {
   metrics::Metrics metrics;
   int opened = 0;
   try {
-    const Server server(make_options(), std::move(load), {}, metrics,
-                        injection.injection, [&opened] {
-                          ++opened;
-                          return fake_connect();
-                        });
+    const Server server(
+      make_options(), std::move(load), {}, metrics, injection.injection,
+      [&opened] {
+        ++opened;
+        return fake_connect();
+      }
+    );
     ADD_FAILURE() << "一覧にないルートがあるのに、始まった";
   } catch (const std::invalid_argument& error) {
-    EXPECT_NE(std::string(error.what()).find("POST /items/{id}"),
-              std::string::npos);
+    EXPECT_NE(
+      std::string(error.what()).find("POST /items/{id}"), std::string::npos
+    );
   }
   EXPECT_EQ(opened, 0);
 }

@@ -23,12 +23,15 @@
 namespace ghost::history {
 namespace {
 
-constexpr http::PageLimits kPageLimits{.default_page_size = 20,
-                                       .max_page_size = 100};
+constexpr http::PageLimits kPageLimits{
+  .default_page_size = 20,
+  .max_page_size = 100
+};
 
-constexpr std::array kTypes{EntryType::kGacha, EntryType::kPaidCurrencyPurchase,
-                            EntryType::kLimitedItemPurchase,
-                            EntryType::kSynthesis};
+constexpr std::array kTypes{
+  EntryType::kGacha, EntryType::kPaidCurrencyPurchase,
+  EntryType::kLimitedItemPurchase, EntryType::kSynthesis
+};
 
 struct HistoryQuery {
   // 値がなければ、絞り込まない
@@ -42,7 +45,8 @@ struct HistoryPage {
 };
 
 std::variant<HistoryQuery, http::Error> parse_history_query(
-    const std::string& query) {
+  const std::string& query
+) {
   const auto parameters = http::parse_query(query);
   if (const auto* error = std::get_if<http::Error>(&parameters)) {
     return *error;
@@ -52,13 +56,15 @@ std::variant<HistoryQuery, http::Error> parse_history_query(
   if (const auto* error = std::get_if<http::Error>(&page)) {
     return *error;
   }
-  HistoryQuery parsed{.type = std::nullopt,
-                      .page = std::get<http::PageRequest>(page)};
+  HistoryQuery parsed{
+    .type = std::nullopt, .page = std::get<http::PageRequest>(page)
+  };
   if (const auto it = values.find("type"); it != values.end()) {
     if (std::ranges::find(kTypes, it->second, to_text) == kTypes.end()) {
       return http::invalid_parameter(
-          R"(type must be "gacha", "paid_currency_purchase", )"
-          R"("limited_item_purchase", or "synthesis")");
+        R"(type must be "gacha", "paid_currency_purchase", )"
+        R"("limited_item_purchase", or "synthesis")"
+      );
     }
     parsed.type = it->second;
   }
@@ -66,16 +72,21 @@ std::variant<HistoryQuery, http::Error> parse_history_query(
 }
 
 nlohmann::json to_json(const db::Row& row) {
-  return {{"id", row.at(0).get<std::int64_t>()},
-          {"type", row.at(1).get<std::string>()},
-          {"summary", row.at(2).get<std::string>()},
-          {"created_at", sim::to_utc_text(sim::floor_to_milliseconds(
-                             row.at(3).get<db::Timestamp>()))}};
+  return {
+    {"id", row.at(0).get<std::int64_t>()},
+    {"type", row.at(1).get<std::string>()},
+    {"summary", row.at(2).get<std::string>()},
+    {"created_at", sim::to_utc_text(
+                     sim::floor_to_milliseconds(row.at(3).get<db::Timestamp>())
+                   )}
+  };
 }
 
 std::variant<HistoryPage, http::Error> read_histories(
-    db::Transaction& transaction, std::int64_t user_id,
-    const HistoryQuery& query) {
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const HistoryQuery& query
+) {
   const auto& [type, page] = query;
 
   std::vector<db::Value> params{user_id};
@@ -84,9 +95,10 @@ std::variant<HistoryPage, http::Error> read_histories(
   }
   // 件数と行の間にほかのトランザクションが行を足すと、件数が 1 つずれうる
   const db::Result count = transaction.execute(
-      type ? "SELECT count(*) FROM histories WHERE user_id = $1 AND type = $2"
-           : "SELECT count(*) FROM histories WHERE user_id = $1",
-      params);
+    type ? "SELECT count(*) FROM histories WHERE user_id = $1 AND type = $2"
+         : "SELECT count(*) FROM histories WHERE user_id = $1",
+    params
+  );
 
   nlohmann::json data = nlohmann::json::array();
   // 64 ビットの整数を超える位置は、最後のページを超えているので読まない
@@ -94,22 +106,26 @@ std::variant<HistoryPage, http::Error> read_histories(
     params.emplace_back(page.page_size);
     params.emplace_back(*page.offset);
     const db::Result rows = transaction.execute(
-        type ? "SELECT id, type, summary, created_at FROM histories "
-               "WHERE user_id = $1 AND type = $2 "
-               "ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"
-             : "SELECT id, type, summary, created_at FROM histories "
-               "WHERE user_id = $1 "
-               "ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
-        params);
+      type ? "SELECT id, type, summary, created_at FROM histories "
+             "WHERE user_id = $1 AND type = $2 "
+             "ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4"
+           : "SELECT id, type, summary, created_at FROM histories "
+             "WHERE user_id = $1 "
+             "ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
+      params
+    );
     for (const db::Row& row : rows.rows) {
       data.push_back(to_json(row));
     }
   }
-  return HistoryPage{.page = page.page,
-                     .response = http::json_response(
-                         200, http::make_page_body(
-                                  std::move(data), page,
-                                  count.rows.at(0).at(0).get<std::int64_t>()))};
+  return HistoryPage{
+    .page = page.page,
+    .response = http::json_response(
+      200, http::make_page_body(
+             std::move(data), page, count.rows.at(0).at(0).get<std::int64_t>()
+           )
+    )
+  };
 }
 
 }  // namespace
@@ -117,18 +133,20 @@ std::variant<HistoryPage, http::Error> read_histories(
 server::Handler history_list_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
-        server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange](const auth::Authenticated& /*caller*/) {
-          return parse_history_query(exchange->request.query);
-        },
-        [](db::Transaction& transaction, const auth::Authenticated& caller,
-           const HistoryQuery& query) {
-          return read_histories(transaction, caller.user_id, query);
-        },
-        [exchange](HistoryPage page) {
-          return server::respond_after_delay(exchange, std::move(page.response),
-                                             page.page);
-        });
+      server::WorkerGroup::kGeneral, exchange, clock,
+      [exchange](const auth::Authenticated& /*caller*/) {
+        return parse_history_query(exchange->request.query);
+      },
+      [](
+        db::Transaction& transaction, const auth::Authenticated& caller,
+        const HistoryQuery& query
+      ) { return read_histories(transaction, caller.user_id, query); },
+      [exchange](HistoryPage page) {
+        return server::respond_after_delay(
+          exchange, std::move(page.response), page.page
+        );
+      }
+    );
   };
 }
 

@@ -27,7 +27,7 @@ constexpr std::int64_t kUser = kFaultsUsers.first;
 constexpr std::int64_t kChangedUser = kFaultsUsers.last;
 
 constexpr auto kDatabaseErrors =
-    R"(ghost_node_fault_injections_total{target="database",kind="error"})";
+  R"(ghost_node_fault_injections_total{target="database",kind="error"})";
 
 // サーバーの共通用のワーカーの数。すべてをふさげる数を送るのに使う
 constexpr int kGeneralWorkers = 16;
@@ -37,8 +37,9 @@ HttpRequest profile_request() {
 }
 
 HttpRequest reservation_request(const std::string& item_id) {
-  return authorized_request(kChangedUser, "POST",
-                            "/v1/limited-items/" + item_id + "/reservations");
+  return authorized_request(
+    kChangedUser, "POST", "/v1/limited-items/" + item_id + "/reservations"
+  );
 }
 
 class Faults : public ScenarioTest {
@@ -96,17 +97,21 @@ TEST_F(Faults, SkipsRequestsThatDoNotReachDatabaseWork) {
   EXPECT_EQ(load_.get("/v1/health").status, 200);
   EXPECT_EQ(load_.get("/v1/master/items/1001").status, 200);
   EXPECT_EQ(
-      load_
-          .send({.method = "POST",
-                 .path = "/v1/auth/token/refresh",
-                 .body = nlohmann::json(
-                             {{"refresh_token",
-                               "refresh-" + std::to_string(kChangedUser)}})
-                             .dump()})
-          .status,
-      200);
-  EXPECT_EQ(put(admin_, "/admin/users/" + std::to_string(kUser), "{}").status,
-            200);
+    load_
+      .send(
+        {.method = "POST",
+         .path = "/v1/auth/token/refresh",
+         .body =
+           nlohmann::json(
+             {{"refresh_token", "refresh-" + std::to_string(kChangedUser)}}
+           ).dump()}
+      )
+      .status,
+    200
+  );
+  EXPECT_EQ(
+    put(admin_, "/admin/users/" + std::to_string(kUser), "{}").status, 200
+  );
   EXPECT_EQ(remaining(), 5);
   EXPECT_EQ(database_errors() - before, 0);
 
@@ -142,9 +147,10 @@ TEST_F(Faults, RepeatsFailuresOfSameSeed) {
   change_database({{"error_rate", 0.5}});
   const auto failures = [this](int seed) {
     EXPECT_EQ(
-        put(admin_, "/admin/random", R"({"seed":)" + std::to_string(seed) + "}")
-            .status,
-        204);
+      put(admin_, "/admin/random", R"({"seed":)" + std::to_string(seed) + "}")
+        .status,
+      204
+    );
     return send_profiles(32);
   };
   const auto first = failures(7);
@@ -155,7 +161,8 @@ TEST_F(Faults, RepeatsFailuresOfSameSeed) {
 TEST_F(Faults, WaitsBeforeSuccessAndFailure) {
   constexpr auto kDelay = 300ms;
   change_database(
-      {{"latency_ms", {{"min", 300}, {"max", 300}}}, {"fail_next", 1}});
+    {{"latency_ms", {{"min", 300}, {"max", 300}}}, {"fail_next", 1}}
+  );
   for (const int expected : {500, 200}) {
     SCOPED_TRACE(expected);
     const auto start = SteadyClock::now();
@@ -169,8 +176,9 @@ TEST_F(Faults, WaitsBeforeSuccessAndFailure) {
 TEST_F(Faults, DoesNotHoldWorkersWhileWaiting) {
   constexpr int kPending = kGeneralWorkers + 4;
   // 引いた数を、残りの回数で調べる
-  change_database({{"latency_ms", {{"min", 5000}, {"max", 5000}}},
-                   {"fail_next", kPending}});
+  change_database(
+    {{"latency_ms", {{"min", 5000}, {"max", 5000}}}, {"fail_next", kPending}}
+  );
   ConcurrentRequests pending(std::vector(kPending, profile_request()));
   // すべてが引き終え、遅延を待ち始めるまで待つ
   EXPECT_TRUE(wait_until([this] { return remaining() == 0; }));
@@ -179,27 +187,32 @@ TEST_F(Faults, DoesNotHoldWorkersWhileWaiting) {
   EXPECT_EQ(load_.get("/v1/health").status, 200);
   EXPECT_EQ(load_.get("/v1/master/items/1001").status, 200);
   EXPECT_EQ(admin_.get("/metrics").status, 200);
-  EXPECT_EQ(put(admin_, "/admin/users/" + std::to_string(kUser), "{}").status,
-            200);
+  EXPECT_EQ(
+    put(admin_, "/admin/users/" + std::to_string(kUser), "{}").status, 200
+  );
   // ワーカーと接続が空いていれば、DB を使う処理も進む
   EXPECT_EQ(load_.send(profile_request()).status, 200);
   EXPECT_EQ(pending.completed(), 0);
 
-  EXPECT_EQ(count_outcomes(pending.wait()),
-            OutcomeCounts({{"500 internal_error", kPending}}));
+  EXPECT_EQ(
+    count_outcomes(pending.wait()),
+    OutcomeCounts({{"500 internal_error", kPending}})
+  );
 }
 
 TEST_F(Faults, FailsReservationBeforeLock) {
   Database holder;
   holder.execute("BEGIN");
   holder.execute(
-      "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 1 FOR UPDATE");
+    "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 1 FOR UPDATE"
+  );
   change_database({{"fail_next", 1}});
   // ロックを待つと、lock_timeout でも 500 になる。引いた失敗だと、件数で分かる
   const auto before = database_errors();
   const auto start = SteadyClock::now();
   EXPECT_TRUE(
-      is_error(load_.send(reservation_request("1")), 500, "internal_error"));
+    is_error(load_.send(reservation_request("1")), 500, "internal_error")
+  );
   EXPECT_LT(SteadyClock::now() - start, 3s);
   EXPECT_EQ(database_errors() - before, 1);
   holder.execute("ROLLBACK");
@@ -223,13 +236,17 @@ TEST_F(Faults, ResetRestoresDefaults) {
 }
 
 TEST_F(Faults, RejectsInvalidBodiesWithoutChange) {
-  EXPECT_TRUE(
-      is_error(put(admin_, "/admin/faults",
-                   R"({"target":"database","fail_next":1,"error_rate":1.1})"),
-               400, "invalid_parameter"));
+  EXPECT_TRUE(is_error(
+    put(
+      admin_, "/admin/faults",
+      R"({"target":"database","fail_next":1,"error_rate":1.1})"
+    ),
+    400, "invalid_parameter"
+  ));
   EXPECT_EQ(remaining(), 0);
   EXPECT_TRUE(
-      is_error(put(load_, "/admin/faults", "{}"), 404, "route_not_found"));
+    is_error(put(load_, "/admin/faults", "{}"), 404, "route_not_found")
+  );
 }
 
 }  // namespace

@@ -27,12 +27,16 @@ struct Receipt {
 // - 本文、store、receipt の長さか文字が誤り: 400 の invalid_parameter
 // - 最初の `:` の前が商品の ID でないか、後ろが空: 422 の invalid_receipt
 [[nodiscard]] std::variant<Receipt, http::Error> parse_receipt(
-    const std::string& body, const Products& products);
+  const std::string& body,
+  const Products& products
+);
 
 // 使用済みなら 409 の receipt_already_used、まだなら nullopt を返す。
 // 行をロックしないので、nullopt でも、付与するときに 409 になることがある。
-[[nodiscard]] std::optional<http::Error> find_used(db::Transaction& transaction,
-                                                   const Receipt& receipt);
+[[nodiscard]] std::optional<http::Error> find_used(
+  db::Transaction& transaction,
+  const Receipt& receipt
+);
 
 // レシートを使用済みとして記録し、有償ジェムを足して、足したあとの残高を返す。
 // 渡されたトランザクションの中で SQL を流すだけで、確定しない。
@@ -45,8 +49,11 @@ struct Receipt {
 // - 使用済み: 409 の receipt_already_used。
 //   同じレシートがほかで処理されていれば、確定するまで待ってから決める
 [[nodiscard]] std::variant<wallet::Balance, http::Error> use_receipt(
-    db::Transaction& transaction, std::int64_t user_id, const Receipt& receipt,
-    const sim::Clock& clock);
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const Receipt& receipt,
+  const sim::Clock& clock
+);
 
 // 使用済みの記録をすべて消す。付与したジェムは戻さない。確定しない。
 void clear_receipts(db::Transaction& transaction);

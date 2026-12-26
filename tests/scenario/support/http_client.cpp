@@ -22,8 +22,9 @@ template <typename Value>
 void set_option(CURL* handle, CURLoption option, Value value) {
   if (const CURLcode code = curl_easy_setopt(handle, option, value);
       code != CURLE_OK) {
-    throw std::runtime_error(std::string("curl_easy_setopt: ") +
-                             curl_easy_strerror(code));
+    throw std::runtime_error(
+      std::string("curl_easy_setopt: ") + curl_easy_strerror(code)
+    );
   }
 }
 
@@ -32,8 +33,11 @@ void set_option(CURL* handle, CURLoption option, Value value) {
 // TIME_WAIT が残ると、送信元のポートが足りなくなる。
 // DOC: https://curl.se/libcurl/c/CURLOPT_SOCKOPTFUNCTION.html
 // DOC: https://man7.org/linux/man-pages/man7/socket.7.html
-int abort_on_close(void* /*data*/, curl_socket_t socket,
-                   curlsocktype /*purpose*/) noexcept {
+int abort_on_close(
+  void* /*data*/,
+  curl_socket_t socket,
+  curlsocktype /*purpose*/
+) noexcept {
   const linger option{.l_onoff = 1, .l_linger = 0};
   if (setsockopt(socket, SOL_SOCKET, SO_LINGER, &option, sizeof(option)) != 0) {
     return CURL_SOCKOPT_ERROR;
@@ -66,8 +70,12 @@ class HeaderList {
 };
 
 // 例外を libcurl の C の関数に通さないように、noexcept にする
-std::size_t append_body(char* data, std::size_t size, std::size_t count,
-                        void* body) noexcept {
+std::size_t append_body(
+  char* data,
+  std::size_t size,
+  std::size_t count,
+  void* body
+) noexcept {
   static_cast<std::string*>(body)->append(data, size * count);
   return size * count;
 }
@@ -80,8 +88,10 @@ void set_body(CURL* handle, const HttpRequest& request) {
   }
   if (!request.body.empty() || request.method == "POST" ||
       request.method == "PUT") {
-    set_option(handle, CURLOPT_POSTFIELDSIZE_LARGE,
-               static_cast<curl_off_t>(request.body.size()));
+    set_option(
+      handle, CURLOPT_POSTFIELDSIZE_LARGE,
+      static_cast<curl_off_t>(request.body.size())
+    );
     set_option(handle, CURLOPT_POSTFIELDS, request.body.c_str());
   }
 }
@@ -90,18 +100,22 @@ std::string environment(const char* name) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
   const char* value = std::getenv(name);
   if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-scenario で動かす");
+    throw std::runtime_error(
+      std::string(name) + " がない。just test-scenario で動かす"
+    );
   }
   return value;
 }
 
 }  // namespace
 
-bool LessIgnoreCase::operator()(std::string_view left,
-                                std::string_view right) const {
-  return std::ranges::lexicographical_compare(left, right, {}, to_lower,
-                                              to_lower);
+bool LessIgnoreCase::operator()(
+  std::string_view left,
+  std::string_view right
+) const {
+  return std::ranges::lexicographical_compare(
+    left, right, {}, to_lower, to_lower
+  );
 }
 
 std::optional<std::string> HttpResponse::header(std::string_view name) const {
@@ -135,8 +149,9 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
   set_option(handle, CURLOPT_ERRORBUFFER, error.data());
   set_option(handle, CURLOPT_NOSIGNAL, 1L);
   set_option(handle, CURLOPT_SOCKOPTFUNCTION, &abort_on_close);
-  set_option(handle, CURLOPT_TIMEOUT_MS,
-             static_cast<long>(request.timeout.count()));
+  set_option(
+    handle, CURLOPT_TIMEOUT_MS, static_cast<long>(request.timeout.count())
+  );
   // 空の文字列は、環境変数のプロキシも使わない指定になる
   // DOC: https://curl.se/libcurl/c/CURLOPT_PROXY.html
   set_option(handle, CURLOPT_PROXY, "");
@@ -157,8 +172,9 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
   for (const auto& [name, value] : request.headers) {
     // 値が空のヘッダーは、`:` ではなく `;` で終えないと送られない
     // DOC: https://curl.se/libcurl/c/CURLOPT_HTTPHEADER.html
-    headers.append(value.empty() ? name + ";"
-                                 : std::format("{}: {}", name, value));
+    headers.append(
+      value.empty() ? name + ";" : std::format("{}: {}", name, value)
+    );
   }
   set_option(handle, CURLOPT_HTTPHEADER, headers.get());
 
@@ -170,9 +186,12 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
     // DOC: https://curl.se/libcurl/c/CURLINFO_OS_ERRNO.html
     long os_errno = 0;
     curl_easy_getinfo(handle, CURLINFO_OS_ERRNO, &os_errno);
-    throw TransportError(std::format(
+    throw TransportError(
+      std::format(
         "{} {}{}: {} ({}, errno {})", request.method, origin_, request.path,
-        curl_easy_strerror(code), error.data(), os_errno));
+        curl_easy_strerror(code), error.data(), os_errno
+      )
+    );
   }
 
   long status = 0;
@@ -193,22 +212,29 @@ HttpResponse HttpClient::get(std::string path) {
   return send({.path = std::move(path)});
 }
 
-HttpResponse put(HttpClient& client, const std::string& path,
-                 const std::string& body) {
-  return client.send({.method = "PUT",
-                      .path = path,
-                      .headers = {{"Content-Type", "application/json"}},
-                      .body = body});
+HttpResponse put(
+  HttpClient& client,
+  const std::string& path,
+  const std::string& body
+) {
+  return client.send(
+    {.method = "PUT",
+     .path = path,
+     .headers = {{"Content-Type", "application/json"}},
+     .body = body}
+  );
 }
 
 HttpClient load_client() {
-  return {environment("GHOST_SCENARIO_HOST"),
-          environment("GHOST_SCENARIO_LOAD_PORT")};
+  return {
+    environment("GHOST_SCENARIO_HOST"), environment("GHOST_SCENARIO_LOAD_PORT")
+  };
 }
 
 HttpClient admin_client() {
-  return {environment("GHOST_SCENARIO_HOST"),
-          environment("GHOST_SCENARIO_ADMIN_PORT")};
+  return {
+    environment("GHOST_SCENARIO_HOST"), environment("GHOST_SCENARIO_ADMIN_PORT")
+  };
 }
 
 }  // namespace ghost::scenario

@@ -22,12 +22,13 @@ constexpr std::int64_t kMaxStockTotal = 1'000'000'000;
 constexpr std::int64_t kMaxPricePaidGems = 1'000'000'000'000'000;
 
 std::variant<limited_item::StockChange, http::Error> parse_change(
-    const std::string& text) {
+  const std::string& text
+) {
   http::JsonBody body(text);
   const auto stock_total =
-      body.optional_integer("stock_total", 0, kMaxStockTotal);
+    body.optional_integer("stock_total", 0, kMaxStockTotal);
   const auto price_paid_gems =
-      body.optional_integer("price_paid_gems", 0, kMaxPricePaidGems);
+    body.optional_integer("price_paid_gems", 0, kMaxPricePaidGems);
   const auto starts_at_text = body.optional_string("sale_starts_at");
   const auto ends_at_text = body.optional_string("sale_ends_at");
   const auto clear_records = body.optional_boolean("clear_records");
@@ -44,10 +45,11 @@ std::variant<limited_item::StockChange, http::Error> parse_change(
   }
 
   limited_item::StockChange change{
-      .price_paid_gems = price_paid_gems,
-      .sale_starts_at = std::get<0>(starts_at),
-      .sale_ends_at = std::get<0>(ends_at),
-      .clear_records = clear_records.value_or(false)};
+    .price_paid_gems = price_paid_gems,
+    .sale_starts_at = std::get<0>(starts_at),
+    .sale_ends_at = std::get<0>(ends_at),
+    .clear_records = clear_records.value_or(false)
+  };
   if (stock_total) {
     change.stock_total = static_cast<std::int32_t>(*stock_total);
   }
@@ -64,15 +66,15 @@ server::Step change_limited_item(const server::ExchangePtr& exchange) {
     return http::error_response(*error);
   }
   return server::on_transaction(
-      server::WorkerGroup::kAdmin,
-      [id = std::get<std::int64_t>(id),
-       change = std::get<limited_item::StockChange>(change)](
-          db::Transaction& transaction) {
-        return limited_item::change_stock(transaction, id, change);
-      },
-      [](const limited_item::LimitedItem& item) {
-        return http::json_response(200, limited_item::to_json(item, "none"));
-      });
+    server::WorkerGroup::kAdmin,
+    [id = std::get<std::int64_t>(id),
+     change = std::get<limited_item::StockChange>(change)](
+      db::Transaction& transaction
+    ) { return limited_item::change_stock(transaction, id, change); },
+    [](const limited_item::LimitedItem& item) {
+      return http::json_response(200, limited_item::to_json(item, "none"));
+    }
+  );
 }
 
 }  // namespace

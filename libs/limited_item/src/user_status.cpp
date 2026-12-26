@@ -37,14 +37,19 @@ std::int32_t sold_count(ReservationStatus status) {
 }
 
 // 予約の行を、なしなら消し、ほかなら書く。
-void write_record(db::Transaction& transaction, std::int64_t user_id,
-                  const UserStatus& item, sim::Clock::TimePoint now) {
+void write_record(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const UserStatus& item,
+  sim::Clock::TimePoint now
+) {
   const std::int64_t id = item.limited_item_id;
   if (item.status == ReservationStatus::kNone) {
     transaction.execute(
-        "DELETE FROM limited_item_reservations "
-        "WHERE limited_item_id = $1 AND user_id = $2",
-        {id, user_id});
+      "DELETE FROM limited_item_reservations "
+      "WHERE limited_item_id = $1 AND user_id = $2",
+      {id, user_id}
+    );
     return;
   }
   std::optional<db::Timestamp> purchased_at;
@@ -52,27 +57,34 @@ void write_record(db::Transaction& transaction, std::int64_t user_id,
     purchased_at = now;
   }
   transaction.execute(
-      "INSERT INTO limited_item_reservations "
-      "(limited_item_id, user_id, reserved_at, purchased_at) "
-      "VALUES ($1, $2, $3, $4) ON CONFLICT (limited_item_id, user_id) "
-      "DO UPDATE SET purchased_at = EXCLUDED.purchased_at",
-      {id, user_id, now, purchased_at});
+    "INSERT INTO limited_item_reservations "
+    "(limited_item_id, user_id, reserved_at, purchased_at) "
+    "VALUES ($1, $2, $3, $4) ON CONFLICT (limited_item_id, user_id) "
+    "DO UPDATE SET purchased_at = EXCLUDED.purchased_at",
+    {id, user_id, now, purchased_at}
+  );
 }
 
-void write_change(db::Transaction& transaction, std::int64_t user_id,
-                  const Change& change, sim::Clock::TimePoint now) {
+void write_change(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const Change& change,
+  sim::Clock::TimePoint now
+) {
   const std::int64_t id = change.item.limited_item_id;
   write_record(transaction, user_id, change.item, now);
   transaction.execute(
-      "UPDATE limited_item_stocks SET reserved_count = reserved_count + $2, "
-      "sold_count = sold_count + $3 WHERE limited_item_id = $1",
-      {id, change.reserved, change.sold});
+    "UPDATE limited_item_stocks SET reserved_count = reserved_count + $2, "
+    "sold_count = sold_count + $3 WHERE limited_item_id = $1",
+    {id, change.reserved, change.sold}
+  );
 }
 
 }  // namespace
 
 std::optional<ReservationStatus> parse_reservation_status(
-    std::string_view text) {
+  std::string_view text
+) {
   for (const auto status :
        {ReservationStatus::kNone, ReservationStatus::kReserved,
         ReservationStatus::kPurchased}) {
@@ -84,19 +96,23 @@ std::optional<ReservationStatus> parse_reservation_status(
 }
 
 nlohmann::json to_json(const UserStatus& item) {
-  return {{"limited_item_id", item.limited_item_id},
-          {"status", to_text(item.status)}};
+  return {
+    {"limited_item_id", item.limited_item_id}, {"status", to_text(item.status)}
+  };
 }
 
-std::optional<std::int64_t> lock_stocks(db::Transaction& transaction,
-                                        std::vector<UserStatus> items) {
+std::optional<std::int64_t> lock_stocks(
+  db::Transaction& transaction,
+  std::vector<UserStatus> items
+) {
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
   std::ranges::sort(items, {}, &UserStatus::limited_item_id);
   for (const UserStatus& item : items) {
     const db::Result stocks = transaction.execute(
-        "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = $1 "
-        "FOR UPDATE",
-        {item.limited_item_id});
+      "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = $1 "
+      "FOR UPDATE",
+      {item.limited_item_id}
+    );
     if (stocks.rows.empty()) {
       return item.limited_item_id;
     }
@@ -105,8 +121,11 @@ std::optional<std::int64_t> lock_stocks(db::Transaction& transaction,
 }
 
 std::optional<http::Error> change_user_statuses(
-    db::Transaction& transaction, std::int64_t user_id,
-    const std::vector<UserStatus>& items, sim::Clock::TimePoint now) {
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const std::vector<UserStatus>& items,
+  sim::Clock::TimePoint now
+) {
   std::vector<Change> changes;
   changes.reserve(items.size());
   for (const UserStatus& item : items) {
@@ -114,12 +133,13 @@ std::optional<http::Error> change_user_statuses(
     // 待っている間に確定した予約も読める
     // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
     const db::Result result = transaction.execute(
-        "SELECT stock.stock_total, stock.reserved_count, reservation.id, "
-        "reservation.purchased_at FROM limited_item_stocks AS stock "
-        "LEFT JOIN limited_item_reservations AS reservation "
-        "ON reservation.limited_item_id = stock.limited_item_id "
-        "AND reservation.user_id = $2 WHERE stock.limited_item_id = $1",
-        {item.limited_item_id, user_id});
+      "SELECT stock.stock_total, stock.reserved_count, reservation.id, "
+      "reservation.purchased_at FROM limited_item_stocks AS stock "
+      "LEFT JOIN limited_item_reservations AS reservation "
+      "ON reservation.limited_item_id = stock.limited_item_id "
+      "AND reservation.user_id = $2 WHERE stock.limited_item_id = $1",
+      {item.limited_item_id, user_id}
+    );
     if (result.rows.empty()) {
       throw std::runtime_error("ロックしたはずの限定アイテムの在庫がない");
     }
@@ -133,9 +153,10 @@ std::optional<http::Error> change_user_statuses(
       continue;
     }
     const Change change{
-        .item = item,
-        .reserved = reserved_count(item.status) - reserved_count(current),
-        .sold = sold_count(item.status) - sold_count(current)};
+      .item = item,
+      .reserved = reserved_count(item.status) - reserved_count(current),
+      .sold = sold_count(item.status) - sold_count(current)
+    };
     if (row.at(1).get<std::int32_t>() + change.reserved >
         row.at(0).get<std::int32_t>()) {
       return conflict("out_of_stock", item.limited_item_id, "out of stock");
@@ -148,19 +169,23 @@ std::optional<http::Error> change_user_statuses(
   return std::nullopt;
 }
 
-std::vector<UserStatus> read_user_statuses(db::Transaction& transaction,
-                                           std::int64_t user_id) {
+std::vector<UserStatus> read_user_statuses(
+  db::Transaction& transaction,
+  std::int64_t user_id
+) {
   const db::Result result = transaction.execute(
-      "SELECT limited_item_id, purchased_at FROM limited_item_reservations "
-      "WHERE user_id = $1 ORDER BY limited_item_id",
-      {user_id});
+    "SELECT limited_item_id, purchased_at FROM limited_item_reservations "
+    "WHERE user_id = $1 ORDER BY limited_item_id",
+    {user_id}
+  );
   std::vector<UserStatus> items;
   items.reserve(result.rows.size());
   for (const db::Row& row : result.rows) {
-    items.push_back({.limited_item_id = row.at(0).get<std::int64_t>(),
-                     .status = row.at(1).is_null()
-                                   ? ReservationStatus::kReserved
-                                   : ReservationStatus::kPurchased});
+    items.push_back(
+      {.limited_item_id = row.at(0).get<std::int64_t>(),
+       .status = row.at(1).is_null() ? ReservationStatus::kReserved
+                                     : ReservationStatus::kPurchased}
+    );
   }
   return items;
 }

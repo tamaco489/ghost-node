@@ -27,12 +27,15 @@ const std::string kDrawEndpoint = "POST /v1/gacha/{gacha_id}/draws";
 
 constexpr std::int64_t kUser = kGachaUsers.first;
 
-HttpRequest draw_request(int count,
-                         const std::optional<std::string>& key = std::nullopt,
-                         const std::string& gacha = "1") {
-  HttpRequest request =
-      authorized_json_request(kUser, "POST", "/v1/gacha/" + gacha + "/draws",
-                              nlohmann::json({{"count", count}}).dump());
+HttpRequest draw_request(
+  int count,
+  const std::optional<std::string>& key = std::nullopt,
+  const std::string& gacha = "1"
+) {
+  HttpRequest request = authorized_json_request(
+    kUser, "POST", "/v1/gacha/" + gacha + "/draws",
+    nlohmann::json({{"count", count}}).dump()
+  );
   if (key) {
     request.headers.emplace("Idempotency-Key", *key);
   }
@@ -41,12 +44,14 @@ HttpRequest draw_request(int count,
 
 // 引いた順の、アイテムとレアリティ。枠の番号は、引くたびに変わる
 std::vector<std::pair<std::int64_t, int>> items_of(
-    const HttpResponse& response) {
+  const HttpResponse& response
+) {
   std::vector<std::pair<std::int64_t, int>> items;
   const nlohmann::json body = response.json();
   for (const nlohmann::json& item : body.at("items")) {
-    items.emplace_back(item.at("item_id").get<std::int64_t>(),
-                       item.at("rarity").get<int>());
+    items.emplace_back(
+      item.at("item_id").get<std::int64_t>(), item.at("rarity").get<int>()
+    );
   }
   return items;
 }
@@ -62,9 +67,11 @@ class Gacha : public ScenarioTest {
   // 取り違えると、残高の検査が失敗する
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   void set_gems(std::int64_t paid, std::int64_t free) {
-    change_user(kUser, {{"access_token_expires_at", "2999-12-31T00:00:00Z"},
-                        {"wallet", {{"paid_gems", paid}, {"free_gems", free}}},
-                        {"inventory", nlohmann::json::array()}});
+    change_user(
+      kUser, {{"access_token_expires_at", "2999-12-31T00:00:00Z"},
+              {"wallet", {{"paid_gems", paid}, {"free_gems", free}}},
+              {"inventory", nlohmann::json::array()}}
+    );
   }
 
   HttpResponse get(const std::string& path) {
@@ -72,8 +79,9 @@ class Gacha : public ScenarioTest {
   }
 
   std::int64_t of_user(const std::string& select) {
-    return database_.integer(select +
-                             " WHERE user_id = " + std::to_string(kUser));
+    return database_.integer(
+      select + " WHERE user_id = " + std::to_string(kUser)
+    );
   }
   std::int64_t gems() {
     return of_user("SELECT paid_gems + free_gems FROM wallets");
@@ -83,9 +91,10 @@ class Gacha : public ScenarioTest {
   // 10 回引いたときの文の履歴の数。投入したデータにも、同じ文がある
   std::int64_t ten_draw_histories() {
     return database_.integer(
-        "SELECT count(*) FROM histories WHERE type = 'gacha' AND "
-        "summary = 'ガチャ 1 を 10 回引いた' AND user_id = " +
-        std::to_string(kUser));
+      "SELECT count(*) FROM histories WHERE type = 'gacha' AND "
+      "summary = 'ガチャ 1 を 10 回引いた' AND user_id = " +
+      std::to_string(kUser)
+    );
   }
 
   HttpClient load_ = load_client();
@@ -107,15 +116,19 @@ TEST_F(Gacha, UsesFreeGemsFirstAndGrantsItems) {
   std::map<std::int64_t, std::int64_t> drawn_slots;
   for (const nlohmann::json& item : body.at("items")) {
     EXPECT_EQ(item.size(), 3U) << item;
-    drawn_slots.emplace(item.at("item_uid").get<std::int64_t>(),
-                        item.at("item_id").get<std::int64_t>());
+    drawn_slots.emplace(
+      item.at("item_uid").get<std::int64_t>(),
+      item.at("item_id").get<std::int64_t>()
+    );
   }
   std::map<std::int64_t, std::int64_t> owned_slots;
   const nlohmann::json inventory = get("/v1/users/me/inventory").json();
   for (const nlohmann::json& slot : inventory.at("data")) {
     EXPECT_EQ(slot.at("quantity"), 1);
-    owned_slots.emplace(slot.at("item_uid").get<std::int64_t>(),
-                        slot.at("item_id").get<std::int64_t>());
+    owned_slots.emplace(
+      slot.at("item_uid").get<std::int64_t>(),
+      slot.at("item_id").get<std::int64_t>()
+    );
   }
   EXPECT_EQ(drawn_slots.size(), 10U);
   EXPECT_EQ(drawn_slots, owned_slots);
@@ -127,9 +140,10 @@ TEST_F(Gacha, RecordsTimeOfDraw) {
   // ほかのテストの履歴も残るので、増えた数を見る
   const auto histories_at_draw = [this] {
     return database_.integer(
-        "SELECT count(*) FROM histories WHERE type = 'gacha' AND "
-        "created_at = '2030-01-02T03:04:05.678Z' AND user_id = " +
-        std::to_string(kUser));
+      "SELECT count(*) FROM histories WHERE type = 'gacha' AND "
+      "created_at = '2030-01-02T03:04:05.678Z' AND user_id = " +
+      std::to_string(kUser)
+    );
   };
   const std::int64_t before = histories_at_draw();
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
@@ -150,9 +164,10 @@ TEST_F(Gacha, SameSeedGivesSameItems) {
       return {};
     }
     EXPECT_EQ(
-        put(admin_, "/admin/random", nlohmann::json({{"seed", seed}}).dump())
-            .status,
-        204);
+      put(admin_, "/admin/random", nlohmann::json({{"seed", seed}}).dump())
+        .status,
+      204
+    );
     auto items = items_of(load_.send(draw_request(10)));
     for (const auto& item : items_of(load_.send(draw_request(1)))) {
       items.push_back(item);
@@ -176,11 +191,13 @@ TEST_F(Gacha, RejectsInvalidRequest) {
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
 
-  EXPECT_TRUE(is_error(load_.send(draw_request(1, std::nullopt, "0")), 400,
-                       "invalid_parameter"));
+  EXPECT_TRUE(is_error(
+    load_.send(draw_request(1, std::nullopt, "0")), 400, "invalid_parameter"
+  ));
   EXPECT_TRUE(is_error(load_.send(draw_request(2)), 400, "invalid_parameter"));
-  EXPECT_TRUE(is_error(load_.send(draw_request(1, std::string(65, 'a'))), 400,
-                       "invalid_parameter"));
+  EXPECT_TRUE(is_error(
+    load_.send(draw_request(1, std::string(65, 'a'))), 400, "invalid_parameter"
+  ));
   EXPECT_EQ(gems(), 6000);
 }
 
@@ -188,8 +205,9 @@ TEST_F(Gacha, IsAvailableOnlyInPeriod) {
   // 2 は開始前、3 は終了済み
   for (const std::string gacha : {"2", "3", "99999"}) {
     SCOPED_TRACE(gacha);
-    EXPECT_TRUE(is_error(load_.send(draw_request(1, std::nullopt, gacha)), 404,
-                         "gacha_not_found"));
+    EXPECT_TRUE(is_error(
+      load_.send(draw_request(1, std::nullopt, gacha)), 404, "gacha_not_found"
+    ));
   }
   EXPECT_EQ(gems(), 6000);
 
@@ -199,12 +217,12 @@ TEST_F(Gacha, IsAvailableOnlyInPeriod) {
 
 TEST_F(Gacha, WaitsOnlyForDrawAndShortage) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 1000ms));
-  const auto elapsed = [this](const HttpRequest& request,
-                              const std::string& outcome) {
-    const auto start = SteadyClock::now();
-    EXPECT_EQ(outcome_of(load_.send(request)), outcome);
-    return SteadyClock::now() - start;
-  };
+  const auto elapsed =
+    [this](const HttpRequest& request, const std::string& outcome) {
+      const auto start = SteadyClock::now();
+      EXPECT_EQ(outcome_of(load_.send(request)), outcome);
+      return SteadyClock::now() - start;
+    };
   EXPECT_GE(elapsed(draw_request(10, "wait"), "200"), 1000ms);
   // 残りは 3000 なので、もう 1 回で使い切る
   EXPECT_GE(elapsed(draw_request(10), "200"), 1000ms);
@@ -213,11 +231,13 @@ TEST_F(Gacha, WaitsOnlyForDrawAndShortage) {
   // 待たないことを見る。混んだ環境で遅れても、待った場合と見分けられる幅にする
   ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 3000ms));
   EXPECT_LT(elapsed(draw_request(10, "wait"), "200"), 2000ms);
-  EXPECT_LT(elapsed(draw_request(1, "wait"), "422 idempotency_key_mismatch"),
-            2000ms);
+  EXPECT_LT(
+    elapsed(draw_request(1, "wait"), "422 idempotency_key_mismatch"), 2000ms
+  );
   EXPECT_LT(elapsed(draw_request(2), "400 invalid_parameter"), 2000ms);
-  EXPECT_LT(elapsed(draw_request(1, std::nullopt, "3"), "404 gacha_not_found"),
-            2000ms);
+  EXPECT_LT(
+    elapsed(draw_request(1, std::nullopt, "3"), "404 gacha_not_found"), 2000ms
+  );
 }
 
 TEST_F(Gacha, DelaysDoNotAddUpForSameUser) {
@@ -256,13 +276,15 @@ TEST_F(Gacha, ReplaysSameKey) {
 
 TEST_F(Gacha, ReplaysResponseLostByReset) {
   const auto put_reset_rate = [this](int rate) {
-    const HttpResponse response =
-        put(admin_, "/admin/latency",
-            nlohmann::json({{"endpoint", "POST /v1/gacha/{gacha_id}/draws"},
-                            {"min_ms", 0},
-                            {"max_ms", 0},
-                            {"reset_rate", rate}})
-                .dump());
+    const HttpResponse response = put(
+      admin_, "/admin/latency",
+      nlohmann::json(
+        {{"endpoint", "POST /v1/gacha/{gacha_id}/draws"},
+         {"min_ms", 0},
+         {"max_ms", 0},
+         {"reset_rate", rate}}
+      ).dump()
+    );
     ASSERT_EQ(response.status, 200) << response.body;
   };
   const std::int64_t histories_before = histories();
@@ -280,8 +302,10 @@ TEST_F(Gacha, ReplaysResponseLostByReset) {
   const nlohmann::json body = replayed.json();
   ASSERT_EQ(body.at("items").size(), 1U);
   // 切れる前に付与した枠が返る
-  EXPECT_EQ(of_user("SELECT max(item_uid) FROM inventories"),
-            body.at("items").at(0).at("item_uid").get<std::int64_t>());
+  EXPECT_EQ(
+    of_user("SELECT max(item_uid) FROM inventories"),
+    body.at("items").at(0).at("item_uid").get<std::int64_t>()
+  );
   EXPECT_EQ(gems(), 5700);
   EXPECT_EQ(slots(), 1);
   EXPECT_EQ(histories(), histories_before + 1);
@@ -309,7 +333,8 @@ TEST_F(Gacha, DatabaseFaultChangesNothingAndReleasesKey) {
   EXPECT_EQ(load_.send(draw_request(2, "fault")).status, 400);
   EXPECT_EQ(load_.send(draw_request(1, "fault", "3")).status, 404);
   EXPECT_TRUE(
-      is_error(load_.send(draw_request(1, "fault")), 500, "internal_error"));
+    is_error(load_.send(draw_request(1, "fault")), 500, "internal_error")
+  );
   EXPECT_EQ(gems(), 6000);
   EXPECT_EQ(slots(), 0);
 
@@ -319,11 +344,15 @@ TEST_F(Gacha, DatabaseFaultChangesNothingAndReleasesKey) {
 
 TEST_F(Gacha, WaitsOnlyForFaultDelayWhenDatabaseFails) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 3000ms));
-  ASSERT_EQ(put(admin_, "/admin/faults",
-                R"({"target":"database","fail_next":1,)"
-                R"("latency_ms":{"min":300,"max":300}})")
-                .status,
-            200);
+  ASSERT_EQ(
+    put(
+      admin_, "/admin/faults",
+      R"({"target":"database","fail_next":1,)"
+      R"("latency_ms":{"min":300,"max":300}})"
+    )
+      .status,
+    200
+  );
   auto start = SteadyClock::now();
   EXPECT_TRUE(is_error(load_.send(draw_request(1)), 500, "internal_error"));
   const auto failed = SteadyClock::now() - start;
@@ -341,15 +370,18 @@ TEST_F(Gacha, DatabaseFaultDoesNotShiftDraws) {
   using Items = std::vector<std::pair<std::int64_t, int>>;
   // 遅延の幅を 0 にせず、遅延の乱数も引かせる
   ASSERT_NO_FATAL_FAILURE(
-      set_latency("POST /v1/gacha/{gacha_id}/draws", 1ms, 5ms));
+    set_latency("POST /v1/gacha/{gacha_id}/draws", 1ms, 5ms)
+  );
   const auto draw_after_failures = [this](int failures) -> Items {
     EXPECT_EQ(put(admin_, "/admin/random", R"({"seed":7})").status, 204);
     EXPECT_EQ(
-        put(admin_, "/admin/faults",
-            nlohmann::json({{"target", "database"}, {"fail_next", failures}})
-                .dump())
-            .status,
-        200);
+      put(
+        admin_, "/admin/faults",
+        nlohmann::json({{"target", "database"}, {"fail_next", failures}}).dump()
+      )
+        .status,
+      200
+    );
     for (int i = 0; i < failures; ++i) {
       EXPECT_EQ(load_.send(draw_request(10)).status, 500);
     }
@@ -367,8 +399,10 @@ TEST_F(Gacha, ReplayDoesNotUseDatabaseFault) {
   const HttpResponse replayed = load_.send(draw_request(1, "replay-fault"));
   EXPECT_EQ(replayed.status, 200) << replayed.body;
   EXPECT_EQ(replayed.body, first.body);
-  EXPECT_TRUE(is_error(load_.send(draw_request(10, "replay-fault")), 422,
-                       "idempotency_key_mismatch"));
+  EXPECT_TRUE(is_error(
+    load_.send(draw_request(10, "replay-fault")), 422,
+    "idempotency_key_mismatch"
+  ));
   // 残りの 1 回は減っていないので、次に引くと失敗する
   EXPECT_TRUE(is_error(load_.send(draw_request(1)), 500, "internal_error"));
   EXPECT_EQ(gems(), 5700);
@@ -384,7 +418,7 @@ TEST_F(Gacha, DrawsOnceWhenSameKeyIsSentTogether) {
     ASSERT_NO_FATAL_FAILURE(set_gems(5000, 1000));
     const std::int64_t histories_before = histories();
     const HttpRequest request =
-        draw_request(1, "together-" + std::to_string(round));
+      draw_request(1, "together-" + std::to_string(round));
     const auto results = send_together(std::vector(10, request));
     const std::string body = load_.send(request).body;
     for (const SendResult& result : results) {
@@ -395,7 +429,7 @@ TEST_F(Gacha, DrawsOnceWhenSameKeyIsSentTogether) {
     OutcomeCounts counts = count_outcomes(results);
     EXPECT_GE(counts["200"], 1);
     EXPECT_EQ(counts["200"] + counts["409 idempotency_key_in_use"], 10)
-        << nlohmann::json(counts).dump();
+      << nlohmann::json(counts).dump();
     EXPECT_EQ(gems(), 5700);
     EXPECT_EQ(slots(), 1);
     EXPECT_EQ(histories(), histories_before + 1);
@@ -407,8 +441,10 @@ TEST_F(Gacha, NeverOverspendsWhenSentTogether) {
     SCOPED_TRACE(round);
     // 10 回分だけ持たせ、20 件を同時に送る
     ASSERT_NO_FATAL_FAILURE(set_gems(1400, 1600));
-    EXPECT_EQ(count_outcomes(send_together(std::vector(20, draw_request(1)))),
-              OutcomeCounts({{"200", 10}, {"422 insufficient_gems", 10}}));
+    EXPECT_EQ(
+      count_outcomes(send_together(std::vector(20, draw_request(1)))),
+      OutcomeCounts({{"200", 10}, {"422 insufficient_gems", 10}})
+    );
     EXPECT_EQ(gems(), 0);
     EXPECT_EQ(slots(), 10);
   }

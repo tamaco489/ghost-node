@@ -25,8 +25,10 @@ class CommitConnection final : public db::Connection {
   class Transaction final : public db::Transaction {
    public:
     explicit Transaction(bool& committed) : committed_(committed) {}
-    db::Result execute(const std::string& /*sql*/,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& /*sql*/,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       return {};
     }
     void commit() override { committed_ = true; }
@@ -44,9 +46,10 @@ using Outcome = std::variant<int, http::Error>;
 // then は、値をそのままステータスにする
 int status_of(const Outcome& outcome, CommitConnection& connection) {
   const Offload offload = on_transaction(
-      WorkerGroup::kGeneral,
-      [outcome](db::Transaction&) -> Outcome { return outcome; },
-      [](int status) { return http::Response{.status = status}; });
+    WorkerGroup::kGeneral,
+    [outcome](db::Transaction&) -> Outcome { return outcome; },
+    [](int status) { return http::Response{.status = status}; }
+  );
   Step last = offload.work(connection)();
   return std::get<http::Response>(last.action).status;
 }
@@ -59,9 +62,12 @@ TEST(OnTransaction, CommitsValueAndPassesItToThen) {
 
 TEST(OnTransaction, RespondsErrorWithoutCommit) {
   CommitConnection connection;
-  EXPECT_EQ(status_of(http::Error{.status = 409, .code = "x", .message = "x"},
-                      connection),
-            409);
+  EXPECT_EQ(
+    status_of(
+      http::Error{.status = 409, .code = "x", .message = "x"}, connection
+    ),
+    409
+  );
   EXPECT_FALSE(connection.committed());
 }
 
@@ -77,13 +83,13 @@ TEST(ParsePathId, ReadsIdOrRejectsIt) {
   ASSERT_NE(error, nullptr);
   EXPECT_EQ(error->status, 400);
   EXPECT_NE(error->message.find("item_id"), std::string::npos)
-      << error->message;
+    << error->message;
 }
 
 TEST(RespondAfterDelay, WaitsBeforeResponse) {
   const ExchangePtr exchange = std::make_shared<Exchange>();
   Step step =
-      respond_after_delay(exchange, http::Response{.status = 201}, /*units=*/2);
+    respond_after_delay(exchange, http::Response{.status = 201}, /*units=*/2);
   auto* wait = std::get_if<Wait>(&step.action);
   ASSERT_NE(wait, nullptr);
   EXPECT_EQ(wait->delay, std::chrono::milliseconds{0});

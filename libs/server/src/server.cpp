@@ -11,18 +11,22 @@
 namespace ghost::server {
 namespace {
 
-void require_listed(const Server::Router& router,
-                    const sim::Injection& injection) {
+void require_listed(
+  const Server::Router& router,
+  const sim::Injection& injection
+) {
   if (injection.find_target(kDatabaseTarget) == nullptr) {
-    throw std::invalid_argument("DB の障害が、注入の一覧にない: " +
-                                std::string(kDatabaseTarget));
+    throw std::invalid_argument(
+      "DB の障害が、注入の一覧にない: " + std::string(kDatabaseTarget)
+    );
   }
   const auto settings = injection.settings();
   for (const auto& route : router.routes()) {
     const std::string name = endpoint_name(route.method, route.pattern);
     if (!settings->endpoints.contains(name)) {
-      throw std::invalid_argument("負荷用のルートが、注入の一覧にない: " +
-                                  name);
+      throw std::invalid_argument(
+        "負荷用のルートが、注入の一覧にない: " + name
+      );
     }
   }
 }
@@ -31,16 +35,33 @@ void require_listed(const Server::Router& router,
 
 class Server::Impl {
  public:
-  Impl(const ServerOptions& options, Router load, Router admin,
-       metrics::Metrics& metrics, sim::Injection& injection,
-       WorkerConnections connections)
+  Impl(
+    const ServerOptions& options,
+    Router load,
+    Router admin,
+    metrics::Metrics& metrics,
+    sim::Injection& injection,
+    WorkerConnections connections
+  )
       : stop_timeout_(options.stop_timeout),
         load_(
-            loop_, workers_, options.load, std::move(load),
-            [this] { stop_if_drained(); }, &metrics, &injection),
+          loop_,
+          workers_,
+          options.load,
+          std::move(load),
+          [this] { stop_if_drained(); },
+          &metrics,
+          &injection
+        ),
         admin_(
-            loop_, workers_, options.admin, std::move(admin),
-            [this] { stop_if_drained(); }, nullptr, nullptr),
+          loop_,
+          workers_,
+          options.admin,
+          std::move(admin),
+          [this] { stop_if_drained(); },
+          nullptr,
+          nullptr
+        ),
         workers_(options, std::move(connections)) {}
 
   [[nodiscard]] std::uint16_t load_port() const { return load_.port(); }
@@ -94,14 +115,20 @@ class Server::Impl {
   WorkerGroups workers_;
 };
 
-Server::Server(const ServerOptions& options, Router load, Router admin,
-               metrics::Metrics& metrics, sim::Injection& injection,
-               const Connect& connect) {
+Server::Server(
+  const ServerOptions& options,
+  Router load,
+  Router admin,
+  metrics::Metrics& metrics,
+  sim::Injection& injection,
+  const Connect& connect
+) {
   require_listed(load, injection);
   // Impl を作ると待ち受けが始まるので、その前に接続をすべて開く
-  impl_ = std::make_unique<Impl>(options, std::move(load), std::move(admin),
-                                 metrics, injection,
-                                 open_connections(options, connect));
+  impl_ = std::make_unique<Impl>(
+    options, std::move(load), std::move(admin), metrics, injection,
+    open_connections(options, connect)
+  );
 }
 Server::~Server() = default;
 

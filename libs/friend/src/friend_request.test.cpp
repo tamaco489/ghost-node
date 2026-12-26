@@ -58,8 +58,10 @@ class FakeConnection final : public db::Connection {
     explicit FakeTransaction(FakeConnection& connection)
         : events_(connection.events), state_(connection.state_) {}
 
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       if (sql.find("access_token_expires_at") != std::string::npos) {
         events_.emplace_back("authenticate");
         return {.rows = {{state_.token_expires_at}}};
@@ -106,8 +108,11 @@ struct HandlerResult {
 
 // user-1 から body を送り、処理を最後まで進める。
 // injection を渡すと、DB の障害を掛ける。
-HandlerResult run_handler(const State& state, const std::string& body,
-                          sim::Injection* injection = nullptr) {
+HandlerResult run_handler(
+  const State& state,
+  const std::string& body,
+  sim::Injection* injection = nullptr
+) {
   const FixedClock clock;
   FakeConnection connection(state);
   auto exchange = std::make_shared<server::Exchange>();
@@ -115,7 +120,8 @@ HandlerResult run_handler(const State& state, const std::string& body,
   exchange->request.body = body;
   if (injection != nullptr) {
     exchange->injection = std::make_shared<server::EndpointInjection>(
-        *injection, "friend_requests");
+      *injection, "friend_requests"
+    );
   }
   server::Step step = friend_request_handler(clock)(exchange);
   bool waited = false;
@@ -130,23 +136,32 @@ HandlerResult run_handler(const State& state, const std::string& body,
     server::Step next = std::get<server::Wait>(step.action).next();
     step = std::move(next);
   }
-  return {.response = std::get<http::Response>(step.action),
-          .waited = waited,
-          .events = std::move(connection.events)};
+  return {
+    .response = std::get<http::Response>(step.action),
+    .waited = waited,
+    .events = std::move(connection.events)
+  };
 }
 
 TEST(FriendRequestHandler, WaitsAfterCommitAndResponds) {
   const auto result = run_handler({}, kBody);
   EXPECT_EQ(result.response.status, 201);
-  EXPECT_EQ(nlohmann::json::parse(result.response.body),
-            nlohmann::json({{"request_id", kRequestId},
-                            {"target_user_id", 2},
-                            {"status", "pending"},
-                            {"created_at", "2026-01-01T00:00:00.000Z"}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(result.response.body),
+    nlohmann::json(
+      {{"request_id", kRequestId},
+       {"target_user_id", 2},
+       {"status", "pending"},
+       {"created_at", "2026-01-01T00:00:00.000Z"}}
+    )
+  );
   EXPECT_TRUE(result.waited);
-  EXPECT_EQ(result.events,
-            Events({"authenticate", "lock", "find friend", "find request",
-                    "count", "insert", "commit"}));
+  EXPECT_EQ(
+    result.events, Events(
+                     {"authenticate", "lock", "find friend", "find request",
+                      "count", "insert", "commit"}
+                   )
+  );
 }
 
 // 後ろの条件も満たす状態で、先に確かめるほうのエラーを返すか。
@@ -161,43 +176,45 @@ TEST(FriendRequestHandler, ChecksInOrderAndWaitsExceptForMissingTarget) {
     Events events;
   };
   const std::vector<Case> cases = {
-      {{.has_target = false,
-        .is_friend = true,
-        .is_requested = true,
-        .total = kFriendLimit},
-       404,
-       "user_not_found",
-       "user 2 was not found",
-       false,
-       {"authenticate", "lock"}},
-      {{.is_friend = true, .is_requested = true, .total = kFriendLimit},
-       409,
-       "already_friends",
-       "user 2 is already a friend",
-       true,
-       {"authenticate", "lock", "find friend", "commit"}},
-      {{.is_requested = true, .total = kFriendLimit},
-       409,
-       "already_requested",
-       "user 2 already has a request from the user",
-       true,
-       {"authenticate", "lock", "find friend", "find request", "commit"}},
-      {{.total = kFriendLimit},
-       422,
-       "friend_limit_reached",
-       "user 2 has reached the friend limit",
-       true,
-       {"authenticate", "lock", "find friend", "find request", "count",
-        "commit"}},
+    {{.has_target = false,
+      .is_friend = true,
+      .is_requested = true,
+      .total = kFriendLimit},
+     404,
+     "user_not_found",
+     "user 2 was not found",
+     false,
+     {"authenticate", "lock"}},
+    {{.is_friend = true, .is_requested = true, .total = kFriendLimit},
+     409,
+     "already_friends",
+     "user 2 is already a friend",
+     true,
+     {"authenticate", "lock", "find friend", "commit"}},
+    {{.is_requested = true, .total = kFriendLimit},
+     409,
+     "already_requested",
+     "user 2 already has a request from the user",
+     true,
+     {"authenticate", "lock", "find friend", "find request", "commit"}},
+    {{.total = kFriendLimit},
+     422,
+     "friend_limit_reached",
+     "user 2 has reached the friend limit",
+     true,
+     {"authenticate", "lock", "find friend", "find request", "count",
+      "commit"}},
   };
   for (const Case& expected : cases) {
     SCOPED_TRACE(expected.code);
     const auto result = run_handler(expected.state, kBody);
     EXPECT_EQ(result.response.status, expected.status);
-    EXPECT_EQ(nlohmann::json::parse(result.response.body),
-              nlohmann::json({{"error",
-                               {{"code", expected.code},
-                                {"message", expected.message}}}}));
+    EXPECT_EQ(
+      nlohmann::json::parse(result.response.body),
+      nlohmann::json(
+        {{"error", {{"code", expected.code}, {"message", expected.message}}}}
+      )
+    );
     EXPECT_EQ(result.waited, expected.waited);
     EXPECT_EQ(result.events, expected.events);
   }
@@ -211,8 +228,10 @@ TEST(FriendRequestHandler, RejectsInvalidTargetBeforeLock) {
     SCOPED_TRACE(body);
     const auto result = run_handler({}, body);
     EXPECT_EQ(result.response.status, 400);
-    EXPECT_EQ(nlohmann::json::parse(result.response.body)["error"]["code"],
-              "invalid_parameter");
+    EXPECT_EQ(
+      nlohmann::json::parse(result.response.body)["error"]["code"],
+      "invalid_parameter"
+    );
     EXPECT_FALSE(result.waited);
     EXPECT_EQ(result.events, Events({"authenticate"}));
   }
@@ -230,29 +249,39 @@ TEST(FriendRequestHandler, ChecksTokenBeforeBody) {
 // DB の障害は、本文を確かめたあと、相手の行をロックする前に引くか
 TEST(FriendRequestHandler, FailsBeforeLockOnlyForValidRequests) {
   sim::Random random;
-  sim::Injection injection(random, {{"friend_requests", {}}},
-                           {{std::string(server::kDatabaseTarget), {}}});
-  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
-            sim::ChangeResult::kChanged);
+  sim::Injection injection(
+    random, {{"friend_requests", {}}},
+    {{std::string(server::kDatabaseTarget), {}}}
+  );
+  ASSERT_EQ(
+    injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+    sim::ChangeResult::kChanged
+  );
   EXPECT_EQ(
-      run_handler({}, R"({"target_user_id":1})", &injection).response.status,
-      400);
-  EXPECT_EQ(run_handler({.token_expires_at = kNow}, kBody, &injection)
-                .response.status,
-            401);
+    run_handler({}, R"({"target_user_id":1})", &injection).response.status, 400
+  );
+  EXPECT_EQ(
+    run_handler({.token_expires_at = kNow}, kBody, &injection).response.status,
+    401
+  );
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
   const auto failed = run_handler({}, kBody, &injection);
   EXPECT_EQ(failed.response.status, 500);
-  EXPECT_EQ(nlohmann::json::parse(failed.response.body)["error"]["code"],
-            "internal_error");
+  EXPECT_EQ(
+    nlohmann::json::parse(failed.response.body)["error"]["code"],
+    "internal_error"
+  );
   EXPECT_FALSE(failed.waited);
   EXPECT_EQ(failed.events, Events({"authenticate"}));
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 0);
   const auto succeeded = run_handler({}, kBody, &injection);
   EXPECT_EQ(succeeded.response.status, 201);
-  EXPECT_EQ(succeeded.events,
-            Events({"authenticate", "lock", "find friend", "find request",
-                    "count", "insert", "commit"}));
+  EXPECT_EQ(
+    succeeded.events, Events(
+                        {"authenticate", "lock", "find friend", "find request",
+                         "count", "insert", "commit"}
+                      )
+  );
 }
 
 }  // namespace

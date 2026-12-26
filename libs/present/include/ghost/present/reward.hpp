@@ -15,7 +15,8 @@ enum class RewardType : std::uint8_t { kItem, kFreeGems, kCoins };
 
 // 知らない名前なら nullopt を返す。
 [[nodiscard]] std::optional<RewardType> parse_reward_type(
-    std::string_view text);
+  std::string_view text
+);
 
 // 報酬。
 struct Reward {

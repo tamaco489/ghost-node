@@ -37,8 +37,10 @@ struct Stamina {
 // now が updated_at より前なら、回復も減りもしない。
 //
 // スタミナを使う処理と回復する処理は、必ずこの関数で今の値を求めてから変える。
-[[nodiscard]] Stamina stamina_at(const StoredStamina& stored,
-                                 sim::Clock::TimePoint now);
+[[nodiscard]] Stamina stamina_at(
+  const StoredStamina& stored,
+  sim::Clock::TimePoint now
+);
 
 // 応答の本文にする。
 [[nodiscard]] nlohmann::json to_json(const Stamina& stamina);

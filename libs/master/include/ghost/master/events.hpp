@@ -47,11 +47,17 @@ class Events {
 //
 // events と clock は参照を持ち続けるので、
 // 処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler event_list_handler(const Events& events,
-                                                 const sim::Clock& clock);
-server::Handler event_list_handler(const Events&& events,
-                                   const sim::Clock& clock) = delete;
-server::Handler event_list_handler(const Events& events,
-                                   const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler event_list_handler(
+  const Events& events,
+  const sim::Clock& clock
+);
+server::Handler event_list_handler(
+  const Events&& events,
+  const sim::Clock& clock
+) = delete;
+server::Handler event_list_handler(
+  const Events& events,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::master

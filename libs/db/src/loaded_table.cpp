@@ -15,14 +15,18 @@ constexpr std::string_view kUndefinedTable = "42P01";
 
 void throw_no_data(const std::string& reason) {
   throw std::runtime_error(
-      reason + "。just db-load all でデータを入れてから、もう一度起動する");
+    reason + "。just db-load all でデータを入れてから、もう一度起動する"
+  );
 }
 
 // sql と missing を取り違えると、単体テストで案内の文が合わなくなるので、
 // 型を分けない
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-Result execute_on_loaded_table(Transaction& transaction, const std::string& sql,
-                               const std::string& missing) {
+Result execute_on_loaded_table(
+  Transaction& transaction,
+  const std::string& sql,
+  const std::string& missing
+) {
   try {
     return transaction.execute(sql, {});
   } catch (const Error& error) {

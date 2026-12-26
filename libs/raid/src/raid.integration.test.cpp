@@ -20,7 +20,7 @@ using test_support::connect;
 using test_support::run;
 
 constexpr sim::Clock::TimePoint kNow =
-    std::chrono::sys_days{2026y / 1 / 1} + 1ms;
+  std::chrono::sys_days{2026y / 1 / 1} + 1ms;
 constexpr sim::Clock::TimePoint kLater = kNow + 1h;
 
 class AdjustedClock final : public sim::Clock {
@@ -35,15 +35,19 @@ class RaidDatabaseTest : public ::testing::Test {
   // 初期値は、1 が最大 HP 1000、2 が最大 HP 5000。
   void SetUp() override {
     run(*connection_, "TRUNCATE raids, raid_attacks");
-    run(*connection_,
-        "INSERT INTO raids (id, name, initial_max_hp, max_hp, current_hp, "
-        "status) VALUES (1, 'a', 1000, 1000, 1000, 'active'), "
-        "(2, 'b', 5000, 5000, 5000, 'active')");
+    run(
+      *connection_,
+      "INSERT INTO raids (id, name, initial_max_hp, max_hp, current_hp, "
+      "status) VALUES (1, 'a', 1000, 1000, 1000, 'active'), "
+      "(2, 'b', 5000, 5000, 5000, 'active')"
+    );
   }
 
-  std::variant<AttackResult, http::Error> attack_raid(std::int64_t id,
-                                                      std::int64_t user_id,
-                                                      std::int64_t damage) {
+  std::variant<AttackResult, http::Error> attack_raid(
+    std::int64_t id,
+    std::int64_t user_id,
+    std::int64_t damage
+  ) {
     const auto transaction = connection_->begin();
     auto result = attack(*transaction, id, user_id, damage, clock_, [] {});
     transaction->commit();
@@ -64,8 +68,9 @@ TEST_F(RaidDatabaseTest, RecordsActualDamage) {
   const auto result = attack_raid(1, 7, 300);
   EXPECT_EQ(std::get<AttackResult>(result).current_hp, 700);
   const db::Result saved = run(
-      *connection_,
-      "SELECT raid_id, user_id, damage_dealt, attacked_at FROM raid_attacks");
+    *connection_,
+    "SELECT raid_id, user_id, damage_dealt, attacked_at FROM raid_attacks"
+  );
   ASSERT_EQ(saved.rows.size(), 1);
   EXPECT_EQ(saved.rows.at(0).at(0).get<std::int64_t>(), 1);
   EXPECT_EQ(saved.rows.at(0).at(1).get<std::int64_t>(), 7);
@@ -82,10 +87,11 @@ TEST_F(RaidDatabaseTest, DefeatsOnceAndRejectsFurtherAttacks) {
   EXPECT_EQ(last.damage_dealt, 100);
   EXPECT_TRUE(last.defeated);
 
-  const db::Result raid =
-      run(*connection_,
-          "SELECT status, current_hp, defeated_at, defeated_by_user_id "
-          "FROM raids WHERE id = 1");
+  const db::Result raid = run(
+    *connection_,
+    "SELECT status, current_hp, defeated_at, defeated_by_user_id "
+    "FROM raids WHERE id = 1"
+  );
   EXPECT_EQ(raid.rows.at(0).at(0).get<std::string>(), "defeated");
   EXPECT_EQ(raid.rows.at(0).at(1).get<std::int64_t>(), 0);
   EXPECT_TRUE(raid.rows.at(0).at(2).get<db::Timestamp>() == kLater);
@@ -94,8 +100,9 @@ TEST_F(RaidDatabaseTest, DefeatsOnceAndRejectsFurtherAttacks) {
   const auto rejected = attack_raid(1, 9, 1);
   EXPECT_EQ(std::get<http::Error>(rejected).code, "raid_defeated");
   EXPECT_EQ(integer("SELECT count(*) FROM raid_attacks"), 2);
-  EXPECT_EQ(integer("SELECT sum(damage_dealt)::bigint FROM raid_attacks"),
-            1000);
+  EXPECT_EQ(
+    integer("SELECT sum(damage_dealt)::bigint FROM raid_attacks"), 1000
+  );
   EXPECT_EQ(std::get<http::Error>(attack_raid(3, 9, 1)).code, "raid_not_found");
 }
 
@@ -104,7 +111,8 @@ TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
 
   const auto transaction = connection_->begin();
   const auto active = std::get<Raid>(
-      change_hp(*transaction, 1, {.max_hp = 2000, .current_hp = 1500}, kLater));
+    change_hp(*transaction, 1, {.max_hp = 2000, .current_hp = 1500}, kLater)
+  );
   transaction->commit();
   EXPECT_EQ(active.max_hp, 2000);
   EXPECT_EQ(active.current_hp, 1500);
@@ -114,8 +122,9 @@ TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
   EXPECT_EQ(integer("SELECT count(*) FROM raid_attacks"), 0);
 
   const auto zero_transaction = connection_->begin();
-  const auto zero = std::get<Raid>(change_hp(
-      *zero_transaction, 1, {.max_hp = 2000, .current_hp = 0}, kLater));
+  const auto zero = std::get<Raid>(
+    change_hp(*zero_transaction, 1, {.max_hp = 2000, .current_hp = 0}, kLater)
+  );
   zero_transaction->commit();
   EXPECT_EQ(zero.status, "defeated");
   EXPECT_TRUE(zero.defeated_at == kLater);
@@ -123,27 +132,35 @@ TEST_F(RaidDatabaseTest, ChangesHpAndClearsRecords) {
 
   const auto missing_transaction = connection_->begin();
   EXPECT_EQ(
-      std::get<http::Error>(change_hp(*missing_transaction, 3,
-                                      {.max_hp = 1, .current_hp = 1}, kLater))
-          .code,
-      "raid_not_found");
+    std::get<http::Error>(
+      change_hp(*missing_transaction, 3, {.max_hp = 1, .current_hp = 1}, kLater)
+    )
+      .code,
+    "raid_not_found"
+  );
 }
 
 TEST_F(RaidDatabaseTest, RestoresInitialValues) {
   ASSERT_EQ(std::get<AttackResult>(attack_raid(1, 7, 1000)).defeated, true);
   ASSERT_EQ(std::get<AttackResult>(attack_raid(2, 7, 10)).current_hp, 4990);
-  run(*connection_,
-      "UPDATE raids SET max_hp = 9000, current_hp = 9000 WHERE id = 2");
+  run(
+    *connection_,
+    "UPDATE raids SET max_hp = 9000, current_hp = 9000 WHERE id = 2"
+  );
 
   const auto transaction = connection_->begin();
   restore_raids(*transaction);
   transaction->commit();
 
   EXPECT_EQ(integer("SELECT count(*) FROM raid_attacks"), 0);
-  EXPECT_EQ(integer("SELECT count(*) FROM raids WHERE status = 'active' AND "
-                    "max_hp = initial_max_hp AND current_hp = initial_max_hp "
-                    "AND defeated_at IS NULL AND defeated_by_user_id IS NULL"),
-            2);
+  EXPECT_EQ(
+    integer(
+      "SELECT count(*) FROM raids WHERE status = 'active' AND "
+      "max_hp = initial_max_hp AND current_hp = initial_max_hp "
+      "AND defeated_at IS NULL AND defeated_by_user_id IS NULL"
+    ),
+    2
+  );
 }
 
 // 攻撃が行のロックを待っている間に、管理 API の変更が先に確定する場合。
@@ -153,14 +170,16 @@ TEST_F(RaidDatabaseTest, AttacksValueSetWhileWaitingForLock) {
   holder->execute("SELECT 1 FROM raids WHERE id = 1 FOR UPDATE", {});
   std::variant<AttackResult, http::Error> result = http::Error{};
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) {
-        result = attack(transaction, 1, 7, 100, clock_, [] {});
-      },
-      [&] {
-        static_cast<void>(
-            change_hp(*holder, 1, {.max_hp = 500, .current_hp = 300}, kNow));
-        holder->commit();
-      }));
+    [&](db::Transaction& transaction) {
+      result = attack(transaction, 1, 7, 100, clock_, [] {});
+    },
+    [&] {
+      static_cast<void>(
+        change_hp(*holder, 1, {.max_hp = 500, .current_hp = 300}, kNow)
+      );
+      holder->commit();
+    }
+  ));
   EXPECT_EQ(std::get<AttackResult>(result).current_hp, 200);
   EXPECT_EQ(integer("SELECT count(*) FROM raid_attacks"), 1);
 }

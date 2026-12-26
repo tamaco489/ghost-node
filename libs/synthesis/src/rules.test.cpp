@@ -15,12 +15,15 @@ namespace {
 constexpr std::int64_t kMax = std::numeric_limits<std::int64_t>::max();
 
 master::Recipe make_recipe() {
-  return {.id = 3,
-          .output_item_id = 1002,
-          .coins_cost = 100,
-          .success_rate_basis_points = 5000,
-          .materials = {{.item_id = 3001, .quantity = 10},
-                        {.item_id = 3002, .quantity = 2}}};
+  return {
+    .id = 3,
+    .output_item_id = 1002,
+    .coins_cost = 100,
+    .success_rate_basis_points = 5000,
+    .materials = {
+      {.item_id = 3001, .quantity = 10}, {.item_id = 3002, .quantity = 2}
+    }
+  };
 }
 
 // 読めなければ、エラーの code。読めれば `番号x回数`。
@@ -36,8 +39,11 @@ std::string parse(const std::string& text, Kind kind) {
 }
 
 // 足りれば空の文字列。足りなければ、エラーの code。
-std::string shortage(const master::Recipe& recipe, std::int64_t count,
-                     const Owned& owned) {
+std::string shortage(
+  const master::Recipe& recipe,
+  std::int64_t count,
+  const Owned& owned
+) {
   const auto error = find_shortage(recipe, count, owned);
   if (!error) {
     return "";
@@ -59,8 +65,10 @@ std::vector<bool> draw(int rate, sim::Random& random, int count) {
 
 TEST(SynthesisRules, ReadsRecipeId) {
   EXPECT_EQ(parse(R"({"recipe_id":1})", Kind::kSingle), "1x1");
-  EXPECT_EQ(parse(R"({"recipe_id":9223372036854775807})", Kind::kSingle),
-            "9223372036854775807x1");
+  EXPECT_EQ(
+    parse(R"({"recipe_id":9223372036854775807})", Kind::kSingle),
+    "9223372036854775807x1"
+  );
   // 1 回の合成では count を読まず、ほかの知らない項目と同じように無視する
   EXPECT_EQ(parse(R"({"recipe_id":1,"count":99})", Kind::kSingle), "1x1");
   for (const std::string text :
@@ -86,28 +94,42 @@ TEST(SynthesisRules, RequiresEverythingForAllCounts) {
   const master::Recipe recipe = make_recipe();
   EXPECT_EQ(shortage(recipe, 1, {.materials = {10, 2}, .coins = 100}), "");
   EXPECT_EQ(shortage(recipe, 20, {.materials = {200, 40}, .coins = 2000}), "");
-  EXPECT_EQ(shortage(recipe, 20, {.materials = {199, 40}, .coins = 2000}),
-            "insufficient_materials");
-  EXPECT_EQ(shortage(recipe, 20, {.materials = {200, 39}, .coins = 2000}),
-            "insufficient_materials");
-  EXPECT_EQ(shortage(recipe, 20, {.materials = {200, 40}, .coins = 1999}),
-            "insufficient_coins");
+  EXPECT_EQ(
+    shortage(recipe, 20, {.materials = {199, 40}, .coins = 2000}),
+    "insufficient_materials"
+  );
+  EXPECT_EQ(
+    shortage(recipe, 20, {.materials = {200, 39}, .coins = 2000}),
+    "insufficient_materials"
+  );
+  EXPECT_EQ(
+    shortage(recipe, 20, {.materials = {200, 40}, .coins = 1999}),
+    "insufficient_coins"
+  );
   // 両方足りなければ、素材のほうにする
-  EXPECT_EQ(shortage(recipe, 1, {.materials = {10, 1}, .coins = 0}),
-            "insufficient_materials");
+  EXPECT_EQ(
+    shortage(recipe, 1, {.materials = {10, 1}, .coins = 0}),
+    "insufficient_materials"
+  );
 }
 
 TEST(SynthesisRules, DoesNotOverflow) {
   master::Recipe recipe = make_recipe();
   recipe.materials = {
-      {.item_id = 3001, .quantity = std::numeric_limits<std::int32_t>::max()}};
+    {.item_id = 3001, .quantity = std::numeric_limits<std::int32_t>::max()}
+  };
   recipe.coins_cost = kMax;
-  EXPECT_EQ(shortage(recipe, 2, {.materials = {4'294'967'293}, .coins = kMax}),
-            "insufficient_materials");
-  EXPECT_EQ(shortage(recipe, 2, {.materials = {4'294'967'294}, .coins = kMax}),
-            "insufficient_coins");
-  EXPECT_EQ(shortage(recipe, 1, {.materials = {4'294'967'294}, .coins = kMax}),
-            "");
+  EXPECT_EQ(
+    shortage(recipe, 2, {.materials = {4'294'967'293}, .coins = kMax}),
+    "insufficient_materials"
+  );
+  EXPECT_EQ(
+    shortage(recipe, 2, {.materials = {4'294'967'294}, .coins = kMax}),
+    "insufficient_coins"
+  );
+  EXPECT_EQ(
+    shortage(recipe, 1, {.materials = {4'294'967'294}, .coins = kMax}), ""
+  );
 }
 
 TEST(SynthesisRules, FollowsSuccessRate) {
@@ -122,7 +144,7 @@ TEST(SynthesisRules, SucceedsWhenRollIsBelowRate) {
   for (int i = 0; i < 100; ++i) {
     SCOPED_TRACE(i);
     const auto roll =
-        static_cast<int>(reference.uniform(sim::kDrawStream, 0, 9999));
+      static_cast<int>(reference.uniform(sim::kDrawStream, 0, 9999));
     // 成功率が引いた値と同じなら失敗、1 大きければ成功
     const int above = i % 2;
     EXPECT_EQ(draw(roll + above, random, 1), std::vector<bool>{above == 1});
@@ -138,8 +160,10 @@ TEST(SynthesisRules, DrawsSameResultsForSameSeed) {
   first.reseed(7);
   draw(0, first, 10);
   draw(10000, first, 10);
-  EXPECT_EQ(draw(5000, first, 80),
-            std::vector<bool>(expected.begin() + 20, expected.end()));
+  EXPECT_EQ(
+    draw(5000, first, 80),
+    std::vector<bool>(expected.begin() + 20, expected.end())
+  );
 }
 
 }  // namespace

@@ -18,15 +18,16 @@ using std::chrono::milliseconds;
 // ワーカーで値を作り、少し待ってから応答を返す処理。
 Step slow_echo(const ExchangePtr& exchange) {
   return on_worker(
-      WorkerGroup::kContention,
-      [exchange](db::Connection&) {
-        return std::make_unique<std::string>(exchange->request.body);
-      },
-      [](std::unique_ptr<std::string> body) {
-        return Wait{.delay = milliseconds{30}, .next = [body = *body] {
-                      return http::Response{.body = body};
-                    }};
-      });
+    WorkerGroup::kContention,
+    [exchange](db::Connection&) {
+      return std::make_unique<std::string>(exchange->request.body);
+    },
+    [](std::unique_ptr<std::string> body) {
+      return Wait{.delay = milliseconds{30}, .next = [body = *body] {
+                    return http::Response{.body = body};
+                  }};
+    }
+  );
 }
 
 ExchangePtr make_exchange(std::string body) {

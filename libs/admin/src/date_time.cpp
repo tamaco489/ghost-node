@@ -18,24 +18,32 @@ std::string clock_range_text() {
 }
 
 std::variant<sim::Clock::TimePoint, http::Error> parse_date_time(
-    std::string_view name, const std::string& text) {
+  std::string_view name,
+  const std::string& text
+) {
   const auto time = sim::parse_rfc3339(text);
   if (!time) {
-    return http::invalid_parameter(std::format(
+    return http::invalid_parameter(
+      std::format(
         "{} must be an existing RFC 3339 date-time with a time offset, such "
         "as 2026-12-24T12:00:00+09:00",
-        name));
+        name
+      )
+    );
   }
   if (!is_in_clock_range(*time)) {
     return http::invalid_parameter(
-        std::format("{} must be {}", name, clock_range_text()));
+      std::format("{} must be {}", name, clock_range_text())
+    );
   }
   return *time;
 }
 
 std::variant<std::optional<sim::Clock::TimePoint>, http::Error>
-parse_optional_date_time(std::string_view name,
-                         const std::optional<std::string>& text) {
+parse_optional_date_time(
+  std::string_view name,
+  const std::optional<std::string>& text
+) {
   if (!text) {
     return std::optional<sim::Clock::TimePoint>();
   }
@@ -47,19 +55,25 @@ parse_optional_date_time(std::string_view name,
 }
 
 std::variant<std::chrono::sys_days, http::Error> parse_date(
-    std::string_view name, const std::string& text) {
+  std::string_view name,
+  const std::string& text
+) {
   using std::chrono::days;
   // 日付だけの文字列でなければ、時刻を足すと、日時として読めなくなる
   const auto time = sim::parse_rfc3339(text + "T00:00:00Z");
   if (!time) {
-    return http::invalid_parameter(std::format(
-        "{} must be an existing date in the form YYYY-MM-DD", name));
+    return http::invalid_parameter(
+      std::format("{} must be an existing date in the form YYYY-MM-DD", name)
+    );
   }
   if (!is_in_clock_range(*time)) {
     return http::invalid_parameter(
-        std::format("{} must be from {:%Y-%m-%d} to {:%Y-%m-%d}", name,
-                    std::chrono::floor<days>(kClockBegin),
-                    std::chrono::floor<days>(kClockEnd) - days{1}));
+      std::format(
+        "{} must be from {:%Y-%m-%d} to {:%Y-%m-%d}", name,
+        std::chrono::floor<days>(kClockBegin),
+        std::chrono::floor<days>(kClockEnd) - days{1}
+      )
+    );
   }
   return std::chrono::floor<days>(*time);
 }

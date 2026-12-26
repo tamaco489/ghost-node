@@ -32,8 +32,8 @@ class Checker : public nlohmann::json_sax<nlohmann::json> {
   bool number_unsigned(number_unsigned_t /*value*/) override {
     return count_value();
   }
-  bool number_float(number_float_t /*value*/,
-                    const string_t& /*text*/) override {
+  bool
+  number_float(number_float_t /*value*/, const string_t& /*text*/) override {
     return count_value();
   }
   bool string(string_t& /*value*/) override { return count_value(); }
@@ -49,8 +49,11 @@ class Checker : public nlohmann::json_sax<nlohmann::json> {
            fail("duplicate field " + quote(name) + " in request body");
   }
 
-  bool parse_error(std::size_t /*position*/, const std::string& /*token*/,
-                   const nlohmann::json::exception& /*error*/) override {
+  bool parse_error(
+    std::size_t /*position*/,
+    const std::string& /*token*/,
+    const nlohmann::json::exception& /*error*/
+  ) override {
     // 例外の文章には本文の一部が入るので、使わない
     return fail("request body is not valid JSON");
   }
@@ -112,8 +115,11 @@ bool JsonBody::contains(std::string_view name) const {
   return object_.contains(name);
 }
 
-std::int64_t JsonBody::required_integer(std::string_view name, std::int64_t min,
-                                        std::int64_t max) {
+std::int64_t JsonBody::required_integer(
+  std::string_view name,
+  std::int64_t min,
+  std::int64_t max
+) {
   const auto value = optional_integer(name, min, max);
   if (!value) {
     // 値が誤っていたときは、先に覚えた誤りが残る
@@ -122,9 +128,11 @@ std::int64_t JsonBody::required_integer(std::string_view name, std::int64_t min,
   return value.value_or(min);
 }
 
-std::optional<std::int64_t> JsonBody::optional_integer(std::string_view name,
-                                                       std::int64_t min,
-                                                       std::int64_t max) {
+std::optional<std::int64_t> JsonBody::optional_integer(
+  std::string_view name,
+  std::int64_t min,
+  std::int64_t max
+) {
   const auto* value = find(name);
   if (value == nullptr) {
     return std::nullopt;
@@ -147,7 +155,10 @@ std::optional<std::int64_t> JsonBody::optional_integer(std::string_view name,
 }
 
 std::optional<std::int64_t> JsonBody::required_nullable_integer(
-    std::string_view name, std::int64_t min, std::int64_t max) {
+  std::string_view name,
+  std::int64_t min,
+  std::int64_t max
+) {
   const auto* value = find(name);
   if (value != nullptr && value->is_null()) {
     return std::nullopt;
@@ -155,8 +166,11 @@ std::optional<std::int64_t> JsonBody::required_nullable_integer(
   return required_integer(name, min, max);
 }
 
-std::optional<double> JsonBody::optional_number(std::string_view name,
-                                                double min, double max) {
+std::optional<double> JsonBody::optional_number(
+  std::string_view name,
+  double min,
+  double max
+) {
   const auto* value = find(name);
   if (value == nullptr) {
     return std::nullopt;
@@ -194,7 +208,8 @@ std::optional<std::string> JsonBody::optional_string(std::string_view name) {
 }
 
 std::optional<std::string> JsonBody::optional_nullable_string(
-    std::string_view name) {
+  std::string_view name
+) {
   const auto* value = find(name);
   if (value != nullptr && value->is_null()) {
     return std::nullopt;
@@ -203,7 +218,8 @@ std::optional<std::string> JsonBody::optional_nullable_string(
 }
 
 std::optional<std::vector<std::string>> JsonBody::optional_strings(
-    std::string_view name) {
+  std::string_view name
+) {
   const auto* value = find(name);
   if (value == nullptr) {
     return std::nullopt;
@@ -230,17 +246,21 @@ std::optional<bool> JsonBody::optional_boolean(std::string_view name) {
   return value->get<bool>();
 }
 
-void JsonBody::optional_object(std::string_view name,
-                               UnknownFields unknown_fields,
-                               const std::function<void(JsonBody&)>& read) {
+void JsonBody::optional_object(
+  std::string_view name,
+  UnknownFields unknown_fields,
+  const std::function<void(JsonBody&)>& read
+) {
   if (const auto* value = find(name)) {
     read_object(std::string(name), *value, unknown_fields, read);
   }
 }
 
-void JsonBody::required_object(std::string_view name,
-                               UnknownFields unknown_fields,
-                               const std::function<void(JsonBody&)>& read) {
+void JsonBody::required_object(
+  std::string_view name,
+  UnknownFields unknown_fields,
+  const std::function<void(JsonBody&)>& read
+) {
   if (find(name) == nullptr) {
     fail(std::format("{} is required", name));
     return;
@@ -249,8 +269,10 @@ void JsonBody::required_object(std::string_view name,
 }
 
 bool JsonBody::optional_nullable_object(
-    std::string_view name, UnknownFields unknown_fields,
-    const std::function<void(JsonBody&)>& read) {
+  std::string_view name,
+  UnknownFields unknown_fields,
+  const std::function<void(JsonBody&)>& read
+) {
   const auto* value = find(name);
   if (value == nullptr) {
     return false;
@@ -261,9 +283,11 @@ bool JsonBody::optional_nullable_object(
   return true;
 }
 
-bool JsonBody::optional_objects(std::string_view name,
-                                UnknownFields unknown_fields,
-                                const std::function<void(JsonBody&)>& read) {
+bool JsonBody::optional_objects(
+  std::string_view name,
+  UnknownFields unknown_fields,
+  const std::function<void(JsonBody&)>& read
+) {
   const auto* value = find(name);
   if (value == nullptr) {
     return false;
@@ -273,16 +297,19 @@ bool JsonBody::optional_objects(std::string_view name,
     return true;
   }
   for (std::size_t i = 0; i < value->size(); ++i) {
-    read_object(std::format("{}[{}]", name, i), value->at(i), unknown_fields,
-                read);
+    read_object(
+      std::format("{}[{}]", name, i), value->at(i), unknown_fields, read
+    );
   }
   return true;
 }
 
-void JsonBody::read_object(const std::string& label,
-                           const nlohmann::json& value,
-                           UnknownFields unknown_fields,
-                           const std::function<void(JsonBody&)>& read) {
+void JsonBody::read_object(
+  const std::string& label,
+  const nlohmann::json& value,
+  UnknownFields unknown_fields,
+  const std::function<void(JsonBody&)>& read
+) {
   if (!value.is_object()) {
     fail(std::format("{} must be an object", label));
     return;
@@ -302,8 +329,9 @@ std::optional<Error> JsonBody::finish(UnknownFields unknown_fields) const {
   }
   for (const auto& [name, value] : object_.items()) {
     if (!known_names_.contains(name)) {
-      return invalid_parameter("unexpected field " + quote(name) +
-                               " in request body");
+      return invalid_parameter(
+        "unexpected field " + quote(name) + " in request body"
+      );
     }
   }
   return std::nullopt;

@@ -13,8 +13,10 @@ std::size_t index_of(WorkerGroup group) {
 }
 
 // 組を足して書き忘れると、コンパイラーの警告で見つかる。
-const WorkerGroupOptions& options_of(const ServerOptions& options,
-                                     WorkerGroup group) {
+const WorkerGroupOptions& options_of(
+  const ServerOptions& options,
+  WorkerGroup group
+) {
   switch (group) {
     case WorkerGroup::kGeneral:
       return options.general_workers;
@@ -25,14 +27,21 @@ const WorkerGroupOptions& options_of(const ServerOptions& options,
   }
 }
 
-WorkerPool make_pool(const ServerOptions& options,
-                     WorkerConnections& connections, WorkerGroup group) {
-  return {std::move(connections.at(index_of(group))),
-          options_of(options, group).max_queue};
+WorkerPool make_pool(
+  const ServerOptions& options,
+  WorkerConnections& connections,
+  WorkerGroup group
+) {
+  return {
+    std::move(connections.at(index_of(group))),
+    options_of(options, group).max_queue
+  };
 }
 
-Connections open_connections(const WorkerGroupOptions& options,
-                             const Server::Connect& connect) {
+Connections open_connections(
+  const WorkerGroupOptions& options,
+  const Server::Connect& connect
+) {
   Connections connections;
   connections.reserve(options.threads);
   while (connections.size() < options.threads) {
@@ -47,13 +56,14 @@ WorkerPool::WorkerPool(Connections connections, std::size_t max_queue)
     : max_queue_(max_queue) {
   if (connections.empty() || max_queue == 0) {
     throw std::invalid_argument(
-        "ワーカーのスレッドとキューの上限は 0 より大きくする");
+      "ワーカーのスレッドとキューの上限は 0 より大きくする"
+    );
   }
   threads_.reserve(connections.size());
   for (auto& connection : connections) {
-    threads_.emplace_back(
-        [this, connection = std::move(connection)](
-            const std::stop_token& stop) { work(stop, *connection); });
+    threads_.emplace_back([this, connection = std::move(connection)](
+                            const std::stop_token& stop
+                          ) { work(stop, *connection); });
   }
 }
 
@@ -113,25 +123,34 @@ void WorkerPool::work(const std::stop_token& stop, db::Connection& connection) {
   }
 }
 
-WorkerConnections open_connections(const ServerOptions& options,
-                                   const Server::Connect& connect) {
+WorkerConnections open_connections(
+  const ServerOptions& options,
+  const Server::Connect& connect
+) {
   WorkerConnections connections;
   for (const WorkerGroup group :
        {WorkerGroup::kGeneral, WorkerGroup::kContention, WorkerGroup::kAdmin}) {
     connections.at(index_of(group)) =
-        open_connections(options_of(options, group), connect);
+      open_connections(options_of(options, group), connect);
   }
   return connections;
 }
 
-WorkerGroups::WorkerGroups(const ServerOptions& options,
-                           WorkerConnections connections)
-    : pools_{make_pool(options, connections, WorkerGroup::kGeneral),
-             make_pool(options, connections, WorkerGroup::kContention),
-             make_pool(options, connections, WorkerGroup::kAdmin)} {}
+WorkerGroups::WorkerGroups(
+  const ServerOptions& options,
+  WorkerConnections connections
+)
+    : pools_{
+        make_pool(options, connections, WorkerGroup::kGeneral),
+        make_pool(options, connections, WorkerGroup::kContention),
+        make_pool(options, connections, WorkerGroup::kAdmin)
+      } {}
 
-bool WorkerGroups::try_submit(WorkerGroup group, WorkerPool::Job job,
-                              Admission admission) {
+bool WorkerGroups::try_submit(
+  WorkerGroup group,
+  WorkerPool::Job job,
+  Admission admission
+) {
   return pools_.at(index_of(group)).try_submit(std::move(job), admission);
 }
 
@@ -142,8 +161,9 @@ void WorkerGroups::request_stop() {
 }
 
 bool WorkerGroups::has_running_job() const {
-  return std::ranges::any_of(
-      pools_, [](const WorkerPool& pool) { return pool.has_running_job(); });
+  return std::ranges::any_of(pools_, [](const WorkerPool& pool) {
+    return pool.has_running_job();
+  });
 }
 
 }  // namespace ghost::server

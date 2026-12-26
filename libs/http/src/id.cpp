@@ -16,7 +16,8 @@ std::optional<std::int64_t> parse_id(std::string_view text) {
 
 Error invalid_id(std::string_view name) {
   return invalid_parameter(
-      std::format("{} must be an integer greater than or equal to 1", name));
+    std::format("{} must be an integer greater than or equal to 1", name)
+  );
 }
 
 }  // namespace ghost::http

@@ -16,7 +16,7 @@ namespace ghost::admin {
 namespace {
 
 constexpr sim::Clock::TimePoint kNow =
-    std::chrono::sys_days{std::chrono::year{2026} / std::chrono::January / 1};
+  std::chrono::sys_days{std::chrono::year{2026} / std::chrono::January / 1};
 
 class TokenListHandlerTest : public ::testing::Test {
  protected:
@@ -43,9 +43,9 @@ TEST_F(TokenListHandlerTest, RejectsInvalidQuery) {
 
 TEST_F(TokenListHandlerTest, ReturnsPageOfTokens) {
   const db::Timestamp access =
-      std::chrono::sys_days{std::chrono::year{2026} / std::chrono::January / 2};
+    std::chrono::sys_days{std::chrono::year{2026} / std::chrono::January / 2};
   const db::Timestamp refresh =
-      std::chrono::sys_days{std::chrono::year{2027} / std::chrono::January / 1};
+    std::chrono::sys_days{std::chrono::year{2027} / std::chrono::January / 1};
   FakeConnection connection([&](const std::string& sql) {
     if (sql.starts_with("SELECT count")) {
       return db::Result{.rows = {{std::int64_t{5}}}};
@@ -53,7 +53,7 @@ TEST_F(TokenListHandlerTest, ReturnsPageOfTokens) {
     return db::Result{.rows = {{std::int64_t{3}, access, refresh}}};
   });
   const http::Response response =
-      run_to_end(first_step("status=valid&page=2&page_size=2"), connection);
+    run_to_end(first_step("status=valid&page=2&page_size=2"), connection);
   ASSERT_EQ(response.status, 200);
   EXPECT_EQ(nlohmann::json::parse(response.body), nlohmann::json::parse(R"({
     "data": [{
@@ -79,7 +79,8 @@ TEST_F(TokenListHandlerTest, ReturnsEmptyDataBeyondLastPage) {
   });
   // 位置が 64 ビットの整数を超えるページは、読まずに空で返す
   const http::Response response = run_to_end(
-      first_step("page=9223372036854775807&page_size=10000"), connection);
+    first_step("page=9223372036854775807&page_size=10000"), connection
+  );
   ASSERT_EQ(response.status, 200);
   const auto body = nlohmann::json::parse(response.body);
   EXPECT_TRUE(body.at("data").empty());

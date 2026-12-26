@@ -27,8 +27,10 @@ class ClockHandler : public ::testing::Test {
   }
 
   // 200 で state を返し、state の now が今の時刻になるかを確かめる
-  void expect_state(const std::string& body,
-                    const nlohmann::json& state) const {
+  void expect_state(
+    const std::string& body,
+    const nlohmann::json& state
+  ) const {
     SCOPED_TRACE(body);
     const http::Response response = send(body);
     EXPECT_EQ(response.status, 200);
@@ -52,42 +54,60 @@ class ClockHandler : public ::testing::Test {
 };
 
 TEST_F(ClockHandler, StopsClockAtGivenTime) {
-  expect_state(R"({"mode":"fixed","now":"2030-01-02T09:00:00.1239+09:00"})",
-               {{"mode", "fixed"}, {"now", "2030-01-02T00:00:00.123Z"}});
+  expect_state(
+    R"({"mode":"fixed","now":"2030-01-02T09:00:00.1239+09:00"})",
+    {{"mode", "fixed"}, {"now", "2030-01-02T00:00:00.123Z"}}
+  );
   base_.time += 1h;
   EXPECT_EQ(sim::to_utc_text(clock_.now()), "2030-01-02T00:00:00.123Z");
 }
 
 TEST_F(ClockHandler, AccumulatesOffsetsAndKeepsRunning) {
-  expect_state(R"({"mode":"offset","advance_seconds":3600})",
-               {{"mode", "offset"}, {"now", "2026-12-24T04:00:00.000Z"}});
+  expect_state(
+    R"({"mode":"offset","advance_seconds":3600})",
+    {{"mode", "offset"}, {"now", "2026-12-24T04:00:00.000Z"}}
+  );
   base_.time += 1s;
-  expect_state(R"({"mode":"offset","advance_seconds":3600})",
-               {{"mode", "offset"}, {"now", "2026-12-24T05:00:01.000Z"}});
-  expect_state(R"({"mode":"offset","advance_seconds":0})",
-               {{"mode", "offset"}, {"now", "2026-12-24T05:00:01.000Z"}});
+  expect_state(
+    R"({"mode":"offset","advance_seconds":3600})",
+    {{"mode", "offset"}, {"now", "2026-12-24T05:00:01.000Z"}}
+  );
+  expect_state(
+    R"({"mode":"offset","advance_seconds":0})",
+    {{"mode", "offset"}, {"now", "2026-12-24T05:00:01.000Z"}}
+  );
 }
 
 TEST_F(ClockHandler, StartsRunningFromFixedTime) {
-  expect_state(R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})",
-               {{"mode", "fixed"}, {"now", "2030-01-01T00:00:00.000Z"}});
-  expect_state(R"({"mode":"offset","advance_seconds":315360000})",
-               {{"mode", "offset"}, {"now", "2039-12-30T00:00:00.000Z"}});
+  expect_state(
+    R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})",
+    {{"mode", "fixed"}, {"now", "2030-01-01T00:00:00.000Z"}}
+  );
+  expect_state(
+    R"({"mode":"offset","advance_seconds":315360000})",
+    {{"mode", "offset"}, {"now", "2039-12-30T00:00:00.000Z"}}
+  );
   base_.time += 1s;
   EXPECT_EQ(sim::to_utc_text(clock_.now()), "2039-12-30T00:00:01.000Z");
 }
 
 TEST_F(ClockHandler, ReturnsToRealTime) {
   send(R"({"mode":"offset","advance_seconds":3600})");
-  expect_state(R"({"mode":"real"})",
-               {{"mode", "real"}, {"now", "2026-12-24T03:00:00.000Z"}});
+  expect_state(
+    R"({"mode":"real"})",
+    {{"mode", "real"}, {"now", "2026-12-24T03:00:00.000Z"}}
+  );
 }
 
 TEST_F(ClockHandler, AcceptsBothEndsOfRange) {
-  expect_state(R"({"mode":"fixed","now":"1970-01-01T00:00:00Z"})",
-               {{"mode", "fixed"}, {"now", "1970-01-01T00:00:00.000Z"}});
-  expect_state(R"({"mode":"fixed","now":"8999-12-31T23:59:59.999Z"})",
-               {{"mode", "fixed"}, {"now", "8999-12-31T23:59:59.999Z"}});
+  expect_state(
+    R"({"mode":"fixed","now":"1970-01-01T00:00:00Z"})",
+    {{"mode", "fixed"}, {"now", "1970-01-01T00:00:00.000Z"}}
+  );
+  expect_state(
+    R"({"mode":"fixed","now":"8999-12-31T23:59:59.999Z"})",
+    {{"mode", "fixed"}, {"now", "8999-12-31T23:59:59.999Z"}}
+  );
 }
 
 TEST_F(ClockHandler, RejectsTimeOutsideRange) {
@@ -106,37 +126,42 @@ TEST_F(ClockHandler, RejectsOffsetBeyondRange) {
   // 断られたあとも、止まったままになる
   base_.time += 1h;
   EXPECT_EQ(sim::to_utc_text(clock_.now()), "8999-12-31T23:59:58.000Z");
-  expect_state(R"({"mode":"offset","advance_seconds":1})",
-               {{"mode", "offset"}, {"now", "8999-12-31T23:59:59.000Z"}});
+  expect_state(
+    R"({"mode":"offset","advance_seconds":1})",
+    {{"mode", "offset"}, {"now", "8999-12-31T23:59:59.000Z"}}
+  );
   expect_rejected(R"({"mode":"offset","advance_seconds":1})");
 }
 
 TEST_F(ClockHandler, RejectsInvalidBodyWithoutChange) {
   send(R"({"mode":"offset","advance_seconds":60})");
-  for (
-      const std::string body :
-      {"", "{}", R"({"mode":"Real"})", R"({"mode":"fixed"})",
-       R"({"mode":"fixed","now":"2026-02-30T00:00:00Z"})",
-       R"({"mode":"offset"})", R"({"mode":"offset","advance_seconds":-1})",
-       R"({"mode":"offset","advance_seconds":315360001})",
-       R"({"mode":"real","x":1})",
-       // mode に合わない項目
-       R"({"mode":"real","now":"2026-01-01T00:00:00Z"})",
-       R"({"mode":"real","advance_seconds":1})",
-       R"({"mode":"offset","advance_seconds":1,"now":"2026-01-01T00:00:00Z"})",
-       R"({"mode":"fixed","now":"2026-01-01T00:00:00Z","advance_seconds":1})"}) {
+  for (const std::string body : {
+         "", "{}", R"({"mode":"Real"})", R"({"mode":"fixed"})",
+         R"({"mode":"fixed","now":"2026-02-30T00:00:00Z"})",
+         R"({"mode":"offset"})", R"({"mode":"offset","advance_seconds":-1})",
+         R"({"mode":"offset","advance_seconds":315360001})",
+         R"({"mode":"real","x":1})",
+         // mode に合わない項目
+         R"({"mode":"real","now":"2026-01-01T00:00:00Z"})",
+         R"({"mode":"real","advance_seconds":1})",
+         R"({"mode":"offset","advance_seconds":1,"now":"2026-01-01T00:00:00Z"})",
+         R"({"mode":"fixed","now":"2026-01-01T00:00:00Z","advance_seconds":1})"
+       }) {
     expect_rejected(body);
   }
 }
 
 TEST_F(ClockHandler, ExplainsWhichFieldIsWrong) {
-  EXPECT_EQ(error_message(send(R"({"mode":"x"})")),
-            R"(mode must be "fixed", "offset", or "real")");
+  EXPECT_EQ(
+    error_message(send(R"({"mode":"x"})")),
+    R"(mode must be "fixed", "offset", or "real")"
+  );
   EXPECT_EQ(error_message(send(R"({"mode":1})")), "mode must be a string");
   EXPECT_EQ(
-      error_message(send(R"({"mode":"fixed","now":"9999-01-01T00:00:00Z"})")),
-      "now must be from 1970-01-01T00:00:00.000Z to "
-      "8999-12-31T23:59:59.999Z");
+    error_message(send(R"({"mode":"fixed","now":"9999-01-01T00:00:00Z"})")),
+    "now must be from 1970-01-01T00:00:00.000Z to "
+    "8999-12-31T23:59:59.999Z"
+  );
 }
 
 }  // namespace

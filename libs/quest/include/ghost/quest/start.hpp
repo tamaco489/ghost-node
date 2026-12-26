@@ -32,8 +32,11 @@ struct Started {
 //
 // ユーザーがいなければ std::runtime_error を投げる。
 [[nodiscard]] std::variant<Started, http::Error> start_quest(
-    db::Transaction& transaction, std::int64_t user_id,
-    const master::Quest& quest, const sim::Clock& clock);
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const master::Quest& quest,
+  const sim::Clock& clock
+);
 
 // パスの quest_id のクエストを始める処理を作る。
 // 注入した遅延は、200、409、422 で、確定したあとに待つ。
@@ -41,11 +44,17 @@ struct Started {
 //
 // quests と clock は参照を持ち続けるので、
 // 処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler start_handler(const master::Quests& quests,
-                                            const sim::Clock& clock);
-server::Handler start_handler(const master::Quests&& quests,
-                              const sim::Clock& clock) = delete;
-server::Handler start_handler(const master::Quests& quests,
-                              const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler start_handler(
+  const master::Quests& quests,
+  const sim::Clock& clock
+);
+server::Handler start_handler(
+  const master::Quests&& quests,
+  const sim::Clock& clock
+) = delete;
+server::Handler start_handler(
+  const master::Quests& quests,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::quest

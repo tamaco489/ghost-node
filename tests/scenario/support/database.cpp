@@ -18,8 +18,9 @@ const char* environment(const char* name) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
   const char* value = std::getenv(name);
   if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-scenario で動かす");
+    throw std::runtime_error(
+      std::string(name) + " がない。just test-scenario で動かす"
+    );
   }
   return value;
 }
@@ -29,9 +30,10 @@ ResultPtr run(PGconn* connection, const std::string& sql) {
   const ExecStatusType status = PQresultStatus(result.get());
   if (status != PGRES_COMMAND_OK && status != PGRES_TUPLES_OK) {
     const char* sqlstate = PQresultErrorField(result.get(), PG_DIAG_SQLSTATE);
-    throw std::runtime_error("SQL に失敗した (SQLSTATE " +
-                             std::string(sqlstate == nullptr ? "" : sqlstate) +
-                             "): " + sql);
+    throw std::runtime_error(
+      "SQL に失敗した (SQLSTATE " +
+      std::string(sqlstate == nullptr ? "" : sqlstate) + "): " + sql
+    );
   }
   return result;
 }
@@ -40,14 +42,16 @@ ResultPtr run(PGconn* connection, const std::string& sql) {
 
 Database::Database() {
   constexpr std::array<const char*, 6> kKeywords = {
-      "host", "user", "password", "dbname", "connect_timeout", nullptr};
+    "host", "user", "password", "dbname", "connect_timeout", nullptr
+  };
   const std::array<const char*, 6> values = {
-      environment("GHOST_SCENARIO_DB_HOST"),
-      environment("GHOST_SCENARIO_DB_USER"),
-      environment("GHOST_SCENARIO_DB_PASSWORD"),
-      environment("GHOST_SCENARIO_DB_NAME"),
-      "10",
-      nullptr};
+    environment("GHOST_SCENARIO_DB_HOST"),
+    environment("GHOST_SCENARIO_DB_USER"),
+    environment("GHOST_SCENARIO_DB_PASSWORD"),
+    environment("GHOST_SCENARIO_DB_NAME"),
+    "10",
+    nullptr
+  };
   connection_.reset(PQconnectdbParams(kKeywords.data(), values.data(), 0));
   if (PQstatus(connection_.get()) != CONNECTION_OK) {
     throw std::runtime_error("テストから DB に接続できない");

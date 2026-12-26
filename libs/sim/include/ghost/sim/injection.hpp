@@ -122,8 +122,11 @@ class Injection {
 
   // random は参照を持ち続けるので、この Injection より長く生かす。
   // 既定値か上限が不正なら std::invalid_argument を投げる。
-  Injection(Random& random, const EndpointSpecs& endpoints,
-            const TargetSpecs& targets);
+  Injection(
+    Random& random,
+    const EndpointSpecs& endpoints,
+    const TargetSpecs& targets
+  );
 
   // 今の設定の塊を返す。塊の中身は、あとから変わらない。
   [[nodiscard]] std::shared_ptr<const InjectionSettings> settings() const;
@@ -131,7 +134,8 @@ class Injection {
   // エンドポイントの既定値と上限。一覧になければ nullptr を返す。
   // 指す先は変わらず、この Injection が壊れるまで使える。
   [[nodiscard]] const EndpointSpec* find_endpoint(
-      std::string_view endpoint) const;
+    std::string_view endpoint
+  ) const;
 
   // 呼び出し先の既定値とタイムアウトの時間。一覧になければ nullptr を返す。
   // 指す先は変わらず、この Injection が壊れるまで使える。
@@ -144,19 +148,27 @@ class Injection {
   // units は、遅延に比例させる件数。使わないエンドポイントでは 0 にする。
   // endpoint が一覧にないか、units が負なら std::invalid_argument を投げる。
   [[nodiscard]] EndpointDecision decide_endpoint(
-      const InjectionSettings& settings, std::string_view endpoint,
-      std::int64_t units);
+    const InjectionSettings& settings,
+    std::string_view endpoint,
+    std::int64_t units
+  );
 
   // 呼び出し先を 1 回呼ぶごとに、1 回呼ぶ。
   // target が一覧になければ std::invalid_argument を投げる。
-  [[nodiscard]] CallDecision decide_call(const InjectionSettings& settings,
-                                         std::string_view target);
+  [[nodiscard]] CallDecision decide_call(
+    const InjectionSettings& settings,
+    std::string_view target
+  );
 
   // 設定を変える。kChanged 以外を返したときは、何も変えていない。
-  [[nodiscard]] ChangeResult change_endpoint(std::string_view endpoint,
-                                             const EndpointChange& change);
-  [[nodiscard]] ChangeResult change_target(std::string_view target,
-                                           const TargetChange& change);
+  [[nodiscard]] ChangeResult change_endpoint(
+    std::string_view endpoint,
+    const EndpointChange& change
+  );
+  [[nodiscard]] ChangeResult change_target(
+    std::string_view target,
+    const TargetChange& change
+  );
 
   // すべてのエンドポイントを既定値に戻す。呼び出し先は変えない。
   void restore_endpoints();

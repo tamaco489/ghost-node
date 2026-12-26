@@ -17,11 +17,12 @@ namespace ghost::admin {
 namespace {
 
 std::variant<raid::HpChange, http::Error> parse_change(
-    const std::string& text) {
+  const std::string& text
+) {
   http::JsonBody body(text);
   const auto max_hp = body.required_integer("max_hp", 1, raid::kMaxHpLimit);
   const auto current_hp =
-      body.required_integer("current_hp", 0, raid::kMaxHpLimit);
+    body.required_integer("current_hp", 0, raid::kMaxHpLimit);
   if (auto error = body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
@@ -44,15 +45,16 @@ server::Handler raid_handler(const sim::Clock& clock) {
       return http::error_response(*error);
     }
     return server::on_transaction(
-        server::WorkerGroup::kAdmin,
-        [id = std::get<std::int64_t>(id),
-         change = std::get<raid::HpChange>(change),
-         &clock](db::Transaction& transaction) {
-          return raid::change_hp(transaction, id, change, clock.now());
-        },
-        [](const raid::Raid& changed) {
-          return http::json_response(200, raid::to_json(changed));
-        });
+      server::WorkerGroup::kAdmin,
+      [id = std::get<std::int64_t>(id),
+       change = std::get<raid::HpChange>(change),
+       &clock](db::Transaction& transaction) {
+        return raid::change_hp(transaction, id, change, clock.now());
+      },
+      [](const raid::Raid& changed) {
+        return http::json_response(200, raid::to_json(changed));
+      }
+    );
   };
 }
 

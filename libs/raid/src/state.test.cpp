@@ -43,8 +43,10 @@ class FakeConnection final : public db::Connection {
    public:
     explicit FakeTransaction(Events& events) : events_(events) {}
 
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& params) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& params
+    ) override {
       if (sql.find("access_token_expires_at") != std::string::npos) {
         events_.emplace_back("authenticate");
         return {.rows = {{kNow + 1h}}};
@@ -53,9 +55,12 @@ class FakeConnection final : public db::Connection {
       if (params.at(0).get<std::int64_t>() != 1) {
         return {};
       }
-      return {.rows = {{"氷の巨竜", std::int64_t{5000}, std::int64_t{4000},
-                        "active", std::optional<db::Timestamp>(),
-                        std::optional<std::int64_t>()}}};
+      return {
+        .rows = {
+          {"氷の巨竜", std::int64_t{5000}, std::int64_t{4000}, "active",
+           std::optional<db::Timestamp>(), std::optional<std::int64_t>()}
+        }
+      };
     }
     void commit() override { events_.emplace_back("commit"); }
 
@@ -79,7 +84,7 @@ HandlerResult run_worker(const std::string& id, sim::Injection* injection) {
   exchange->request.headers = {{"Authorization", "Bearer user-2"}};
   exchange->parameters = {{"raid_id", id}};
   exchange->injection =
-      std::make_shared<server::EndpointInjection>(*injection, kStatusEndpoint);
+    std::make_shared<server::EndpointInjection>(*injection, kStatusEndpoint);
   const server::Step first = status_handler(clock)(exchange);
   const auto& offload = std::get<server::Offload>(first.action);
   EXPECT_EQ(offload.group, server::WorkerGroup::kGeneral);
@@ -91,16 +96,22 @@ HandlerResult run_worker(const std::string& id, sim::Injection* injection) {
 
 TEST(StatusHandler, FailsBeforeReadOnlyForValidRequests) {
   sim::Random random;
-  sim::Injection injection(random, {{kStatusEndpoint, {}}},
-                           {{std::string(server::kDatabaseTarget), {}}});
-  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
-            sim::ChangeResult::kChanged);
+  sim::Injection injection(
+    random, {{kStatusEndpoint, {}}},
+    {{std::string(server::kDatabaseTarget), {}}}
+  );
+  ASSERT_EQ(
+    injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+    sim::ChangeResult::kChanged
+  );
   const auto invalid_id = run_worker("0", &injection);
   const auto& invalid_response =
-      std::get<http::Response>(invalid_id.step.action);
+    std::get<http::Response>(invalid_id.step.action);
   EXPECT_EQ(invalid_response.status, 400);
-  EXPECT_EQ(nlohmann::json::parse(invalid_response.body)["error"]["code"],
-            "invalid_parameter");
+  EXPECT_EQ(
+    nlohmann::json::parse(invalid_response.body)["error"]["code"],
+    "invalid_parameter"
+  );
   EXPECT_EQ(invalid_id.events, Events({"authenticate"}));
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
   const auto failed = run_worker("1", &injection);
@@ -111,7 +122,7 @@ TEST(StatusHandler, FailsBeforeReadOnlyForValidRequests) {
   const auto succeeded = run_worker("1", &injection);
   EXPECT_EQ(succeeded.events, Events({"authenticate", "read", "commit"}));
   const server::Step last =
-      std::get<server::Wait>(succeeded.step.action).next();
+    std::get<server::Wait>(succeeded.step.action).next();
   const auto& response = std::get<http::Response>(last.action);
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(nlohmann::json::parse(response.body)["current_hp"], 4000);

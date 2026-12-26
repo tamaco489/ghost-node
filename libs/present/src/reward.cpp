@@ -29,10 +29,12 @@ std::optional<RewardType> parse_reward_type(std::string_view text) {
 }
 
 nlohmann::json to_json(const Reward& reward) {
-  return {{"type", std::string(to_text(reward.type))},
-          {"item_id", reward.item_id ? nlohmann::json(*reward.item_id)
-                                     : nlohmann::json(nullptr)},
-          {"quantity", reward.quantity}};
+  return {
+    {"type", std::string(to_text(reward.type))},
+    {"item_id", reward.item_id ? nlohmann::json(*reward.item_id)
+                               : nlohmann::json(nullptr)},
+    {"quantity", reward.quantity}
+  };
 }
 
 }  // namespace ghost::present

@@ -24,15 +24,17 @@ TEST(ServerStop, AnswersInFlightRequestsAndClosesIdleConnections) {
   // 止め始めてから、タイマーの待ちに入る
   load.add("GET", "/timer", [&gate](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kContention,
-        [&gate](db::Connection&) {
-          gate.pass();
-          return std::string("done");
-        },
-        [](const std::string& body) {
-          return Wait{.delay = milliseconds{1},
-                      .next = [body] { return text(body); }};
-        });
+      WorkerGroup::kContention,
+      [&gate](db::Connection&) {
+        gate.pass();
+        return std::string("done");
+      },
+      [](const std::string& body) {
+        return Wait{.delay = milliseconds{1}, .next = [body] {
+                      return text(body);
+                    }};
+      }
+    );
   });
   RunningServer server(std::move(load));
   const GateOpener opener(gate);
@@ -63,10 +65,14 @@ TEST(ServerStop, AnswersInFlightRequestsAndClosesIdleConnections) {
   server.join();
   EXPECT_EQ(gate.entered_count(), 2);
   EXPECT_FALSE(server->has_running_work());
-  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-            (Counts{{labels("GET", "unmatched", 404), 1},
-                    {labels("GET", "/worker", 200), 1},
-                    {labels("GET", "/timer", 200), 1}}));
+  EXPECT_EQ(
+    request_counts(server.stop_and_read_metrics()),
+    (Counts{
+      {labels("GET", "unmatched", 404), 1},
+      {labels("GET", "/worker", 200), 1},
+      {labels("GET", "/timer", 200), 1}
+    })
+  );
 }
 
 TEST(ServerStop, WaitsForWorkOfDisconnectedClient) {
@@ -75,17 +81,18 @@ TEST(ServerStop, WaitsForWorkOfDisconnectedClient) {
   Server::Router load;
   load.add("GET", "/", [&](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [&](db::Connection&) {
-          gate.pass();
-          return 1;
-        },
-        [&](int) {
-          return Wait{.delay = milliseconds{50}, .next = [&] {
-                        finished = true;
-                        return text("discarded");
-                      }};
-        });
+      WorkerGroup::kGeneral,
+      [&](db::Connection&) {
+        gate.pass();
+        return 1;
+      },
+      [&](int) {
+        return Wait{.delay = milliseconds{50}, .next = [&] {
+                      finished = true;
+                      return text("discarded");
+                    }};
+      }
+    );
   });
   RunningServer server(std::move(load));
   const GateOpener opener(gate);
@@ -111,15 +118,16 @@ TEST(ServerStop, GivesUpAfterTimeoutWhileWorkerIsRunning) {
   load.add("GET", "/", [&](const ExchangePtr&) {
     arrived.count_down();
     return on_worker(
-        WorkerGroup::kGeneral,
-        [&](db::Connection&) {
-          gate.pass();
-          return 1;
-        },
-        [&](int) {
-          ++continued;
-          return text("late");
-        });
+      WorkerGroup::kGeneral,
+      [&](db::Connection&) {
+        gate.pass();
+        return 1;
+      },
+      [&](int) {
+        ++continued;
+        return text("late");
+      }
+    );
   });
   load.add("GET", "/timer", [&](const ExchangePtr&) {
     arrived.count_down();

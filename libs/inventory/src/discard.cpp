@@ -21,16 +21,23 @@ using Outcome = std::variant<http::Response, http::Error>;
 
 // user_id のユーザーの枠を、数量ごと消す。
 // 消したら true、枠がなければ false を返す。
-bool delete_slot(db::Transaction& transaction, std::int64_t user_id,
-                 std::int64_t item_uid) {
+bool delete_slot(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  std::int64_t item_uid
+) {
   const db::Result deleted = transaction.execute(
-      "DELETE FROM inventories WHERE item_uid = $1 AND user_id = $2",
-      {item_uid, user_id});
+    "DELETE FROM inventories WHERE item_uid = $1 AND user_id = $2",
+    {item_uid, user_id}
+  );
   return deleted.affected_rows == 1;
 }
 
-Outcome discard(db::Transaction& transaction, std::int64_t user_id,
-                std::int64_t item_uid) {
+Outcome discard(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  std::int64_t item_uid
+) {
   if (!auth::lock_user(transaction, user_id)) {
     throw std::runtime_error("枠を捨てるユーザーが users にいない");
   }
@@ -45,17 +52,18 @@ Outcome discard(db::Transaction& transaction, std::int64_t user_id,
 server::Handler discard_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
-        server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange](const auth::Authenticated& /*caller*/) {
-          return server::parse_path_id(*exchange, "item_uid");
-        },
-        [](db::Transaction& transaction, const auth::Authenticated& caller,
-           std::int64_t item_uid) {
-          return discard(transaction, caller.user_id, item_uid);
-        },
-        [exchange](http::Response response) {
-          return server::respond_after_delay(exchange, std::move(response));
-        });
+      server::WorkerGroup::kGeneral, exchange, clock,
+      [exchange](const auth::Authenticated& /*caller*/) {
+        return server::parse_path_id(*exchange, "item_uid");
+      },
+      [](
+        db::Transaction& transaction, const auth::Authenticated& caller,
+        std::int64_t item_uid
+      ) { return discard(transaction, caller.user_id, item_uid); },
+      [exchange](http::Response response) {
+        return server::respond_after_delay(exchange, std::move(response));
+      }
+    );
   };
 }
 

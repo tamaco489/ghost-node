@@ -33,9 +33,10 @@ void validate(const TcpServerOptions& options) {
       options.max_send_buffer == 0) {
     throw std::invalid_argument("上限は 0 より大きくする");
   }
-  if (std::min({options.idle_timeout, options.receive_timeout,
-                options.send_timeout, options.drain_timeout}) <=
-      Duration::zero()) {
+  if (std::min(
+        {options.idle_timeout, options.receive_timeout, options.send_timeout,
+         options.drain_timeout}
+      ) <= Duration::zero()) {
     throw std::invalid_argument("期限は 0 より大きくする");
   }
 }
@@ -116,13 +117,20 @@ ConnectionId id_of(const Connection& connection) {
 
 class TcpServer::Impl final : public IoHandler {
  public:
-  Impl(EventLoop::Impl& loop, const TcpServerOptions& options,
-       ConnectionHandler& handler)
+  Impl(
+    EventLoop::Impl& loop,
+    const TcpServerOptions& options,
+    ConnectionHandler& handler
+  )
       : loop_(loop),
         options_(options),
         handler_(handler),
-        listener_(loop, options.address, options.port,
-                  [this](UniqueFd fd) { add_connection(std::move(fd)); }),
+        listener_(
+          loop,
+          options.address,
+          options.port,
+          [this](UniqueFd fd) { add_connection(std::move(fd)); }
+        ),
         chunk_(kReadChunk) {}
 
   ~Impl() override {
@@ -140,10 +148,12 @@ class TcpServer::Impl final : public IoHandler {
   [[nodiscard]] std::uint16_t port() const { return listener_.port(); }
 
   [[nodiscard]] TcpServerStats stats() const {
-    return {.open = open_.load(std::memory_order_relaxed),
-            .accepted = accepted_.load(std::memory_order_relaxed),
-            .rejected = rejected_.load(std::memory_order_relaxed),
-            .accept_paused = listener_.pause_count()};
+    return {
+      .open = open_.load(std::memory_order_relaxed),
+      .accepted = accepted_.load(std::memory_order_relaxed),
+      .rejected = rejected_.load(std::memory_order_relaxed),
+      .accept_paused = listener_.pause_count()
+    };
   }
 
   void on_io(WatchId id, std::uint32_t events) override {
@@ -234,7 +244,7 @@ class TcpServer::Impl final : public IoHandler {
     connection->fd = std::move(fd);
     connection->interest = EPOLLIN | EPOLLRDHUP;
     connection->watch =
-        loop_.watch(connection->fd, connection->interest, *this);
+      loop_.watch(connection->fd, connection->interest, *this);
     Connection& added = *connection;
     connections_.emplace(added.watch, std::move(connection));
     accepted_.fetch_add(1, std::memory_order_relaxed);
@@ -273,8 +283,9 @@ class TcpServer::Impl final : public IoHandler {
     if (!connection.finishing) {
       connection.received.erase(0, connection.consumed);
       connection.consumed = 0;
-      room = std::min(room,
-                      options_.max_receive_buffer - connection.received.size());
+      room = std::min(
+        room, options_.max_receive_buffer - connection.received.size()
+      );
     }
     ssize_t size = 0;
     do {
@@ -300,11 +311,13 @@ class TcpServer::Impl final : public IoHandler {
 
   void peer_closed(Connection& connection) {
     const bool unanswered =
-        connection.processing || connection.unsent_size() > 0 ||
-        connection.partial || !connection.pending().empty() ||
-        connection.read_after_fin || connection.send_failed;
-    close_and_notify(connection, unanswered ? CloseReason::kDisconnected
-                                            : CloseReason::kCompleted);
+      connection.processing || connection.unsent_size() > 0 ||
+      connection.partial || !connection.pending().empty() ||
+      connection.read_after_fin || connection.send_failed;
+    close_and_notify(
+      connection,
+      unanswered ? CloseReason::kDisconnected : CloseReason::kCompleted
+    );
   }
 
   // 書き終えた分があれば知らせる。
@@ -348,12 +361,14 @@ class TcpServer::Impl final : public IoHandler {
     }
   }
 
-  static void use_received(Connection& connection,
-                           const ReceiveResult& result) {
+  static void use_received(
+    Connection& connection,
+    const ReceiveResult& result
+  ) {
     connection.consumed += result.used;
     connection.deliverable = result.used > 0 && !connection.pending().empty();
     const bool completed =
-        !result.partial && (result.used > 0 || connection.partial);
+      !result.partial && (result.used > 0 || connection.partial);
     connection.partial = result.partial;
     if (completed) {
       // 次のデータの期限は、ここから数え直す
@@ -372,8 +387,8 @@ class TcpServer::Impl final : public IoHandler {
     connection.sent_at.reset();
     // 送信待ちがあれば、今は書かずに、その後ろに足す
     const auto sent = connection.unsent_size() == 0
-                          ? send_some(connection.fd, data)
-                          : std::optional<std::size_t>{0};
+                        ? send_some(connection.fd, data)
+                        : std::optional<std::size_t>{0};
     if (!sent) {
       // 上の層の呼び出しの途中なので、閉じるのも知らせるのもあとにする
       connection.send_failed = true;
@@ -395,9 +410,9 @@ class TcpServer::Impl final : public IoHandler {
 
   // 覚えておいた分の続きを書く。続けられなければ false を返す。
   static bool flush(Connection& connection) {
-    const auto sent =
-        send_some(connection.fd,
-                  std::string_view(connection.unsent).substr(connection.sent));
+    const auto sent = send_some(
+      connection.fd, std::string_view(connection.unsent).substr(connection.sent)
+    );
     if (!sent) {
       return false;
     }
@@ -413,14 +428,16 @@ class TcpServer::Impl final : public IoHandler {
   // 今書ける分を kWriteChunk まで書き、書いた量を返す。
   // 残りは、書けるという通知を待って続ける。
   // 続けられなければ nullopt を返す。
-  static std::optional<std::size_t> send_some(const UniqueFd& fd,
-                                              std::string_view data) {
+  static std::optional<std::size_t> send_some(
+    const UniqueFd& fd,
+    std::string_view data
+  ) {
     data = data.substr(0, kWriteChunk);
     std::size_t sent = 0;
     while (sent < data.size()) {
       // DOC: https://man7.org/linux/man-pages/man2/send.2.html
-      const ssize_t size = ::send(fd.get(), data.data() + sent,
-                                  data.size() - sent, MSG_NOSIGNAL);
+      const ssize_t size =
+        ::send(fd.get(), data.data() + sent, data.size() - sent, MSG_NOSIGNAL);
       if (size >= 0) {
         sent += static_cast<std::size_t>(size);
         continue;
@@ -524,11 +541,11 @@ class TcpServer::Impl final : public IoHandler {
   void schedule_advance(Connection& connection) {
     loop_.cancel_timer(connection.advance);
     connection.advance =
-        loop_.add_timer(Duration::zero(), [this, id = connection.watch] {
-          if (Connection* found = find(id)) {
-            advance(*found);
-          }
-        });
+      loop_.add_timer(Duration::zero(), [this, id = connection.watch] {
+        if (Connection* found = find(id)) {
+          advance(*found);
+        }
+      });
   }
 
   void advance(Connection& connection) {
@@ -585,8 +602,11 @@ class TcpServer::Impl final : public IoHandler {
   std::atomic<std::uint64_t> rejected_ = 0;
 };
 
-TcpServer::TcpServer(EventLoop& loop, const TcpServerOptions& options,
-                     ConnectionHandler& handler) {
+TcpServer::TcpServer(
+  EventLoop& loop,
+  const TcpServerOptions& options,
+  ConnectionHandler& handler
+) {
   validate(options);
   impl_ = std::make_unique<Impl>(*loop.impl_, options, handler);
 }

@@ -12,10 +12,14 @@ TEST(FloorToMilliseconds, RoundsTowardPast) {
   using std::chrono::microseconds;
   using std::chrono::milliseconds;
   using Time = std::chrono::sys_time<microseconds>;
-  EXPECT_EQ(floor_to_milliseconds(Time{microseconds{1999}}),
-            Clock::TimePoint{milliseconds{1}});
-  EXPECT_EQ(floor_to_milliseconds(Time{microseconds{-1}}),
-            Clock::TimePoint{milliseconds{-1}});
+  EXPECT_EQ(
+    floor_to_milliseconds(Time{microseconds{1999}}),
+    Clock::TimePoint{milliseconds{1}}
+  );
+  EXPECT_EQ(
+    floor_to_milliseconds(Time{microseconds{-1}}),
+    Clock::TimePoint{milliseconds{-1}}
+  );
 }
 
 }  // namespace

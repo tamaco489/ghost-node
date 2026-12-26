@@ -50,7 +50,8 @@ http::Response to_response(const DelayedResult& delayed) {
     drops.push_back({{"item_id", drop.item_id}, {"quantity", drop.quantity}});
   }
   return http::json_response(
-      200, {{"quest_id", finished.quest_id}, {"drops", std::move(drops)}});
+    200, {{"quest_id", finished.quest_id}, {"drops", std::move(drops)}}
+  );
 }
 
 // user_id のユーザーの進行中の quest を消し、抽選した素材を所持品に加える。
@@ -78,18 +79,23 @@ http::Response to_response(const DelayedResult& delayed) {
 // ユーザーがいないか、
 // 素材がアイテムのマスターになければ std::runtime_error を投げる。
 [[nodiscard]] std::variant<Finished, http::Error> finish_quest(
-    db::Transaction& transaction, const master::Items& items,
-    std::int64_t user_id, const master::Quest& quest, const sim::Clock& clock,
-    sim::Random& random) {
+  db::Transaction& transaction,
+  const master::Items& items,
+  std::int64_t user_id,
+  const master::Quest& quest,
+  const sim::Clock& clock,
+  sim::Random& random
+) {
   if (!auth::lock_user(transaction, user_id)) {
     throw std::runtime_error("クエストを終えるユーザーが users にいない");
   }
   const auto now = clock.now();
   if (!remove_progress(transaction, user_id, quest.id)) {
-    return http::Error{.status = 409,
-                       .code = "quest_not_started",
-                       .message = "quest " + std::to_string(quest.id) +
-                                  " has not been started"};
+    return http::Error{
+      .status = 409,
+      .code = "quest_not_started",
+      .message = "quest " + std::to_string(quest.id) + " has not been started"
+    };
   }
   // ここより前では引かない。
   // 断ったリクエストが、ほかの抽選をずらさないようにするため
@@ -98,10 +104,10 @@ http::Response to_response(const DelayedResult& delayed) {
   finished.drops.reserve(drawn.size());
   for (const auto& [item_id, quantity] : drawn) {
     const master::Item& item =
-        items.get(item_id, "クエストの素材が items のマスターにない");
-    const auto added = inventory::grant_item(transaction, user_id, item_id,
-                                             item, quantity, now)
-                           .added;
+      items.get(item_id, "クエストの素材が items のマスターにない");
+    const auto added =
+      inventory::grant_item(transaction, user_id, item_id, item, quantity, now)
+        .added;
     if (added > 0) {
       finished.drops.push_back({.item_id = item_id, .quantity = added});
     }
@@ -111,26 +117,31 @@ http::Response to_response(const DelayedResult& delayed) {
 
 }  // namespace
 
-server::Handler finish_handler(const master::Quests& quests,
-                               const master::Items& items,
-                               const sim::Clock& clock, sim::Random& random) {
+server::Handler finish_handler(
+  const master::Quests& quests,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) {
   return [&quests, &items, &clock,
           &random](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
-        server::WorkerGroup::kGeneral, exchange, clock,
-        [&quests, exchange](const auth::Authenticated& /*caller*/) {
-          return find_quest(*exchange, quests);
-        },
-        [&items, &clock, &random](db::Transaction& transaction,
-                                  const auth::Authenticated& caller,
-                                  const master::Quest* quest)
-            -> std::variant<DelayedResult, http::Error> {
-          return DelayedResult{finish_quest(transaction, items, caller.user_id,
-                                            *quest, clock, random)};
-        },
-        [exchange](const DelayedResult& delayed) {
-          return server::respond_after_delay(exchange, to_response(delayed));
-        });
+      server::WorkerGroup::kGeneral, exchange, clock,
+      [&quests, exchange](const auth::Authenticated& /*caller*/) {
+        return find_quest(*exchange, quests);
+      },
+      [&items, &clock, &random](
+        db::Transaction& transaction, const auth::Authenticated& caller,
+        const master::Quest* quest
+      ) -> std::variant<DelayedResult, http::Error> {
+        return DelayedResult{finish_quest(
+          transaction, items, caller.user_id, *quest, clock, random
+        )};
+      },
+      [exchange](const DelayedResult& delayed) {
+        return server::respond_after_delay(exchange, to_response(delayed));
+      }
+    );
   };
 }
 

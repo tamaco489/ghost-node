@@ -25,7 +25,7 @@ using namespace std::chrono_literals;
 using SteadyClock = std::chrono::steady_clock;
 
 const std::string kEndpoint =
-    "POST /v1/limited-items/{limited_item_id}/reservations";
+  "POST /v1/limited-items/{limited_item_id}/reservations";
 
 // サーバーの競合用のワーカーの数。すべてが行のロックを待つ状態を作るのに使う
 constexpr int kContentionWorkers = 16;
@@ -33,8 +33,9 @@ constexpr int kContentionWorkers = 16;
 constexpr std::int64_t kUser = kReservationUsers.first;
 
 HttpRequest request(std::int64_t user_id, const std::string& item_id = "1") {
-  return authorized_request(user_id, "POST",
-                            "/v1/limited-items/" + item_id + "/reservations");
+  return authorized_request(
+    user_id, "POST", "/v1/limited-items/" + item_id + "/reservations"
+  );
 }
 
 // 同時に送るテスト用の人を、先頭から count 人。
@@ -66,14 +67,16 @@ class Reservation : public ScenarioTest {
 
   std::int64_t reservations() {
     return database_.integer(
-        "SELECT count(*) FROM limited_item_reservations "
-        "WHERE limited_item_id = 1");
+      "SELECT count(*) FROM limited_item_reservations "
+      "WHERE limited_item_id = 1"
+    );
   }
 
   std::int64_t reserved_count() {
     return database_.integer(
-        "SELECT reserved_count FROM limited_item_stocks "
-        "WHERE limited_item_id = 1");
+      "SELECT reserved_count FROM limited_item_stocks "
+      "WHERE limited_item_id = 1"
+    );
   }
 
   Database database_;
@@ -86,13 +89,17 @@ TEST_F(Reservation, ReservesOnce) {
   ASSERT_EQ(created.status, 201) << created.body;
   EXPECT_EQ(created.header("content-type"), "application/json");
   const auto id = database_.integer(
-      "SELECT id FROM limited_item_reservations WHERE limited_item_id = 1 "
-      "AND user_id = " +
-      std::to_string(kUser));
-  EXPECT_EQ(created.json(),
-            nlohmann::json({{"reservation_id", id},
-                            {"limited_item_id", 1},
-                            {"reserved_at", "2030-01-02T03:04:05.678Z"}}));
+    "SELECT id FROM limited_item_reservations WHERE limited_item_id = 1 "
+    "AND user_id = " +
+    std::to_string(kUser)
+  );
+  EXPECT_EQ(
+    created.json(), nlohmann::json(
+                      {{"reservation_id", id},
+                       {"limited_item_id", 1},
+                       {"reserved_at", "2030-01-02T03:04:05.678Z"}}
+                    )
+  );
 
   EXPECT_TRUE(is_error(client.send(request(kUser)), 409, "already_reserved"));
   EXPECT_EQ(reservations(), 1);
@@ -106,14 +113,17 @@ TEST_F(Reservation, RejectsInvalidRequest) {
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
   EXPECT_TRUE(
-      is_error(client.send(request(kUser, "0")), 400, "invalid_parameter"));
-  EXPECT_TRUE(is_error(client.send(request(kUser, "99999")), 404,
-                       "limited_item_not_found"));
+    is_error(client.send(request(kUser, "0")), 400, "invalid_parameter")
+  );
+  EXPECT_TRUE(is_error(
+    client.send(request(kUser, "99999")), 404, "limited_item_not_found"
+  ));
   ASSERT_EQ(put_item(R"({"stock_total":0})"), 200);
   const HttpResponse out_of_stock = client.send(request(kUser));
   EXPECT_TRUE(is_error(out_of_stock, 409, "out_of_stock"));
-  EXPECT_EQ(out_of_stock.json()["error"]["message"],
-            "limited item 1 is out of stock");
+  EXPECT_EQ(
+    out_of_stock.json()["error"]["message"], "limited item 1 is out of stock"
+  );
 }
 
 // 期間は db/master/limited_items.csv の値。3 は 2099 年に始まる。
@@ -138,8 +148,10 @@ TEST_F(Reservation, WaitsInLockEvenWhenOutOfStock) {
   ASSERT_EQ(put_item(R"({"stock_total":1})"), 200);
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   const auto start = SteadyClock::now();
-  EXPECT_EQ(count_outcomes(send_together(requests_from(concurrent_users(3)))),
-            OutcomeCounts({{"201", 1}, {"409 out_of_stock", 2}}));
+  EXPECT_EQ(
+    count_outcomes(send_together(requests_from(concurrent_users(3)))),
+    OutcomeCounts({{"201", 1}, {"409 out_of_stock", 2}})
+  );
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
@@ -150,8 +162,10 @@ TEST_F(Reservation, NeverOversellsToConcurrentUsers) {
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_EQ(put_item(R"({"stock_total":100,"clear_records":true})"), 200);
-    EXPECT_EQ(count_outcomes(send_together(requests_from(users))),
-              OutcomeCounts({{"201", 100}, {"409 out_of_stock", 400}}));
+    EXPECT_EQ(
+      count_outcomes(send_together(requests_from(users))),
+      OutcomeCounts({{"201", 100}, {"409 out_of_stock", 400}})
+    );
     EXPECT_EQ(reservations(), 100);
     EXPECT_EQ(reserved_count(), 100);
   }
@@ -171,9 +185,12 @@ TEST_F(Reservation, AcceptsOneOfTwoRequestsFromSameUser) {
     const auto results = send_together(requests_from(users));
     for (std::size_t i = 0; i < results.size(); i += 2) {
       SCOPED_TRACE(users.at(i));
-      EXPECT_EQ(std::multiset<std::string>(
-                    {outcome_of(results.at(i)), outcome_of(results.at(i + 1))}),
-                std::multiset<std::string>({"201", "409 already_reserved"}));
+      EXPECT_EQ(
+        std::multiset<std::string>(
+          {outcome_of(results.at(i)), outcome_of(results.at(i + 1))}
+        ),
+        std::multiset<std::string>({"201", "409 already_reserved"})
+      );
     }
     EXPECT_EQ(reservations(), kUsers);
     EXPECT_EQ(reserved_count(), kUsers);
@@ -186,14 +203,16 @@ TEST_F(Reservation, DoesNotBlockOtherEndpoints) {
   Database holder;
   holder.execute("BEGIN");
   holder.execute(
-      "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 1 FOR UPDATE");
+    "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 1 FOR UPDATE"
+  );
   // ワーカーの数より多くして、キューにも残す
   const auto users = concurrent_users(kContentionWorkers + 4);
   ConcurrentRequests pending(requests_from(users));
   ASSERT_TRUE(wait_until([this] {
     return database_.integer(
-               "SELECT count(*) FROM pg_stat_activity "
-               "WHERE wait_event_type = 'Lock'") == kContentionWorkers;
+             "SELECT count(*) FROM pg_stat_activity "
+             "WHERE wait_event_type = 'Lock'"
+           ) == kContentionWorkers;
   }));
 
   HttpClient load = load_client();
@@ -205,8 +224,8 @@ TEST_F(Reservation, DoesNotBlockOtherEndpoints) {
     EXPECT_EQ(load.send(profile).status, 200);
     // ユーザーの行をロックするので、予約がユーザーの行をロックしていると待つ
     EXPECT_EQ(
-        put(admin_, "/admin/users/" + std::to_string(user_id), "{}").status,
-        200);
+      put(admin_, "/admin/users/" + std::to_string(user_id), "{}").status, 200
+    );
   }
   EXPECT_EQ(put(admin_, "/admin/limited-items/2", "{}").status, 200);
   // 失敗してもここで止めず、下のロックを放すところまで進める
@@ -215,8 +234,10 @@ TEST_F(Reservation, DoesNotBlockOtherEndpoints) {
   EXPECT_EQ(pending.completed(), 0);
 
   holder.execute("ROLLBACK");
-  EXPECT_EQ(count_outcomes(pending.wait()),
-            OutcomeCounts({{"201", kContentionWorkers + 4}}));
+  EXPECT_EQ(
+    count_outcomes(pending.wait()),
+    OutcomeCounts({{"201", kContentionWorkers + 4}})
+  );
 }
 
 // 予約が、行のロックを持って注入した遅延を待っている間に、読み取りが終わるか。
@@ -228,8 +249,9 @@ TEST_F(Reservation, DoesNotBlockReadingItem) {
   ConcurrentRequests pending(requests_from(concurrent_users(kReservations)));
   ASSERT_TRUE(wait_until([this] {
     return database_.integer(
-               "SELECT count(*) FROM pg_stat_activity "
-               "WHERE wait_event_type = 'Lock'") >= kWaiting;
+             "SELECT count(*) FROM pg_stat_activity "
+             "WHERE wait_event_type = 'Lock'"
+           ) >= kWaiting;
   }));
 
   const auto before = reserved_count();
@@ -240,8 +262,9 @@ TEST_F(Reservation, DoesNotBlockReadingItem) {
   EXPECT_FALSE(pending.done());
   ASSERT_EQ(response.status, 200) << response.body;
   EXPECT_LT(response.json()["reserved_count"], before + kWaiting);
-  EXPECT_EQ(count_outcomes(pending.wait()),
-            OutcomeCounts({{"201", kReservations}}));
+  EXPECT_EQ(
+    count_outcomes(pending.wait()), OutcomeCounts({{"201", kReservations}})
+  );
 }
 
 TEST_F(Reservation, KeepsCountsEqualWhenResetDuringLoad) {
@@ -264,7 +287,7 @@ TEST_F(Reservation, KeepsCountsEqualWhenResetDuringLoad) {
     EXPECT_GE(resets, 1);
     EXPECT_GT(counts["201"], reserved_count());
     EXPECT_EQ(counts["201"] + counts["409 out_of_stock"], 500)
-        << nlohmann::json(counts).dump();
+      << nlohmann::json(counts).dump();
     EXPECT_EQ(reservations(), reserved_count());
   }
 }

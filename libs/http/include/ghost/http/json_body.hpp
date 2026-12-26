@@ -53,37 +53,51 @@ class JsonBody {
 
   // 整数の項目。JSON の整数だけを受け、`1.0`、`1e3`、`"1"` は誤りにする。
   // なければ誤りにする。誤りのときは min を返す。
-  [[nodiscard]] std::int64_t required_integer(std::string_view name,
-                                              std::int64_t min,
-                                              std::int64_t max);
+  [[nodiscard]] std::int64_t required_integer(
+    std::string_view name,
+    std::int64_t min,
+    std::int64_t max
+  );
   // なければ nullopt を返す。null は、ないものとせず、誤りにする。
   [[nodiscard]] std::optional<std::int64_t> optional_integer(
-      std::string_view name, std::int64_t min, std::int64_t max);
+    std::string_view name,
+    std::int64_t min,
+    std::int64_t max
+  );
 
   // null も書ける整数の項目。null なら nullopt を返す。なければ誤りにする。
   [[nodiscard]] std::optional<std::int64_t> required_nullable_integer(
-      std::string_view name, std::int64_t min, std::int64_t max);
+    std::string_view name,
+    std::int64_t min,
+    std::int64_t max
+  );
 
   // 小数も整数も受ける項目。なければ nullopt を返す。null は誤りにする。
-  [[nodiscard]] std::optional<double> optional_number(std::string_view name,
-                                                      double min, double max);
+  [[nodiscard]] std::optional<double> optional_number(
+    std::string_view name,
+    double min,
+    double max
+  );
 
   // 文字列の項目。なければ誤りにする。誤りのときは空の文字列を返す。
   [[nodiscard]] std::string required_string(std::string_view name);
 
   // なければ nullopt を返す。null は誤りにする。
   [[nodiscard]] std::optional<std::string> optional_string(
-      std::string_view name);
+    std::string_view name
+  );
 
   // null も書ける文字列の項目。ないか null なら、nullopt を返す。
   // この 2 つを分けるときは、contains() も使う。
   [[nodiscard]] std::optional<std::string> optional_nullable_string(
-      std::string_view name);
+    std::string_view name
+  );
 
   // 文字列だけの配列の項目。空の配列も受ける。なければ nullopt を返す。
   // null と、文字列でない要素は誤りにする。
   [[nodiscard]] std::optional<std::vector<std::string>> optional_strings(
-      std::string_view name);
+    std::string_view name
+  );
 
   // true か false の項目。なければ nullopt を返す。null は誤りにする。
   [[nodiscard]] std::optional<bool> optional_boolean(std::string_view name);
@@ -100,26 +114,37 @@ class JsonBody {
   //                        [&min](http::JsonBody& range) {
   //                          min = range.optional_integer("min", 0, 9);
   //                        });
-  void optional_object(std::string_view name, UnknownFields unknown_fields,
-                       const std::function<void(JsonBody&)>& read);
+  void optional_object(
+    std::string_view name,
+    UnknownFields unknown_fields,
+    const std::function<void(JsonBody&)>& read
+  );
 
   // なければ誤りにし、read を呼ばない。ほかは optional_object と同じ。
-  void required_object(std::string_view name, UnknownFields unknown_fields,
-                       const std::function<void(JsonBody&)>& read);
+  void required_object(
+    std::string_view name,
+    UnknownFields unknown_fields,
+    const std::function<void(JsonBody&)>& read
+  );
 
   // null も書けるオブジェクトの項目。null なら、read を呼ばない。
   // なければ false を返す。あれば、null でも true を返す。
   // ほかは optional_object と同じ。
-  bool optional_nullable_object(std::string_view name,
-                                UnknownFields unknown_fields,
-                                const std::function<void(JsonBody&)>& read);
+  bool optional_nullable_object(
+    std::string_view name,
+    UnknownFields unknown_fields,
+    const std::function<void(JsonBody&)>& read
+  );
 
   // オブジェクトの配列の項目。要素ごとに、先頭から順に read に渡す。
   // なければ、read を呼ばずに false を返す。あれば、空の配列でも true を返す。
   // null と、配列でない値と、オブジェクトでない要素は誤りにする。
   // 中の項目の誤りの扱いは optional_object と同じ。
-  bool optional_objects(std::string_view name, UnknownFields unknown_fields,
-                        const std::function<void(JsonBody&)>& read);
+  bool optional_objects(
+    std::string_view name,
+    UnknownFields unknown_fields,
+    const std::function<void(JsonBody&)>& read
+  );
 
   // すべて正しければ nullopt を返す。
   // required_* と optional_* で 1 度も読んでいない項目を、
@@ -131,9 +156,12 @@ class JsonBody {
   JsonBody() = default;
 
   // 中の項目を read に読ませ、誤りを label を付けて覚える
-  void read_object(const std::string& label, const nlohmann::json& value,
-                   UnknownFields unknown_fields,
-                   const std::function<void(JsonBody&)>& read);
+  void read_object(
+    const std::string& label,
+    const nlohmann::json& value,
+    UnknownFields unknown_fields,
+    const std::function<void(JsonBody&)>& read
+  );
   // なければ nullptr
   const nlohmann::json* find(std::string_view name);
   void fail(std::string message);

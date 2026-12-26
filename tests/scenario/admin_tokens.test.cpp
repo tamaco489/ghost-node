@@ -15,8 +15,9 @@ namespace ghost::scenario {
 namespace {
 
 constexpr std::int64_t kUser = 141;
-static_assert(kAdminTokensUsers.first <= kUser &&
-              kUser <= kAdminTokensUsers.last);
+static_assert(
+  kAdminTokensUsers.first <= kUser && kUser <= kAdminTokensUsers.last
+);
 
 class AdminTokens : public ScenarioTest {
  protected:
@@ -31,16 +32,19 @@ class AdminTokens : public ScenarioTest {
   nlohmann::json read_all(const std::string& status) {
     nlohmann::json ids = nlohmann::json::array();
     for (std::int64_t page = 1;; ++page) {
-      const auto body = list("status=" + status +
-                             "&page_size=10000&page=" + std::to_string(page));
+      const auto body = list(
+        "status=" + status + "&page_size=10000&page=" + std::to_string(page)
+      );
       for (const auto& token : body.at("data")) {
         ids.push_back(token.at("user_id"));
       }
       if (body.at("data").empty() ||
           static_cast<std::int64_t>(ids.size()) >=
-              body.at("pagination").at("total_count").get<std::int64_t>()) {
-        EXPECT_EQ(static_cast<std::int64_t>(ids.size()),
-                  body.at("pagination").at("total_count").get<std::int64_t>());
+            body.at("pagination").at("total_count").get<std::int64_t>()) {
+        EXPECT_EQ(
+          static_cast<std::int64_t>(ids.size()),
+          body.at("pagination").at("total_count").get<std::int64_t>()
+        );
         return ids;
       }
     }
@@ -74,9 +78,11 @@ TEST_F(AdminTokens, ReturnsTokensInOrder) {
     EXPECT_EQ(token.at("access_token"), "user-" + id);
     EXPECT_EQ(token.at("refresh_token"), "refresh-" + id);
     EXPECT_TRUE(
-        token.at("access_token_expires_at").get<std::string>().ends_with("Z"));
+      token.at("access_token_expires_at").get<std::string>().ends_with("Z")
+    );
     EXPECT_TRUE(
-        token.at("refresh_token_expires_at").get<std::string>().ends_with("Z"));
+      token.at("refresh_token_expires_at").get<std::string>().ends_with("Z")
+    );
   }
   EXPECT_EQ(body.at("pagination").at("page"), 1);
   EXPECT_EQ(body.at("pagination").at("page_size"), 3);
@@ -93,7 +99,8 @@ TEST_F(AdminTokens, ReadsEveryUserOnceAcrossPages) {
 TEST_F(AdminTokens, ReturnsEmptyDataBeyondLastPage) {
   const auto total = list("page_size=1").at("pagination").at("total_count");
   const auto body = list(
-      "page=" + std::to_string(total.get<std::int64_t>() + 1) + "&page_size=1");
+    "page=" + std::to_string(total.get<std::int64_t>() + 1) + "&page_size=1"
+  );
   EXPECT_TRUE(body.at("data").empty());
   EXPECT_EQ(body.at("pagination").at("total_count"), total);
 }
@@ -125,8 +132,9 @@ TEST_F(AdminTokens, RejectsInvalidQuery) {
   for (const std::string query :
        {"status=other", "page_size=10001", "status=all&status=valid"}) {
     SCOPED_TRACE(query);
-    EXPECT_TRUE(is_error(admin_.get("/admin/tokens?" + query), 400,
-                         "invalid_parameter"));
+    EXPECT_TRUE(
+      is_error(admin_.get("/admin/tokens?" + query), 400, "invalid_parameter")
+    );
   }
 }
 

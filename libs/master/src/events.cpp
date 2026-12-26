@@ -15,18 +15,21 @@ namespace {
 db::Result read_events(db::Connection& connection) {
   const auto transaction = connection.begin();
   db::Result result = db::execute_on_loaded_table(
-      *transaction, "SELECT id, name, type, starts_at, ends_at FROM events",
-      "イベントのマスターの表 (events) がない");
+    *transaction, "SELECT id, name, type, starts_at, ends_at FROM events",
+    "イベントのマスターの表 (events) がない"
+  );
   transaction->commit();
   return result;
 }
 
 nlohmann::json to_json(const Event& event) {
-  return {{"id", event.id},
-          {"name", event.name},
-          {"type", event.type},
-          {"starts_at", sim::to_utc_text(event.starts_at)},
-          {"ends_at", sim::to_utc_text(event.ends_at)}};
+  return {
+    {"id", event.id},
+    {"name", event.name},
+    {"type", event.type},
+    {"starts_at", sim::to_utc_text(event.starts_at)},
+    {"ends_at", sim::to_utc_text(event.ends_at)}
+  };
 }
 
 }  // namespace
@@ -38,13 +41,13 @@ Events::Events(db::Connection& connection) {
   }
   events_.reserve(result.rows.size());
   for (const db::Row& row : result.rows) {
-    events_.push_back({.id = row.at(0).get<std::int64_t>(),
-                       .name = row.at(1).get<std::string>(),
-                       .type = row.at(2).get<std::string>(),
-                       .starts_at = sim::floor_to_milliseconds(
-                           row.at(3).get<db::Timestamp>()),
-                       .ends_at = sim::floor_to_milliseconds(
-                           row.at(4).get<db::Timestamp>())});
+    events_.push_back(
+      {.id = row.at(0).get<std::int64_t>(),
+       .name = row.at(1).get<std::string>(),
+       .type = row.at(2).get<std::string>(),
+       .starts_at = sim::floor_to_milliseconds(row.at(3).get<db::Timestamp>()),
+       .ends_at = sim::floor_to_milliseconds(row.at(4).get<db::Timestamp>())}
+    );
   }
   // SQL では並べない。切り捨てる前の時刻で並び、同じ時刻の ID の順がずれうる
   std::ranges::sort(events_, {}, [](const Event& event) {
@@ -52,20 +55,23 @@ Events::Events(db::Connection& connection) {
   });
 }
 
-server::Handler event_list_handler(const Events& events,
-                                   const sim::Clock& clock) {
+server::Handler event_list_handler(
+  const Events& events,
+  const sim::Clock& clock
+) {
   return
-      [&events, &clock](const server::ExchangePtr& exchange) -> server::Step {
-        const sim::Clock::TimePoint now = clock.now();
-        nlohmann::json data = nlohmann::json::array();
-        for (const Event& event : events.events()) {
-          if (event.starts_at <= now && now < event.ends_at) {
-            data.push_back(to_json(event));
-          }
+    [&events, &clock](const server::ExchangePtr& exchange) -> server::Step {
+      const sim::Clock::TimePoint now = clock.now();
+      nlohmann::json data = nlohmann::json::array();
+      for (const Event& event : events.events()) {
+        if (event.starts_at <= now && now < event.ends_at) {
+          data.push_back(to_json(event));
         }
-        return server::respond_after_delay(
-            exchange, http::json_response(200, {{"data", std::move(data)}}));
-      };
+      }
+      return server::respond_after_delay(
+        exchange, http::json_response(200, {{"data", std::move(data)}})
+      );
+    };
 }
 
 }  // namespace ghost::master

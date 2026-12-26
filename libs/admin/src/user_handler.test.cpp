@@ -21,71 +21,72 @@ server::Step first_step(const std::string& id, const std::string& body) {
   static const master::Items items = make_items();
   static const master::Quests quests = make_quests();
   static const sim::SystemClock clock;
-  return user_handler(items, quests,
-                      clock)(make_exchange(body, {{"user_id", id}}));
+  return user_handler(items, quests, clock)(
+    make_exchange(body, {{"user_id", id}})
+  );
 }
 
 TEST(UserHandler, RejectsInvalidRequest) {
   expect_rejected(first_step("0", "{}"));
   const std::string too_much_stamina =
-      R"({"stamina":{"current":1000000001,)"
-      R"("updated_at":"2026-01-01T00:00:00Z"}})";
+    R"({"stamina":{"current":1000000001,)"
+    R"("updated_at":"2026-01-01T00:00:00Z"}})";
   const std::string unknown_stamina_field =
-      R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00Z",)"
-      R"("max":1}})";
-  for (
-      const std::string& body : std::vector<std::string>{
-          "",
-          R"({"access_token_expires_at":"1969-12-31T23:59:59.999Z"})",
-          R"({"refresh_token_expires_at":"9000-01-01T00:00:00Z"})",
-          R"({"user_id":1})",
-          R"({"inventory":[{"item_id":4001}]})",
-          R"({"inventory":[{"quantity":1}]})",
-          R"({"inventory":[{"item_id":0,"quantity":1}]})",
-          R"({"inventory":[{"item_id":4001,"quantity":0}]})",
-          R"({"inventory":[{"item_id":4001,"quantity":100}]})",
-          R"({"inventory":[{"item_id":1001,"quantity":2}]})",
-          R"({"inventory":[{"item_id":4001,"quantity":1,"item_uid":1}]})",
-          R"({"inventory":[{"item_id":4001,"quantity":1},{"item_id":4001,"quantity":1}]})",
-          R"({"wallet":{"coins":-1}})",
-          R"({"wallet":{"paid_gems":1000000000000001}})",
-          R"({"wallet":{"free_gems":1000000000000001}})",
-          R"({"wallet":{"coins":1000000000000001}})",
-          R"({"wallet":{"coins":1,"gems":1}})",
-          R"({"stamina":{"current":1}})",
-          R"({"stamina":{"updated_at":"2026-01-01T00:00:00Z"}})",
-          R"({"stamina":{"current":-1,"updated_at":"2026-01-01T00:00:00Z"}})",
-          too_much_stamina,
-          R"({"stamina":{"current":1,"updated_at":"9000-01-01T00:00:00Z"}})",
-          unknown_stamina_field}) {
+    R"({"stamina":{"current":1,"updated_at":"2026-01-01T00:00:00Z",)"
+    R"("max":1}})";
+  for (const std::string& body : std::vector<std::string>{
+         "",
+         R"({"access_token_expires_at":"1969-12-31T23:59:59.999Z"})",
+         R"({"refresh_token_expires_at":"9000-01-01T00:00:00Z"})",
+         R"({"user_id":1})",
+         R"({"inventory":[{"item_id":4001}]})",
+         R"({"inventory":[{"quantity":1}]})",
+         R"({"inventory":[{"item_id":0,"quantity":1}]})",
+         R"({"inventory":[{"item_id":4001,"quantity":0}]})",
+         R"({"inventory":[{"item_id":4001,"quantity":100}]})",
+         R"({"inventory":[{"item_id":1001,"quantity":2}]})",
+         R"({"inventory":[{"item_id":4001,"quantity":1,"item_uid":1}]})",
+         R"({"inventory":[{"item_id":4001,"quantity":1},{"item_id":4001,"quantity":1}]})",
+         R"({"wallet":{"coins":-1}})",
+         R"({"wallet":{"paid_gems":1000000000000001}})",
+         R"({"wallet":{"free_gems":1000000000000001}})",
+         R"({"wallet":{"coins":1000000000000001}})",
+         R"({"wallet":{"coins":1,"gems":1}})",
+         R"({"stamina":{"current":1}})",
+         R"({"stamina":{"updated_at":"2026-01-01T00:00:00Z"}})",
+         R"({"stamina":{"current":-1,"updated_at":"2026-01-01T00:00:00Z"}})",
+         too_much_stamina,
+         R"({"stamina":{"current":1,"updated_at":"9000-01-01T00:00:00Z"}})",
+         unknown_stamina_field
+       }) {
     SCOPED_TRACE(body);
     expect_rejected(first_step("1", body));
   }
 }
 
 TEST(UserHandler, RejectsInvalidPresents) {
-  const auto present = [](const std::string& reward,
-                          const std::string& others = "") {
-    return R"({"presents":[{"reward":)" + reward + others + "}]}";
-  };
+  const auto present =
+    [](const std::string& reward, const std::string& others = "") {
+      return R"({"presents":[{"reward":)" + reward + others + "}]}";
+    };
   const std::string coins = R"({"type":"coins","item_id":null,"quantity":1})";
   for (const std::string& body : std::vector<std::string>{
-           R"({"presents":[{}]})",
-           present(R"({"type":"coins","quantity":1})"),
-           present(R"({"type":"coins","item_id":4001,"quantity":1})"),
-           present(R"({"type":"item","item_id":null,"quantity":1})"),
-           present(R"({"type":"item","item_id":0,"quantity":1})"),
-           present(R"({"type":"paid_gems","item_id":null,"quantity":1})"),
-           present(R"({"item_id":null,"quantity":1})"),
-           present(R"({"type":"coins","item_id":null})"),
-           present(R"({"type":"coins","item_id":null,"quantity":0})"),
-           present(R"({"type":"coins","item_id":null,"quantity":1000000001})"),
-           present(R"({"type":"item","item_id":1001,"quantity":101})"),
-           present(R"({"type":"coins","item_id":null,"quantity":1,"x":1})"),
-           present(coins, R"(,"id":1)"),
-           present(coins, R"(,"message":"a\u0000b")"),
-           present(coins, R"(,"created_at":"2026-01-01")"),
-           present(coins, R"(,"expires_at":"9000-01-01T00:00:00Z")"),
+         R"({"presents":[{}]})",
+         present(R"({"type":"coins","quantity":1})"),
+         present(R"({"type":"coins","item_id":4001,"quantity":1})"),
+         present(R"({"type":"item","item_id":null,"quantity":1})"),
+         present(R"({"type":"item","item_id":0,"quantity":1})"),
+         present(R"({"type":"paid_gems","item_id":null,"quantity":1})"),
+         present(R"({"item_id":null,"quantity":1})"),
+         present(R"({"type":"coins","item_id":null})"),
+         present(R"({"type":"coins","item_id":null,"quantity":0})"),
+         present(R"({"type":"coins","item_id":null,"quantity":1000000001})"),
+         present(R"({"type":"item","item_id":1001,"quantity":101})"),
+         present(R"({"type":"coins","item_id":null,"quantity":1,"x":1})"),
+         present(coins, R"(,"id":1)"),
+         present(coins, R"(,"message":"a\u0000b")"),
+         present(coins, R"(,"created_at":"2026-01-01")"),
+         present(coins, R"(,"expires_at":"9000-01-01T00:00:00Z")"),
        }) {
     SCOPED_TRACE(body);
     expect_rejected(first_step("1", body));
@@ -94,13 +95,13 @@ TEST(UserHandler, RejectsInvalidPresents) {
 
 TEST(UserHandler, RejectsInvalidLoginBonus) {
   for (const std::string& body : std::vector<std::string>{
-           R"({"last_login_bonus_date":""})",
-           R"({"last_login_bonus_date":"2026-01-01 "})",
-           R"({"last_login_bonus_date":"2026-01-01T00:00:00Z"})",
-           R"({"last_login_bonus_date":"1969-12-31"})",
-           R"({"last_login_bonus_date":"9000-01-01"})",
-           R"({"login_bonus_consecutive_days":-1})",
-           R"({"login_bonus_consecutive_days":1000000001})",
+         R"({"last_login_bonus_date":""})",
+         R"({"last_login_bonus_date":"2026-01-01 "})",
+         R"({"last_login_bonus_date":"2026-01-01T00:00:00Z"})",
+         R"({"last_login_bonus_date":"1969-12-31"})",
+         R"({"last_login_bonus_date":"9000-01-01"})",
+         R"({"login_bonus_consecutive_days":-1})",
+         R"({"login_bonus_consecutive_days":1000000001})",
        }) {
     SCOPED_TRACE(body);
     expect_rejected(first_step("1", body));
@@ -109,15 +110,16 @@ TEST(UserHandler, RejectsInvalidLoginBonus) {
 
 TEST(UserHandler, RejectsInvalidQuestInProgress) {
   for (const std::string& value : std::vector<std::string>{
-           R"({"quest_id":10})",
-           R"({"started_at":"2026-01-01T00:00:00Z"})",
-           R"({"quest_id":0,"started_at":"2026-01-01T00:00:00Z"})",
-           R"({"quest_id":10,"started_at":"9000-01-01T00:00:00Z"})",
-           R"({"quest_id":10,"started_at":"2026-01-01T00:00:00Z","x":1})",
+         R"({"quest_id":10})",
+         R"({"started_at":"2026-01-01T00:00:00Z"})",
+         R"({"quest_id":0,"started_at":"2026-01-01T00:00:00Z"})",
+         R"({"quest_id":10,"started_at":"9000-01-01T00:00:00Z"})",
+         R"({"quest_id":10,"started_at":"2026-01-01T00:00:00Z","x":1})",
        }) {
     SCOPED_TRACE(value);
     expect_rejected(
-        first_step("1", std::format(R"({{"quest_in_progress":{}}})", value)));
+      first_step("1", std::format(R"({{"quest_in_progress":{}}})", value))
+    );
   }
 }
 
@@ -126,26 +128,27 @@ TEST(UserHandler, RejectsInvalidLimitedItems) {
                                R"({"limited_item_id":2,"status":"none"},)"
                                R"({"limited_item_id":1,"status":"none"}])";
   for (const std::string& value : std::vector<std::string>{
-           "null",
-           "{}",
-           R"([{"limited_item_id":1}])",
-           R"([{"status":"reserved"}])",
-           R"([{"limited_item_id":0,"status":"reserved"}])",
-           R"([{"limited_item_id":1,"status":null}])",
-           R"([{"limited_item_id":1,"status":"Reserved"}])",
-           R"([{"limited_item_id":1,"status":"none","x":1}])",
-           repeated,
+         "null",
+         "{}",
+         R"([{"limited_item_id":1}])",
+         R"([{"status":"reserved"}])",
+         R"([{"limited_item_id":0,"status":"reserved"}])",
+         R"([{"limited_item_id":1,"status":null}])",
+         R"([{"limited_item_id":1,"status":"Reserved"}])",
+         R"([{"limited_item_id":1,"status":"none","x":1}])",
+         repeated,
        }) {
     SCOPED_TRACE(value);
     expect_rejected(
-        first_step("1", std::format(R"({{"limited_items":{}}})", value)));
+      first_step("1", std::format(R"({{"limited_items":{}}})", value))
+    );
   }
 }
 
 TEST(UserHandler, LocksUserBeforeChange) {
   FakeConnection connection([](const std::string& sql) {
-    const db::Timestamp time = std::chrono::sys_days{std::chrono::year{2026} /
-                                                     std::chrono::January / 1};
+    const db::Timestamp time =
+      std::chrono::sys_days{std::chrono::year{2026} / std::chrono::January / 1};
     if (sql.find("FROM wallets") != std::string::npos) {
       const std::int64_t amount = 1;
       return db::Result{.rows = {{amount, amount, amount}}};
@@ -155,7 +158,8 @@ TEST(UserHandler, LocksUserBeforeChange) {
     }
     if (sql.find("FROM login_bonuses") != std::string::npos) {
       return db::Result{
-          .rows = {{std::optional<std::int32_t>(), std::int32_t{0}}}};
+        .rows = {{std::optional<std::int32_t>(), std::int32_t{0}}}
+      };
     }
     if (sql.find("FROM inventories") != std::string::npos ||
         sql.find("FROM presents") != std::string::npos ||
@@ -166,11 +170,14 @@ TEST(UserHandler, LocksUserBeforeChange) {
     return db::Result{.rows = {{time, time}}, .affected_rows = 1};
   });
   const http::Response changed = run_to_end(
-      first_step("1", R"({"access_token_expires_at":"2026-01-01T00:00:00Z",)"
-                      R"("wallet":{"coins":1},)"
-                      R"("stamina":{"current":1,)"
-                      R"("updated_at":"2026-01-01T00:00:00Z"}})"),
-      connection);
+    first_step(
+      "1", R"({"access_token_expires_at":"2026-01-01T00:00:00Z",)"
+           R"("wallet":{"coins":1},)"
+           R"("stamina":{"current":1,)"
+           R"("updated_at":"2026-01-01T00:00:00Z"}})"
+    ),
+    connection
+  );
   EXPECT_EQ(changed.status, 200);
   ASSERT_EQ(connection.statements.size(), 13U);
   EXPECT_TRUE(connection.statements.at(0).ends_with("FOR UPDATE"));
@@ -181,8 +188,9 @@ TEST(UserHandler, LocksUserBeforeChange) {
 
   // 変える項目がなければ、書き込まない
   connection.statements.clear();
-  EXPECT_EQ(run_to_end(first_step("1", R"({"wallet":{}})"), connection).status,
-            200);
+  EXPECT_EQ(
+    run_to_end(first_step("1", R"({"wallet":{}})"), connection).status, 200
+  );
   for (const std::string& sql : connection.statements) {
     EXPECT_FALSE(sql.starts_with("UPDATE")) << sql;
   }
@@ -198,20 +206,24 @@ TEST(UserHandler, LocksStocksBeforeUser) {
     return db::Result{};
   });
   const http::Response response = run_to_end(
-      first_step("1",
-                 R"({"limited_items":[{"limited_item_id":2,"status":"none"},)"
-                 R"({"limited_item_id":1,"status":"reserved"}]})"),
-      connection);
+    first_step(
+      "1", R"({"limited_items":[{"limited_item_id":2,"status":"none"},)"
+           R"({"limited_item_id":1,"status":"reserved"}]})"
+    ),
+    connection
+  );
   EXPECT_EQ(response.status, 404);
   EXPECT_EQ(error_code(response), "user_not_found");
   ASSERT_EQ(connection.statements.size(), 3U);
   for (const std::string& sql : connection.statements) {
     EXPECT_TRUE(sql.ends_with("FOR UPDATE")) << sql;
   }
-  EXPECT_NE(connection.statements.at(0).find("limited_item_stocks"),
-            std::string::npos);
-  EXPECT_NE(connection.statements.at(1).find("limited_item_stocks"),
-            std::string::npos);
+  EXPECT_NE(
+    connection.statements.at(0).find("limited_item_stocks"), std::string::npos
+  );
+  EXPECT_NE(
+    connection.statements.at(1).find("limited_item_stocks"), std::string::npos
+  );
   EXPECT_NE(connection.statements.at(2).find("FROM users"), std::string::npos);
 }
 

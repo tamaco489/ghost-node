@@ -11,11 +11,11 @@ namespace {
 using Metrics = ScenarioTest;
 
 constexpr auto kHealthRequests =
-    R"(ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="200"})";
+  R"(ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="200"})";
 constexpr auto kUnmatchedRequests =
-    R"(ghost_node_http_requests_total{method="GET",endpoint="unmatched",status="404"})";
+  R"(ghost_node_http_requests_total{method="GET",endpoint="unmatched",status="404"})";
 constexpr auto kAcceptedConnections =
-    "ghost_node_http_connections_accepted_total";
+  "ghost_node_http_connections_accepted_total";
 
 TEST_F(Metrics, CountsRequestsAndConnectionsOnLoadPort) {
   HttpClient admin = admin_client();
@@ -28,12 +28,13 @@ TEST_F(Metrics, CountsRequestsAndConnectionsOnLoadPort) {
   const MetricsSnapshot after(admin);
 
   EXPECT_EQ(after.value(kHealthRequests) - before.value(kHealthRequests), 2);
-  EXPECT_EQ(after.value(kUnmatchedRequests) - before.value(kUnmatchedRequests),
-            1);
+  EXPECT_EQ(
+    after.value(kUnmatchedRequests) - before.value(kUnmatchedRequests), 1
+  );
   // 3 回とも、同じ接続で送る
   EXPECT_EQ(
-      after.value(kAcceptedConnections) - before.value(kAcceptedConnections),
-      1);
+    after.value(kAcceptedConnections) - before.value(kAcceptedConnections), 1
+  );
 }
 
 TEST_F(Metrics, DoesNotCountAdminPort) {
@@ -47,8 +48,9 @@ TEST_F(Metrics, DoesNotCountAdminPort) {
   const MetricsSnapshot after(admin);
 
   EXPECT_EQ(after.value(kUnmatchedRequests), before.value(kUnmatchedRequests));
-  EXPECT_EQ(after.value(kAcceptedConnections),
-            before.value(kAcceptedConnections));
+  EXPECT_EQ(
+    after.value(kAcceptedConnections), before.value(kAcceptedConnections)
+  );
 }
 
 }  // namespace

@@ -10,10 +10,11 @@ namespace ghost::scenario {
 // 20 秒までに返さなければ false を返す。
 // 20 秒は、待ちが終わらないときに、テストを失敗させるための上限
 [[nodiscard]] inline bool wait_until(
-    const std::function<bool()>& done,
-    std::chrono::milliseconds interval = std::chrono::milliseconds{1}) {
+  const std::function<bool()>& done,
+  std::chrono::milliseconds interval = std::chrono::milliseconds{1}
+) {
   const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds{20};
+    std::chrono::steady_clock::now() + std::chrono::seconds{20};
   while (!done()) {
     if (std::chrono::steady_clock::now() >= deadline) {
       return false;

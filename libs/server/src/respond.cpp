@@ -6,10 +6,15 @@
 
 namespace ghost::server {
 
-Step respond_after_delay(const ExchangePtr& exchange, http::Response response,
-                         std::int64_t units) {
-  return Wait{.delay = exchange->take_delay(units),
-              .next = [response = std::move(response)] { return response; }};
+Step respond_after_delay(
+  const ExchangePtr& exchange,
+  http::Response response,
+  std::int64_t units
+) {
+  return Wait{
+    .delay = exchange->take_delay(units),
+    .next = [response = std::move(response)] { return response; }
+  };
 }
 
 std::function<void()> wait_in_row_lock(ExchangePtr exchange) {
@@ -20,8 +25,10 @@ std::function<void()> wait_in_row_lock(ExchangePtr exchange) {
   };
 }
 
-std::variant<std::int64_t, http::Error> parse_path_id(const Exchange& exchange,
-                                                      const std::string& name) {
+std::variant<std::int64_t, http::Error> parse_path_id(
+  const Exchange& exchange,
+  const std::string& name
+) {
   const auto id = http::parse_id(exchange.parameters.at(name));
   if (!id) {
     return http::invalid_id(name);

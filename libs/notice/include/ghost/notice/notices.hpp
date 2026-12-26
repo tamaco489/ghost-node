@@ -47,11 +47,17 @@ class Notices {
 //
 // notices と clock は参照を持ち続けるので、
 // 処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler notice_list_handler(const Notices& notices,
-                                                  const sim::Clock& clock);
-server::Handler notice_list_handler(const Notices&& notices,
-                                    const sim::Clock& clock) = delete;
-server::Handler notice_list_handler(const Notices& notices,
-                                    const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler notice_list_handler(
+  const Notices& notices,
+  const sim::Clock& clock
+);
+server::Handler notice_list_handler(
+  const Notices&& notices,
+  const sim::Clock& clock
+) = delete;
+server::Handler notice_list_handler(
+  const Notices& notices,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::notice

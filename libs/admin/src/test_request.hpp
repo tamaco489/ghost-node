@@ -15,8 +15,10 @@ namespace ghost::admin {
 
 // body を送ったときの、handler の応答を返す。
 // 待たずに応答しなければ、テストを失敗にし、ステータスが 599 の応答を返す。
-inline http::Response send_body(const server::Handler& handler,
-                                std::string body) {
+inline http::Response send_body(
+  const server::Handler& handler,
+  std::string body
+) {
   const auto exchange = std::make_shared<server::Exchange>();
   exchange->request.body = std::move(body);
   const server::Step step = handler(exchange);

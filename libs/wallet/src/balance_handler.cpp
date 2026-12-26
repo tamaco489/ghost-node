@@ -15,15 +15,18 @@ namespace ghost::wallet {
 server::Handler balance_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
-        server::WorkerGroup::kGeneral, exchange, clock,
-        [](db::Transaction& transaction, const auth::Authenticated& caller)
-            -> std::variant<Balance, http::Error> {
-          return read_balance(transaction, caller.user_id);
-        },
-        [exchange](const Balance& balance) {
-          return server::respond_after_delay(
-              exchange, http::json_response(200, to_json(balance)));
-        });
+      server::WorkerGroup::kGeneral, exchange, clock,
+      [](
+        db::Transaction& transaction, const auth::Authenticated& caller
+      ) -> std::variant<Balance, http::Error> {
+        return read_balance(transaction, caller.user_id);
+      },
+      [exchange](const Balance& balance) {
+        return server::respond_after_delay(
+          exchange, http::json_response(200, to_json(balance))
+        );
+      }
+    );
   };
 }
 

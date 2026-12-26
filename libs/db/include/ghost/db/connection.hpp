@@ -41,8 +41,10 @@ class Transaction {
   // トランザクションを終わらせる SQL を流すと std::logic_error を投げる。
   // COMMIT だったときは、そこまでの変更がすでに確定している。
   // ROLLBACK TO SAVEPOINT も、ROLLBACK と見分けられないので使えない。
-  virtual Result execute(const std::string& sql,
-                         const std::vector<Value>& params) = 0;
+  virtual Result execute(
+    const std::string& sql,
+    const std::vector<Value>& params
+  ) = 0;
 
   // 確定する。戻ったときだけ、確定している。
   // 成功しても失敗しても、このトランザクションは終わる。
@@ -93,6 +95,7 @@ struct ConnectionOptions {
 // 接続を開く。つなぎ直すときも、同じ接続先と設定を使う。
 // 接続先の誤りは std::invalid_argument、接続の失敗は Error を投げる。
 [[nodiscard]] std::unique_ptr<Connection> connect(
-    const ConnectionOptions& options);
+  const ConnectionOptions& options
+);
 
 }  // namespace ghost::db

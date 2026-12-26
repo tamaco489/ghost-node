@@ -35,15 +35,19 @@ inline constexpr std::size_t kContentionWorkers = 16;
 inline constexpr std::size_t kAdminWorkers = 1;
 
 [[nodiscard]] inline net::TcpServerOptions port_options(
-    std::uint16_t port, std::size_t max_connections) {
-  return {.address = "0.0.0.0",
-          .port = port,
-          .max_connections = max_connections,
-          .max_receive_buffer = kMaxReceiveBuffer,
-          .max_send_buffer = kMaxSendBuffer,
-          .idle_timeout = kIdleTimeout,
-          .receive_timeout = kReceiveTimeout,
-          .send_timeout = kSendTimeout};
+  std::uint16_t port,
+  std::size_t max_connections
+) {
+  return {
+    .address = "0.0.0.0",
+    .port = port,
+    .max_connections = max_connections,
+    .max_receive_buffer = kMaxReceiveBuffer,
+    .max_send_buffer = kMaxSendBuffer,
+    .idle_timeout = kIdleTimeout,
+    .receive_timeout = kReceiveTimeout,
+    .send_timeout = kSendTimeout
+  };
 }
 
 struct WorkerGroupOptions {
@@ -60,8 +64,9 @@ struct ServerOptions {
   net::TcpServerOptions load = port_options(kLoadPort, kMaxLoadConnections);
   net::TcpServerOptions admin = port_options(kAdminPort, kMaxAdminConnections);
   WorkerGroupOptions general_workers = {kGeneralWorkers, kMaxLoadConnections};
-  WorkerGroupOptions contention_workers = {kContentionWorkers,
-                                           kMaxLoadConnections};
+  WorkerGroupOptions contention_workers = {
+    kContentionWorkers, kMaxLoadConnections
+  };
   WorkerGroupOptions admin_workers = {kAdminWorkers, kMaxAdminConnections};
   std::chrono::steady_clock::duration stop_timeout = kStopTimeout;
 };
@@ -92,9 +97,14 @@ class Server {
   // 呼び出し先の kDatabaseTarget が要る。
   // 足りなければ、connect を呼ぶ前に std::invalid_argument を投げる。
   // injection も、Server より長く生きている必要がある。
-  Server(const ServerOptions& options, Router load, Router admin,
-         metrics::Metrics& metrics, sim::Injection& injection,
-         const Connect& connect);
+  Server(
+    const ServerOptions& options,
+    Router load,
+    Router admin,
+    metrics::Metrics& metrics,
+    sim::Injection& injection,
+    const Connect& connect
+  );
   // 動いているワーカーの処理が終わるまで待つ。
   // 待たずにプロセスを終えたいときは、
   // has_running_work を確かめ、壊さずに終わる。

@@ -25,9 +25,9 @@ using SteadyClock = std::chrono::steady_clock;
 constexpr std::int64_t kUser = kPaidCurrencyUsers.first;
 
 constexpr auto kPaymentErrors =
-    R"(ghost_node_fault_injections_total{target="payment",kind="error"})";
+  R"(ghost_node_fault_injections_total{target="payment",kind="error"})";
 constexpr auto kPaymentTimeouts =
-    R"(ghost_node_fault_injections_total{target="payment",kind="timeout"})";
+  R"(ghost_node_fault_injections_total{target="payment",kind="timeout"})";
 
 HttpRequest get_request(const std::string& path) {
   return authorized_request(kUser, "GET", path);
@@ -38,9 +38,9 @@ std::string product_body(const std::string& product_id) {
 }
 
 HttpRequest purchase_request(const std::string& key) {
-  HttpRequest request =
-      authorized_json_request(kUser, "POST", "/v1/shop/paid-currency/purchases",
-                              product_body("gems_1200"));
+  HttpRequest request = authorized_json_request(
+    kUser, "POST", "/v1/shop/paid-currency/purchases", product_body("gems_1200")
+  );
   request.headers.emplace("Idempotency-Key", key);
   return request;
 }
@@ -53,8 +53,9 @@ class PaidCurrency : public ScenarioTest {
   }
 
   void reset_wallet() {
-    change_user(kUser, {{"wallet",
-                         {{"paid_gems", 5}, {"free_gems", 6}, {"coins", 7}}}});
+    change_user(
+      kUser, {{"wallet", {{"paid_gems", 5}, {"free_gems", 6}, {"coins", 7}}}}
+    );
   }
 
   void change_target(const std::string& target, nlohmann::json fields) {
@@ -65,27 +66,30 @@ class PaidCurrency : public ScenarioTest {
 
   std::int64_t paid_gems() {
     return load_.send(get_request("/v1/users/me/wallet"))
-        .json()
-        .at("paid_gems");
+      .json()
+      .at("paid_gems");
   }
 
   // DB にある、購入の記録の数。初期化では消えない
   std::int64_t purchases() {
     return database_.integer(
-        "SELECT count(*) FROM paid_currency_purchases WHERE user_id = " +
-        std::to_string(kUser));
+      "SELECT count(*) FROM paid_currency_purchases WHERE user_id = " +
+      std::to_string(kUser)
+    );
   }
 
   // 応答を捨てられた購入が、最後まで進んだか。
   bool wait_until_completed(const std::string& key) {
     return wait_until(
-        [this, &key] {
-          return database_.integer(
-                     "SELECT count(*) FROM idempotency_keys "
-                     "WHERE status = 'completed' AND key = '" +
-                     key + "' AND user_id = " + std::to_string(kUser)) == 1;
-        },
-        10ms);
+      [this, &key] {
+        return database_.integer(
+                 "SELECT count(*) FROM idempotency_keys "
+                 "WHERE status = 'completed' AND key = '" +
+                 key + "' AND user_id = " + std::to_string(kUser)
+               ) == 1;
+      },
+      10ms
+    );
   }
 
   HttpClient load_ = load_client();
@@ -100,20 +104,24 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
   nlohmann::json body = response.json();
   EXPECT_GT(body.at("purchase_id").get<std::int64_t>(), 0);
   EXPECT_EQ(
-      database_.integer("SELECT count(*) FROM paid_currency_purchases WHERE "
-                        "purchased_at = '2030-01-02T03:04:05.678Z' AND id = " +
-                        body.at("purchase_id").dump()),
-      1);
+    database_.integer(
+      "SELECT count(*) FROM paid_currency_purchases WHERE "
+      "purchased_at = '2030-01-02T03:04:05.678Z' AND id = " +
+      body.at("purchase_id").dump()
+    ),
+    1
+  );
   body.erase("purchase_id");
   EXPECT_EQ(
-      body,
-      nlohmann::json(
-          {{"product_id", "gems_1200"},
-           {"granted_paid_gems", 1200},
-           {"wallet", {{"paid_gems", 1205}, {"free_gems", 6}, {"coins", 7}}}}));
+    body, nlohmann::json(
+            {{"product_id", "gems_1200"},
+             {"granted_paid_gems", 1200},
+             {"wallet", {{"paid_gems", 1205}, {"free_gems", 6}, {"coins", 7}}}}
+          )
+  );
 
   const nlohmann::json histories =
-      load_.send(get_request("/v1/users/me/histories?page_size=1")).json();
+    load_.send(get_request("/v1/users/me/histories?page_size=1")).json();
   ASSERT_EQ(histories.at("data").size(), 1U);
   const nlohmann::json& history = histories.at("data")[0];
   EXPECT_EQ(history.at("type"), "paid_currency_purchase");
@@ -126,7 +134,8 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
   HttpRequest other_product = purchase_request("a");
   other_product.body = product_body("gems_120");
   EXPECT_TRUE(
-      is_error(load_.send(other_product), 422, "idempotency_key_mismatch"));
+    is_error(load_.send(other_product), 422, "idempotency_key_mismatch")
+  );
   EXPECT_EQ(paid_gems(), 1205);
 
   EXPECT_EQ(load_.send(purchase_request("b")).status, 200);
@@ -157,12 +166,13 @@ TEST_F(PaidCurrency, RejectsInvalidRequest) {
 
 TEST_F(PaidCurrency, PaymentFailureIsCountedAndCanBeSentAgain) {
   ASSERT_NO_FATAL_FAILURE(change_target(
-      "payment",
-      {{"latency_ms", {{"min", 200}, {"max", 200}}}, {"fail_next", 1}}));
+    "payment", {{"latency_ms", {{"min", 200}, {"max", 200}}}, {"fail_next", 1}}
+  ));
   const auto before = MetricsSnapshot(admin_).value(kPaymentErrors);
   const auto start = SteadyClock::now();
-  EXPECT_TRUE(is_error(load_.send(purchase_request("a")), 502,
-                       "payment_gateway_error"));
+  EXPECT_TRUE(
+    is_error(load_.send(purchase_request("a")), 502, "payment_gateway_error")
+  );
   EXPECT_GE(SteadyClock::now() - start, 200ms);
   EXPECT_EQ(paid_gems(), 5);
   EXPECT_EQ(load_.send(purchase_request("a")).status, 200);
@@ -173,12 +183,14 @@ TEST_F(PaidCurrency, PaymentFailureIsCountedAndCanBeSentAgain) {
 TEST_F(PaidCurrency, TimesOutAfterThreeSeconds) {
   // 選ばれた遅延を待つと、クライアントの 10 秒の上限を超える
   ASSERT_NO_FATAL_FAILURE(change_target(
-      "payment",
-      {{"latency_ms", {{"min", 60000}, {"max", 60000}}}, {"fail_next", 1}}));
+    "payment",
+    {{"latency_ms", {{"min", 60000}, {"max", 60000}}}, {"fail_next", 1}}
+  ));
   const MetricsSnapshot before(admin_);
   const auto start = SteadyClock::now();
-  EXPECT_TRUE(is_error(load_.send(purchase_request("a")), 504,
-                       "payment_gateway_timeout"));
+  EXPECT_TRUE(
+    is_error(load_.send(purchase_request("a")), 504, "payment_gateway_timeout")
+  );
   EXPECT_GE(SteadyClock::now() - start, 3s);
   EXPECT_EQ(paid_gems(), 5);
   const MetricsSnapshot after(admin_);
@@ -187,14 +199,16 @@ TEST_F(PaidCurrency, TimesOutAfterThreeSeconds) {
 
   // fail_next も減ったので、遅延だけを戻せば成功する
   ASSERT_NO_FATAL_FAILURE(
-      change_target("payment", {{"latency_ms", {{"min", 0}, {"max", 0}}}}));
+    change_target("payment", {{"latency_ms", {{"min", 0}, {"max", 0}}}})
+  );
   EXPECT_EQ(load_.send(purchase_request("a")).status, 200);
   EXPECT_EQ(paid_gems(), 1205);
 }
 
 TEST_F(PaidCurrency, FinishesAfterClientDisconnects) {
-  ASSERT_NO_FATAL_FAILURE(change_target(
-      "payment", {{"latency_ms", {{"min", 2000}, {"max", 2000}}}}));
+  ASSERT_NO_FATAL_FAILURE(
+    change_target("payment", {{"latency_ms", {{"min", 2000}, {"max", 2000}}}})
+  );
   HttpRequest request = purchase_request("a");
   request.timeout = 1000ms;
   EXPECT_THROW(load_client().send(request), TransportError);
@@ -210,7 +224,8 @@ TEST_F(PaidCurrency, FinishesAfterClientDisconnects) {
 TEST_F(PaidCurrency, CanBeSentAgainAfterGrantFails) {
   ASSERT_NO_FATAL_FAILURE(change_target("database", {{"fail_next", 1}}));
   EXPECT_TRUE(
-      is_error(load_.send(purchase_request("a")), 500, "internal_error"));
+    is_error(load_.send(purchase_request("a")), 500, "internal_error")
+  );
   EXPECT_EQ(paid_gems(), 5);
   EXPECT_EQ(load_.send(purchase_request("a")).status, 200);
   EXPECT_EQ(paid_gems(), 1205);
@@ -220,20 +235,24 @@ TEST_F(PaidCurrency, GrantsOnceWhenSentTogether) {
   // どのリクエストも、最初の購入が終わる前に届く長さにする。
   // 終わったあとに届くと、保存した応答の 200 が返り、下の件数が合わない
   ASSERT_NO_FATAL_FAILURE(
-      change_target("payment", {{"latency_ms", {{"min", 500}, {"max", 500}}}}));
+    change_target("payment", {{"latency_ms", {{"min", 500}, {"max", 500}}}})
+  );
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"idempotency"}));
     ASSERT_NO_FATAL_FAILURE(reset_wallet());
     const std::int64_t purchases_before = purchases();
-    EXPECT_EQ(count_outcomes(
-                  send_together(std::vector(10, purchase_request("same")))),
-              OutcomeCounts({{"200", 1}, {"409 idempotency_key_in_use", 9}}));
+    EXPECT_EQ(
+      count_outcomes(send_together(std::vector(10, purchase_request("same")))),
+      OutcomeCounts({{"200", 1}, {"409 idempotency_key_in_use", 9}})
+    );
     EXPECT_EQ(paid_gems(), 1205);
     EXPECT_EQ(
-        database_.integer("SELECT paid_gems FROM wallets WHERE user_id = " +
-                          std::to_string(kUser)),
-        1205);
+      database_.integer(
+        "SELECT paid_gems FROM wallets WHERE user_id = " + std::to_string(kUser)
+      ),
+      1205
+    );
     EXPECT_EQ(purchases() - purchases_before, 1);
   }
 }
