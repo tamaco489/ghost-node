@@ -8,6 +8,10 @@
 
 namespace ghost::login_bonus {
 
+// 外から設定できる連続日数の上限。
+// next_consecutive_days が 1 を足しても、std::int32_t があふれない値にする。
+inline constexpr std::int32_t kMaxConsecutiveDays = 1'000'000'000;
+
 // ログインボーナスの受け取りの状態。
 // 日付は、どれも日本時間の暦の日付。
 // sim::japan_date の値を std::chrono::sys_days に変えたもの。
