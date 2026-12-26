@@ -196,7 +196,7 @@ TEST_F(PurchaseScenario, RejectsInvalidRequest) {
 }
 
 // 期間は db/master/limited_items.csv の値。3 は 2099 年に始まる。
-TEST_F(PurchaseScenario, SellsOnlyFromStartUntilEnd) {
+TEST_F(PurchaseScenario, SellsOnlyFromStart) {
   ASSERT_NO_FATAL_FAILURE(
       prepare_user(kPeriodUser, {{"paid_gems", kInitialGems}}));
   const auto reserve_item = [this](const std::string& id) {

@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "support/concurrent_requests.hpp"
@@ -214,7 +213,7 @@ TEST_F(RankingScenario, RejectsInvalidRequests) {
 }
 
 // 期間は db/master/events.csv の値。kUpcoming は 2099 年に始まる。
-TEST_F(RankingScenario, AcceptsScoreOnlyFromStartUntilEnd) {
+TEST_F(RankingScenario, AcceptsScoreOnlyFromStart) {
   HttpClient client = load_client();
   ASSERT_EQ(put_clock("2098-12-31T23:59:59Z"), 200);
   EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kUpcoming)), 409,

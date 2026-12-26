@@ -154,7 +154,7 @@ TEST_F(ReservationScenario, RejectsInvalidRequest) {
 }
 
 // 期間は db/master/limited_items.csv の値。3 は 2099 年に始まる。
-TEST_F(ReservationScenario, AcceptsOnlyFromStartUntilEnd) {
+TEST_F(ReservationScenario, AcceptsOnlyFromStart) {
   HttpClient client = load_client();
   ASSERT_EQ(put_clock("2098-12-31T23:59:59Z"), 200);
   EXPECT_TRUE(is_error(client.send(request(kUser, "3")), 409, "not_on_sale"));
