@@ -326,6 +326,7 @@ check "ci-cpp" "cpp unit=all integration=all tsan=all image server_check ci lint
   .github/workflows/ci-cpp.yaml
 check "ci-lint" "ci lint api yaml" "なし" .github/workflows/ci-lint.yaml
 check "ci-go" "ci go lint yaml" "なし" .github/workflows/ci-go.yaml
+check "同じシードの確認の workflow" "ci lint yaml" "なし" .github/workflows/ci-same-seed.yaml
 check "action の固定" "$every_but_yaml" "すべて" .github/workflows/actions.lock
 check "Claude の実装" "lint yaml" "なし" .github/workflows/claude-implement.yaml
 check "Claude の返答" "lint yaml" "なし" .github/workflows/claude-mention.yaml

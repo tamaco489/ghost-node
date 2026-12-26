@@ -21,7 +21,7 @@ paths:
 
 ### 動かし方
 
-- `pull_request` と、`main` への push で動かす
+- `pull_request` と、`main` への push で動かす。時間がかかり、毎回は要らない確認は、手動 (`workflow_dispatch`) だけで動かす (`ci-same-seed.yaml`)
 - 古い実行を取り消すのは PR だけにする。`main` で取り消すと、どのコミットで壊れたか分からなくなる
 
   ```yaml

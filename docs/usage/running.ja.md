@@ -172,4 +172,10 @@ just verify-connections
 
 待つ時間を減らすため、遅延の幅を変える 1 回だけを既定の遅延で送り、残りの 5 回は 0〜20 ミリ秒に設定して送ります (クエストの開始は、既定では遅延がありません)。まとめて合成だけは、1 回ごとに 1 ミリ秒を足します。短い遅延が効いているかも、設定の値と、測った待ち時間で確かめます。既定の遅延のまま 2 回送ったときの一致は、直接は比べません。再起動、シードの変更、API を挟む回も、短い遅延でだけ確かめます。
 
-使い捨ての PostgreSQL とサーバーを別に起動するので、動いているサーバーと、入れたデータは変わりません。結果は `tmp/logs/verify-same-seed/` に残り、1 つでも合わなければ、0 以外で終わります。ほかの CPU との一致は、このレシピだけでは分かりません。それぞれで実行し、`result.tsv` を `cmp` で比べます。Linux でも動く作りですが、実際に動かして確かめたのは arm64 の Mac だけです。
+使い捨ての PostgreSQL とサーバーを別に起動するので、動いているサーバーと、入れたデータは変わりません。結果は `tmp/logs/verify-same-seed/` に残り、1 つでも合わなければ、0 以外で終わります。ほかの CPU との一致は、このレシピだけでは分かりません。それぞれで実行し、`result.tsv` を `cmp` で比べます。x64 では、GitHub Actions の `ci-same-seed` を手動で動かし、artifact の `same-seed-X64` から `result.tsv` を取り出せます。実際に動かして確かめたのは arm64 の Mac だけです。
+
+```sh
+gh workflow run ci-same-seed.yaml
+gh run download <実行の ID> --name same-seed-X64 --dir tmp/same-seed-x64
+cmp tmp/logs/verify-same-seed/<手元の日時>/result.tsv tmp/same-seed-x64/<日時>/result.tsv
+```
