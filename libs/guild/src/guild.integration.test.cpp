@@ -2,17 +2,16 @@
 
 #include <gtest/gtest.h>
 
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <functional>
-#include <latch>
 #include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <variant>
@@ -38,14 +37,16 @@ constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
 
 constexpr std::int64_t kUsers = 100;
-// 同時に加入するスレッドの数。
-// 1 本ずつ接続するので、
-// PostgreSQL の既定の max_connections (100) より少なくする
-constexpr std::int64_t kJoiners = 50;
+// ギルド 1 の定員
+constexpr std::int32_t kCapacity = 30;
+// 同時に加入するスレッドの数。定員より多くする。
+// 1 本ずつ接続する。準備に使う接続と合わせて、上限の 50 本にする
+constexpr std::int64_t kJoiners = 49;
 
 class GuildDatabaseTest : public ::testing::Test {
  protected:
-  // ギルド 1 は定員 30、2 は定員 2。共有のコインの初期値は 500、今の値は 700。
+  // ギルド 1 は定員 kCapacity、2 は定員 2。
+  // 共有のコインの初期値は 500、今の値は 700。
   // ユーザーは 1 から kUsers まで。名前は "user-<番号>"
   void SetUp() override {
     run(*connection_, "TRUNCATE users, guilds, guild_members, wallets");
@@ -62,7 +63,8 @@ class GuildDatabaseTest : public ::testing::Test {
     run(*connection_,
         "INSERT INTO guilds (id, name, capacity, member_count, "
         "initial_shared_coins, shared_coins) "
-        "VALUES (2, 'second', 2, 0, 500, 700), (1, 'first', 30, 0, 500, 700)");
+        "VALUES (2, 'second', 2, 0, 500, 700), (1, 'first', $1, 0, 500, 700)",
+        {kCapacity});
   }
 
   std::variant<Membership, http::Error> join_guild(
@@ -190,74 +192,53 @@ TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
     ++counts[code];
   }
   EXPECT_EQ(counts,
-            (std::map<std::string, int>{{"ok:", 30}, {"ok:guild_full", 20}}));
-  EXPECT_EQ(member_rows(1), 30);
-  EXPECT_EQ(member_count(1), 30);
+            (std::map<std::string, int>{
+                {"ok:", kCapacity},
+                {"ok:guild_full", static_cast<int>(kJoiners) - kCapacity}}));
+  EXPECT_EQ(member_rows(1), kCapacity);
+  EXPECT_EQ(member_count(1), kCapacity);
 }
 
 // 加入が確定していく間に詳細を読んでも、人数とメンバーの数がずれないか
 TEST_F(GuildDatabaseTest, ReadsConsistentSnapshotWhileJoining) {
   run(*connection_, "UPDATE guilds SET capacity = 100 WHERE id = 1");
-  std::latch ready(kJoiners + 1);
-  std::atomic<std::int64_t> remaining{kJoiners};
-  std::atomic<std::int64_t> reads{0};
-  std::atomic<std::int64_t> mismatches{0};
-  std::atomic<std::int64_t> failures{0};
+  // 加入の途中の状態を読めた数。0 なら、読みが加入と重なっていない
+  std::int64_t midway_reads = 0;
+  std::int64_t mismatches = 0;
+  std::string read_failure;
+  std::vector<std::string> codes;
   {
-    std::vector<std::jthread> threads;
-    threads.reserve(static_cast<std::size_t>(kJoiners) + 1);
-    threads.emplace_back([&] {
-      std::unique_ptr<db::Connection> connection;
+    // 加入より先に読み始め、すべて終わってから、抜けるときに止まる。
+    // 接続を増やさないように、準備に使う接続で読む
+    const std::jthread reader([&](const std::stop_token& stop) {
       try {
-        connection = connect();
-      } catch (const std::exception&) {
-        ++failures;
-      }
-      // 失敗しても数え、ほかのスレッドが待ち続けないようにする
-      ready.arrive_and_wait();
-      if (connection == nullptr) {
-        return;
-      }
-      try {
-        while (remaining.load() > 0) {
-          const auto transaction = connection->begin();
+        while (!stop.stop_requested()) {
+          const auto transaction = connection_->begin();
           const auto state = read_guild(*transaction, 1);
           transaction->commit();
           const auto& guild = std::get<Guild>(state);
-          ++reads;
+          if (guild.member_count > 0 && guild.member_count < kJoiners) {
+            ++midway_reads;
+          }
           if (static_cast<std::size_t>(guild.member_count) !=
               guild.members.size()) {
             ++mismatches;
           }
         }
-      } catch (const std::exception&) {
-        ++failures;
+      } catch (const std::exception& error) {
+        read_failure = error.what();
       }
     });
-    for (std::int64_t i = 0; i < kJoiners; ++i) {
-      threads.emplace_back([&, i] {
-        std::unique_ptr<db::Connection> connection;
-        try {
-          connection = connect();
-        } catch (const std::exception&) {
-          ++failures;
-        }
-        ready.arrive_and_wait();
-        try {
-          if (connection != nullptr &&
-              code_of(join_guild(*connection, 1, i + 1)) != "") {
-            ++failures;
-          }
-        } catch (const std::exception&) {
-          ++failures;
-        }
-        --remaining;
-      });
-    }
+    codes = run_concurrently(
+        kJoiners, [&](db::Connection& connection, std::int64_t i) {
+          return "ok:" + code_of(join_guild(connection, 1, i + 1));
+        });
   }
-  EXPECT_EQ(failures.load(), 0);
-  EXPECT_GT(reads.load(), 0);
-  EXPECT_EQ(mismatches.load(), 0);
+  EXPECT_EQ(read_failure, "");
+  EXPECT_GT(midway_reads, 0);
+  EXPECT_EQ(mismatches, 0);
+  EXPECT_EQ(codes, std::vector<std::string>(static_cast<std::size_t>(kJoiners),
+                                            "ok:"));
   EXPECT_EQ(member_rows(1), kJoiners);
   EXPECT_EQ(member_count(1), kJoiners);
 }
@@ -311,47 +292,22 @@ TEST_F(GuildDatabaseTest, KeepsTotalsEqualWhenDonatedConcurrently) {
     ASSERT_EQ(code_of(join_guild(1, user_id)), "");
   }
   // 1 人 1000 コインのうち、600 ずつを 2 回寄付するので、2 回目は足りない
-  std::vector<std::string> codes(static_cast<std::size_t>(kJoiners) * 2);
-  std::latch ready(kJoiners);
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(static_cast<std::size_t>(kJoiners));
-    for (std::int64_t i = 0; i < kJoiners; ++i) {
-      threads.emplace_back([&, i] {
-        const auto first = static_cast<std::size_t>(i) * 2;
-        std::unique_ptr<db::Connection> connection;
-        try {
-          connection = connect();
-        } catch (const std::exception& error) {
-          codes.at(first) = error.what();
-          codes.at(first + 1) = error.what();
-        }
-        // 失敗しても数え、ほかのスレッドが待ち続けないようにする
-        ready.arrive_and_wait();
-        if (connection == nullptr) {
-          return;
-        }
-        try {
-          for (std::size_t round = 0; round < 2; ++round) {
-            const auto transaction = connection->begin();
-            const auto result = donate(*transaction, 1, i + 1, 600, [] {});
-            transaction->commit();
-            codes.at(first + round) = code_of(result);
-          }
-        } catch (const std::exception& error) {
-          codes.at(first) = error.what();
-          codes.at(first + 1) = error.what();
-        }
+  const auto donate_600 = [](db::Connection& connection, std::int64_t user_id) {
+    const auto transaction = connection.begin();
+    const auto result = donate(*transaction, 1, user_id, 600, [] {});
+    transaction->commit();
+    return code_of(result);
+  };
+  const auto codes = run_concurrently(
+      kJoiners, [&](db::Connection& connection, std::int64_t i) {
+        // 呼ぶ順を決めるため、別の文で受ける
+        const std::string first = donate_600(connection, i + 1);
+        const std::string second = donate_600(connection, i + 1);
+        return "ok:" + first + ",ok:" + second;
       });
-    }
-  }
-  std::map<std::string, int> counts;
-  for (const std::string& code : codes) {
-    ++counts[code];
-  }
-  EXPECT_EQ(counts, (std::map<std::string, int>{
-                        {"", static_cast<int>(kJoiners)},
-                        {"insufficient_coins", static_cast<int>(kJoiners)}}));
+  // どのユーザーも、1 回目は成功し、2 回目は足りない
+  EXPECT_EQ(codes, std::vector<std::string>(static_cast<std::size_t>(kJoiners),
+                                            "ok:,ok:insufficient_coins"));
   EXPECT_EQ(integer("SELECT shared_coins FROM guilds WHERE id = 1", {}),
             700 + kJoiners * 600);
   EXPECT_EQ(integer("SELECT sum(coins)::bigint FROM wallets", {}),

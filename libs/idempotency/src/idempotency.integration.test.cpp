@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 
 #include <array>
-#include <barrier>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -13,7 +12,6 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -23,6 +21,7 @@
 #include "ghost/http/json_response.hpp"
 #include "ghost/test_support/clock.hpp"
 #include "ghost/test_support/database.hpp"
+#include "ghost/test_support/run_concurrently.hpp"
 
 namespace ghost::idempotency {
 namespace {
@@ -30,6 +29,7 @@ namespace {
 using namespace std::chrono_literals;
 using test_support::connect;
 using test_support::run;
+using test_support::run_concurrently;
 using TimePoint = sim::Clock::TimePoint;
 using Started = std::variant<Registration, http::Error>;
 using Finished = std::variant<http::Response, http::Error>;
@@ -439,36 +439,17 @@ TEST_F(IdempotencyDatabaseTest, OnlyOneOfConcurrentRegistrationsProceeds) {
         start(*connection_, "k" + std::to_string(round), kNow - 24h)));
   }
 
-  std::vector<std::unique_ptr<db::Connection>> connections;
-  connections.reserve(kThreads);
-  for (std::size_t i = 0; i < kThreads; ++i) {
-    connections.push_back(connect());
-  }
-  std::array<std::array<std::string, kThreads>, kRounds> outcomes;
-  std::barrier barrier(static_cast<std::ptrdiff_t>(kThreads));
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(kThreads);
-    for (std::size_t i = 0; i < kThreads; ++i) {
-      threads.emplace_back([&, i] {
-        for (std::size_t round = 0; round < kRounds; ++round) {
-          barrier.arrive_and_wait();
-          try {
-            outcomes.at(round).at(i) =
-                outcome(start(*connections.at(i), "k" + std::to_string(round)));
-          } catch (const std::exception& error) {
-            outcomes.at(round).at(i) = error.what();
-          }
-        }
-      });
-    }
-  }
-
   for (std::size_t round = 0; round < kRounds; ++round) {
     SCOPED_TRACE(round);
+    const std::string key = "k" + std::to_string(round);
+    const std::vector<std::string> outcomes =
+        run_concurrently(static_cast<std::int64_t>(kThreads),
+                         [&](db::Connection& connection, std::int64_t /*i*/) {
+                           return outcome(start(connection, key));
+                         });
     std::size_t registered = 0;
     std::size_t in_use = 0;
-    for (const std::string& text : outcomes.at(round)) {
+    for (const std::string& text : outcomes) {
       registered += text == "registered" ? 1U : 0U;
       in_use += text == "409 idempotency_key_in_use" ? 1U : 0U;
     }
