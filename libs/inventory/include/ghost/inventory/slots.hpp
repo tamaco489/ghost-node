@@ -31,9 +31,6 @@ struct Slot {
 // 応答の本文にする。
 [[nodiscard]] nlohmann::json to_json(const Slot& slot);
 
-// item_uid、item_id、quantity、acquired_at の順に並んだ列から作る。
-[[nodiscard]] Slot to_slot(const db::Row& row);
-
 // user_id のユーザーのすべての枠を、item_id、item_uid の昇順に読む。
 [[nodiscard]] std::vector<Slot> read_slots(db::Transaction& transaction,
                                            std::int64_t user_id);
@@ -64,11 +61,6 @@ void take_from_slots(db::Transaction& transaction,
 
 // 枠の数の合計。
 [[nodiscard]] std::int64_t total_quantity(const std::vector<Slot>& slots);
-
-// user_id のユーザーの枠を、数量ごと消す。消したら true、枠がなければ false を
-// 返す。
-[[nodiscard]] bool delete_slot(db::Transaction& transaction,
-                               std::int64_t user_id, std::int64_t item_uid);
 
 // これから作る枠。
 struct NewSlot {

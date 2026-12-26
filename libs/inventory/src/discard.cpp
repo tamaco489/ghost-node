@@ -19,6 +19,16 @@ namespace {
 // して渡す
 using Outcome = std::variant<http::Response, http::Error>;
 
+// user_id のユーザーの枠を、数量ごと消す。
+// 消したら true、枠がなければ false を返す。
+bool delete_slot(db::Transaction& transaction, std::int64_t user_id,
+                 std::int64_t item_uid) {
+  const db::Result deleted = transaction.execute(
+      "DELETE FROM inventories WHERE item_uid = $1 AND user_id = $2",
+      {item_uid, user_id});
+  return deleted.affected_rows == 1;
+}
+
 Outcome discard(db::Transaction& transaction, std::int64_t user_id,
                 std::int64_t item_uid) {
   if (!auth::lock_user(transaction, user_id)) {
