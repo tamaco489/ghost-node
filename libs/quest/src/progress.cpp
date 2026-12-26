@@ -3,6 +3,8 @@
 #include <chrono>
 #include <nlohmann/json.hpp>
 
+#include "progress_change.hpp"
+
 namespace ghost::quest {
 
 nlohmann::json to_json(const Progress& progress) {
