@@ -111,6 +111,30 @@ TEST_F(AdminSettings, DelaysHealth) {
   EXPECT_GE(health.elapsed, kDelay);
 }
 
+// 遅延に上限があるエンドポイント。上限は、どれも 200 ミリ秒
+TEST_F(AdminSettings, LimitsDelayOfEndpoints) {
+  const auto status = [this](const std::string& endpoint, int max_ms) {
+    return put(admin_, "/admin/latency",
+               nlohmann::json(
+                   {{"endpoint", endpoint}, {"min_ms", 0}, {"max_ms", max_ms}})
+                   .dump())
+        .status;
+  };
+  for (const std::string endpoint : {
+           "POST /v1/guilds/{guild_id}/join",
+           "POST /v1/guilds/{guild_id}/donations",
+           "POST /v1/raids/{raid_id}/attacks",
+           "POST /v1/rankings/{event_id}/scores",
+           "POST /v1/rooms/{room_id}/join",
+           "POST /v1/limited-items/{limited_item_id}/reservations",
+           "POST /v1/limited-items/{limited_item_id}/purchases",
+       }) {
+    SCOPED_TRACE(endpoint);
+    EXPECT_EQ(status(endpoint, 201), 400);
+    EXPECT_EQ(status(endpoint, 200), 200);
+  }
+}
+
 TEST_F(AdminSettings, ResetsConnectionAndCountsIt) {
   constexpr auto kClosed =
       R"(ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="499"})";

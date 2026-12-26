@@ -176,11 +176,6 @@ TEST_F(GuildScenario, ReturnsInternalErrorWhenDatabaseFails) {
   }
 }
 
-TEST_F(GuildScenario, LimitsDelay) {
-  EXPECT_EQ(put_latency(0, 201), 400);
-  EXPECT_EQ(put_latency(0, 200), 200);
-}
-
 TEST_F(GuildScenario, WaitsByDefaultOnlyWhenJoining) {
   ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
             204);

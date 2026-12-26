@@ -222,11 +222,6 @@ TEST_F(RankingScenario, AcceptsScoreOnlyFromStart) {
   EXPECT_EQ(client.send(score_request(kUser, 1, kUpcoming)).status, 200);
 }
 
-TEST_F(RankingScenario, LimitsDelay) {
-  EXPECT_EQ(put_latency(kScoreEndpoint, 0, 201), 400);
-  EXPECT_EQ(put_latency(kScoreEndpoint, 0, 200), 200);
-}
-
 TEST_F(RankingScenario, WaitsByDefault) {
   ASSERT_EQ(reset("latency"), 204);
   auto start = SteadyClock::now();

@@ -162,11 +162,6 @@ TEST_F(ReservationScenario, AcceptsOnlyFromStart) {
   EXPECT_EQ(client.send(request(kUser, "3")).status, 201);
 }
 
-TEST_F(ReservationScenario, LimitsDelay) {
-  EXPECT_EQ(put_latency(0, 201), 400);
-  EXPECT_EQ(put_latency(0, 200), 200);
-}
-
 TEST_F(ReservationScenario, WaitsByDefault) {
   // ランキングのスコアは、1 万件を超える行を書くので戻さない
   ASSERT_EQ(admin_

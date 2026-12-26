@@ -377,11 +377,6 @@ TEST_F(RoomScenario, WaitsByDefaultWhenJoining) {
   EXPECT_GE(SteadyClock::now() - start, 5ms);
 }
 
-TEST_F(RoomScenario, LimitsJoinDelay) {
-  EXPECT_EQ(put_join_latency(0, 201), 400);
-  EXPECT_EQ(put_join_latency(0, 200), 200);
-}
-
 TEST_F(RoomScenario, WaitsInLockEvenWhenFull) {
   const std::string id = create(kUser, 2);
   ASSERT_FALSE(id.empty());

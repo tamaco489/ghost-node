@@ -213,11 +213,6 @@ TEST_F(PurchaseScenario, SellsOnlyFromStart) {
   EXPECT_EQ(load_.send(purchase_request(kPeriodUser, "3")).status, 200);
 }
 
-TEST_F(PurchaseScenario, LimitsDelay) {
-  EXPECT_EQ(put_latency(0, 201), 400);
-  EXPECT_EQ(put_latency(0, 200), 200);
-}
-
 TEST_F(PurchaseScenario, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reserve(kUser));
   ASSERT_EQ(admin_

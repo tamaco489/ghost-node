@@ -217,33 +217,6 @@ TEST_F(RaidScenario, RejectsInvalidAttack) {
   EXPECT_EQ(total_damage(), 0);
 }
 
-TEST_F(RaidScenario, RejectsInvalidAdminRequest) {
-  EXPECT_EQ(put_hp(10, 11).status, 400);
-  EXPECT_TRUE(is_error(put_hp(10, 1, "99999"), 404, "raid_not_found"));
-}
-
-TEST_F(RaidScenario, SetsHpThroughAdmin) {
-  ASSERT_EQ(put_hp(1000, 1000).status, 200);
-  ASSERT_EQ(load_client().send(attack_request(kUser, 1000)).status, 200);
-  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
-  const HttpResponse zero = put_hp(2000, 0);
-  ASSERT_EQ(zero.status, 200) << zero.body;
-  EXPECT_EQ(zero.json().at("status"), "defeated");
-  EXPECT_EQ(zero.json().at("defeated_at"), "2030-01-02T03:04:05.678Z");
-  EXPECT_TRUE(zero.json().at("defeated_by_user_id").is_null());
-  EXPECT_EQ(total_damage(), 0);
-
-  const HttpResponse active = put_hp(2000, 1500);
-  ASSERT_EQ(active.status, 200) << active.body;
-  EXPECT_EQ(active.json(), nlohmann::json({{"id", 1},
-                                           {"name", "氷の巨竜"},
-                                           {"max_hp", 2000},
-                                           {"current_hp", 1500},
-                                           {"status", "active"},
-                                           {"defeated_at", nullptr},
-                                           {"defeated_by_user_id", nullptr}}));
-}
-
 TEST_F(RaidScenario, ResetRestoresRaids) {
   ASSERT_EQ(put_hp(1000, 1000).status, 200);
   ASSERT_EQ(load_client().send(attack_request(kUser, 100)).status, 200);
@@ -272,11 +245,6 @@ TEST_F(RaidScenario, WaitsByDefault) {
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(attack_request(kUser, 1)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 5ms);
-}
-
-TEST_F(RaidScenario, LimitsDelay) {
-  EXPECT_EQ(put_latency(0, 201), 400);
-  EXPECT_EQ(put_latency(0, 200), 200);
 }
 
 TEST_F(RaidScenario, WaitsInLockWhenDefeated) {

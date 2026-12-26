@@ -162,11 +162,6 @@ TEST_F(DonationScenario, RejectsMissingGuildNonMemberAndShortage) {
   EXPECT_EQ(coins(kOtherUser), 0);
 }
 
-TEST_F(DonationScenario, LimitsDelay) {
-  EXPECT_EQ(put_latency(0, 201), 400);
-  EXPECT_EQ(put_latency(0, 200), 200);
-}
-
 TEST_F(DonationScenario, WaitsByDefault) {
   ASSERT_EQ(admin_
                 .send({.method = "POST",

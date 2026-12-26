@@ -98,6 +98,13 @@ class AdminState : public ScenarioTest {
                nlohmann::json({{"limited_items", items}}).dump());
   }
 
+  HttpResponse put_hp(std::int64_t max_hp, std::int64_t current_hp,
+                      const std::string& raid_id = "1") {
+    return put(admin_, "/admin/raids/" + raid_id,
+               nlohmann::json({{"max_hp", max_hp}, {"current_hp", current_hp}})
+                   .dump());
+  }
+
   // GET の API が返す、限定アイテム 1 の今の値と、kUser の状態
   static nlohmann::json item_of_user() {
     const HttpResponse response =
@@ -317,6 +324,42 @@ TEST_F(AdminState, DoesNotDeadlockWithPurchases) {
                          std::to_string(kUser)),
         (kPurchases - (counts["200"] - kChanges)) * kPrice);
   }
+}
+
+TEST_F(AdminState, RejectsInvalidRaidHp) {
+  EXPECT_EQ(put_hp(10, 11).status, 400);
+  EXPECT_TRUE(is_error(put_hp(10, 1, "99999"), 404, "raid_not_found"));
+}
+
+TEST_F(AdminState, SetsRaidHp) {
+  ASSERT_EQ(put_hp(1000, 1000).status, 200);
+  HttpRequest attack = post_request("/v1/raids/1/attacks");
+  attack.body = R"({"damage":1000})";
+  ASSERT_EQ(load_client().send(attack).status, 200);
+  ASSERT_EQ(put(admin_, "/admin/clock",
+                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
+                .status,
+            200);
+  const HttpResponse zero = put_hp(2000, 0);
+  ASSERT_EQ(zero.status, 200) << zero.body;
+  EXPECT_EQ(zero.json().at("status"), "defeated");
+  EXPECT_EQ(zero.json().at("defeated_at"), "2030-01-02T03:04:05.678Z");
+  EXPECT_TRUE(zero.json().at("defeated_by_user_id").is_null());
+  Database database;
+  EXPECT_EQ(database.integer(
+                "SELECT COALESCE(sum(damage_dealt), 0) FROM raid_attacks "
+                "WHERE raid_id = 1"),
+            0);
+
+  const HttpResponse active = put_hp(2000, 1500);
+  ASSERT_EQ(active.status, 200) << active.body;
+  EXPECT_EQ(active.json(), nlohmann::json({{"id", 1},
+                                           {"name", "氷の巨竜"},
+                                           {"max_hp", 2000},
+                                           {"current_hp", 1500},
+                                           {"status", "active"},
+                                           {"defeated_at", nullptr},
+                                           {"defeated_by_user_id", nullptr}}));
 }
 
 TEST_F(AdminState, AcceptsIdempotencyTarget) {
