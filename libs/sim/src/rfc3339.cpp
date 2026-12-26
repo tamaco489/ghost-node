@@ -70,7 +70,7 @@ bool is_hour_and_minute(std::chrono::hours hour, std::chrono::minutes minute) {
   return hour < std::chrono::hours{24} && minute < std::chrono::minutes{60};
 }
 
-// Z か、+09:00 のような時差を読む。
+// Z か、+09:00 のような時差を読む。Z は、小文字でもよい。
 // 符号と範囲が正しくなければ nullopt を返す。
 // 桁と区切りの誤りは、reader の失敗として残る。
 std::optional<std::chrono::minutes> read_offset(Reader& reader) {
@@ -101,7 +101,7 @@ std::optional<Clock::TimePoint> parse_rfc3339(std::string_view text) {
   const std::chrono::month month{static_cast<unsigned>(reader.digits(2))};
   reader.expect('-');
   const std::chrono::day day{static_cast<unsigned>(reader.digits(2))};
-  // T と Z は、小文字でもよい
+  // T は、小文字でもよい
   const char separator = reader.take();
   const std::chrono::hours hour{reader.digits(2)};
   reader.expect(':');
