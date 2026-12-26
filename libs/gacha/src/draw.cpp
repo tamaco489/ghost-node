@@ -15,14 +15,15 @@
 #include "ghost/db/connection.hpp"
 #include "ghost/history/history_entry.hpp"
 #include "ghost/http/error.hpp"
-#include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/idempotency/idempotency.hpp"
+#include "ghost/idempotency/run_registered_on_worker.hpp"
 #include "ghost/inventory/slots.hpp"
 #include "ghost/master/gachas.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/server/handler.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/sim/clock.hpp"
 #include "ghost/sim/random.hpp"
 #include "ghost/wallet/balance.hpp"
@@ -70,9 +71,9 @@ struct Drawn {
 
 std::variant<Request, http::Error> parse_request(
     const server::Exchange& exchange) {
-  const auto gacha_id = http::parse_id(exchange.parameters.at("gacha_id"));
-  if (!gacha_id) {
-    return http::invalid_id("gacha_id");
+  const auto gacha_id = server::parse_path_id(exchange, "gacha_id");
+  if (const auto* error = std::get_if<http::Error>(&gacha_id)) {
+    return *error;
   }
   http::JsonBody body(exchange.request.body);
   const auto count = body.required_integer("count", 1, 10);
@@ -82,7 +83,9 @@ std::variant<Request, http::Error> parse_request(
   if (count != 1 && count != 10) {
     return http::invalid_parameter("count must be 1 or 10");
   }
-  Request request{.gacha_id = *gacha_id, .count = count, .key = std::nullopt};
+  Request request{.gacha_id = std::get<std::int64_t>(gacha_id),
+                  .count = count,
+                  .key = std::nullopt};
   if (const auto* key = exchange.request.find_header("Idempotency-Key")) {
     request.key = *key;
   }
@@ -134,20 +137,24 @@ http::Response to_response(const Drawn& drawn) {
                                    {"wallet", wallet::to_json(drawn.balance)}});
 }
 
-// work を 1 つのトランザクションで行い、確定する。
+// work をワーカーで 1 つのトランザクションにして行い、確定して応答にする。
 // キーがあれば、応答も保存する。
-Outcome run(db::Connection& connection,
-            const std::optional<idempotency::Attempt>& attempt,
-            const idempotency::Work& work) {
+// fault が失敗なら、work を呼ばずに 500 を返す。
+server::Step run_on_worker(const std::optional<idempotency::Attempt>& attempt,
+                           sim::CallDecision fault, idempotency::Work work) {
   if (attempt) {
-    return idempotency::run_registered(connection, *attempt, work);
+    return idempotency::run_registered_on_worker(
+        server::WorkerGroup::kGeneral, *attempt, fault, std::move(work));
   }
-  const auto transaction = connection.begin();
-  Outcome outcome = work(*transaction);
-  if (!std::holds_alternative<http::Error>(outcome)) {
-    transaction->commit();
-  }
-  return outcome;
+  return server::on_transaction(
+      server::WorkerGroup::kGeneral,
+      [fault, work = std::move(work)](db::Transaction& transaction) -> Outcome {
+        if (fault.result != sim::CallResult::kSuccess) {
+          return http::internal_error();
+        }
+        return work(transaction);
+      },
+      [](http::Response response) { return response; });
 }
 
 // user_id のユーザーのジェムを使って、gacha を count 回引く。
@@ -168,8 +175,8 @@ Outcome run(db::Connection& connection,
 //
 // 出たアイテムがマスターになければ std::runtime_error を投げる。
 [[nodiscard]] std::variant<Drawn, http::Error> draw(
-    db::Transaction& transaction, std::int64_t user_id,
-    const master::Gacha& gacha, std::int64_t count, const master::Items& items,
+    db::Transaction& transaction, const master::Items& items,
+    std::int64_t user_id, const master::Gacha& gacha, std::int64_t count,
     const sim::Clock& clock, sim::Random& random) {
   if (!auth::lock_user(transaction, user_id)) {
     return auth::unauthorized();
@@ -244,32 +251,17 @@ server::Handler draw_handler(const master::Gachas& gachas,
               .next = [fault, &items, &clock, &random,
                        accepted = std::get<Accepted>(
                            std::move(decision))]() -> server::Step {
-                return server::on_worker(
-                    server::WorkerGroup::kGeneral,
-                    [fault, &items, &clock, &random,
-                     accepted](db::Connection& connection) {
-                      return run(
-                          connection, accepted.attempt,
-                          [&](db::Transaction& transaction) -> Outcome {
-                            if (fault.result != sim::CallResult::kSuccess) {
-                              return http::internal_error();
-                            }
-                            auto result = draw(transaction, accepted.user_id,
-                                               *accepted.gacha, accepted.count,
-                                               items, clock, random);
-                            if (auto* error =
-                                    std::get_if<http::Error>(&result)) {
-                              return std::move(*error);
-                            }
-                            return to_response(std::get<Drawn>(result));
-                          });
-                    },
-                    [](Outcome outcome) -> server::Step {
-                      if (const auto* error =
-                              std::get_if<http::Error>(&outcome)) {
-                        return http::error_response(*error);
+                return run_on_worker(
+                    accepted.attempt, fault,
+                    [&items, &clock, &random,
+                     accepted](db::Transaction& transaction) -> Outcome {
+                      auto result =
+                          draw(transaction, items, accepted.user_id,
+                               *accepted.gacha, accepted.count, clock, random);
+                      if (auto* error = std::get_if<http::Error>(&result)) {
+                        return std::move(*error);
                       }
-                      return std::get<http::Response>(std::move(outcome));
+                      return to_response(std::get<Drawn>(result));
                     });
               }};
         });

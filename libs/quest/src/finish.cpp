@@ -15,6 +15,7 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "ghost/server/respond.hpp"
 #include "progress_change.hpp"
 #include "request.hpp"
 
@@ -92,7 +93,7 @@ http::Response to_response(const DelayedResult& delayed) {
   }
   // ここより前では引かない。
   // 断ったリクエストが、ほかの抽選をずらさないようにするため
-  const std::vector<DrawnItem> drawn = draw_items(random, quest.drops);
+  const std::vector<DrawnItem> drawn = draw_items(quest.drops, random);
   Finished finished{.quest_id = quest.id, .drops = {}};
   finished.drops.reserve(drawn.size());
   for (const auto& [item_id, quantity] : drawn) {
@@ -129,11 +130,8 @@ server::Handler finish_handler(const master::Quests& quests,
           return DelayedResult{finish_quest(transaction, items, caller.user_id,
                                             *quest, clock, random)};
         },
-        [exchange](DelayedResult delayed) {
-          return server::Wait{.delay = exchange->take_delay(),
-                              .next = [delayed = std::move(delayed)] {
-                                return to_response(delayed);
-                              }};
+        [exchange](const DelayedResult& delayed) {
+          return server::respond_after_delay(exchange, to_response(delayed));
         });
   };
 }

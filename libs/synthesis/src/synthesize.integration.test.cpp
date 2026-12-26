@@ -24,6 +24,7 @@
 #include "ghost/inventory/slots.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/wallet/balance.hpp"
+#include "rules.hpp"
 
 namespace ghost::synthesis {
 namespace {

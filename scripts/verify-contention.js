@@ -1,6 +1,9 @@
-// 1 つの行を取り合う API に、全員が同じ時刻に 1 件ずつ送ることを繰り返すか、同時 VUS 件で続けて送る。
-// scripts/verify-contention.sh が、k6 のコンテナに標準入力で渡し、条件を引数で渡す。
-// 1 件ごとに、応答の時間とステータスを ghost_request に残す。まとめは、呼ぶ側が計算する。
+// 1 つの行を取り合う API に、リクエストを送る。
+// 全員が同じ時刻に 1 件ずつ送ることを繰り返すか、同時 VUS 件で続けて送る。
+// scripts/verify-contention.sh がこのファイルを k6 のコンテナに標準入力で渡す。
+// 条件は、引数で渡す。
+// 1 件ごとに、応答の時間とステータスを ghost_request に残す。
+// まとめは、呼ぶ側が計算する。
 // DOC: https://grafana.com/docs/k6/latest/javascript-api/k6-execution/
 // DOC: https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/per-vu-iterations/
 import http from "k6/http";
@@ -140,7 +143,8 @@ function sleepUntil(time) {
   }
 }
 
-// 送る時刻の前に、予約の記録を消して、同じユーザーがもう一度予約できるようにする
+// 送る時刻の前に、予約の記録を消す。
+// 同じユーザーが、もう一度予約できるようにするため
 export function clear(data) {
   const round = exec.vu.iterationInScenario;
   const target = data.start + round * INTERVAL_MS;

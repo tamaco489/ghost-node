@@ -15,14 +15,10 @@ class Events : public ScenarioTest {
  protected:
   // サーバーの時刻を now で止めて読む。
   HttpResponse get_at(const std::string& now) {
-    const HttpResponse clock =
-        put(admin_, "/admin/clock",
-            nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump());
-    EXPECT_EQ(clock.status, 200) << clock.body;
+    set_clock(now);
     return client_.get("/v1/events");
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient client_ = load_client();
 };
 
@@ -72,12 +68,10 @@ TEST_F(Events, ChangesAtStartAndEnd) {
   EXPECT_EQ(client_.get("/v1/events").body, R"({"data":[]})");
 }
 
-TEST_F(Events, DelaysResponse) {
+TEST_F(Events, WaitsForInjectedDelay) {
   constexpr std::chrono::milliseconds kDelay{200};
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"GET /v1/events","min_ms":200,"max_ms":200})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(
+      set_latency("GET /v1/events", std::chrono::milliseconds{200}));
   const auto start = std::chrono::steady_clock::now();
   EXPECT_EQ(client_.get("/v1/events").status, 200);
   EXPECT_GE(std::chrono::steady_clock::now() - start, kDelay);

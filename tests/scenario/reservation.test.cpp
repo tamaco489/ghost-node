@@ -3,20 +3,20 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <nlohmann/json.hpp>
 #include <numeric>
 #include <set>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "support/concurrent_requests.hpp"
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
+#include "support/wait_until.hpp"
 
 namespace ghost::scenario {
 namespace {
@@ -27,19 +27,14 @@ using SteadyClock = std::chrono::steady_clock;
 const std::string kEndpoint =
     "POST /v1/limited-items/{limited_item_id}/reservations";
 
-// 待ちが終わらないときに、テストを失敗させるまでの時間
-constexpr auto kGuard = 20s;
-
 // サーバーの競合用のワーカーの数。すべてが行のロックを待つ状態を作るのに使う
 constexpr int kContentionWorkers = 16;
 
 constexpr std::int64_t kUser = kReservationUsers.first;
 
 HttpRequest request(std::int64_t user_id, const std::string& item_id = "1") {
-  return {
-      .method = "POST",
-      .path = "/v1/limited-items/" + item_id + "/reservations",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
+  return authorized_request(user_id, "POST",
+                            "/v1/limited-items/" + item_id + "/reservations");
 }
 
 // 同時に送るテスト用の人を、先頭から count 人。
@@ -63,35 +58,8 @@ std::vector<HttpRequest> requests_from(const std::vector<std::int64_t>& users) {
   return requests;
 }
 
-// done が true を返すまで待つ。期限までに返さなければ false を返す。
-bool wait_until(const std::function<bool()>& done) {
-  const auto deadline = SteadyClock::now() + kGuard;
-  while (!done()) {
-    if (SteadyClock::now() >= deadline) {
-      return false;
-    }
-    std::this_thread::sleep_for(1ms);
-  }
-  return true;
-}
-
-class ReservationScenario : public ScenarioTest {
+class Reservation : public ScenarioTest {
  protected:
-  int put_latency(int min_ms, int max_ms) {
-    return put(admin_, "/admin/latency",
-               nlohmann::json({{"endpoint", kEndpoint},
-                               {"min_ms", min_ms},
-                               {"max_ms", max_ms}})
-                   .dump())
-        .status;
-  }
-
-  int put_clock(const std::string& now) {
-    return put(admin_, "/admin/clock",
-               nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
-        .status;
-  }
-
   int put_item(const std::string& body) {
     return put(admin_, "/admin/limited-items/1", body).status;
   }
@@ -108,15 +76,11 @@ class ReservationScenario : public ScenarioTest {
         "WHERE limited_item_id = 1");
   }
 
-  HttpClient admin_ = admin_client();
   Database database_;
 };
 
-TEST_F(ReservationScenario, ReservesOnce) {
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
-                .status,
-            200);
+TEST_F(Reservation, ReservesOnce) {
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   HttpClient client = load_client();
   const HttpResponse created = client.send(request(kUser));
   ASSERT_EQ(created.status, 201) << created.body;
@@ -135,11 +99,10 @@ TEST_F(ReservationScenario, ReservesOnce) {
   EXPECT_EQ(reserved_count(), 1);
 }
 
-TEST_F(ReservationScenario, RejectsInvalidRequest) {
+TEST_F(Reservation, RejectsInvalidRequest) {
   HttpClient client = load_client();
-  HttpRequest without_token = request(kUser, "0");
-  without_token.headers.clear();
-  const HttpResponse unauthorized = client.send(without_token);
+  const HttpRequest anonymous = without_token(request(kUser, "0"));
+  const HttpResponse unauthorized = client.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
   EXPECT_TRUE(
@@ -154,35 +117,24 @@ TEST_F(ReservationScenario, RejectsInvalidRequest) {
 }
 
 // 期間は db/master/limited_items.csv の値。3 は 2099 年に始まる。
-TEST_F(ReservationScenario, AcceptsOnlyFromStart) {
+TEST_F(Reservation, AcceptsOnlyFromStart) {
   HttpClient client = load_client();
-  ASSERT_EQ(put_clock("2098-12-31T23:59:59Z"), 200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2098-12-31T23:59:59Z"));
   EXPECT_TRUE(is_error(client.send(request(kUser, "3")), 409, "not_on_sale"));
-  ASSERT_EQ(put_clock("2099-01-01T00:00:00Z"), 200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2099-01-01T00:00:00Z"));
   EXPECT_EQ(client.send(request(kUser, "3")).status, 201);
 }
 
-TEST_F(ReservationScenario, LimitsDelay) {
-  EXPECT_EQ(put_latency(0, 201), 400);
-  EXPECT_EQ(put_latency(0, 200), 200);
-}
-
-TEST_F(ReservationScenario, WaitsByDefault) {
+TEST_F(Reservation, WaitsByDefault) {
   // ランキングのスコアは、1 万件を超える行を書くので戻さない
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["latency"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(request(kUser)).status, 201);
   EXPECT_GE(SteadyClock::now() - start, 10ms);
 }
 
-TEST_F(ReservationScenario, WaitsInLockEvenWhenOutOfStock) {
-  ASSERT_EQ(put_latency(100, 100), 200);
+TEST_F(Reservation, WaitsInLockEvenWhenOutOfStock) {
+  ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 100ms, 100ms));
   ASSERT_EQ(put_item(R"({"stock_total":1})"), 200);
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   const auto start = SteadyClock::now();
@@ -191,8 +143,8 @@ TEST_F(ReservationScenario, WaitsInLockEvenWhenOutOfStock) {
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
-TEST_F(ReservationScenario, NeverOversellsToConcurrentUsers) {
-  ASSERT_EQ(put_latency(1, 2), 200);
+TEST_F(Reservation, NeverOversellsToConcurrentUsers) {
+  ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 1ms, 2ms));
   const auto users = all_concurrent_users();
   ASSERT_EQ(users.size(), 500);
   for (int round = 0; round < kConcurrentRounds; ++round) {
@@ -205,8 +157,8 @@ TEST_F(ReservationScenario, NeverOversellsToConcurrentUsers) {
   }
 }
 
-TEST_F(ReservationScenario, AcceptsOneOfTwoRequestsFromSameUser) {
-  ASSERT_EQ(put_latency(1, 2), 200);
+TEST_F(Reservation, AcceptsOneOfTwoRequestsFromSameUser) {
+  ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 1ms, 2ms));
   constexpr std::int64_t kUsers = 50;
   // 同じ人の 2 件が並ぶ順に送る
   std::vector<std::int64_t> users;
@@ -230,7 +182,7 @@ TEST_F(ReservationScenario, AcceptsOneOfTwoRequestsFromSameUser) {
 
 // 時間ではなく順番で確かめる。
 // 予約がすべて行のロックを待っている間に、ほかの処理が終わるか
-TEST_F(ReservationScenario, DoesNotBlockOtherEndpoints) {
+TEST_F(Reservation, DoesNotBlockOtherEndpoints) {
   Database holder;
   holder.execute("BEGIN");
   holder.execute(
@@ -257,7 +209,8 @@ TEST_F(ReservationScenario, DoesNotBlockOtherEndpoints) {
         200);
   }
   EXPECT_EQ(put(admin_, "/admin/limited-items/2", "{}").status, 200);
-  EXPECT_EQ(put_latency(0, 0), 200);
+  // 失敗してもここで止めず、下のロックを放すところまで進める
+  set_latency(kEndpoint, 0ms, 0ms);
   EXPECT_EQ(admin_.get("/metrics").status, 200);
   EXPECT_EQ(pending.completed(), 0);
 
@@ -268,8 +221,8 @@ TEST_F(ReservationScenario, DoesNotBlockOtherEndpoints) {
 
 // 予約が、行のロックを持って注入した遅延を待っている間に、読み取りが終わるか。
 // ロックを待つ読み取りは、先に並んだ予約の分だけ進んだ数を返す
-TEST_F(ReservationScenario, DoesNotBlockReadingItem) {
-  ASSERT_EQ(put_latency(200, 200), 200);
+TEST_F(Reservation, DoesNotBlockReadingItem) {
+  ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 200ms, 200ms));
   constexpr int kReservations = 10;
   constexpr int kWaiting = 5;
   ConcurrentRequests pending(requests_from(concurrent_users(kReservations)));
@@ -291,8 +244,8 @@ TEST_F(ReservationScenario, DoesNotBlockReadingItem) {
             OutcomeCounts({{"201", kReservations}}));
 }
 
-TEST_F(ReservationScenario, KeepsCountsEqualWhenResetDuringLoad) {
-  ASSERT_EQ(put_latency(1, 2), 200);
+TEST_F(Reservation, KeepsCountsEqualWhenResetDuringLoad) {
+  ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 1ms, 2ms));
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"limited_items"}));

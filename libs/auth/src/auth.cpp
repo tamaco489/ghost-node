@@ -4,7 +4,7 @@
 #include <optional>
 #include <string_view>
 
-#include "token.hpp"
+#include "ghost/auth/token.hpp"
 
 namespace ghost::auth {
 namespace {

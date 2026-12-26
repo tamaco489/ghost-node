@@ -4,8 +4,7 @@ target_link_libraries(
   PUBLIC ghost::db
          ghost::server
          ghost::sim
-  PRIVATE ghost::http
-          ghost::master)
+  PRIVATE ghost::http)
 
 ghost_add_unit_test(notice SOURCES src/notices.test.cpp LIBS ghost::http)
 

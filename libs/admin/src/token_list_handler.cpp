@@ -8,6 +8,7 @@
 #include <variant>
 #include <vector>
 
+#include "ghost/auth/token.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
@@ -97,12 +98,11 @@ std::string to_text(db::Timestamp time) {
 }
 
 nlohmann::json to_json(const Token& token) {
-  const std::string id = std::to_string(token.user_id);
   return {
       {"user_id", token.user_id},
-      {"access_token", "user-" + id},
+      {"access_token", auth::make_access_token(token.user_id)},
       {"access_token_expires_at", to_text(token.access_token_expires_at)},
-      {"refresh_token", "refresh-" + id},
+      {"refresh_token", auth::make_refresh_token(token.user_id)},
       {"refresh_token_expires_at", to_text(token.refresh_token_expires_at)}};
 }
 

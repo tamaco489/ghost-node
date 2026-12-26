@@ -1,8 +1,8 @@
 #include "ghost/quest/progress.hpp"
 
-#include <chrono>
 #include <nlohmann/json.hpp>
 
+#include "ghost/sim/truncate.hpp"
 #include "progress_change.hpp"
 
 namespace ghost::quest {
@@ -21,9 +21,9 @@ std::optional<Progress> read_progress(db::Transaction& transaction,
     return std::nullopt;
   }
   const db::Row& row = result.rows.at(0);
-  return Progress{.quest_id = row.at(0).get<std::int64_t>(),
-                  .started_at = std::chrono::floor<std::chrono::milliseconds>(
-                      row.at(1).get<db::Timestamp>())};
+  return Progress{
+      .quest_id = row.at(0).get<std::int64_t>(),
+      .started_at = sim::floor_to_milliseconds(row.at(1).get<db::Timestamp>())};
 }
 
 void add_progress(db::Transaction& transaction, std::int64_t user_id,

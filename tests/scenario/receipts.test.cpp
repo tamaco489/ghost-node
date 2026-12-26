@@ -11,6 +11,7 @@
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/metrics.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -27,12 +28,9 @@ constexpr auto kStoreErrors =
 
 HttpRequest verify_request(const std::string& receipt,
                            const std::string& store = "apple") {
-  return {
-      .method = "POST",
-      .path = "/v1/shop/receipts/verify",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(kUser)},
-                  {"Content-Type", "application/json"}},
-      .body = nlohmann::json({{"store", store}, {"receipt", receipt}}).dump()};
+  return authorized_json_request(
+      kUser, "POST", "/v1/shop/receipts/verify",
+      nlohmann::json({{"store", store}, {"receipt", receipt}}).dump());
 }
 
 class Receipts : public ScenarioTest {
@@ -43,10 +41,8 @@ class Receipts : public ScenarioTest {
   }
 
   void reset_wallet() {
-    const HttpResponse response =
-        put(admin_, "/admin/users/" + std::to_string(kUser),
-            R"({"wallet":{"paid_gems":5,"free_gems":6,"coins":7}})");
-    ASSERT_EQ(response.status, 200) << response.body;
+    change_user(kUser, {{"wallet",
+                         {{"paid_gems", 5}, {"free_gems", 6}, {"coins", 7}}}});
   }
 
   void change_store(nlohmann::json fields) {
@@ -56,15 +52,11 @@ class Receipts : public ScenarioTest {
   }
 
   std::int64_t paid_gems() {
-    return load_
-        .send({.path = "/v1/users/me/wallet",
-               .headers = {{"Authorization",
-                            "Bearer user-" + std::to_string(kUser)}}})
+    return load_.send(authorized_request(kUser, "GET", "/v1/users/me/wallet"))
         .json()
         .at("paid_gems");
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
 };
@@ -83,22 +75,13 @@ TEST_F(Receipts, GrantsOnceUntilReset) {
   EXPECT_TRUE(is_error(load_.send(request), 409, "receipt_already_used"));
   EXPECT_EQ(paid_gems(), 1205);
 
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["receipts"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"receipts"}));
   EXPECT_EQ(load_.send(request).status, 200);
   EXPECT_EQ(paid_gems(), 2405);
 }
 
 TEST_F(Receipts, RecordsTimeOfVerification) {
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   const HttpResponse response = load_.send(verify_request("gems_120:time"));
   ASSERT_EQ(response.status, 200) << response.body;
   // 検証した日時は、応答に出ない
@@ -111,9 +94,8 @@ TEST_F(Receipts, RecordsTimeOfVerification) {
 }
 
 TEST_F(Receipts, RejectsInvalidRequest) {
-  HttpRequest without_token = verify_request("gems_120:a");
-  without_token.headers.clear();
-  const HttpResponse unauthorized = load_.send(without_token);
+  const HttpRequest anonymous = without_token(verify_request("gems_120:a"));
+  const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
   EXPECT_TRUE(is_error(load_.send(verify_request("gems_120:a", "steam")), 400,

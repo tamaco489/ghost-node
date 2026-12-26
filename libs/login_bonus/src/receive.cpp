@@ -20,6 +20,7 @@
 #include "ghost/present/presents.hpp"
 #include "ghost/present/reward.hpp"
 #include "ghost/server/handler.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/sim/clock.hpp"
 
 namespace ghost::login_bonus {
@@ -125,27 +126,14 @@ server::Handler receive_handler(const master::LoginBonusRewards& rewards,
                                           : std::chrono::milliseconds{0},
               .next = [&rewards, &clock,
                        user_id = waiting.user_id]() -> server::Step {
-                return server::on_worker(
+                // 待つ間に、ユーザーが消されることがある。
+                // ほかのトランザクションが消すと、エラーになる
+                return server::on_transaction(
                     server::WorkerGroup::kGeneral,
-                    [&rewards, &clock, user_id](db::Connection& connection) {
-                      const auto transaction = connection.begin();
-                      auto result =
-                          receive(*transaction, rewards, user_id, clock);
-                      if (std::holds_alternative<Received>(result)) {
-                        transaction->commit();
-                      }
-                      return result;
+                    [&rewards, &clock, user_id](db::Transaction& transaction) {
+                      return receive(transaction, rewards, user_id, clock);
                     },
-                    [](const std::variant<Received, http::Error>& result)
-                        -> server::Step {
-                      // 待つ間に、ユーザーが消されることがある。
-                      // ほかのトランザクションが消すと、エラーになる
-                      if (const auto* error =
-                              std::get_if<http::Error>(&result)) {
-                        return http::error_response(*error);
-                      }
-                      return to_response(std::get<Received>(result));
-                    });
+                    to_response);
               }};
         });
   };
