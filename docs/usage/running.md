@@ -15,7 +15,7 @@ The following recipes need `jq` on the Mac to read the output of the client (k6 
 - `just verify-expected-values`
 - `just verify-contention`
 
-The following recipes need Go on the Mac, at the version in [.tool-versions](../../.tool-versions), to generate the SQL that is loaded into a disposable PostgreSQL.
+The following recipes need Go on your machine, at the version in [.tool-versions](../../.tool-versions), to generate the SQL that is loaded into a disposable PostgreSQL.
 
 - `just verify-fault-rate`
 - `just verify-db-load`
