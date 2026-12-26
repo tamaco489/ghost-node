@@ -9,7 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-// Literal は、値を SQL の定数にする。SQL に値を書くときは、必ずこの関数を通す。
+// Literal は、値を SQL の定数にする。
+// SQL に値を書くときは、必ずこの関数を通す。
 func Literal(value any) (string, error) {
 	switch v := value.(type) {
 	case nil:
@@ -26,7 +27,8 @@ func Literal(value any) (string, error) {
 }
 
 // quote は、文字列を SQL の文字列の定数にする。
-// standard_conforming_strings が on (既定) なら、\ は普通の文字なので、' だけを重ねる。
+// standard_conforming_strings が on (既定) なら、\ は普通の文字になる。
+// そのため、' だけを重ねる。
 // psql は、' で囲んだ中の :name を変数として扱わない。
 //
 // DOC: https://www.postgresql.org/docs/18/sql-syntax-lexical.html#SQL-SYNTAX-STRINGS

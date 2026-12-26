@@ -12,8 +12,9 @@
 
 namespace ghost::present {
 
-// プレゼントの読み書き。どの関数も、渡されたトランザクションの中で SQL を
-// 流すだけで、確定しない。DB の失敗では ghost::db::Error を、そのまま投げる。
+// プレゼントの読み書き。
+// どの関数も、渡されたトランザクションの中で SQL を流すだけで、確定しない。
+// DB の失敗では ghost::db::Error を、そのまま投げる。
 
 // 受け取っていないプレゼント。日時はミリ秒に切り捨てる。
 struct Present {
@@ -28,8 +29,8 @@ struct Present {
 // 応答の本文にする。id は入れない。
 [[nodiscard]] nlohmann::json to_json(const Present& present);
 
-// user_id のユーザーの受け取っていないプレゼントを、期限が切れたものも含めて、
-// 新しい順 (created_at、id の降順) に読む。
+// user_id のユーザーの受け取っていないプレゼントを読む。
+// 期限が切れたものも含める。順は新しい順 (created_at、id の降順)。
 [[nodiscard]] std::vector<Present> read_unreceived(db::Transaction& transaction,
                                                    std::int64_t user_id);
 
@@ -44,15 +45,17 @@ struct NewPresent {
   std::optional<sim::Clock::TimePoint> expires_at;
 };
 
-// user_id のユーザーに、プレゼントを 1 件足す。created_at を省いたものは now に
-// する。アイテムがあるかは、呼ぶ側が先に確かめる。
+// user_id のユーザーに、プレゼントを 1 件足す。
+// created_at を省いたものは now にする。
+// アイテムがあるかは、呼ぶ側が先に確かめる。
 void add_present(db::Transaction& transaction, std::int64_t user_id,
                  const NewPresent& present, sim::Clock::TimePoint now);
 
-// user_id のユーザーのプレゼントを、受け取ったものも含めてすべて消し、presents
-// の順に作り直す。created_at を省いたものは now にする。
-// 先に auth::lock_user でユーザーの行をロックしてから呼ぶ。アイテムがあるかは、
-// 呼ぶ側が先に確かめる。
+// user_id のユーザーのプレゼントを、受け取ったものも含めてすべて消す。
+// そのあとで、presents の順に作り直す。
+// created_at を省いたものは now にする。
+// 先に auth::lock_user でユーザーの行をロックしてから呼ぶ。
+// アイテムがあるかは、呼ぶ側が先に確かめる。
 void replace_presents(db::Transaction& transaction, std::int64_t user_id,
                       const std::vector<NewPresent>& presents,
                       sim::Clock::TimePoint now);

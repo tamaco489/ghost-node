@@ -34,14 +34,16 @@ struct Owned {
   std::int64_t coins;
 };
 
-// count 回分の素材とコインがあるかを確かめる。足りなければ、422 の
-// insufficient_materials か insufficient_coins を返す。両方足りなければ、素材の
-// ほうを返す。count は 1 以上にする。
+// count 回分の素材とコインがあるかを確かめる。
+// 足りなければ、422 の insufficient_materials か insufficient_coins を返す。
+// 両方足りなければ、素材のほうを返す。
+// count は 1 以上にする。
 [[nodiscard]] std::optional<http::Error> find_shortage(
     const master::Recipe& recipe, std::int64_t count, const Owned& owned);
 
-// 1 回分の成功を抽選する。0〜9999 の整数を引き、万分率の成功率より小さければ
-// 成功にする。成功率によらず、乱数を必ず 1 回引く。
+// 1 回分の成功を抽選する。
+// 0〜9999 の整数を引き、万分率の成功率より小さければ成功にする。
+// 成功率によらず、乱数を必ず 1 回引く。
 [[nodiscard]] bool draw_success(const master::Recipe& recipe,
                                 sim::Random& random);
 

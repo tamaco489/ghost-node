@@ -28,8 +28,8 @@ http::Response to_response(const Reservation& reservation) {
 std::variant<Reservation, http::Error> reserve(
     db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
     const sim::Clock& clock, const std::function<void()>& wait_in_lock) {
-  // ロックを取る文では、その行だけを読む。予約の表を一緒に読むと、待ったあとに、
-  // その表だけ古い値が返る
+  // ロックを取る文では、その行だけを読む。
+  // 予約の表を一緒に読むと、待ったあとに、その表だけ古い値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result stocks = transaction.execute(
       "SELECT stock_total, reserved_count, sale_starts_at, sale_ends_at "

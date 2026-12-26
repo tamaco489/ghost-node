@@ -52,8 +52,8 @@ server::Step purchase_with_key(const server::ExchangePtr& exchange,
                                const std::string& key,
                                const master::Items& items,
                                const sim::Clock& clock) {
-  // キーの登録は一般用のワーカーで行う。競合用のワーカーがすべて在庫の行を
-  // 待っていても、再送に前回の応答を返せる
+  // キーの登録は一般用のワーカーで行う。
+  // 競合用のワーカーがすべて在庫の行を待っていても、再送に前回の応答を返せる
   return auth::on_authenticated_precheck(
       server::WorkerGroup::kGeneral, exchange, clock,
       [exchange](const auth::Authenticated& /*caller*/) {
@@ -106,8 +106,8 @@ std::variant<Purchase, http::Error> purchase(
     db::Transaction& transaction, const master::Items& items, std::int64_t id,
     std::int64_t user_id, const sim::Clock& clock,
     const std::function<void()>& wait_in_lock) {
-  // ロックを取る文では、その行だけを読む。予約の表を一緒に読むと、待ったあとに、
-  // その表だけ古い値が返る
+  // ロックを取る文では、その行だけを読む。
+  // 予約の表を一緒に読むと、待ったあとに、その表だけ古い値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result stocks = transaction.execute(
       "SELECT price_paid_gems, sale_starts_at, sale_ends_at "

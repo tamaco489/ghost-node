@@ -51,8 +51,8 @@ struct Creation {
   std::int32_t capacity;
 };
 
-// ルームを足した結果。409 も遅延を待ってから返すので、待たずに返す 500 と
-// 分けて、値として渡す
+// ルームを足した結果。
+// 409 も遅延を待ってから返すので、待たずに返す 500 と分けて、値として渡す
 struct DelayedResult {
   std::variant<Room, http::Error> result;
 };
@@ -92,15 +92,14 @@ server::Step insert_room(const server::ExchangePtr& exchange,
       });
 }
 
-// ルームの割り当てを呼び、その遅延をループのタイマーで待つ。トランザクションは
-// 開かず、ワーカーも接続も持たない。成功したら、DB の障害を引いて待ってから、
-// ルームを足す。
+// ルームの割り当てを呼び、その遅延をループのタイマーで待つ。
+// トランザクションは開かず、ワーカーも接続も持たない。
+// 成功したら、DB の障害を引いて待ってから、ルームを足す。
 server::Step allocate(const server::ExchangePtr& exchange,
                       const sim::Clock& clock, sim::Random& random,
                       const Creation& creation) {
   const sim::CallDecision allocation = exchange->take_call(kAllocatorTarget);
-  // 割り当ての結果によらず引き、失敗の率を変えても、番号の列がずれないように
-  // する
+  // 割り当ての結果によらず引き、失敗の率を変えても、番号の列がずれないようにする
   std::string address =
       server_address(random.uniform(kServerStream, 1, kGameServers));
   return server::Wait{
@@ -133,8 +132,8 @@ std::variant<Room, http::Error> create_room(db::Transaction& transaction,
       "server_address, created_at) VALUES ($1, $2, 1, $3, $4) RETURNING id",
       {owner_user_id, capacity, server_address, now});
   const auto id = rooms.rows.at(0).at(0).get<std::int64_t>();
-  // 割り当てを待つ間に、ほかのルームに入っていることがある。ユーザーの行を
-  // ロックせず、主キーで防ぐ。違反は例外にせず、0 行で受ける
+  // 割り当てを待つ間に、ほかのルームに入っていることがある。
+  // ユーザーの行をロックせず、主キーで防ぐ。違反は例外にせず、0 行で受ける
   const db::Result inserted = transaction.execute(
       "INSERT INTO room_members (user_id, room_id, joined_at) "
       "VALUES ($1, $2, $3) ON CONFLICT (user_id) DO NOTHING RETURNING user_id",

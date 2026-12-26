@@ -92,8 +92,8 @@ bool is_in_room(db::Transaction& transaction, std::int64_t user_id) {
 std::variant<Room, http::Error> join(
     db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
     const sim::Clock& clock, const std::function<void()>& wait_in_lock) {
-  // ロックを取る文では、その行だけを読む。ほかの表を一緒に読むと、待ったあとに、
-  // その表だけ古い値が返る
+  // ロックを取る文では、その行だけを読む。
+  // ほかの表を一緒に読むと、待ったあとに、その表だけ古い値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result rooms = transaction.execute(
       "SELECT capacity, member_count FROM rooms WHERE id = $1 FOR UPDATE",
@@ -129,10 +129,10 @@ std::variant<Room, http::Error> join(
 }
 
 void restore_rooms(db::Transaction& transaction) {
-  // 確定前の作成の行はまだ見えないので消さない。初期化のあとに確定した作成は
-  // 残る
-  // DELETE だけでは、行をロックする順番を決められない。番号の順にそろえ、
-  // 参加の処理とのデッドロックを防ぐ
+  // 確定前の作成の行はまだ見えないので消さない。
+  // 初期化のあとに確定した作成は残る
+  // DELETE だけでは、行をロックする順番を決められない。
+  // 番号の順にそろえ、参加の処理とのデッドロックを防ぐ
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
   transaction.execute("SELECT id FROM rooms ORDER BY id FOR UPDATE", {});
   // すべてのルームの行をロックしたので、処理中の参加はもうない

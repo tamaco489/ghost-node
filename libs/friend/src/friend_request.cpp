@@ -59,8 +59,8 @@ http::Response to_response(const DelayedResult& delayed) {
 std::variant<FriendRequest, http::Error> request_friend(
     db::Transaction& transaction, std::int64_t user_id,
     std::int64_t target_user_id, const sim::Clock& clock) {
-  // ロックを取る文では、その行だけを読む。フレンドと申請の表を一緒に読むと、
-  // 待ったあとに、その表だけ古い値が返る
+  // ロックを取る文では、その行だけを読む。
+  // フレンドと申請の表を一緒に読むと、待ったあとに、その表だけ古い値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   if (!auth::lock_user(transaction, target_user_id)) {
     return target_error(404, "user_not_found", target_user_id, "was not found");

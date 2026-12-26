@@ -57,7 +57,8 @@ func historiesTable(c catalog) userTable {
 	}
 }
 
-// randomSummary は、履歴の 1 行の文を作る。文の形は、サーバーが書くものと同じにする。
+// randomSummary は、履歴の 1 行の文を作る。
+// 文の形は、サーバーが書くものと同じにする。
 func randomSummary(r *rand.Rand, c catalog, historyType string) string {
 	switch historyType {
 	case historyGacha:

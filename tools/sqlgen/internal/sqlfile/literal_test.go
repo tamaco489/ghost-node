@@ -58,7 +58,8 @@ func FuzzQuote(f *testing.F) {
 	})
 }
 
-// unquote は、PostgreSQL と同じように文字列の定数を読む。途中で閉じていれば失敗にする。
+// unquote は、PostgreSQL と同じように文字列の定数を読む。
+// 途中で閉じていれば失敗にする。
 func unquote(t *testing.T, s string) string {
 	t.Helper()
 	if len(s) < 2 || s[0] != '\'' || s[len(s)-1] != '\'' {

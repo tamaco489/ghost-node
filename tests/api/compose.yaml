@@ -1,5 +1,7 @@
-# 定義とサーバーの照合で使う Schemathesis。DB とサーバーは tests/scenario/compose.yaml のものを使うので、
-# scripts/test-api.sh が、そのファイルに重ねて読む。パスは、先に読む tests/scenario/ から数える
+# 定義とサーバーの照合で使う Schemathesis。
+# DB とサーバーは tests/scenario/compose.yaml のものを使う。
+# そのため、scripts/test-api.sh が、このファイルをそれに重ねて読む。
+# パスは、先に読む tests/scenario/ から数える
 services:
   schemathesis:
     # DOC: https://hub.docker.com/r/schemathesis/schemathesis

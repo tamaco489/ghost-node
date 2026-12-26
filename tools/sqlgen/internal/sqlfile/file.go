@@ -17,11 +17,15 @@ type File struct {
 }
 
 // ReplaceFiles は、outputs のファイルを、write が書いた内容で置き換える。
-// 途中で切れた SQL も、文の切れ目なら投入できてしまうので、すべてを一時ファイルに書き終えてから、順に名前を変える。
+// 途中で切れた SQL も、文の切れ目なら投入できてしまう。
+// そのため、すべてを一時ファイルに書き終えてから、順に名前を変える。
 // 書いている間に失敗したら、どのファイルも前のまま残る。
 //
-// 名前を変えるところは、まとめて元に戻せない。1 つ目を置き換えたあとに 2 つ目が失敗すると、
-// 1 つ目は新しく、2 つ目は前のまま残る。どちらも途中で切れてはいない。同じ入力で生成し直せば、そろう。
+// 名前を変えるところは、まとめて元に戻せない。
+// 1 つ目を置き換えたあとに 2 つ目が失敗したとする。
+// このとき、1 つ目は新しく、2 つ目は前のまま残る。
+// どちらも途中で切れてはいない。
+// 同じ入力で生成し直せば、そろう。
 func ReplaceFiles(outputs []File) error {
 	temps := make([]string, 0, len(outputs))
 	for _, o := range outputs {
@@ -39,7 +43,8 @@ func ReplaceFiles(outputs []File) error {
 	return nil
 }
 
-// writeTemp は、o と同じディレクトリの一時ファイルに書き、その場所を返す。失敗したら、一時ファイルを消す。
+// writeTemp は、o と同じディレクトリの一時ファイルに書き、その場所を返す。
+// 失敗したら、一時ファイルを消す。
 func writeTemp(o File) (string, error) {
 	dir := filepath.Dir(o.Path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -56,7 +61,8 @@ func writeTemp(o File) (string, error) {
 }
 
 func writeAll(file *os.File, write func(io.Writer) error) error {
-	// CreateTemp は持ち主だけが読める権限で作る。コンテナの中の別のユーザーも読むので、広げる
+	// CreateTemp は持ち主だけが読める権限で作る。
+	// コンテナの中の別のユーザーも読むので、広げる
 	if err := file.Chmod(0o644); err != nil {
 		return err
 	}

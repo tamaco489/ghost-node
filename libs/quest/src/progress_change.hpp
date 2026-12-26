@@ -13,8 +13,8 @@ namespace ghost::quest {
 //
 // 変えるときは、先に auth::lock_user でユーザーの行をロックしてから呼ぶ。
 
-// 進行中のクエストを足す。すでにあれば、主キーの重複で ghost::db::Error を
-// 投げる。
+// 進行中のクエストを足す。
+// すでにあれば、主キーの重複で ghost::db::Error を投げる。
 void add_progress(db::Transaction& transaction, std::int64_t user_id,
                   const Progress& progress);
 

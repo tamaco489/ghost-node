@@ -15,8 +15,8 @@
 namespace ghost::inventory {
 namespace {
 
-// 確定したあとの応答。404 も遅延を待ってから返すので、work の失敗ではなく、値と
-// して渡す
+// 確定したあとの応答。
+// 404 も遅延を待ってから返すので、work の失敗ではなく、値として渡す
 using Outcome = std::variant<http::Response, http::Error>;
 
 // user_id のユーザーの枠を、数量ごと消す。

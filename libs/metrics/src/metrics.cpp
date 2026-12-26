@@ -71,6 +71,32 @@ std::string seconds_text(std::chrono::nanoseconds duration) {
   return text;
 }
 
+// リクエストの件数と時間に付けるラベル。
+std::string request_labels(
+    const std::tuple<std::string, std::string, int>& key) {
+  const auto& [method, endpoint, status] = key;
+  return std::format(R"(method="{}",endpoint="{}",status="{}")", method,
+                     escape(endpoint), status);
+}
+
+void append_connections(std::string& text,
+                        const ConnectionCounts& connections) {
+  std::format_to(
+      std::back_inserter(text),
+      "# HELP ghost_node_http_connections Number of open connections.\n"
+      "# TYPE ghost_node_http_connections gauge\n"
+      "ghost_node_http_connections {}\n"
+      "# HELP ghost_node_http_connections_accepted_total Number of accepted "
+      "connections.\n"
+      "# TYPE ghost_node_http_connections_accepted_total counter\n"
+      "ghost_node_http_connections_accepted_total {}\n"
+      "# HELP ghost_node_http_connections_rejected_total Number of connections "
+      "closed on accept because the limit was exceeded.\n"
+      "# TYPE ghost_node_http_connections_rejected_total counter\n"
+      "ghost_node_http_connections_rejected_total {}\n",
+      connections.open, connections.accepted, connections.rejected);
+}
+
 }  // namespace
 
 void Metrics::count_request(std::string_view method, std::string_view endpoint,
@@ -102,13 +128,15 @@ void Metrics::count_fault(std::string_view target, FaultKind kind) {
 // DOC: https://prometheus.io/docs/instrumenting/exposition_formats/
 std::string Metrics::to_text(const ConnectionCounts& connections) const {
   std::string text;
-  const auto out = std::back_inserter(text);
-  const auto request_labels = [](const auto& key) {
-    const auto& [method, endpoint, status] = key;
-    return std::format(R"(method="{}",endpoint="{}",status="{}")", method,
-                       escape(endpoint), status);
-  };
+  append_request_counts(text);
+  append_request_durations(text);
+  append_connections(text, connections);
+  append_faults(text);
+  return text;
+}
 
+void Metrics::append_request_counts(std::string& text) const {
+  const auto out = std::back_inserter(text);
   text +=
       "# HELP ghost_node_http_requests_total Number of HTTP requests.\n"
       "# TYPE ghost_node_http_requests_total counter\n";
@@ -119,7 +147,10 @@ std::string Metrics::to_text(const ConnectionCounts& connections) const {
     std::format_to(out, "ghost_node_http_requests_total{{{}}} {}\n",
                    request_labels(key), count);
   }
+}
 
+void Metrics::append_request_durations(std::string& text) const {
+  const auto out = std::back_inserter(text);
   text +=
       "# HELP ghost_node_http_request_duration_seconds Time from reading the "
       "first byte of a request to writing the last byte of its response.\n"
@@ -141,22 +172,10 @@ std::string Metrics::to_text(const ConnectionCounts& connections) const {
                    "ghost_node_http_request_duration_seconds_count{{{}}} {}\n",
                    labels, seconds_text(requests.sum), labels, count);
   }
+}
 
-  std::format_to(
-      out,
-      "# HELP ghost_node_http_connections Number of open connections.\n"
-      "# TYPE ghost_node_http_connections gauge\n"
-      "ghost_node_http_connections {}\n"
-      "# HELP ghost_node_http_connections_accepted_total Number of accepted "
-      "connections.\n"
-      "# TYPE ghost_node_http_connections_accepted_total counter\n"
-      "ghost_node_http_connections_accepted_total {}\n"
-      "# HELP ghost_node_http_connections_rejected_total Number of connections "
-      "closed on accept because the limit was exceeded.\n"
-      "# TYPE ghost_node_http_connections_rejected_total counter\n"
-      "ghost_node_http_connections_rejected_total {}\n",
-      connections.open, connections.accepted, connections.rejected);
-
+void Metrics::append_faults(std::string& text) const {
+  const auto out = std::back_inserter(text);
   text +=
       "# HELP ghost_node_fault_injections_total Number of injected faults.\n"
       "# TYPE ghost_node_fault_injections_total counter\n";
@@ -167,7 +186,6 @@ std::string Metrics::to_text(const ConnectionCounts& connections) const {
         "ghost_node_fault_injections_total{{target=\"{}\",kind=\"{}\"}} {}\n",
         escape(target), kind_label(kind), count);
   }
-  return text;
 }
 
 }  // namespace ghost::metrics

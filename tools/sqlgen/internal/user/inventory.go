@@ -10,7 +10,8 @@ const (
 	maxInventoryCount = 100
 )
 
-// 所持品の一覧を、多くの枠で試すための人と、その枠の数。いくつか捨てても 1,000 枠を下回らないようにする。
+// 所持品の一覧を、多くの枠で試すための人と、その枠の数。
+// いくつか捨てても 1,000 枠を下回らないようにする。
 var fixedInventoryCounts = map[int64]int64{41: 1200, 42: 1200, 43: 1200}
 
 func inventoriesTable(c catalog) userTable {
@@ -32,7 +33,8 @@ func inventoriesTable(c catalog) userTable {
 				held := map[int64]bool{}
 				for _, acquiredAt := range randomPastTimes(acquiredAts, count) {
 					item := random.Pick(items, c.items)
-					// 重ねて持てるアイテムは 1 人 1 枠なので、2 つ目は、枠を分けて持つアイテムに替える
+					// 重ねて持てるアイテムは 1 人 1 枠なので、
+					// 2 つ目は、枠を分けて持つアイテムに替える
 					if item.maxStack > 1 && held[item.id] {
 						item = random.Pick(items, c.singleItems)
 					}

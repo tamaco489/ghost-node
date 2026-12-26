@@ -7,7 +7,8 @@ import (
 	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/user"
 )
 
-// generate は、masterDir の CSV を検査し、outputDir に master.sql、shared.sql、users.sql を書く。
+// generate は、masterDir の CSV を検査する。
+// outputDir には、master.sql、shared.sql、users.sql を書く。
 // 1 つでも誤りがあれば、すべての誤りを返し、どれも書き換えない。
 func generate(masterDir, outputDir string) error {
 	data, version, err := source.Read(masterDir)

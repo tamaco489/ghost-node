@@ -15,8 +15,9 @@ namespace ghost::limited_item {
 // どの関数も、渡されたトランザクションの中で SQL を流すだけで、確定しない。
 // DB の失敗では ghost::db::Error を、そのまま投げる。
 //
-// 在庫の行をロックし、トランザクションが終わるまで持つ。ほかのトランザクションが
-// ロックしていれば待つ。予約の記録は、ロックを取ったあとの別の文で消すので、
+// 在庫の行をロックし、トランザクションが終わるまで持つ。
+// ほかのトランザクションがロックしていれば待つ。
+// 予約の記録は、ロックを取ったあとの別の文で消すので、
 // 待っている間に確定した予約も消える。
 
 // 限定アイテムの現在の値。
@@ -33,8 +34,8 @@ struct LimitedItem {
   sim::Clock::TimePoint sale_ends_at;
 };
 
-// 応答の本文にする。my_status は、呼び出したユーザーの状態
-// (none、reserved、purchased)。
+// 応答の本文にする。
+// my_status は、呼び出したユーザーの状態 (none、reserved、purchased)。
 [[nodiscard]] nlohmann::json to_json(const LimitedItem& item,
                                      std::string_view my_status);
 
@@ -48,8 +49,8 @@ struct StockChange {
   bool clear_records = false;
 };
 
-// 限定アイテム 1 つの現在の値を変え、変えたあとの値を返す。初期値
-// (limited_items の表) は変えない。
+// 限定アイテム 1 つの現在の値を変え、変えたあとの値を返す。
+// 初期値 (limited_items の表) は変えない。
 //
 // 次のときは、何も変えずに Error を返す。
 // - 限定アイテムがない: 404 の limited_item_not_found

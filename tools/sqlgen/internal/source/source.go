@@ -22,7 +22,8 @@ type csvFile struct {
 	data []byte
 }
 
-// readFiles は、dir の CSV をファイル名の順に読む。表と 1 対 1 で対応していなければ誤りにする。
+// readFiles は、dir の CSV をファイル名の順に読む。
+// 表と 1 対 1 で対応していなければ誤りにする。
 // 対応する表のない CSV を無視すると、SQL に入らない内容でバージョンが変わる。
 func readFiles(dir string) ([]csvFile, []error) {
 	paths, err := filepath.Glob(filepath.Join(dir, "*.csv"))
@@ -54,7 +55,8 @@ func readFiles(dir string) ([]csvFile, []error) {
 	return files, errs
 }
 
-// masterVersion は、CSV をファイル名の順につなげた SHA-256 の、16 進の先頭を返す。
+// masterVersion は、CSV をファイル名の順につなげた SHA-256 の、
+// 16 進の先頭を返す。
 func masterVersion(files []csvFile) string {
 	hash := sha256.New()
 	for _, f := range files {
@@ -63,7 +65,8 @@ func masterVersion(files []csvFile) string {
 	return hex.EncodeToString(hash.Sum(nil))[:versionLength]
 }
 
-// Read は、masterDir の CSV を検査し、その行と、マスターのバージョンを返す。
+// Read は、masterDir の CSV を検査し、
+// その行と、マスターのバージョンを返す。
 // 1 つでも誤りがあれば、すべての誤りを返す。
 func Read(masterDir string) (schema.Dataset, string, error) {
 	files, errs := readFiles(masterDir)

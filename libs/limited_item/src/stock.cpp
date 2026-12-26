@@ -13,8 +13,8 @@ namespace {
 // 在庫の行をロックして読む。限定アイテムがなければ nullopt を返す。
 std::optional<LimitedItem> lock_stock(db::Transaction& transaction,
                                       std::int64_t id) {
-  // ロックを取る文では、その行だけを読む。ほかの表を一緒に読むと、待ったあとに、
-  // その表だけ古い値が返る
+  // ロックを取る文では、その行だけを読む。
+  // ほかの表を一緒に読むと、待ったあとに、その表だけ古い値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result stocks = transaction.execute(
       "SELECT price_paid_gems, stock_total, reserved_count, sold_count, "
@@ -107,8 +107,8 @@ std::variant<LimitedItem, http::Error> change_stock(
 }
 
 void restore_stocks(db::Transaction& transaction) {
-  // UPDATE だけでは、行をロックする順番を決められない。番号の順にそろえ、
-  // ほかの処理とのデッドロックを防ぐ
+  // UPDATE だけでは、行をロックする順番を決められない。
+  // 番号の順にそろえ、ほかの処理とのデッドロックを防ぐ
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
   const db::Result locked = transaction.execute(
       "SELECT limited_item_id FROM limited_item_stocks "

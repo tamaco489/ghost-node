@@ -103,8 +103,8 @@ server::Step aggregate(
 server::Step answer(const server::ExchangePtr& exchange,
                     const sim::Clock& clock, TopCache& cache,
                     const TopQuery& query) {
-  // 認証のときの時刻は使わない。待つ間に集計した結果より古く、切れたと
-  // みなしてしまう
+  // 認証のときの時刻は使わない。
+  // 待つ間に集計した結果より古く、切れたとみなしてしまう
   const TopCache::Lookup found = cache.find(query.event_id, clock.now());
   if (found.aggregation) {
     return aggregate(exchange, clock, query, found.aggregation);

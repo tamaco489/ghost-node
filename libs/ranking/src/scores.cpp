@@ -75,8 +75,8 @@ std::variant<ScoreSubmission, http::Error> submit_score(
     db::Transaction& transaction, const master::Event& event,
     std::int64_t user_id, std::int64_t score, const sim::Clock& clock,
     const std::function<void()>& wait_in_lock) {
-  // ロックを取る文では、その行だけを読む。スコアの表を一緒に読むと、待ったあとに、
-  // その表だけ古い値が返る
+  // ロックを取る文では、その行だけを読む。
+  // スコアの表を一緒に読むと、待ったあとに、その表だけ古い値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result locked = transaction.execute(
       "SELECT event_id FROM ranking_events WHERE event_id = $1 FOR UPDATE",
@@ -143,8 +143,8 @@ MyRank read_my_rank(db::Transaction& transaction, std::int64_t event_id,
 }
 
 void restore_scores(db::Transaction& transaction) {
-  // UPDATE や DELETE だけでは、行をロックする順番を決められない。番号の順に
-  // そろえ、ほかの処理とのデッドロックを防ぐ
+  // UPDATE や DELETE だけでは、行をロックする順番を決められない。
+  // 番号の順にそろえ、ほかの処理とのデッドロックを防ぐ
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
   transaction.execute(
       "SELECT event_id FROM ranking_events ORDER BY event_id FOR UPDATE", {});
