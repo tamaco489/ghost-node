@@ -6,7 +6,8 @@ import (
 )
 
 const (
-	// 時間で回復する上限。これより少ない値は、投入してからの時間で変わるので作らない
+	// 時間で回復する上限。
+	// これより少ない値は、投入してからの時間で変わるので作らない
 	fullStamina          = 100
 	overStaminaUserCount = userCount / 10
 	maxOverStamina       = 200

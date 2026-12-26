@@ -30,8 +30,10 @@ func parseText(s string) (any, error) {
 	return s, nil
 }
 
-// timestampPattern は、時差付きの RFC 3339 の形。time.Parse は、RFC 3339 にない書き方も通すため、先に確かめる。
-// timestamptz はマイクロ秒までで、細かい値は投入のときに黙って丸められるので、小数は 6 桁までにする。
+// timestampPattern は、時差付きの RFC 3339 の形。
+// time.Parse は、RFC 3339 にない書き方も通すため、先に確かめる。
+// timestamptz はマイクロ秒までで、細かい値は投入のときに黙って丸められる。
+// そのため、小数は 6 桁までにする。
 var timestampPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
 
 func parseTimestamp(s string) (any, error) {

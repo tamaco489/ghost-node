@@ -47,7 +47,8 @@ func ReadSchema(t *testing.T, name string) map[string]SchemaTable {
 }
 
 // parseSchema は、CREATE TABLE の定義から、表ごとの列と主キーを読む。
-// 読み落とした列があると比べる意味がなくなるので、知らない書き方は、飛ばさずに誤りにする。
+// 読み落とした列があると比べる意味がなくなる。
+// そのため、知らない書き方は、飛ばさずに誤りにする。
 func parseSchema(sql string) (map[string]SchemaTable, error) {
 	if alterTablePattern.MatchString(sql) {
 		return nil, errors.New("ALTER TABLE は読めない。CREATE TABLE に書く")
@@ -65,7 +66,9 @@ func parseSchema(sql string) (map[string]SchemaTable, error) {
 
 func parseSchemaTable(body string) (SchemaTable, error) {
 	var s SchemaTable
-	depth := 0 // 閉じていない括弧の数。1 以上なら、制約の続きの行
+	// depth は、閉じていない括弧の数。
+	// 1 以上なら、制約の続きの行
+	depth := 0
 	for line := range strings.Lines(body) {
 		line = strings.TrimSuffix(line, "\n")
 		if commentPattern.MatchString(line) {
@@ -120,7 +123,8 @@ func ParserTypeName(t *testing.T, parse schema.Parser) string {
 	return ""
 }
 
-// AssertMatchesSchema は、CSV から型が決まらない表で、列と主キーと、すべての行の値の型が、定義に合うことを確かめる。
+// AssertMatchesSchema は、CSV から型が決まらない表で、
+// 列と主キーと、すべての行の値の型が、定義に合うことを確かめる。
 func AssertMatchesSchema(t *testing.T, s SchemaTable, got schema.Table, rows iter.Seq[schema.Row]) {
 	t.Helper()
 	names := make([]string, 0, len(s.Columns))
