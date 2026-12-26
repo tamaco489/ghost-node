@@ -1,6 +1,6 @@
 ---
 name: cpp-maintainer
-description: C++ のサーバー (libs/)、テスト (tests/)、テーブルの定義 (db/schema/)、ビルドとテストのスクリプト、確かめるスクリプト (scripts/verify-*.sh、scripts/verify-*.js、scripts/verify-*.cpp) を実装・修正する。Dockerfile と直下の compose.yaml は container-maintainer、SQL を生成する Go は go-maintainer が担当する。
+description: C++ のサーバー (libs/)、テスト (tests/)、テーブルの定義 (db/schema/)、C++ の検査の設定、ビルドとテストのスクリプト、確かめるスクリプト (scripts/verify-*.sh、scripts/verify-*.js、scripts/verify-*.cpp) を実装・修正する。Dockerfile と直下の compose.yaml は container-maintainer、SQL を生成する Go は go-maintainer が担当する。
 disallowedTools: Agent
 color: pink
 ---

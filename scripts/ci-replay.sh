@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # マージ済みの PR に、今の scripts/ci-changes.sh と scripts/ci-tidy.sh を当てはめ、動くジョブとテスト、
-# clang-tidy が検査する .cpp の数を表示する。選び方を変えたときに、手元で使う。
+# clang-tidy と clang-query が検査する .cpp の数を表示する。選び方を変えたときに、手元で使う。
 # リポジトリの外の使い捨てのコピーで動かし、ビルドはしない。
 # 使い方: scripts/ci-replay.sh <マージコミット> ...
 set -euo pipefail
