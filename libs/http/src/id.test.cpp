@@ -30,8 +30,9 @@ TEST(Id, ExplainsWhichParameterIsInvalid) {
   const Error error = invalid_id("item_id");
   EXPECT_EQ(error.status, 400);
   EXPECT_EQ(error.code, "invalid_parameter");
-  EXPECT_EQ(error.message,
-            "item_id must be an integer greater than or equal to 1");
+  EXPECT_EQ(
+    error.message, "item_id must be an integer greater than or equal to 1"
+  );
 }
 
 }  // namespace

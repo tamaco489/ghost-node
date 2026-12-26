@@ -32,8 +32,9 @@ constexpr std::int64_t kFriendLimit = 50;
 
 HttpRequest request(std::int64_t user_id, std::int64_t target_user_id) {
   return authorized_json_request(
-      user_id, "POST", "/v1/friends/requests",
-      nlohmann::json({{"target_user_id", target_user_id}}).dump());
+    user_id, "POST", "/v1/friends/requests",
+    nlohmann::json({{"target_user_id", target_user_id}}).dump()
+  );
 }
 
 // 同時に送るテスト用の人の全員が、target_user_id に送る申請。
@@ -46,14 +47,17 @@ std::vector<HttpRequest> requests_to(std::int64_t target_user_id) {
 }
 
 std::int64_t friends_of(Database& database, std::int64_t user_id) {
-  return database.integer("SELECT count(*) FROM friendships WHERE user_id = " +
-                          std::to_string(user_id));
+  return database.integer(
+    "SELECT count(*) FROM friendships WHERE user_id = " +
+    std::to_string(user_id)
+  );
 }
 
 std::int64_t requests_received_by(Database& database, std::int64_t user_id) {
   return database.integer(
-      "SELECT count(*) FROM friend_requests WHERE target_user_id = " +
-      std::to_string(user_id));
+    "SELECT count(*) FROM friend_requests WHERE target_user_id = " +
+    std::to_string(user_id)
+  );
 }
 
 class FriendRequest : public ScenarioTest {
@@ -67,18 +71,22 @@ TEST_F(FriendRequest, RequestsOnceUntilReset) {
   const HttpResponse created = load_.send(request(kUser, kTarget));
   ASSERT_EQ(created.status, 201) << created.body;
   EXPECT_EQ(created.header("content-type"), "application/json");
-  const auto id =
-      database_.integer("SELECT id FROM friend_requests WHERE from_user_id = " +
-                        std::to_string(kUser) +
-                        " AND target_user_id = " + std::to_string(kTarget));
-  EXPECT_EQ(created.json(),
-            nlohmann::json({{"request_id", id},
-                            {"target_user_id", kTarget},
-                            {"status", "pending"},
-                            {"created_at", "2030-01-02T03:04:05.678Z"}}));
+  const auto id = database_.integer(
+    "SELECT id FROM friend_requests WHERE from_user_id = " +
+    std::to_string(kUser) + " AND target_user_id = " + std::to_string(kTarget)
+  );
+  EXPECT_EQ(
+    created.json(), nlohmann::json(
+                      {{"request_id", id},
+                       {"target_user_id", kTarget},
+                       {"status", "pending"},
+                       {"created_at", "2030-01-02T03:04:05.678Z"}}
+                    )
+  );
 
   EXPECT_TRUE(
-      is_error(load_.send(request(kUser, kTarget)), 409, "already_requested"));
+    is_error(load_.send(request(kUser, kTarget)), 409, "already_requested")
+  );
   EXPECT_EQ(requests_received_by(database_, kTarget), 1);
 
   ASSERT_NO_FATAL_FAILURE(reset_state({"friend_requests"}));
@@ -94,25 +102,28 @@ TEST_F(FriendRequest, RejectsInvalidRequest) {
   for (const std::int64_t target : {std::int64_t{0}, kUser}) {
     SCOPED_TRACE(target);
     EXPECT_TRUE(
-        is_error(load_.send(request(kUser, target)), 400, "invalid_parameter"));
+      is_error(load_.send(request(kUser, target)), 400, "invalid_parameter")
+    );
   }
-  EXPECT_TRUE(is_error(load_.send(request(kUser, 9'223'372'036'854'775'807)),
-                       404, "user_not_found"));
+  EXPECT_TRUE(is_error(
+    load_.send(request(kUser, 9'223'372'036'854'775'807)), 404, "user_not_found"
+  ));
   EXPECT_EQ(database_.integer("SELECT count(*) FROM friend_requests"), 0);
 }
 
 TEST_F(FriendRequest, WaitsOnlyForCreationConflictAndLimit) {
-  const auto elapsed = [this](const HttpRequest& sent,
-                              const std::string& outcome) {
-    const auto start = SteadyClock::now();
-    EXPECT_EQ(outcome_of(load_.send(sent)), outcome);
-    return SteadyClock::now() - start;
-  };
+  const auto elapsed =
+    [this](const HttpRequest& sent, const std::string& outcome) {
+      const auto start = SteadyClock::now();
+      EXPECT_EQ(outcome_of(load_.send(sent)), outcome);
+      return SteadyClock::now() - start;
+    };
   ASSERT_NO_FATAL_FAILURE(set_latency(kRequestEndpoint, 300ms));
   EXPECT_GE(elapsed(request(kUser, kTarget), "201"), 300ms);
   EXPECT_GE(elapsed(request(kUser, kTarget), "409 already_requested"), 300ms);
-  EXPECT_GE(elapsed(request(kUser, kFullUser), "422 friend_limit_reached"),
-            300ms);
+  EXPECT_GE(
+    elapsed(request(kUser, kFullUser), "422 friend_limit_reached"), 300ms
+  );
 
   // 待たないことを見る。混んだ環境で遅れても、待った場合と見分けられる幅にする
   ASSERT_NO_FATAL_FAILURE(set_latency(kRequestEndpoint, 3000ms));
@@ -120,8 +131,9 @@ TEST_F(FriendRequest, WaitsOnlyForCreationConflictAndLimit) {
   EXPECT_LT(elapsed(anonymous, "401 unauthorized"), 2000ms);
   EXPECT_LT(elapsed(request(kUser, kUser), "400 invalid_parameter"), 2000ms);
   EXPECT_LT(
-      elapsed(request(kUser, 9'223'372'036'854'775'807), "404 user_not_found"),
-      2000ms);
+    elapsed(request(kUser, 9'223'372'036'854'775'807), "404 user_not_found"),
+    2000ms
+  );
   ASSERT_NO_FATAL_FAILURE(fail_next_database());
   EXPECT_LT(elapsed(request(kUser, kTarget), "500 internal_error"), 2000ms);
 }
@@ -137,12 +149,15 @@ TEST_F(FriendRequest, NeverExceedsLimitWithConcurrentUsers) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"friend_requests"}));
     EXPECT_EQ(
-        count_outcomes(send_together(requests)),
-        OutcomeCounts({{"201", accepted},
-                       {"422 friend_limit_reached", kSenders - accepted}}));
-    EXPECT_EQ(friends_of(database_, kTarget) +
-                  requests_received_by(database_, kTarget),
-              kFriendLimit);
+      count_outcomes(send_together(requests)),
+      OutcomeCounts(
+        {{"201", accepted}, {"422 friend_limit_reached", kSenders - accepted}}
+      )
+    );
+    EXPECT_EQ(
+      friends_of(database_, kTarget) + requests_received_by(database_, kTarget),
+      kFriendLimit
+    );
   }
 }
 
@@ -157,8 +172,9 @@ TEST_F(FriendRequest, AcceptsSimultaneousRequestsFromBothSides) {
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"friend_requests"}));
-    EXPECT_EQ(count_outcomes(send_together(requests)),
-              OutcomeCounts({{"201", 20}}));
+    EXPECT_EQ(
+      count_outcomes(send_together(requests)), OutcomeCounts({{"201", 20}})
+    );
     EXPECT_EQ(database_.integer("SELECT count(*) FROM friend_requests"), 20);
   }
 }
@@ -190,7 +206,7 @@ TEST_F(FriendRequest, KeepsLimitWhenResetDuringLoad) {
     EXPECT_LE(friends + received, kFriendLimit);
     EXPECT_GT(counts["201"], received);
     EXPECT_EQ(counts["201"] + counts["422 friend_limit_reached"], kSenders)
-        << nlohmann::json(counts).dump();
+      << nlohmann::json(counts).dump();
   }
 }
 

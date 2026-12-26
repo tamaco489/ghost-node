@@ -15,16 +15,20 @@ namespace ghost::user {
 server::Handler stamina_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
-        server::WorkerGroup::kGeneral, exchange, clock,
-        [](db::Transaction& transaction, const auth::Authenticated& caller)
-            -> std::variant<Stamina, http::Error> {
-          return stamina_at(read_stamina(transaction, caller.user_id),
-                            caller.now);
-        },
-        [exchange](const Stamina& stamina) {
-          return server::respond_after_delay(
-              exchange, http::json_response(200, to_json(stamina)));
-        });
+      server::WorkerGroup::kGeneral, exchange, clock,
+      [](
+        db::Transaction& transaction, const auth::Authenticated& caller
+      ) -> std::variant<Stamina, http::Error> {
+        return stamina_at(
+          read_stamina(transaction, caller.user_id), caller.now
+        );
+      },
+      [exchange](const Stamina& stamina) {
+        return server::respond_after_delay(
+          exchange, http::json_response(200, to_json(stamina))
+        );
+      }
+    );
   };
 }
 

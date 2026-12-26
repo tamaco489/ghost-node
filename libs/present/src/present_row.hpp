@@ -14,8 +14,10 @@ namespace ghost::present {
 
 // user_id のユーザーの、受け取っていなくて期限が切れていないプレゼントの件数。
 // now の時刻に期限が切れるものは数えない。
-[[nodiscard]] std::int64_t count_unexpired(db::Transaction& transaction,
-                                           std::int64_t user_id,
-                                           sim::Clock::TimePoint now);
+[[nodiscard]] std::int64_t count_unexpired(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  sim::Clock::TimePoint now
+);
 
 }  // namespace ghost::present

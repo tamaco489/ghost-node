@@ -17,8 +17,10 @@ class FailingTransaction final : public Transaction {
  public:
   explicit FailingTransaction(std::string sqlstate)
       : sqlstate_(std::move(sqlstate)) {}
-  Result execute(const std::string& /*sql*/,
-                 const std::vector<Value>& /*params*/) override {
+  Result execute(
+    const std::string& /*sql*/,
+    const std::vector<Value>& /*params*/
+  ) override {
     throw Error("failed", sqlstate_, false);
   }
   void commit() override {}
@@ -31,20 +33,24 @@ TEST(ExecuteOnLoadedTable, ExplainsHowToLoadDataWithoutTable) {
   FailingTransaction transaction("42P01");
   try {
     static_cast<void>(
-        execute_on_loaded_table(transaction, "SELECT 1", "表がない"));
+      execute_on_loaded_table(transaction, "SELECT 1", "表がない")
+    );
     FAIL() << "例外を投げない";
   } catch (const std::runtime_error& error) {
-    EXPECT_EQ(std::string(error.what()),
-              "表がない。just db-load all でデータを入れてから、"
-              "もう一度起動する");
+    EXPECT_EQ(
+      std::string(error.what()),
+      "表がない。just db-load all でデータを入れてから、"
+      "もう一度起動する"
+    );
   }
 }
 
 TEST(ExecuteOnLoadedTable, KeepsOtherDatabaseErrors) {
   FailingTransaction transaction("55P03");
   EXPECT_THROW(
-      static_cast<void>(execute_on_loaded_table(transaction, "SELECT 1", "x")),
-      Error);
+    static_cast<void>(execute_on_loaded_table(transaction, "SELECT 1", "x")),
+    Error
+  );
 }
 
 }  // namespace

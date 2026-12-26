@@ -21,8 +21,9 @@ using std::chrono::milliseconds;
 // サーバー側のソケットに RST が届くのを待つ。
 void wait_reset(int server_fd) {
   pollfd entry{.fd = server_fd, .events = 0, .revents = 0};
-  EXPECT_EQ(::poll(&entry, 1, static_cast<int>(milliseconds{kGuard}.count())),
-            1);
+  EXPECT_EQ(
+    ::poll(&entry, 1, static_cast<int>(milliseconds{kGuard}.count())), 1
+  );
 }
 
 TEST(TcpServerTest, DropsLateResponseAndDoesNotWriteToReusedFd) {
@@ -95,8 +96,9 @@ TEST(TcpServerTest, ReportsCompletedWhenPeerClosesAfterResponse) {
 // データを受け取るたびに react を呼ぶ接続から、相手が離れる場合を確かめる。
 // どの離れ方でも、kDisconnected になる。
 void expect_disconnected_on_leaving(
-    const std::function<ReceiveResult(TcpServer&, ConnectionId,
-                                      std::string_view)>& react) {
+  const std::function<
+    ReceiveResult(TcpServer&, ConnectionId, std::string_view)>& react
+) {
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
@@ -120,32 +122,36 @@ void expect_disconnected_on_leaving(
 
 TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesWhileProcessing) {
   ASSERT_NO_FATAL_FAILURE(expect_disconnected_on_leaving(
-      [](TcpServer& server, ConnectionId id, std::string_view data) {
-        server.set_processing(id, true);
-        return used(data.size());
-      }));
+    [](TcpServer& server, ConnectionId id, std::string_view data) {
+      server.set_processing(id, true);
+      return used(data.size());
+    }
+  ));
 }
 
 TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesBeforeResponseIsWritten) {
   const std::string response = make_pattern(kLargeSize);
   ASSERT_NO_FATAL_FAILURE(expect_disconnected_on_leaving(
-      [&response](TcpServer& server, ConnectionId id, std::string_view data) {
-        EXPECT_EQ(server.write(id, response), WriteResult::kAccepted);
-        return used(data.size());
-      }));
+    [&response](TcpServer& server, ConnectionId id, std::string_view data) {
+      EXPECT_EQ(server.write(id, response), WriteResult::kAccepted);
+      return used(data.size());
+    }
+  ));
 }
 
 TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesWithUnusedData) {
   ASSERT_NO_FATAL_FAILURE(expect_disconnected_on_leaving(
-      [](TcpServer&, ConnectionId, std::string_view) { return used(0); }));
+    [](TcpServer&, ConnectionId, std::string_view) { return used(0); }
+  ));
 }
 
 TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesInTheMiddleOfData) {
   // 届いた分はすべて使い、残りはない
   ASSERT_NO_FATAL_FAILURE(expect_disconnected_on_leaving(
-      [](TcpServer&, ConnectionId, std::string_view data) {
-        return ReceiveResult{.used = data.size(), .partial = true};
-      }));
+    [](TcpServer&, ConnectionId, std::string_view data) {
+      return ReceiveResult{.used = data.size(), .partial = true};
+    }
+  ));
 }
 
 TEST(TcpServerTest, DetectsDisconnectWhileReceiveBufferIsFull) {
@@ -256,8 +262,9 @@ TEST(TcpServerTest, SurvivesWriteToResetConnection) {
       client.reset();
       wait_reset(server_fd);
       EXPECT_EQ(
-          use_finish ? server.finish(*id, "late") : server.write(*id, "late"),
-          WriteResult::kAccepted);
+        use_finish ? server.finish(*id, "late") : server.write(*id, "late"),
+        WriteResult::kAccepted
+      );
       server.set_processing(*id, false);
       // 上の層の呼び出しの中では知らせない
       EXPECT_EQ(handler.closed().size(), i - 1);

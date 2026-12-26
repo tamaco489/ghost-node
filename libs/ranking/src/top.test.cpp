@@ -50,8 +50,10 @@ class FakeConnection final : public db::Connection {
     explicit Transaction(FakeConnection& connection)
         : connection_(connection) {}
 
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       if (sql.find("access_token_expires_at") != std::string::npos) {
         return {.rows = {{connection_.token_expires_at}}};
       }
@@ -59,9 +61,13 @@ class FakeConnection final : public db::Connection {
       if (connection_.fails) {
         throw std::runtime_error("failed");
       }
-      return {.rows = {{std::int64_t{30}, "c", std::int64_t{300}},
-                       {std::int64_t{10}, "a", std::int64_t{200}},
-                       {std::int64_t{20}, "b", std::int64_t{200}}}};
+      return {
+        .rows = {
+          {std::int64_t{30}, "c", std::int64_t{300}},
+          {std::int64_t{10}, "a", std::int64_t{200}},
+          {std::int64_t{20}, "b", std::int64_t{200}}
+        }
+      };
     }
     void commit() override {}
 
@@ -80,11 +86,17 @@ class EventsConnection final : public db::Connection {
  private:
   class Transaction final : public db::Transaction {
    public:
-    db::Result execute(const std::string& /*sql*/,
-                       const std::vector<db::Value>& /*params*/) override {
-      return {.rows = {{std::int64_t{1}, "1", "ranking", kStart, kEnd},
-                       {std::int64_t{2}, "2", "raid", kStart, kEnd},
-                       {std::int64_t{3}, "3", "ranking", kStart, kEnd}}};
+    db::Result execute(
+      const std::string& /*sql*/,
+      const std::vector<db::Value>& /*params*/
+    ) override {
+      return {
+        .rows = {
+          {std::int64_t{1}, "1", "ranking", kStart, kEnd},
+          {std::int64_t{2}, "2", "raid", kStart, kEnd},
+          {std::int64_t{3}, "3", "ranking", kStart, kEnd}
+        }
+      };
     }
     void commit() override {}
   };
@@ -103,15 +115,18 @@ class TopHandler : public ::testing::Test {
  protected:
   // 認証と検査を終え、キャッシュを探したあとの、次にすることを返す。
   // 引数はどちらも文字列だが、テストの中でしか呼ばない
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-  server::Step look_up(const std::string& id = "1",
-                       const std::string& query = "") {
+  // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+  server::Step look_up(
+    const std::string& id = "1",
+    const std::string& query = ""
+  ) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.headers = {{"Authorization", "Bearer user-2"}};
     exchange->request.query = query;
     exchange->parameters = {{"event_id", id}};
     exchange->injection =
-        std::make_shared<server::EndpointInjection>(injection_, kEndpoint);
+      std::make_shared<server::EndpointInjection>(injection_, kEndpoint);
     return run_work(handler_(exchange));
   }
 
@@ -151,8 +166,10 @@ class TopHandler : public ::testing::Test {
   }
 
   void fail_next(std::int64_t count) {
-    EXPECT_EQ(injection_.change_target("database", {.fail_next = count}),
-              sim::ChangeResult::kChanged);
+    EXPECT_EQ(
+      injection_.change_target("database", {.fail_next = count}),
+      sim::ChangeResult::kChanged
+    );
   }
 
   const master::Events events_ = make_events();
@@ -161,21 +178,25 @@ class TopHandler : public ::testing::Test {
   FakeConnection connection_;
   sim::Random random_;
   sim::Injection injection_{
-      random_,
-      {{kEndpoint, {.defaults = {.min_delay = 300ms, .max_delay = 300ms}}}},
-      {{std::string(server::kDatabaseTarget), {}}}};
+    random_,
+    {{kEndpoint, {.defaults = {.min_delay = 300ms, .max_delay = 300ms}}}},
+    {{std::string(server::kDatabaseTarget), {}}}
+  };
   const server::Handler handler_ = top_handler(events_, clock_, cache_);
 };
 
 TEST_F(TopHandler, RespondsWithEntriesInRankOrder) {
   const http::Response response = aggregate(look_up());
   EXPECT_EQ(response.status, 200);
-  EXPECT_EQ(nlohmann::json::parse(response.body),
-            nlohmann::json::parse(
-                R"({"event_id":1,"aggregated_at":"2026-01-01T00:00:00.000Z",)"
-                R"("entries":[{"rank":1,"user_id":30,"name":"c","score":300},)"
-                R"({"rank":2,"user_id":10,"name":"a","score":200},)"
-                R"({"rank":3,"user_id":20,"name":"b","score":200}]})"));
+  EXPECT_EQ(
+    nlohmann::json::parse(response.body),
+    nlohmann::json::parse(
+      R"({"event_id":1,"aggregated_at":"2026-01-01T00:00:00.000Z",)"
+      R"("entries":[{"rank":1,"user_id":30,"name":"c","score":300},)"
+      R"({"rank":2,"user_id":10,"name":"a","score":200},)"
+      R"({"rank":3,"user_id":20,"name":"b","score":200}]})"
+    )
+  );
 }
 
 TEST_F(TopHandler, CutsCachedResultByLimit) {
@@ -282,8 +303,9 @@ TEST_F(TopHandler, WakesWaitersWhenAggregationThrows) {
   const server::Step second = look_up();
   suspend(second, woken);
   connection_.fails = true;
-  EXPECT_THROW(static_cast<void>(aggregate(std::move(first))),
-               std::runtime_error);
+  EXPECT_THROW(
+    static_cast<void>(aggregate(std::move(first))), std::runtime_error
+  );
   EXPECT_EQ(woken, 1);
   EXPECT_TRUE(aggregates(resume(second)));
 }

@@ -38,12 +38,15 @@ TEST_F(Events, ReturnsEventFields) {
   EXPECT_FALSE(response.header("etag").has_value());
   const nlohmann::json body = response.json();
   ASSERT_EQ(body.at("data").size(), 3U);
-  EXPECT_EQ(body.at("data").at(0),
-            nlohmann::json({{"id", 1},
-                            {"name", "年末スコアアタック"},
-                            {"type", "ranking"},
-                            {"starts_at", "2000-01-01T00:00:00.000Z"},
-                            {"ends_at", "2099-12-31T23:59:59.000Z"}}));
+  EXPECT_EQ(
+    body.at("data").at(0), nlohmann::json(
+                             {{"id", 1},
+                              {"name", "年末スコアアタック"},
+                              {"type", "ranking"},
+                              {"starts_at", "2000-01-01T00:00:00.000Z"},
+                              {"ends_at", "2099-12-31T23:59:59.000Z"}}
+                           )
+  );
   EXPECT_EQ(body.at("data").at(1).at("type"), "raid");
   EXPECT_EQ(body.at("data").at(2).at("type"), "limited_sale");
 }
@@ -71,7 +74,8 @@ TEST_F(Events, ChangesAtStartAndEnd) {
 TEST_F(Events, WaitsForInjectedDelay) {
   constexpr std::chrono::milliseconds kDelay{200};
   ASSERT_NO_FATAL_FAILURE(
-      set_latency("GET /v1/events", std::chrono::milliseconds{200}));
+    set_latency("GET /v1/events", std::chrono::milliseconds{200})
+  );
   const auto start = std::chrono::steady_clock::now();
   EXPECT_EQ(client_.get("/v1/events").status, 200);
   EXPECT_GE(std::chrono::steady_clock::now() - start, kDelay);

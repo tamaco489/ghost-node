@@ -17,7 +17,9 @@ namespace ghost::admin {
 
 // body とパスの変数を持つリクエスト。
 inline server::ExchangePtr make_exchange(
-    std::string body, router::PathParameters parameters = {}) {
+  std::string body,
+  router::PathParameters parameters = {}
+) {
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.body = std::move(body);
   exchange->parameters = std::move(parameters);
@@ -26,8 +28,10 @@ inline server::ExchangePtr make_exchange(
 
 // 処理の 1 歩目が管理用のワーカーを使うことを確かめる。
 // そのあと work を connection で動かして、続きの処理を返す。
-inline server::Next run_work(const server::Step& first,
-                             db::Connection& connection) {
+inline server::Next run_work(
+  const server::Step& first,
+  db::Connection& connection
+) {
   const auto* offload = std::get_if<server::Offload>(&first.action);
   if (offload == nullptr) {
     ADD_FAILURE() << "ワーカーを使わない";
@@ -38,8 +42,10 @@ inline server::Next run_work(const server::Step& first,
 }
 
 // 続きの処理まで動かした応答を返す。
-inline http::Response run_to_end(const server::Step& first,
-                                 db::Connection& connection) {
+inline http::Response run_to_end(
+  const server::Step& first,
+  db::Connection& connection
+) {
   return std::get<http::Response>(run_work(first, connection)().action);
 }
 
@@ -63,8 +69,10 @@ class FakeConnection final : public db::Connection {
     explicit FakeTransaction(FakeConnection& connection)
         : connection_(connection) {}
 
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       connection_.statements.push_back(sql);
       return connection_.execute_(sql);
     }

@@ -16,8 +16,10 @@ server::Step first_step(const std::string& id, const std::string& body) {
 }
 
 TEST(LimitedItemHandler, RejectsInvalidId) {
-  EXPECT_EQ(expect_rejected(first_step("0", "{}")),
-            "limited_item_id must be an integer greater than or equal to 1");
+  EXPECT_EQ(
+    expect_rejected(first_step("0", "{}")),
+    "limited_item_id must be an integer greater than or equal to 1"
+  );
 }
 
 TEST(LimitedItemHandler, RejectsInvalidBody) {
@@ -30,13 +32,18 @@ TEST(LimitedItemHandler, RejectsInvalidBody) {
     SCOPED_TRACE(body);
     EXPECT_NE(expect_rejected(first_step("1", body)), "");
   }
-  EXPECT_EQ(expect_rejected(first_step("1", R"({"sale_ends_at":"x"})")),
-            "sale_ends_at must be an existing RFC 3339 date-time with a time "
-            "offset, such as 2026-12-24T12:00:00+09:00");
-  EXPECT_EQ(expect_rejected(first_step(
-                "1", R"({"sale_starts_at":"9000-01-01T00:00:00Z"})")),
-            "sale_starts_at must be from 1970-01-01T00:00:00.000Z to "
-            "8999-12-31T23:59:59.999Z");
+  EXPECT_EQ(
+    expect_rejected(first_step("1", R"({"sale_ends_at":"x"})")),
+    "sale_ends_at must be an existing RFC 3339 date-time with a time "
+    "offset, such as 2026-12-24T12:00:00+09:00"
+  );
+  EXPECT_EQ(
+    expect_rejected(
+      first_step("1", R"({"sale_starts_at":"9000-01-01T00:00:00Z"})")
+    ),
+    "sale_starts_at must be from 1970-01-01T00:00:00.000Z to "
+    "8999-12-31T23:59:59.999Z"
+  );
 }
 
 TEST(LimitedItemHandler, AcceptsBothEndsOfRange) {

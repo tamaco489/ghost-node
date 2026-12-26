@@ -41,9 +41,13 @@ struct ScoreSubmission {
 // event に対応する行が ranking_events にないときは、
 // データの不整合なので std::runtime_error を投げる。
 [[nodiscard]] std::variant<ScoreSubmission, http::Error> submit_score(
-    db::Transaction& transaction, const master::Event& event,
-    std::int64_t user_id, std::int64_t score, const sim::Clock& clock,
-    const std::function<void()>& wait_in_lock);
+  db::Transaction& transaction,
+  const master::Event& event,
+  std::int64_t user_id,
+  std::int64_t score,
+  const sim::Clock& clock,
+  const std::function<void()>& wait_in_lock
+);
 
 // 自分の順位。
 struct MyRank {
@@ -58,8 +62,11 @@ struct MyRank {
 // スコアの高い順、達成した日時の早い順、user_id の小さい順で、
 // 自分より上の人数に 1 を足す。
 // 1 つの文で読むので、順位と人数は同じ時点の値になる。
-[[nodiscard]] MyRank read_my_rank(db::Transaction& transaction,
-                                  std::int64_t event_id, std::int64_t user_id);
+[[nodiscard]] MyRank read_my_rank(
+  db::Transaction& transaction,
+  std::int64_t event_id,
+  std::int64_t user_id
+);
 
 // すべてのランキングのスコアを、初期のスコア (ranking_initial_scores) に戻す。
 // 先に ranking_events の行を event_id の昇順にロックするので、
@@ -73,12 +80,18 @@ void restore_scores(db::Transaction& transaction);
 //
 // events と clock は参照を持ち続けるので、
 // 処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler score_handler(const master::Events& events,
-                                            const sim::Clock& clock);
-server::Handler score_handler(const master::Events&& events,
-                              const sim::Clock& clock) = delete;
-server::Handler score_handler(const master::Events& events,
-                              const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler score_handler(
+  const master::Events& events,
+  const sim::Clock& clock
+);
+server::Handler score_handler(
+  const master::Events&& events,
+  const sim::Clock& clock
+) = delete;
+server::Handler score_handler(
+  const master::Events& events,
+  const sim::Clock&& clock
+) = delete;
 
 // トークンのユーザーの、パスの event_id のランキングでの順位を返す処理を作る。
 // 注入した遅延は、成功のときだけ、一般用のワーカーのあとで待つ。
@@ -86,11 +99,17 @@ server::Handler score_handler(const master::Events& events,
 //
 // events と clock は参照を持ち続けるので、
 // 処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler my_rank_handler(const master::Events& events,
-                                              const sim::Clock& clock);
-server::Handler my_rank_handler(const master::Events&& events,
-                                const sim::Clock& clock) = delete;
-server::Handler my_rank_handler(const master::Events& events,
-                                const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler my_rank_handler(
+  const master::Events& events,
+  const sim::Clock& clock
+);
+server::Handler my_rank_handler(
+  const master::Events&& events,
+  const sim::Clock& clock
+) = delete;
+server::Handler my_rank_handler(
+  const master::Events& events,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::ranking

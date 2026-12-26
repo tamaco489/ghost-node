@@ -13,8 +13,10 @@ namespace ghost::scenario {
 //
 // 使い方:
 //   EXPECT_TRUE(is_error(response, 404, "route_not_found"));
-[[nodiscard]] ::testing::AssertionResult is_error(const HttpResponse& response,
-                                                  int status,
-                                                  std::string_view code);
+[[nodiscard]] ::testing::AssertionResult is_error(
+  const HttpResponse& response,
+  int status,
+  std::string_view code
+);
 
 }  // namespace ghost::scenario

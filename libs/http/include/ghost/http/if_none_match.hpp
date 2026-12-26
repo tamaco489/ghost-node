@@ -14,7 +14,9 @@ namespace ghost::http {
 //
 // etag には、引用符を含めた値 (例: "abc123abc123") を渡す。
 // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2
-[[nodiscard]] bool if_none_match_matches(std::string_view header_value,
-                                         std::string_view etag);
+[[nodiscard]] bool if_none_match_matches(
+  std::string_view header_value,
+  std::string_view etag
+);
 
 }  // namespace ghost::http

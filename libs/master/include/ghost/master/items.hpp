@@ -33,7 +33,7 @@ struct Item {
 class Items {
  public:
   using IdsByCategory =
-      std::map<std::string, std::vector<std::int64_t>, std::less<>>;
+    std::map<std::string, std::vector<std::int64_t>, std::less<>>;
 
   // items の表をすべて読む。戻ったあとは、connection を使わない。
   //
@@ -44,8 +44,10 @@ class Items {
 
   // あるはずのアイテムを返す。指す先は find と同じ。
   // なければ、missing を文にした std::runtime_error を投げる。
-  [[nodiscard]] const Item& get(std::int64_t id,
-                                std::string_view missing) const;
+  [[nodiscard]] const Item& get(
+    std::int64_t id,
+    std::string_view missing
+  ) const;
 
   // アイテムがなければ nullptr。指す先は、この Items を壊すまで変わらない。
   [[nodiscard]] const Item* find(std::int64_t id) const;
@@ -70,7 +72,11 @@ class Items {
   std::unordered_map<std::int64_t, http::Response> responses_;
   http::Response list_;
   IdsByCategory ids_by_category_{
-      {"weapon", {}}, {"armor", {}}, {"material", {}}, {"consumable", {}}};
+    {"weapon", {}},
+    {"armor", {}},
+    {"material", {}},
+    {"consumable", {}}
+  };
 };
 
 // アイテムの一覧を返す処理を作る。DB は使わない。
@@ -80,8 +86,10 @@ class Items {
 // 注入した遅延は、200 と 304 のどちらでも待つ。
 //
 // 応答は作るときにコピーするので、items と version は作ったあとに壊してよい。
-[[nodiscard]] server::Handler item_list_handler(const Items& items,
-                                                const Version& version);
+[[nodiscard]] server::Handler item_list_handler(
+  const Items& items,
+  const Version& version
+);
 
 // パスの変数 item_id のアイテムを 1 件返す処理を作る。DB は使わない。
 // 注入した遅延を待つのは、200 を返すときだけ。

@@ -18,8 +18,10 @@
 namespace ghost::admin {
 namespace {
 
-constexpr http::PageLimits kPageLimits{.default_page_size = 1000,
-                                       .max_page_size = 10000};
+constexpr http::PageLimits kPageLimits{
+  .default_page_size = 1000,
+  .max_page_size = 10000
+};
 
 struct Token {
   std::int64_t user_id;
@@ -39,7 +41,8 @@ struct TokenQuery {
 };
 
 std::variant<TokenQuery, http::Error> parse_token_query(
-    const std::string& query) {
+  const std::string& query
+) {
   const auto parameters = http::parse_query(query);
   if (const auto* error = std::get_if<http::Error>(&parameters)) {
     return *error;
@@ -55,38 +58,47 @@ std::variant<TokenQuery, http::Error> parse_token_query(
   }
   if (status != "valid" && status != "expired" && status != "all") {
     return http::invalid_parameter(
-        R"(status must be "valid", "expired", or "all")");
+      R"(status must be "valid", "expired", or "all")"
+    );
   }
-  return TokenQuery{.status = std::move(status),
-                    .page = std::get<http::PageRequest>(page)};
+  return TokenQuery{
+    .status = std::move(status), .page = std::get<http::PageRequest>(page)
+  };
 }
 
 // $1 は今の時刻、$2 は status。条件は定数で、外から来た値は引数で渡す。
 constexpr const char* kCondition =
-    "($2 = 'all' OR ($2 = 'valid' AND access_token_expires_at > $1) "
-    "OR ($2 = 'expired' AND access_token_expires_at <= $1))";
+  "($2 = 'all' OR ($2 = 'valid' AND access_token_expires_at > $1) "
+  "OR ($2 = 'expired' AND access_token_expires_at <= $1))";
 
-TokenPage read_tokens(db::Connection& connection, const TokenQuery& query,
-                      db::Timestamp now) {
+TokenPage read_tokens(
+  db::Connection& connection,
+  const TokenQuery& query,
+  db::Timestamp now
+) {
   const auto transaction = connection.begin();
   TokenPage page{.request = query.page, .total_count = 0, .tokens = {}};
   const db::Result count = transaction->execute(
-      std::string("SELECT count(*) FROM users WHERE ") + kCondition,
-      {now, query.status});
+    std::string("SELECT count(*) FROM users WHERE ") + kCondition,
+    {now, query.status}
+  );
   page.total_count = count.rows.at(0).at(0).get<std::int64_t>();
   // 64 ビットの整数を超える位置は、最後のページを超えているので読まない
   if (query.page.offset) {
     const db::Result rows = transaction->execute(
-        std::string(
-            "SELECT id, access_token_expires_at, refresh_token_expires_at "
-            "FROM users WHERE ") +
-            kCondition + " ORDER BY id LIMIT $3 OFFSET $4",
-        {now, query.status, query.page.page_size, *query.page.offset});
+      std::string(
+        "SELECT id, access_token_expires_at, refresh_token_expires_at "
+        "FROM users WHERE "
+      ) +
+        kCondition + " ORDER BY id LIMIT $3 OFFSET $4",
+      {now, query.status, query.page.page_size, *query.page.offset}
+    );
     for (const db::Row& row : rows.rows) {
       page.tokens.push_back(
-          {.user_id = row.at(0).get<std::int64_t>(),
-           .access_token_expires_at = row.at(1).get<db::Timestamp>(),
-           .refresh_token_expires_at = row.at(2).get<db::Timestamp>()});
+        {.user_id = row.at(0).get<std::int64_t>(),
+         .access_token_expires_at = row.at(1).get<db::Timestamp>(),
+         .refresh_token_expires_at = row.at(2).get<db::Timestamp>()}
+      );
     }
   }
   transaction->commit();
@@ -99,11 +111,12 @@ std::string to_text(db::Timestamp time) {
 
 nlohmann::json to_json(const Token& token) {
   return {
-      {"user_id", token.user_id},
-      {"access_token", auth::make_access_token(token.user_id)},
-      {"access_token_expires_at", to_text(token.access_token_expires_at)},
-      {"refresh_token", auth::make_refresh_token(token.user_id)},
-      {"refresh_token_expires_at", to_text(token.refresh_token_expires_at)}};
+    {"user_id", token.user_id},
+    {"access_token", auth::make_access_token(token.user_id)},
+    {"access_token_expires_at", to_text(token.access_token_expires_at)},
+    {"refresh_token", auth::make_refresh_token(token.user_id)},
+    {"refresh_token_expires_at", to_text(token.refresh_token_expires_at)}
+  };
 }
 
 // 最大 1 万件を組み立てるので、イベントループを止めないようにワーカーで呼ぶ。
@@ -113,8 +126,8 @@ http::Response to_response(const TokenPage& page) {
     data.push_back(to_json(token));
   }
   return http::json_response(
-      200,
-      http::make_page_body(std::move(data), page.request, page.total_count));
+    200, http::make_page_body(std::move(data), page.request, page.total_count)
+  );
 }
 
 }  // namespace
@@ -128,12 +141,13 @@ server::Handler token_list_handler(const sim::Clock& clock) {
     // 今の時刻は 1 回だけ読み、ページの数と中身で同じ値を使う
     const db::Timestamp now = clock.now();
     return server::on_worker(
-        server::WorkerGroup::kAdmin,
-        [query = std::get<TokenQuery>(std::move(query)),
-         now](db::Connection& connection) {
-          return to_response(read_tokens(connection, query, now));
-        },
-        [](http::Response response) { return response; });
+      server::WorkerGroup::kAdmin,
+      [query = std::get<TokenQuery>(std::move(query)),
+       now](db::Connection& connection) {
+        return to_response(read_tokens(connection, query, now));
+      },
+      [](http::Response response) { return response; }
+    );
   };
 }
 

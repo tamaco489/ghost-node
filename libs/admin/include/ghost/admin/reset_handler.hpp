@@ -29,9 +29,11 @@ namespace ghost::admin {
 //
 // DB の変更を確定してから、ほかを戻す。DB で失敗したら、何も戻さない。
 // 4 つの引数は、処理より長く生きている必要がある。
-[[nodiscard]] server::Handler reset_handler(sim::AdjustableClock& clock,
-                                            sim::Random& random,
-                                            sim::Injection& injection,
-                                            ranking::TopCache& ranking_cache);
+[[nodiscard]] server::Handler reset_handler(
+  sim::AdjustableClock& clock,
+  sim::Random& random,
+  sim::Injection& injection,
+  ranking::TopCache& ranking_cache
+);
 
 }  // namespace ghost::admin

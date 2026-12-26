@@ -44,20 +44,26 @@ class SlotsDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run(*connection_, "TRUNCATE users, inventories RESTART IDENTITY");
     for (const std::int64_t id : {kUser, kOther}) {
-      run(*connection_,
-          "INSERT INTO users (id, name, level, created_at, "
-          "access_token_expires_at, refresh_token_expires_at) "
-          "VALUES ($1, 'test', 1, $2, $3, $3)",
-          {id, kNow, kNow + 1ms});
+      run(
+        *connection_,
+        "INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES ($1, 'test', 1, $2, $3, $3)",
+        {id, kNow, kNow + 1ms}
+      );
     }
-    run(*connection_,
-        "INSERT INTO inventories "
-        "(item_uid, user_id, item_id, quantity, acquired_at) VALUES "
-        "(1, $1, 4001, 5, $3), (2, $1, 1001, 1, $3), (3, $2, 4001, 7, $3)",
-        {kUser, kOther, kNow + 1999us});
+    run(
+      *connection_,
+      "INSERT INTO inventories "
+      "(item_uid, user_id, item_id, quantity, acquired_at) VALUES "
+      "(1, $1, 4001, 5, $3), (2, $1, 1001, 1, $3), (3, $2, 4001, 7, $3)",
+      {kUser, kOther, kNow + 1999us}
+    );
     // 上で決めた番号と重ならないようにする
-    run(*connection_,
-        "ALTER TABLE inventories ALTER COLUMN item_uid RESTART WITH 100");
+    run(
+      *connection_,
+      "ALTER TABLE inventories ALTER COLUMN item_uid RESTART WITH 100"
+    );
   }
 
   std::vector<Row> rows(std::int64_t user_id) {
@@ -69,12 +75,15 @@ class SlotsDatabaseTest : public ::testing::Test {
   }
 
   // 処理を最後まで進める。遅延は注入しない。
-  http::Response discard(const std::string& item_uid,
-                         db::Connection& connection) {
+  http::Response discard(
+    const std::string& item_uid,
+    db::Connection& connection
+  ) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->parameters = {{"item_uid", item_uid}};
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(kUser)}};
+      {"Authorization", "Bearer user-" + std::to_string(kUser)}
+    };
     server::Step step = discard_handler(clock_)(exchange);
     step = std::get<server::Offload>(step.action).work(connection)();
     if (auto* wait = std::get_if<server::Wait>(&step.action)) {
@@ -97,11 +106,14 @@ TEST_F(SlotsDatabaseTest, FindsOnlyOwnSlot) {
   if (!slot) {
     FAIL() << "自分の枠がない";
   }
-  EXPECT_EQ(to_json(*slot),
-            nlohmann::json({{"item_uid", 1},
-                            {"item_id", 4001},
-                            {"quantity", 5},
-                            {"acquired_at", "2026-01-02T00:00:00.001Z"}}));
+  EXPECT_EQ(
+    to_json(*slot), nlohmann::json(
+                      {{"item_uid", 1},
+                       {"item_id", 4001},
+                       {"quantity", 5},
+                       {"acquired_at", "2026-01-02T00:00:00.001Z"}}
+                    )
+  );
   EXPECT_FALSE(find_slot(*transaction, kUser, 3));
   EXPECT_FALSE(find_slot(*transaction, kUser, 4));
 }
@@ -111,7 +123,7 @@ TEST_F(SlotsDatabaseTest, TakesFromSlotUntilItIsGone) {
     const auto transaction = connection_->begin();
     const auto slot = find_slot(*transaction, kUser, 1);
     const std::int32_t left =
-        take_from_slot(*transaction, slot.value(), quantity);
+      take_from_slot(*transaction, slot.value(), quantity);
     transaction->commit();
     return left;
   };
@@ -130,23 +142,26 @@ TEST_F(SlotsDatabaseTest, FailsToTakeFromMissingSlot) {
   const auto transaction = connection_->begin();
   for (const std::int32_t quantity : {1, 2}) {
     SCOPED_TRACE(quantity);
-    EXPECT_THROW(take_from_slot(*transaction,
-                                {.item_uid = 4,
-                                 .item_id = 4001,
-                                 .quantity = 2,
-                                 .acquired_at = kNow},
-                                quantity),
-                 std::runtime_error);
+    EXPECT_THROW(
+      take_from_slot(
+        *transaction,
+        {.item_uid = 4, .item_id = 4001, .quantity = 2, .acquired_at = kNow},
+        quantity
+      ),
+      std::runtime_error
+    );
   }
 }
 
 TEST_F(SlotsDatabaseTest, TakesFromOldestSlotsFirst) {
   // 4 は 1 より古く、5 は 1 と同じ日時
-  run(*connection_,
-      "INSERT INTO inventories "
-      "(item_uid, user_id, item_id, quantity, acquired_at) VALUES "
-      "(5, $1, 4001, 5, $2), (4, $1, 4001, 5, $3)",
-      {kUser, kNow + 1999us, kNow});
+  run(
+    *connection_,
+    "INSERT INTO inventories "
+    "(item_uid, user_id, item_id, quantity, acquired_at) VALUES "
+    "(5, $1, 4001, 5, $2), (4, $1, 4001, 5, $3)",
+    {kUser, kNow + 1999us, kNow}
+  );
   const auto transaction = connection_->begin();
   const auto slots = read_oldest_slots(*transaction, kUser, 4001);
   std::vector<std::int64_t> item_uids;
@@ -158,13 +173,15 @@ TEST_F(SlotsDatabaseTest, TakesFromOldestSlotsFirst) {
   EXPECT_EQ(total_quantity(slots), 15);
   for (const std::int64_t quantity : {-1, 0, 16}) {
     SCOPED_TRACE(quantity);
-    EXPECT_THROW(take_from_slots(*transaction, slots, quantity),
-                 std::invalid_argument);
+    EXPECT_THROW(
+      take_from_slots(*transaction, slots, quantity), std::invalid_argument
+    );
   }
   take_from_slots(*transaction, slots, 7);
   transaction->commit();
-  EXPECT_EQ(rows(kUser),
-            (std::vector<Row>{{2, 1001, 1}, {1, 4001, 3}, {5, 4001, 5}}));
+  EXPECT_EQ(
+    rows(kUser), (std::vector<Row>{{2, 1001, 1}, {1, 4001, 3}, {5, 4001, 5}})
+  );
   EXPECT_EQ(rows(kOther), (std::vector<Row>{{3, 4001, 7}}));
 }
 
@@ -174,11 +191,15 @@ TEST_F(SlotsDatabaseTest, ReplacesSlotsInGivenOrder) {
     replace_slots(*transaction, kUser, slots, kNow);
     transaction->commit();
   };
-  replace({{.item_id = 4001, .quantity = 99},
-           {.item_id = 1001, .quantity = 1},
-           {.item_id = 1001, .quantity = 1}});
-  EXPECT_EQ(rows(kUser), (std::vector<Row>{
-                             {101, 1001, 1}, {102, 1001, 1}, {100, 4001, 99}}));
+  replace(
+    {{.item_id = 4001, .quantity = 99},
+     {.item_id = 1001, .quantity = 1},
+     {.item_id = 1001, .quantity = 1}}
+  );
+  EXPECT_EQ(
+    rows(kUser),
+    (std::vector<Row>{{101, 1001, 1}, {102, 1001, 1}, {100, 4001, 99}})
+  );
   EXPECT_EQ(read_slots(*connection_->begin(), kUser).at(0).acquired_at, kNow);
   replace({});
   EXPECT_EQ(rows(kUser), std::vector<Row>());
@@ -217,8 +238,9 @@ TEST_F(SlotsDatabaseTest, WaitsForLockOfUserBeforeDiscard) {
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
   const auto worker = connect();
   const auto pid = backend_pid(*worker->begin());
-  auto discarded = std::async(std::launch::async,
-                              [&] { return discard("1", *worker).status; });
+  auto discarded = std::async(std::launch::async, [&] {
+    return discard("1", *worker).status;
+  });
   EXPECT_TRUE(wait_until_blocked(pid));
   locked->commit();
   EXPECT_EQ(discarded.get(), 204);
@@ -228,16 +250,19 @@ TEST_F(SlotsDatabaseTest, GrantReturnsSlotsAfterChange) {
   // kUser の枠がない状態から始める
   run(*connection_, "DELETE FROM inventories WHERE user_id = $1", {kUser});
   run(*connection_, "TRUNCATE items");
-  run(*connection_,
-      "INSERT INTO items "
-      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
-      "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
-      "(4001, '水薬', 'consumable', 1, 99, 10)");
+  run(
+    *connection_,
+    "INSERT INTO items "
+    "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+    "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
+    "(4001, '水薬', 'consumable', 1, 99, 10)"
+  );
   const master::Items items(*connection_);
   const auto transaction = connection_->begin();
   const auto grant = [&](std::int64_t item_id, std::int64_t quantity) {
-    return grant_item(*transaction, kUser, item_id, *items.find(item_id),
-                      quantity, kNow);
+    return grant_item(
+      *transaction, kUser, item_id, *items.find(item_id), quantity, kNow
+    );
   };
   const auto swords = grant(kSword, 2);
   EXPECT_EQ(swords.added, 2);

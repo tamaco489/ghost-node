@@ -68,9 +68,13 @@ struct AttackResult {
 // - レイドがない: 404 の raid_not_found。wait_in_lock を呼ばない
 // - すでに討伐済み: 409 の raid_defeated
 [[nodiscard]] std::variant<AttackResult, http::Error> attack(
-    db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
-    std::int64_t damage, const sim::Clock& clock,
-    const std::function<void()>& wait_in_lock);
+  db::Transaction& transaction,
+  std::int64_t id,
+  std::int64_t user_id,
+  std::int64_t damage,
+  const sim::Clock& clock,
+  const std::function<void()>& wait_in_lock
+);
 
 // 管理 API で設定する HP。max_hp は 1 以上、current_hp は 0 以上 max_hp 以下。
 struct HpChange {
@@ -86,8 +90,11 @@ struct HpChange {
 //
 // レイドがなければ、何も変えずに 404 の raid_not_found を返す。
 [[nodiscard]] std::variant<Raid, http::Error> change_hp(
-    db::Transaction& transaction, std::int64_t id, const HpChange& change,
-    sim::Clock::TimePoint now);
+  db::Transaction& transaction,
+  std::int64_t id,
+  const HpChange& change,
+  sim::Clock::TimePoint now
+);
 
 // すべてのレイドの両方の HP を最大 HP の初期値に戻し、攻撃と討伐の記録を消す。
 void restore_raids(db::Transaction& transaction);

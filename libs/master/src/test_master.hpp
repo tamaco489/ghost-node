@@ -42,8 +42,10 @@ class FakeConnection final : public db::Connection {
     explicit FakeTransaction(FakeConnection& connection)
         : connection_(connection) {}
 
-    db::Result execute(const std::string& /*sql*/,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& /*sql*/,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       if (connection_.error_) {
         throw db::Error(*connection_.error_);
       }
@@ -79,17 +81,24 @@ std::string load_failure(FakeConnection connection) {
 }
 
 inline Version make_version() {
-  FakeConnection connection(std::vector<std::vector<db::Row>>{
+  FakeConnection connection(
+    std::vector<std::vector<db::Row>>{
       {{std::string("0123456789ab"),
-        db::Timestamp(std::chrono::sys_days(std::chrono::year{2026} /
-                                            std::chrono::December / 24) +
-                      std::chrono::hours{4} +
-                      std::chrono::microseconds{1500})}}});
+        db::Timestamp(
+          std::chrono::sys_days(
+            std::chrono::year{2026} / std::chrono::December / 24
+          ) +
+          std::chrono::hours{4} + std::chrono::microseconds{1500}
+        )}}
+    }
+  );
   return Version(connection);
 }
 
-inline http::Response run(const server::Handler& handler,
-                          const std::vector<http::Header>& headers = {}) {
+inline http::Response run(
+  const server::Handler& handler,
+  const std::vector<http::Header>& headers = {}
+) {
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.headers = headers;
   const server::Step step = handler(exchange);
@@ -105,8 +114,10 @@ inline http::Response run(const server::Handler& handler,
   return response == nullptr ? http::Response{} : *response;
 }
 
-inline std::optional<std::string> header_of(const http::Response& response,
-                                            const std::string& name) {
+inline std::optional<std::string> header_of(
+  const http::Response& response,
+  const std::string& name
+) {
   for (const http::Header& header : response.headers) {
     if (header.name == name) {
       return header.value;

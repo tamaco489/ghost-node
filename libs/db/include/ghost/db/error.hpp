@@ -14,8 +14,11 @@ namespace ghost::db {
 class Error : public std::runtime_error {
  public:
   // sqlstate は 5 文字か、空。それ以外は空として扱う。
-  Error(const std::string& message, std::string_view sqlstate,
-        bool connection_lost);
+  Error(
+    const std::string& message,
+    std::string_view sqlstate,
+    bool connection_lost
+  );
 
   // サーバーが返したコード。サーバーから届いていなければ、空。
   // 接続が切れたときは、サーバーが理由を送っていても空になることがある。

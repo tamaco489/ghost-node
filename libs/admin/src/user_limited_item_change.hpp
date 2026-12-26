@@ -21,7 +21,8 @@ struct LimitedItemInput {
 // 書いたものだけを変えるので、空の配列と区別しない。
 // 誤りは body が覚えるので、値を使う前に body.finish() を呼ぶ。
 [[nodiscard]] std::vector<LimitedItemInput> read_limited_items(
-    http::JsonBody& body);
+  http::JsonBody& body
+);
 
 // 状態と重複を確かめ、変えたあとの状態にする。
 // 誤りがあれば、400 の invalid_parameter を返す。

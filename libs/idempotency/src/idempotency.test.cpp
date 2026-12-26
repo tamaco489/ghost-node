@@ -29,8 +29,10 @@ class FailingConnection final : public db::Connection {
    public:
     explicit FailingTransaction(std::string sqlstate)
         : sqlstate_(std::move(sqlstate)) {}
-    db::Result execute(const std::string& /*sql*/,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& /*sql*/,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       throw db::Error("failed", sqlstate_, false);
     }
     void commit() override { ADD_FAILURE() << "失敗したのに確定した"; }
@@ -48,9 +50,9 @@ TEST(IdempotencyStartup, ExplainsHowToLoadDataWithoutTable) {
     discard_unfinished(connection);
     FAIL() << "例外を投げない";
   } catch (const std::runtime_error& error) {
-    EXPECT_NE(std::string(error.what()).find("just db-load all"),
-              std::string::npos)
-        << error.what();
+    EXPECT_NE(
+      std::string(error.what()).find("just db-load all"), std::string::npos
+    ) << error.what();
   }
 }
 

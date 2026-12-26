@@ -18,13 +18,16 @@ inline Counts request_counts(const std::string& metrics) {
     const auto begin = at + kName.size();
     const auto end = metrics.find("} ", begin);
     counts[metrics.substr(begin, end - begin)] =
-        std::stoi(metrics.substr(end + 2));
+      std::stoi(metrics.substr(end + 2));
   }
   return counts;
 }
 
-inline std::string labels(std::string_view method, std::string_view endpoint,
-                          int status) {
+inline std::string labels(
+  std::string_view method,
+  std::string_view endpoint,
+  int status
+) {
   return "method=\"" + std::string(method) + "\",endpoint=\"" +
          std::string(endpoint) + "\",status=\"" + std::to_string(status) + "\"";
 }

@@ -24,7 +24,7 @@ std::vector<PortRequest> to_load_port(std::vector<HttpRequest> requests) {
 
 HttpResponse send(const PortRequest& request) {
   HttpClient client =
-      request.port == Port::kAdmin ? admin_client() : load_client();
+    request.port == Port::kAdmin ? admin_client() : load_client();
   return client.send(request.request);
 }
 
@@ -64,8 +64,9 @@ ConcurrentRequests::ConcurrentRequests(std::vector<PortRequest> requests)
       results_(requests_.size()),
       ready_(static_cast<std::ptrdiff_t>(requests_.size())) {
   if (requests_.size() > kMaxConcurrentRequests) {
-    throw std::invalid_argument("同時に送る件数が上限を超えた: " +
-                                std::to_string(requests_.size()));
+    throw std::invalid_argument(
+      "同時に送る件数が上限を超えた: " + std::to_string(requests_.size())
+    );
   }
   threads_.reserve(requests_.size());
   try {
@@ -83,7 +84,8 @@ ConcurrentRequests::ConcurrentRequests(std::vector<PortRequest> requests)
   } catch (...) {
     // 作れなかった分を数え、作り終えたスレッドが待ち続けるのを防ぐ
     ready_.count_down(
-        static_cast<std::ptrdiff_t>(requests_.size() - threads_.size()));
+      static_cast<std::ptrdiff_t>(requests_.size() - threads_.size())
+    );
     throw;
   }
 }

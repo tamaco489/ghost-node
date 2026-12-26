@@ -18,23 +18,31 @@ TEST_F(MasterItem, ReturnsItem) {
   const HttpResponse response = load_client().get(kItems + "1001");
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");
-  EXPECT_EQ(response.json(), nlohmann::json({{"id", 1001},
-                                             {"name", "鉄の剣"},
-                                             {"category", "weapon"},
-                                             {"rarity", 3},
-                                             {"max_stack", 1},
-                                             {"stamina_recovery", nullptr}}));
+  EXPECT_EQ(
+    response.json(), nlohmann::json(
+                       {{"id", 1001},
+                        {"name", "鉄の剣"},
+                        {"category", "weapon"},
+                        {"rarity", 3},
+                        {"max_stack", 1},
+                        {"stamina_recovery", nullptr}}
+                     )
+  );
 }
 
 TEST_F(MasterItem, ReturnsStaminaRecoveryOfConsumable) {
   const HttpResponse response = load_client().get(kItems + "4001");
   EXPECT_EQ(response.status, 200);
-  EXPECT_EQ(response.json(), nlohmann::json({{"id", 4001},
-                                             {"name", "体力の水薬 (小)"},
-                                             {"category", "consumable"},
-                                             {"rarity", 1},
-                                             {"max_stack", 99},
-                                             {"stamina_recovery", 10}}));
+  EXPECT_EQ(
+    response.json(), nlohmann::json(
+                       {{"id", 4001},
+                        {"name", "体力の水薬 (小)"},
+                        {"category", "consumable"},
+                        {"rarity", 1},
+                        {"max_stack", 99},
+                        {"stamina_recovery", 10}}
+                     )
+  );
 }
 
 TEST_F(MasterItem, RejectsInvalidId) {
@@ -49,8 +57,9 @@ TEST_F(MasterItem, ReportsUnknownId) {
   const HttpResponse response = client.get(kItems + "99999");
   EXPECT_TRUE(is_error(response, 404, "item_not_found"));
   EXPECT_EQ(response.json()["error"]["message"], "item 99999 was not found");
-  EXPECT_TRUE(is_error(client.get(kItems + "9223372036854775807"), 404,
-                       "item_not_found"));
+  EXPECT_TRUE(
+    is_error(client.get(kItems + "9223372036854775807"), 404, "item_not_found")
+  );
 }
 
 }  // namespace

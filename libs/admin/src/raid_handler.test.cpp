@@ -26,8 +26,10 @@ server::Step first_step(const std::string& id, const std::string& body) {
 }
 
 TEST(RaidHandler, RejectsInvalidId) {
-  EXPECT_EQ(expect_rejected(first_step("0", R"({"max_hp":1,"current_hp":1})")),
-            "raid_id must be an integer greater than or equal to 1");
+  EXPECT_EQ(
+    expect_rejected(first_step("0", R"({"max_hp":1,"current_hp":1})")),
+    "raid_id must be an integer greater than or equal to 1"
+  );
 }
 
 TEST(RaidHandler, RejectsInvalidBody) {
@@ -41,8 +43,9 @@ TEST(RaidHandler, RejectsInvalidBody) {
     EXPECT_NE(expect_rejected(first_step("1", body)), "");
   }
   EXPECT_EQ(
-      expect_rejected(first_step("1", R"({"max_hp":10,"current_hp":11})")),
-      "current_hp must be at most max_hp");
+    expect_rejected(first_step("1", R"({"max_hp":10,"current_hp":11})")),
+    "current_hp must be at most max_hp"
+  );
 }
 
 TEST(RaidHandler, AcceptsBothEndsOfRange) {
@@ -52,8 +55,9 @@ TEST(RaidHandler, AcceptsBothEndsOfRange) {
     SCOPED_TRACE(body);
     const server::Step step = first_step("9223372036854775807", body);
     ASSERT_TRUE(std::holds_alternative<server::Offload>(step.action));
-    EXPECT_EQ(std::get<server::Offload>(step.action).group,
-              server::WorkerGroup::kAdmin);
+    EXPECT_EQ(
+      std::get<server::Offload>(step.action).group, server::WorkerGroup::kAdmin
+    );
   }
 }
 

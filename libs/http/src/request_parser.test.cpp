@@ -21,9 +21,10 @@ namespace ghost::http {
 namespace {
 
 std::string describe(const Request& request) {
-  std::string text =
-      std::format("{}|{}|{}|{}", request.method, request.path, request.query,
-                  request.keep_alive ? "keep" : "close");
+  std::string text = std::format(
+    "{}|{}|{}|{}", request.method, request.path, request.query,
+    request.keep_alive ? "keep" : "close"
+  );
   for (const auto& [name, value] : request.headers) {
     text += std::format("|{}={}", name, value);
   }
@@ -108,8 +109,9 @@ Request parse_one(std::string_view input) {
 // まとめて渡したときと、1 バイトずつ渡したときの両方で確かめる。
 void expect_error(std::string_view input, int status, std::string_view code) {
   SCOPED_TRACE(testing::PrintToString(input.substr(0, 200)));
-  const std::vector<std::string> expected = {"error|" + std::to_string(status) +
-                                             "|" + std::string(code)};
+  const std::vector<std::string> expected = {
+    "error|" + std::to_string(status) + "|" + std::string(code)
+  };
   EXPECT_EQ(parse(input), expected);
   EXPECT_EQ(parse_by_byte(input), expected);
 }
@@ -140,13 +142,14 @@ std::string with_long_header(std::size_t size) {
 TEST(RequestParserTest, ParsesAllParts) {
   const std::string body("a\r\n\0\r\nb", 8);
   const auto request = parse_one(
-      "POST /a/b%20c?x=1&y=?2 HTTP/1.1\r\n"
-      "Host: example.com:18080\r\n"
-      "X-Empty:\r\n"
-      "X-Space: \t a b\t \r\n"
-      "Content-Length: 8\r\n"
-      "\r\n" +
-      body);
+    "POST /a/b%20c?x=1&y=?2 HTTP/1.1\r\n"
+    "Host: example.com:18080\r\n"
+    "X-Empty:\r\n"
+    "X-Space: \t a b\t \r\n"
+    "Content-Length: 8\r\n"
+    "\r\n" +
+    body
+  );
 
   EXPECT_EQ(request.method, "POST");
   EXPECT_EQ(request.path, "/a/b%20c");
@@ -166,19 +169,19 @@ TEST(RequestParserTest, ParsesAllParts) {
 // どこで切れても同じ結果になることを見る。
 TEST(RequestParserTest, ResultDoesNotDependOnSplit) {
   const std::string input =
-      "\r\nPOST /first?q=1 HTTP/1.1\r\nHost: a\r\nContent-Length: 6\r\n\r\n"
-      "x\r\n\r\ny"
-      "PUT /2 HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\n"
-      "Content-Length: 3\r\n\r\nabc"
-      "GET /third HTTP/1.1\r\nHost: a\r\n\r\n"
-      "GET /bad HTTP/1.1\r\nHost : a\r\n\r\n"
-      "GET /ignored HTTP/1.1\r\nHost: a\r\n\r\n";
+    "\r\nPOST /first?q=1 HTTP/1.1\r\nHost: a\r\nContent-Length: 6\r\n\r\n"
+    "x\r\n\r\ny"
+    "PUT /2 HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\n"
+    "Content-Length: 3\r\n\r\nabc"
+    "GET /third HTTP/1.1\r\nHost: a\r\n\r\n"
+    "GET /bad HTTP/1.1\r\nHost : a\r\n\r\n"
+    "GET /ignored HTTP/1.1\r\nHost: a\r\n\r\n";
   const std::vector<std::string> expected = {
-      "POST|/first|q=1|keep|Host=a|Content-Length=6|x\r\n\r\ny",
-      "continue|PUT|/2||keep|Host=a|Expect=100-continue|Content-Length=3|",
-      "PUT|/2||keep|Host=a|Expect=100-continue|Content-Length=3|abc",
-      "GET|/third||keep|Host=a|",
-      "error|400|bad_request",
+    "POST|/first|q=1|keep|Host=a|Content-Length=6|x\r\n\r\ny",
+    "continue|PUT|/2||keep|Host=a|Expect=100-continue|Content-Length=3|",
+    "PUT|/2||keep|Host=a|Expect=100-continue|Content-Length=3|abc",
+    "GET|/third||keep|Host=a|",
+    "error|400|bad_request",
   };
 
   EXPECT_EQ(parse(input), expected);
@@ -206,22 +209,22 @@ std::size_t below(std::mt19937_64& random, std::size_t bound) {
 // 正しいリクエストと断片をつなぎ、ときどき 1 バイトを書き換える。
 std::string random_input(std::mt19937_64& random) {
   static const std::vector<std::string> kParts = {
-      "GET /a?b=c HTTP/1.1\r\nHost: a\r\n\r\n",
-      "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\na\r\n\r\n",
-      with_headers("Expect: 100-continue\r\nContent-Length: 3\r\n") + "abc",
-      "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
-      "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n",
-      "GET / HTTP/1.0\r\n\r\n",
-      with_long_target(kMaxHeadSize),
-      with_long_target(kMaxHeadSize + 1),
-      with_long_header(kMaxHeadSize),
-      with_long_header(kMaxHeadSize + 1),
-      "GET / HTTP/1.1\r\n",
-      "Host: a\r\n",
-      "\r\n",
-      "\r",
-      "\n",
-      "x",
+    "GET /a?b=c HTTP/1.1\r\nHost: a\r\n\r\n",
+    "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\na\r\n\r\n",
+    with_headers("Expect: 100-continue\r\nContent-Length: 3\r\n") + "abc",
+    "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
+    "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n",
+    "GET / HTTP/1.0\r\n\r\n",
+    with_long_target(kMaxHeadSize),
+    with_long_target(kMaxHeadSize + 1),
+    with_long_header(kMaxHeadSize),
+    with_long_header(kMaxHeadSize + 1),
+    "GET / HTTP/1.1\r\n",
+    "Host: a\r\n",
+    "\r\n",
+    "\r",
+    "\n",
+    "x",
   };
   // 正しいリクエストを多くして、2 件目より後ろも確かめる
   constexpr std::size_t kValidParts = 3;
@@ -274,7 +277,7 @@ TEST(RequestParserTest, RandomInputDoesNotDependOnSplit) {
 
 TEST(RequestParserTest, ConsumesOnlyOneRequest) {
   const std::string first =
-      "POST /1 HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nab";
+    "POST /1 HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nab";
   const std::string second = "GET /2 HTTP/1.1\r\nHost: b\r\n\r\n";
   std::string input = first + second;
   RequestParser parser;
@@ -282,17 +285,20 @@ TEST(RequestParserTest, ConsumesOnlyOneRequest) {
   const auto first_output = parser.parse(input);
   EXPECT_EQ(first_output.consumed, first.size());
   const auto second_output =
-      parser.parse(std::string_view(input).substr(first_output.consumed));
+    parser.parse(std::string_view(input).substr(first_output.consumed));
   EXPECT_EQ(second_output.consumed, second.size());
 
   // 渡したバイト列を書き換えても、取り出した値は変わらない
   input.assign(input.size(), 'x');
   ASSERT_TRUE(std::holds_alternative<Request>(first_output.result));
   ASSERT_TRUE(std::holds_alternative<Request>(second_output.result));
-  EXPECT_EQ(describe(std::get<Request>(first_output.result)),
-            "POST|/1||keep|Host=a|Content-Length=2|ab");
-  EXPECT_EQ(describe(std::get<Request>(second_output.result)),
-            "GET|/2||keep|Host=b|");
+  EXPECT_EQ(
+    describe(std::get<Request>(first_output.result)),
+    "POST|/1||keep|Host=a|Content-Length=2|ab"
+  );
+  EXPECT_EQ(
+    describe(std::get<Request>(second_output.result)), "GET|/2||keep|Host=b|"
+  );
 }
 
 TEST(RequestParserTest, TellsWhetherRequestIsInProgress) {
@@ -336,8 +342,9 @@ TEST(RequestParserMemoryTest, HoldsNothingAfterError) {
     EXPECT_EQ(output.consumed, bytes.size());
     EXPECT_TRUE(std::holds_alternative<ParseError>(output.result));
   }
-  EXPECT_LT(__sanitizer_get_current_allocated_bytes(),
-            before + kMemoryTolerance);
+  EXPECT_LT(
+    __sanitizer_get_current_allocated_bytes(), before + kMemoryTolerance
+  );
 }
 
 TEST(RequestParserMemoryTest, HoldsNothingAfterClose) {
@@ -351,13 +358,14 @@ TEST(RequestParserMemoryTest, HoldsNothingAfterClose) {
     EXPECT_EQ(output.consumed, bytes.size());
     EXPECT_TRUE(std::holds_alternative<NeedMore>(output.result));
   }
-  EXPECT_LT(__sanitizer_get_current_allocated_bytes(),
-            before + kMemoryTolerance);
+  EXPECT_LT(
+    __sanitizer_get_current_allocated_bytes(), before + kMemoryTolerance
+  );
 }
 
 TEST(RequestParserMemoryTest, DoesNotGrowWithKeepAlive) {
   const auto input =
-      with_headers("Content-Length: 5000\r\n") + std::string(5000, 'x');
+    with_headers("Content-Length: 5000\r\n") + std::string(5000, 'x');
   RequestParser parser;
   const auto parse_split = [&] {
     static_cast<void>(parser.parse(std::string_view(input).substr(0, 30)));
@@ -370,29 +378,31 @@ TEST(RequestParserMemoryTest, DoesNotGrowWithKeepAlive) {
   for (int i = 0; i < 1000; ++i) {
     parse_split();
   }
-  EXPECT_LT(__sanitizer_get_current_allocated_bytes(),
-            before + kMemoryTolerance);
+  EXPECT_LT(
+    __sanitizer_get_current_allocated_bytes(), before + kMemoryTolerance
+  );
 }
 #endif
 
 TEST(RequestParserTest, SkipsOnlyOneEmptyLineBeforeEachRequest) {
   const std::string request = with_target("/");
   ASSERT_EQ(parse("\r\n" + request + "\r\n" + request).size(), 2U);
-  EXPECT_EQ(parse("\r\n" + request + "\r\n" + request)[1],
-            "GET|/||keep|Host=a|");
+  EXPECT_EQ(
+    parse("\r\n" + request + "\r\n" + request)[1], "GET|/||keep|Host=a|"
+  );
   expect_bad_request("\r\n\r\n" + request);
   expect_bad_request("\n" + request);
 }
 
 TEST(RequestParserTest, AcceptsTargetForms) {
   const std::vector<std::pair<std::string, std::string>> cases = {
-      {"http://example.com/a?b=1", "/a|b=1"},
-      {"HTTP://example.com:80/a", "/a|"},
-      {"http://example.com", "/|"},
-      {"http://example.com?b=/1", "/|b=/1"},
-      {"http://[::1]:80/a", "/a|"},
-      {"/?", "/|"},
-      {"/http://a", "/http://a|"},
+    {"http://example.com/a?b=1", "/a|b=1"},
+    {"HTTP://example.com:80/a", "/a|"},
+    {"http://example.com", "/|"},
+    {"http://example.com?b=/1", "/|b=/1"},
+    {"http://[::1]:80/a", "/a|"},
+    {"/?", "/|"},
+    {"/http://a", "/http://a|"},
   };
   for (const auto& [target, expected] : cases) {
     SCOPED_TRACE(target);
@@ -425,8 +435,9 @@ TEST(RequestParserTest, RejectsInvalidRequestLine) {
 TEST(RequestParserTest, RejectsOtherVersions) {
   for (const std::string version : {"1.0", "0.9", "1.2", "2.0"}) {
     // Host がなくても、バージョンのエラーを先に返す
-    expect_error("GET / HTTP/" + version + "\r\n\r\n", 505,
-                 "http_version_not_supported");
+    expect_error(
+      "GET / HTTP/" + version + "\r\n\r\n", 505, "http_version_not_supported"
+    );
   }
 }
 
@@ -463,8 +474,9 @@ TEST(RequestParserTest, RequiresExactlyOneValidHost) {
   for (const std::string host :
        {"", "a", "a:80", "127.0.0.1:18080", "[::1]", "[::1]:80"}) {
     SCOPED_TRACE(host);
-    EXPECT_EQ(parse_one(std::format("{}HOST: {}\r\n\r\n", line, host)).method,
-              "GET");
+    EXPECT_EQ(
+      parse_one(std::format("{}HOST: {}\r\n\r\n", line, host)).method, "GET"
+    );
   }
 }
 
@@ -475,10 +487,12 @@ TEST(RequestParserTest, RejectsInvalidContentLength) {
     expect_bad_request(with_headers("Content-Length: " + value + "\r\n"));
   }
   expect_bad_request(
-      with_headers("Content-Length: 1\r\ncontent-length: 2\r\n"));
+    with_headers("Content-Length: 1\r\ncontent-length: 2\r\n")
+  );
   // 本文の上限より、値の食い違いを先に返す
   expect_bad_request(
-      with_headers("Content-Length: 9999999\r\nContent-Length: 1\r\n"));
+    with_headers("Content-Length: 9999999\r\nContent-Length: 1\r\n")
+  );
 }
 
 TEST(RequestParserTest, AcceptsEquivalentContentLength) {
@@ -493,41 +507,52 @@ TEST(RequestParserTest, AcceptsEquivalentContentLength) {
 TEST(RequestParserTest, RejectsTransferEncoding) {
   for (const std::string value :
        {"chunked", "Chunked", "gzip, chunked", "chunked,"}) {
-    expect_error(with_headers("Transfer-Encoding: " + value + "\r\n"), 411,
-                 "length_required");
+    expect_error(
+      with_headers("Transfer-Encoding: " + value + "\r\n"), 411,
+      "length_required"
+    );
   }
   expect_error(
-      with_headers("Transfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n"),
-      411, "length_required");
+    with_headers("Transfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n"),
+    411, "length_required"
+  );
 
-  for (const std::string value : {"", "gzip", "chunked, gzip",
-                                  "chunked, chunked", "xchunked", "identity"}) {
+  for (const std::string value :
+       {"", "gzip", "chunked, gzip", "chunked, chunked", "xchunked",
+        "identity"}) {
     expect_bad_request(with_headers("Transfer-Encoding: " + value + "\r\n"));
   }
   expect_bad_request(
-      with_headers("Transfer-Encoding: chunked\r\nContent-Length: 1\r\n"));
+    with_headers("Transfer-Encoding: chunked\r\nContent-Length: 1\r\n")
+  );
   expect_bad_request(
-      with_headers("Content-Length: 0\r\nTransfer-Encoding: chunked\r\n"));
+    with_headers("Content-Length: 0\r\nTransfer-Encoding: chunked\r\n")
+  );
 }
 
 TEST(RequestParserTest, LimitsBodySize) {
   const std::string body(kMaxBodySize, 'x');
   const auto head =
-      with_headers("Content-Length: " + std::to_string(kMaxBodySize) + "\r\n");
+    with_headers("Content-Length: " + std::to_string(kMaxBodySize) + "\r\n");
   EXPECT_EQ(parse_one(head + body).body, body);
 
   // 本文が届く前に断る
-  expect_error(with_headers("Content-Length: " +
-                            std::to_string(kMaxBodySize + 1) + "\r\n"),
-               413, "body_too_large");
-  expect_error(with_headers("Content-Length: 18446744073709551615\r\n"), 413,
-               "body_too_large");
+  expect_error(
+    with_headers(
+      "Content-Length: " + std::to_string(kMaxBodySize + 1) + "\r\n"
+    ),
+    413, "body_too_large"
+  );
+  expect_error(
+    with_headers("Content-Length: 18446744073709551615\r\n"), 413,
+    "body_too_large"
+  );
 }
 
 TEST(RequestParserTest, ReadsLargestBodyByteByByte) {
   const auto input =
-      with_headers("Content-Length: " + std::to_string(kMaxBodySize) + "\r\n") +
-      std::string(kMaxBodySize, 'x');
+    with_headers("Content-Length: " + std::to_string(kMaxBodySize) + "\r\n") +
+    std::string(kMaxBodySize, 'x');
   const auto results = parse_by_byte(input);
   ASSERT_EQ(results.size(), 1U);
   EXPECT_TRUE(results[0].ends_with("|" + std::string(kMaxBodySize, 'x')));
@@ -568,8 +593,9 @@ TEST(RequestParserTest, BlamesLongerPartWhenHeadIsTooLarge) {
     return start + std::string(size - start.size() - end.size(), 'x') + end +
            "X: " + std::string(kMaxHeadSize, 'x');
   };
-  expect_error(input_with_line_size(kMaxHeadSize / 2), 431,
-               "headers_too_large");
+  expect_error(
+    input_with_line_size(kMaxHeadSize / 2), 431, "headers_too_large"
+  );
   expect_error(input_with_line_size(kMaxHeadSize / 2 + 1), 414, "uri_too_long");
 }
 
@@ -577,8 +603,9 @@ TEST(RequestParserTest, ReturnsErrorFoundFirst) {
   const std::string filler(kMaxHeadSize, 'x');
   // 上限を超える前の行の誤りを、先に返す
   expect_bad_request("GET / HTTP/1.1\r\nX : a\r\nY: " + filler);
-  expect_error("GET / HTTP/1.0\r\nY: " + filler, 505,
-               "http_version_not_supported");
+  expect_error(
+    "GET / HTTP/1.0\r\nY: " + filler, 505, "http_version_not_supported"
+  );
   // Host の欠けを、本文の長さより先に返す
   expect_bad_request("POST / HTTP/1.1\r\nContent-Length: 9999999\r\n\r\n");
   expect_bad_request("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n");
@@ -595,15 +622,18 @@ TEST(RequestParserTest, DetectsConnectionClose) {
        {"close", "Close", "keep-alive, close", "close ,x", ",close"}) {
     SCOPED_TRACE(value);
     EXPECT_FALSE(
-        parse_one(with_headers("Connection: " + value + "\r\n")).keep_alive);
+      parse_one(with_headers("Connection: " + value + "\r\n")).keep_alive
+    );
   }
   EXPECT_FALSE(
-      parse_one(with_headers("Connection: close\r\nConnection: keep-alive\r\n"))
-          .keep_alive);
+    parse_one(with_headers("Connection: close\r\nConnection: keep-alive\r\n"))
+      .keep_alive
+  );
   for (const std::string value : {"", "keep-alive", "closed", "x close"}) {
     SCOPED_TRACE(value);
     EXPECT_TRUE(
-        parse_one(with_headers("Connection: " + value + "\r\n")).keep_alive);
+      parse_one(with_headers("Connection: " + value + "\r\n")).keep_alive
+    );
   }
 }
 
@@ -625,7 +655,7 @@ TEST(RequestParserTest, IgnoresInputAfterClose) {
 
 TEST(RequestParserTest, IgnoresInputAfterError) {
   const auto input =
-      with_headers("Transfer-Encoding: chunked\r\n") + with_target("/later");
+    with_headers("Transfer-Encoding: chunked\r\n") + with_target("/later");
   RequestParser parser;
   for (int i = 0; i < 3; ++i) {
     SCOPED_TRACE(i);
@@ -639,7 +669,7 @@ TEST(RequestParserTest, IgnoresInputAfterError) {
 
 TEST(RequestParserTest, ReportsExpectContinueBeforeBody) {
   const auto head =
-      with_headers("Expect: 100-Continue\r\nContent-Length: 2\r\n");
+    with_headers("Expect: 100-Continue\r\nContent-Length: 2\r\n");
   for (const std::string body : {"", "ab"}) {
     SCOPED_TRACE(body);
     RequestParser parser;
@@ -677,9 +707,12 @@ TEST(RequestParserTest, RejectsTooLargeBodyInsteadOfContinue) {
   // 上限の 1 MiB より 1 大きい。
   // 上限を上げたら失敗するように、kMaxBodySize から作らない
   const std::string too_large = "1048577";
-  expect_error(with_headers("Expect: 100-continue\r\nContent-Length: " +
-                            too_large + "\r\n"),
-               413, "body_too_large");
+  expect_error(
+    with_headers(
+      "Expect: 100-continue\r\nContent-Length: " + too_large + "\r\n"
+    ),
+    413, "body_too_large"
+  );
 }
 
 }  // namespace

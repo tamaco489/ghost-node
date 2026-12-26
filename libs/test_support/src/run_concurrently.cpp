@@ -11,8 +11,9 @@
 namespace ghost::test_support {
 
 std::vector<std::string> run_concurrently(
-    std::int64_t count,
-    const std::function<std::string(db::Connection&, std::int64_t)>& work) {
+  std::int64_t count,
+  const std::function<std::string(db::Connection&, std::int64_t)>& work
+) {
   std::vector<std::string> results(static_cast<std::size_t>(count));
   std::latch ready(count);
   {

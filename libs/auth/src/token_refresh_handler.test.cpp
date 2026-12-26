@@ -53,8 +53,10 @@ class RecordingConnection final : public db::Connection {
     RecordingTransaction(RecordingTransaction&&) = delete;
     RecordingTransaction& operator=(RecordingTransaction&&) = delete;
 
-    db::Result execute(const std::string& /*sql*/,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& /*sql*/,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       connection_.events_.emplace_back("sql");
       if (!connection_.expires_at_) {
         return {};
@@ -71,8 +73,11 @@ class RecordingConnection final : public db::Connection {
   Events events_;
 };
 
-void expect_error(const http::Response& response, int status,
-                  const std::string& code) {
+void expect_error(
+  const http::Response& response,
+  int status,
+  const std::string& code
+) {
   EXPECT_EQ(response.status, status);
   EXPECT_EQ(nlohmann::json::parse(response.body)["error"]["code"], code);
   if (status == 401) {
@@ -128,9 +133,12 @@ TEST_F(TokenRefreshHandlerTest, WaitsAfterCommit) {
   EXPECT_EQ(connection.events(), Events({"sql", "sql", "commit", "end"}));
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.content_type, "application/json");
-  EXPECT_EQ(nlohmann::json::parse(response.body),
-            nlohmann::json({{"access_token", "user-123"},
-                            {"expires_at", "2026-01-03T03:00:00.004Z"}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(response.body),
+    nlohmann::json(
+      {{"access_token", "user-123"}, {"expires_at", "2026-01-03T03:00:00.004Z"}}
+    )
+  );
 }
 
 TEST_F(TokenRefreshHandlerTest, WaitsBeforeErrorsFoundInDatabase) {
@@ -138,7 +146,8 @@ TEST_F(TokenRefreshHandlerTest, WaitsBeforeErrorsFoundInDatabase) {
   const http::Response expired_response = respond_after_wait(expired);
   EXPECT_EQ(expired.events(), Events({"sql", "end"}));
   ASSERT_NO_FATAL_FAILURE(
-      expect_error(expired_response, 401, "refresh_token_expired"));
+    expect_error(expired_response, 401, "refresh_token_expired")
+  );
 
   RecordingConnection missing(std::nullopt);
   const http::Response missing_response = respond_after_wait(missing);

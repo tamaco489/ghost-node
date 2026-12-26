@@ -14,8 +14,10 @@ namespace ghost::net {
 void enable_option(const UniqueFd& fd, int level, int name);
 
 // 待ち受けを始めたソケットを返す。port が 0 なら OS が選ぶ。
-[[nodiscard]] UniqueFd listen_on(const std::string& address,
-                                 std::uint16_t port);
+[[nodiscard]] UniqueFd listen_on(
+  const std::string& address,
+  std::uint16_t port
+);
 
 // ソケットに割り当てられたポート。
 [[nodiscard]] std::uint16_t local_port(const UniqueFd& fd);

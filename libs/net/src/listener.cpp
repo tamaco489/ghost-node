@@ -17,12 +17,16 @@ constexpr int kMaxAcceptsPerEvent = 64;
 
 // fd などが足りないときに、受け付けを止める時間
 constexpr EventLoop::Clock::duration kAcceptPause =
-    std::chrono::milliseconds{100};
+  std::chrono::milliseconds{100};
 
 }  // namespace
 
-Listener::Listener(EventLoop::Impl& loop, const std::string& address,
-                   std::uint16_t port, OnAccept on_accept)
+Listener::Listener(
+  EventLoop::Impl& loop,
+  const std::string& address,
+  std::uint16_t port,
+  OnAccept on_accept
+)
     : loop_(loop),
       on_accept_(std::move(on_accept)),
       fd_(listen_on(address, port)),
@@ -47,7 +51,8 @@ void Listener::on_io(WatchId /*id*/, std::uint32_t /*events*/) {
 void Listener::accept_connections() {
   for (int i = 0; i < kMaxAcceptsPerEvent; ++i) {
     UniqueFd accepted(
-        ::accept4(fd_.get(), nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC));
+      ::accept4(fd_.get(), nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC)
+    );
     if (accepted) {
       on_accept_(std::move(accepted));
       continue;
@@ -80,8 +85,9 @@ void Listener::accept_connections() {
 void Listener::pause() {
   paused_.fetch_add(1, std::memory_order_relaxed);
   loop_.rewatch(fd_, watch_, 0);
-  resume_ = loop_.add_timer(kAcceptPause,
-                            [this] { loop_.rewatch(fd_, watch_, EPOLLIN); });
+  resume_ = loop_.add_timer(kAcceptPause, [this] {
+    loop_.rewatch(fd_, watch_, EPOLLIN);
+  });
 }
 
 }  // namespace ghost::net

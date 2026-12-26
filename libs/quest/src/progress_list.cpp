@@ -28,14 +28,16 @@ http::Response to_response(const std::optional<Progress>& progress) {
 server::Handler progress_list_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
-        server::WorkerGroup::kGeneral, exchange, clock,
-        [](db::Transaction& transaction, const auth::Authenticated& caller)
-            -> std::variant<std::optional<Progress>, http::Error> {
-          return read_progress(transaction, caller.user_id);
-        },
-        [exchange](const std::optional<Progress>& progress) {
-          return server::respond_after_delay(exchange, to_response(progress));
-        });
+      server::WorkerGroup::kGeneral, exchange, clock,
+      [](
+        db::Transaction& transaction, const auth::Authenticated& caller
+      ) -> std::variant<std::optional<Progress>, http::Error> {
+        return read_progress(transaction, caller.user_id);
+      },
+      [exchange](const std::optional<Progress>& progress) {
+        return server::respond_after_delay(exchange, to_response(progress));
+      }
+    );
   };
 }
 

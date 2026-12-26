@@ -29,7 +29,7 @@ using test_support::connect;
 using test_support::run;
 
 constexpr sim::Clock::TimePoint kNow =
-    std::chrono::sys_days{2026y / 1 / 1} + 1ms;
+  std::chrono::sys_days{2026y / 1 / 1} + 1ms;
 
 const std::string kEndpoint = "POST /v1/shop/paid-currency/purchases";
 
@@ -43,27 +43,36 @@ struct Outcome {
 
 void expect_error(const Outcome& outcome, int status, const std::string& code) {
   EXPECT_EQ(outcome.response.status, status);
-  EXPECT_EQ(nlohmann::json::parse(outcome.response.body).at("error").at("code"),
-            code);
+  EXPECT_EQ(
+    nlohmann::json::parse(outcome.response.body).at("error").at("code"), code
+  );
 }
 
 class PaidCurrencyDatabaseTest : public ::testing::Test {
  protected:
   // 商品と、有償ジェムを 5 個持つユーザー 1 と 2 を入れる。
   void SetUp() override {
-    run(*connection_,
-        "TRUNCATE users, wallets, products, paid_currency_purchases, "
-        "histories, idempotency_keys");
-    run(*connection_,
-        "INSERT INTO products (id, paid_gems) VALUES ('gems_120', 120)");
-    run(*connection_,
-        "INSERT INTO users (id, name, level, created_at, "
-        "access_token_expires_at, refresh_token_expires_at) "
-        "SELECT id, 'a', 1, $1, $2, $2 FROM generate_series(1, 2) AS id",
-        {kNow, kNow + 24h});
-    run(*connection_,
-        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
-        "SELECT id, 5, 6, 7 FROM generate_series(1, 2) AS id");
+    run(
+      *connection_,
+      "TRUNCATE users, wallets, products, paid_currency_purchases, "
+      "histories, idempotency_keys"
+    );
+    run(
+      *connection_,
+      "INSERT INTO products (id, paid_gems) VALUES ('gems_120', 120)"
+    );
+    run(
+      *connection_,
+      "INSERT INTO users (id, name, level, created_at, "
+      "access_token_expires_at, refresh_token_expires_at) "
+      "SELECT id, 'a', 1, $1, $2, $2 FROM generate_series(1, 2) AS id",
+      {kNow, kNow + 24h}
+    );
+    run(
+      *connection_,
+      "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+      "SELECT id, 5, 6, 7 FROM generate_series(1, 2) AS id"
+    );
     products_ = std::make_unique<Products>(*connection_);
     handler_ = paid_currency_handler(*products_, clock_);
   }
@@ -73,31 +82,38 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
   }
 
   std::int64_t paid_gems(std::int64_t user_id = 1) {
-    return run(*connection_, "SELECT paid_gems FROM wallets WHERE user_id = $1",
-               {user_id})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+    return run(
+             *connection_, "SELECT paid_gems FROM wallets WHERE user_id = $1",
+             {user_id}
+    )
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   }
 
   // 購入、履歴、冪等性のキーの行数の合計。
   std::int64_t records() {
     return integer(
-        "SELECT (SELECT count(*) FROM paid_currency_purchases) + "
-        "(SELECT count(*) FROM histories) + "
-        "(SELECT count(*) FROM idempotency_keys)");
+      "SELECT (SELECT count(*) FROM paid_currency_purchases) + "
+      "(SELECT count(*) FROM histories) + "
+      "(SELECT count(*) FROM idempotency_keys)"
+    );
   }
 
   // 本文とトークンは、ほとんどの呼び出しで省く
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-  static http::Request make_request(const std::string& key,
-                                    const std::string& body = kBody,
-                                    const std::string& token = "user-1") {
+  // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+  static http::Request make_request(
+    const std::string& key,
+    const std::string& body = kBody,
+    const std::string& token = "user-1"
+  ) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
     http::Request request;
     request.method = "POST";
     request.path = "/v1/shop/paid-currency/purchases";
-    request.headers = {{"Authorization", "Bearer " + token},
-                       {"Idempotency-Key", key}};
+    request.headers = {
+      {"Authorization", "Bearer " + token}, {"Idempotency-Key", key}
+    };
     request.body = body;
     return request;
   }
@@ -105,13 +121,14 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
   // 実際には待たずに、処理を最後まで進める。
   // during_payment は、決済代行を待つ代わりに呼ぶ。
   Outcome send(
-      const http::Request& request,
-      const std::function<void()>& during_payment = [] {}) {
+    const http::Request& request,
+    const std::function<void()>& during_payment = [] {}
+  ) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request = request;
     exchange->pattern = request.path;
     exchange->injection =
-        std::make_shared<server::EndpointInjection>(injection_, kEndpoint);
+      std::make_shared<server::EndpointInjection>(injection_, kEndpoint);
     Outcome outcome;
     server::Step step = handler_(exchange);
     while (true) {
@@ -129,27 +146,32 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
         during_payment();
       }
       outcome.waits.push_back(
-          std::chrono::duration_cast<milliseconds>(wait.delay));
+        std::chrono::duration_cast<milliseconds>(wait.delay)
+      );
       const server::Next next = std::move(wait.next);
       step = next();
     }
   }
 
-  void change_target(const std::string& target,
-                     const sim::TargetChange& change) {
-    ASSERT_EQ(injection_.change_target(target, change),
-              sim::ChangeResult::kChanged);
+  void change_target(
+    const std::string& target,
+    const sim::TargetChange& change
+  ) {
+    ASSERT_EQ(
+      injection_.change_target(target, change), sim::ChangeResult::kChanged
+    );
   }
 
   const test_support::FixedClock clock_{kNow};
   sim::Random random_{1};
   sim::Injection injection_{
-      random_,
-      {{kEndpoint, {.defaults = {.min_delay = 30ms, .max_delay = 30ms}}}},
-      {{"payment",
-        {.defaults = {.min_delay = 400ms, .max_delay = 400ms},
-         .timeout = 3000ms}},
-       {std::string(server::kDatabaseTarget), {}}}};
+    random_,
+    {{kEndpoint, {.defaults = {.min_delay = 30ms, .max_delay = 30ms}}}},
+    {{"payment",
+      {.defaults = {.min_delay = 400ms, .max_delay = 400ms},
+       .timeout = 3000ms}},
+     {std::string(server::kDatabaseTarget), {}}}
+  };
   std::unique_ptr<db::Connection> connection_ = connect();
   std::unique_ptr<Products> products_;
   server::Handler handler_;
@@ -158,8 +180,9 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
 TEST_F(PaidCurrencyDatabaseTest, RejectsMissingUserWithoutRecord) {
   const auto transaction = connection_->begin();
   const auto result = grant_purchase(
-      *transaction, {.user_id = 3, .product_id = "gems_120", .paid_gems = 120},
-      clock_);
+    *transaction, {.user_id = 3, .product_id = "gems_120", .paid_gems = 120},
+    clock_
+  );
   transaction->commit();
   ASSERT_TRUE(std::holds_alternative<http::Error>(result));
   EXPECT_EQ(std::get<http::Error>(result).status, 401);
@@ -172,10 +195,11 @@ TEST_F(PaidCurrencyDatabaseTest, WaitsForPaymentAndGrantsWithRecords) {
   // 決済代行とエンドポイントの遅延を 1 回で待ち、次は DB の障害の遅延
   EXPECT_EQ(outcome.waits, (std::vector{milliseconds{430}, milliseconds{0}}));
 
-  const db::Result purchases =
-      run(*connection_,
-          "SELECT id, user_id, product_id, granted_paid_gems, purchased_at "
-          "FROM paid_currency_purchases");
+  const db::Result purchases = run(
+    *connection_,
+    "SELECT id, user_id, product_id, granted_paid_gems, purchased_at "
+    "FROM paid_currency_purchases"
+  );
   ASSERT_EQ(purchases.rows.size(), 1U);
   const db::Row& purchase = purchases.rows.at(0);
   EXPECT_EQ(purchase.at(1).get<std::int64_t>(), 1);
@@ -183,15 +207,18 @@ TEST_F(PaidCurrencyDatabaseTest, WaitsForPaymentAndGrantsWithRecords) {
   EXPECT_EQ(purchase.at(3).get<std::int64_t>(), 120);
   EXPECT_TRUE(purchase.at(4).get<db::Timestamp>() == kNow);
   EXPECT_EQ(
-      nlohmann::json::parse(outcome.response.body),
-      nlohmann::json(
-          {{"purchase_id", purchase.at(0).get<std::int64_t>()},
-           {"product_id", "gems_120"},
-           {"granted_paid_gems", 120},
-           {"wallet", {{"paid_gems", 125}, {"free_gems", 6}, {"coins", 7}}}}));
+    nlohmann::json::parse(outcome.response.body),
+    nlohmann::json(
+      {{"purchase_id", purchase.at(0).get<std::int64_t>()},
+       {"product_id", "gems_120"},
+       {"granted_paid_gems", 120},
+       {"wallet", {{"paid_gems", 125}, {"free_gems", 6}, {"coins", 7}}}}
+    )
+  );
 
   const db::Result histories = run(
-      *connection_, "SELECT user_id, type, summary, created_at FROM histories");
+    *connection_, "SELECT user_id, type, summary, created_at FROM histories"
+  );
   ASSERT_EQ(histories.rows.size(), 1U);
   const db::Row& history = histories.rows.at(0);
   EXPECT_EQ(history.at(0).get<std::int64_t>(), 1);
@@ -208,8 +235,9 @@ TEST_F(PaidCurrencyDatabaseTest, RollsBackWhenGrantFailsHalfway) {
   const auto remove_wallet = [this] {
     run(*connection_, "DELETE FROM wallets WHERE user_id = 1");
   };
-  EXPECT_THROW(static_cast<void>(send(make_request("a"), remove_wallet)),
-               std::exception);
+  EXPECT_THROW(
+    static_cast<void>(send(make_request("a"), remove_wallet)), std::exception
+  );
   EXPECT_EQ(records(), 0);
 }
 
@@ -262,24 +290,31 @@ TEST_F(PaidCurrencyDatabaseTest, CanSendAgainWithSameKeyAfterFailure) {
   };
   for (const auto& [target, change, status, code, waits] :
        {Case{
-            "payment", {.fail_next = 1}, 502, "payment_gateway_error", {430ms}},
-        Case{"database",
-             {.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1},
-             500,
-             "internal_error",
-             {430ms, 50ms}},
+          "payment", {.fail_next = 1}, 502, "payment_gateway_error", {430ms}
+        },
+        Case{
+          "database",
+          {.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1},
+          500,
+          "internal_error",
+          {430ms, 50ms}
+        },
         // 遅延が 3 秒以上なら、必ず失敗させる回数が残っていてもタイムアウト。
         // エンドポイントの遅延は、3 秒と比べずに足す
-        Case{"payment",
-             {.min_delay = 3000ms, .max_delay = 3000ms, .fail_next = 1},
-             504,
-             "payment_gateway_timeout",
-             {3030ms}},
-        Case{"payment",
-             {.min_delay = 0ms, .max_delay = 0ms, .timeout_rate = 1.0},
-             504,
-             "payment_gateway_timeout",
-             {3030ms}}}) {
+        Case{
+          "payment",
+          {.min_delay = 3000ms, .max_delay = 3000ms, .fail_next = 1},
+          504,
+          "payment_gateway_timeout",
+          {3030ms}
+        },
+        Case{
+          "payment",
+          {.min_delay = 0ms, .max_delay = 0ms, .timeout_rate = 1.0},
+          504,
+          "payment_gateway_timeout",
+          {3030ms}
+        }}) {
     SCOPED_TRACE(code);
     SetUp();
     injection_.restore_targets();

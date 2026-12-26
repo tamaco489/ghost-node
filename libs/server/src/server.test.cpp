@@ -29,7 +29,7 @@ namespace {
 using std::chrono::milliseconds;
 
 constexpr std::string_view kInternalErrorBody =
-    R"({"error":{"code":"internal_error","message":"internal server error"}})";
+  R"({"error":{"code":"internal_error","message":"internal server error"}})";
 
 TEST(Server, SeparatesRoutesByPort) {
   Server::Router load;
@@ -52,8 +52,10 @@ TEST(Server, SeparatesRoutesByPort) {
 TEST(Server, PassesRequestParametersAndPattern) {
   Server::Router load;
   load.add("POST", "/items/{id}", [](const ExchangePtr& exchange) {
-    return text(exchange->pattern + "|" + exchange->parameters.at("id") + "|" +
-                exchange->request.query + "|" + exchange->request.body);
+    return text(
+      exchange->pattern + "|" + exchange->parameters.at("id") + "|" +
+      exchange->request.query + "|" + exchange->request.body
+    );
   });
   RunningServer server(std::move(load));
   Client client(server->load_port());
@@ -71,18 +73,19 @@ TEST(Server, RunsWorkOnWorkerAndTheRestOnLoop) {
   load.add("GET", "/", [&](const ExchangePtr&) {
     handler_thread = std::this_thread::get_id();
     return on_worker(
-        WorkerGroup::kGeneral,
-        [&](db::Connection&) {
-          work_thread = std::this_thread::get_id();
-          return 1;
-        },
-        [&](int) {
-          then_thread = std::this_thread::get_id();
-          return Wait{.delay = milliseconds{1}, .next = [&] {
-                        timer_thread = std::this_thread::get_id();
-                        return text("ok");
-                      }};
-        });
+      WorkerGroup::kGeneral,
+      [&](db::Connection&) {
+        work_thread = std::this_thread::get_id();
+        return 1;
+      },
+      [&](int) {
+        then_thread = std::this_thread::get_id();
+        return Wait{.delay = milliseconds{1}, .next = [&] {
+                      timer_thread = std::this_thread::get_id();
+                      return text("ok");
+                    }};
+      }
+    );
   });
   RunningServer server(std::move(load));
   Client client(server->load_port());
@@ -102,8 +105,9 @@ TEST(Server, DoesNotDelayResponsesOnKeepAlive) {
   Server::Router load;
   load.add("GET", "/", [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [](db::Connection&) { return std::string("ok"); }, text);
+      WorkerGroup::kGeneral, [](db::Connection&) { return std::string("ok"); },
+      text
+    );
   });
   RunningServer server(std::move(load));
   Client client(server->load_port());
@@ -123,14 +127,16 @@ TEST(Server, TurnsFailuresInto500) {
   load.add("GET", "/unknown", [](const ExchangePtr&) -> Step { throw 1; });
   load.add("GET", "/work", [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [](db::Connection&) -> int { throw std::runtime_error("secret"); },
-        [](int) { return text("unreachable"); });
+      WorkerGroup::kGeneral,
+      [](db::Connection&) -> int { throw std::runtime_error("secret"); },
+      [](int) { return text("unreachable"); }
+    );
   });
   load.add("GET", "/then", [=](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral, [](db::Connection&) { return 1; },
-        [=](int) { return fail(); });
+      WorkerGroup::kGeneral, [](db::Connection&) { return 1; },
+      [=](int) { return fail(); }
+    );
   });
   load.add("GET", "/timer", [=](const ExchangePtr&) {
     return Wait{.delay = milliseconds{1}, .next = fail};
@@ -143,8 +149,9 @@ TEST(Server, TurnsFailuresInto500) {
     return Wait{.delay = milliseconds{0}, .next = empty};
   });
   load.add("GET", "/empty-work", [](const ExchangePtr&) {
-    return Offload{.group = WorkerGroup::kGeneral,
-                   .work = [](db::Connection&) { return Next{}; }};
+    return Offload{.group = WorkerGroup::kGeneral, .work = [](db::Connection&) {
+                     return Next{};
+                   }};
   });
   load.add("GET", "/bad-header", [](const ExchangePtr&) {
     return http::Response{.headers = {{"X-Test", "a\r\nb"}}};
@@ -173,12 +180,14 @@ TEST(Server, TurnsFailuresInto500) {
 TEST(Server, KeepsCloseRequestWhenResponseIsReplacedBy500) {
   Server::Router load;
   load.add("GET", "/bad-header", [](const ExchangePtr&) {
-    return http::Response{.headers = {{"X-Test", "a\r\nb"}},
-                          .keep_alive = false};
+    return http::Response{
+      .headers = {{"X-Test", "a\r\nb"}}, .keep_alive = false
+    };
   });
   load.add("GET", "/too-large", [](const ExchangePtr&) {
-    return http::Response{.body = std::string(kMaxSendBuffer + 1, 'x'),
-                          .keep_alive = false};
+    return http::Response{
+      .body = std::string(kMaxSendBuffer + 1, 'x'), .keep_alive = false
+    };
   });
   RunningServer server(std::move(load));
   for (const auto* path : {"/bad-header", "/too-large"}) {
@@ -199,18 +208,22 @@ TEST(Server, AnswersInOrderWhenManyRequestsArriveAtOnce) {
   Server::Router load;
   load.add("GET", "/now/{id}", echo);
   load.add("GET", "/zero/{id}", [echo](const ExchangePtr& exchange) {
-    return Wait{.delay = milliseconds{0},
-                .next = [echo, exchange] { return echo(exchange); }};
+    return Wait{.delay = milliseconds{0}, .next = [echo, exchange] {
+                  return echo(exchange);
+                }};
   });
   load.add("GET", "/worker/{id}", [](const ExchangePtr& exchange) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [exchange](db::Connection&) { return exchange->parameters.at("id"); },
-        text);
+      WorkerGroup::kGeneral,
+      [exchange](db::Connection&) { return exchange->parameters.at("id"); },
+      text
+    );
   });
   load.add("GET", "/timer/{id}", [echo](const ExchangePtr& exchange) {
-    return Wait{.delay = std::chrono::microseconds{10},
-                .next = [echo, exchange] { return echo(exchange); }};
+    return Wait{
+      .delay = std::chrono::microseconds{10},
+      .next = [echo, exchange] { return echo(exchange); }
+    };
   });
   RunningServer server(std::move(load));
 
@@ -220,8 +233,9 @@ TEST(Server, AnswersInOrderWhenManyRequestsArriveAtOnce) {
     if (i < kRequests / 2) {
       return "/now/";
     }
-    constexpr std::array<const char*, 4> kKinds = {"/now/", "/worker/",
-                                                   "/zero/", "/timer/"};
+    constexpr std::array<const char*, 4> kKinds = {
+      "/now/", "/worker/", "/zero/", "/timer/"
+    };
     return kKinds.at(static_cast<std::size_t>(i) % kKinds.size());
   };
   std::string all;
@@ -241,8 +255,9 @@ TEST(Server, OmitsBodyForHead) {
   load.add("GET", "/", respond_with("12345"));
   RunningServer server(std::move(load));
   Client client(server->load_port());
-  client.send(request("HEAD", "/") + request("HEAD", "/missing") +
-              request("GET", "/"));
+  client.send(
+    request("HEAD", "/") + request("HEAD", "/missing") + request("GET", "/")
+  );
   const auto head = client.receive(false);
   EXPECT_EQ(head.status, 200);
   EXPECT_NE(head.head.find("Content-Length: 5\r\n"), std::string::npos);
@@ -259,7 +274,8 @@ TEST(Server, AnswersExpectContinueBeforeBody) {
   Client client(server->load_port());
   for (int i = 0; i < 2; ++i) {
     client.send(
-        request("POST", "/", "Content-Length: 4\r\nExpect: 100-continue\r\n"));
+      request("POST", "/", "Content-Length: 4\r\nExpect: 100-continue\r\n")
+    );
     EXPECT_EQ(client.receive().status, 100);
     client.send("body");
     EXPECT_EQ(client.receive().body, "body");
@@ -298,14 +314,16 @@ TEST(Server, KeepsOtherGroupsRunningWhileOneIsBusy) {
   load.add("GET", "/busy", wait_at(gate, WorkerGroup::kContention));
   load.add("GET", "/general", [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [](db::Connection&) { return std::string("general"); }, text);
+      WorkerGroup::kGeneral,
+      [](db::Connection&) { return std::string("general"); }, text
+    );
   });
   Server::Router admin;
   admin.add("GET", "/admin", [](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kAdmin,
-        [](db::Connection&) { return std::string("admin"); }, text);
+      WorkerGroup::kAdmin, [](db::Connection&) { return std::string("admin"); },
+      text
+    );
   });
   RunningServer server(std::move(load), std::move(admin));
   const GateOpener opener(gate);
@@ -336,24 +354,27 @@ TEST(Server, ContinuesAdmittedRequestWhenQueueIsFull) {
   Server::Router load;
   load.add("GET", "/two-steps", [&](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kContention,
-        [&first_step](db::Connection&) {
-          first_step.pass();
-          return 0;
-        },
-        [&continuing](int) -> Step {
-          continuing.release();
-          return on_worker(
-              WorkerGroup::kGeneral,
-              [](db::Connection&) { return std::string("both"); }, text);
-        });
+      WorkerGroup::kContention,
+      [&first_step](db::Connection&) {
+        first_step.pass();
+        return 0;
+      },
+      [&continuing](int) -> Step {
+        continuing.release();
+        return on_worker(
+          WorkerGroup::kGeneral,
+          [](db::Connection&) { return std::string("both"); }, text
+        );
+      }
+    );
   });
   load.add("GET", "/busy", wait_at(busy));
   load.add("GET", "/queued", [&queueing](const ExchangePtr&) {
     queueing.release();
     return on_worker(
-        WorkerGroup::kGeneral,
-        [](db::Connection&) { return std::string("queued"); }, text);
+      WorkerGroup::kGeneral,
+      [](db::Connection&) { return std::string("queued"); }, text
+    );
   });
   auto options = make_options();
   options.general_workers.max_queue = 1;
@@ -411,9 +432,9 @@ TEST(Server, LogsDatabaseErrorWithSqlstate) {
   const auto add = [&load](const char* path, const db::Error& error) {
     load.add("GET", path, [error](const ExchangePtr&) {
       return on_worker(
-          WorkerGroup::kGeneral,
-          [error](db::Connection&) -> int { throw error; },
-          [](int) { return text("unreachable"); });
+        WorkerGroup::kGeneral, [error](db::Connection&) -> int { throw error; },
+        [](int) { return text("unreachable"); }
+      );
     });
   };
   add("/deadlock", db::Error("SQL に失敗した", "40P01", false));
@@ -429,11 +450,13 @@ TEST(Server, LogsDatabaseErrorWithSqlstate) {
     EXPECT_EQ(response.body, kInternalErrorBody);
   }
   server.stop();
-  EXPECT_EQ(log.text(),
-            "リクエストの処理に失敗: GET /deadlock: "
-            "SQL に失敗した (SQLSTATE 40P01)\n"
-            "リクエストの処理に失敗: GET /lost: "
-            "接続が切れた\n");
+  EXPECT_EQ(
+    log.text(),
+    "リクエストの処理に失敗: GET /deadlock: "
+    "SQL に失敗した (SQLSTATE 40P01)\n"
+    "リクエストの処理に失敗: GET /lost: "
+    "接続が切れた\n"
+  );
 }
 
 TEST(Server, OpensOneConnectionPerWorkerAndClosesThemAll) {
@@ -471,8 +494,9 @@ TEST(Server, ClosesOpenedConnectionsWhenConnectFails) {
       ++opened;
       return std::make_unique<FakeConnection>(&open);
     };
-    EXPECT_THROW(Server(options, {}, {}, metrics, none.injection, connect),
-                 db::Error);
+    EXPECT_THROW(
+      Server(options, {}, {}, metrics, none.injection, connect), db::Error
+    );
     EXPECT_EQ(opened, limit);
     EXPECT_EQ(open, 0);
   }
@@ -485,9 +509,13 @@ TEST(Server, ReportsListenFailure) {
   metrics::Metrics metrics;
   TestInjection none;
   std::atomic<int> open = 0;
-  EXPECT_THROW(Server(options, {}, {}, metrics, none.injection,
-                      [&] { return std::make_unique<FakeConnection>(&open); }),
-               std::system_error);
+  EXPECT_THROW(
+    Server(
+      options, {}, {}, metrics, none.injection,
+      [&] { return std::make_unique<FakeConnection>(&open); }
+    ),
+    std::system_error
+  );
   EXPECT_EQ(open, 0);
 }
 

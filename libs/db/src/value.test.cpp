@@ -25,7 +25,8 @@ static_assert(!std::is_constructible_v<Value, double>);
 static_assert(!std::is_constructible_v<Value, std::nullptr_t>);
 // マイクロ秒より細かい時刻は、黙って切り捨てない
 static_assert(!std::is_constructible_v<
-              Value, std::chrono::sys_time<std::chrono::nanoseconds>>);
+              Value,
+              std::chrono::sys_time<std::chrono::nanoseconds>>);
 
 TEST(ValueTest, ReturnsValueOfSameType) {
   EXPECT_EQ(Value(7).get<std::int32_t>(), 7);
@@ -51,8 +52,9 @@ TEST(ValueTest, RejectsReadingAsAnotherType) {
   EXPECT_THROW((void)Value("7").get<std::int32_t>(), ValueError);
   EXPECT_THROW((void)Value(7).get_optional<std::string>(), ValueError);
   EXPECT_THROW(
-      (void)Value(std::optional<std::string>()).get_optional<std::int32_t>(),
-      ValueError);
+    (void)Value(std::optional<std::string>()).get_optional<std::int32_t>(),
+    ValueError
+  );
 }
 
 TEST(ErrorTest, KeepsSqlstateAndConnectionLost) {

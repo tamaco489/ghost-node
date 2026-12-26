@@ -25,8 +25,10 @@ struct Balance {
 // 行をロックしない。
 // 読んだ値をもとに変えるときは、
 // 先に auth::lock_user でユーザーの行をロックする。
-[[nodiscard]] Balance read_balance(db::Transaction& transaction,
-                                   std::int64_t user_id);
+[[nodiscard]] Balance read_balance(
+  db::Transaction& transaction,
+  std::int64_t user_id
+);
 
 // 残高の置き換え。値のない項目は変えない。値は 0 以上にする。
 struct BalanceChange {
@@ -37,8 +39,11 @@ struct BalanceChange {
 
 // 変える項目がなければ、SQL を流さない。
 // 先に auth::lock_user でユーザーの行をロックしてから呼ぶ。
-void change_balance(db::Transaction& transaction, std::int64_t user_id,
-                    const BalanceChange& change);
+void change_balance(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const BalanceChange& change
+);
 
 // 残高に足す数。どちらも 0 以上にする。
 struct Income {
@@ -48,7 +53,10 @@ struct Income {
 
 // どちらも 0 なら、SQL を流さない。
 // 先に auth::lock_user でユーザーの行をロックしてから呼ぶ。
-void add_balance(db::Transaction& transaction, std::int64_t user_id,
-                 const Income& income);
+void add_balance(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const Income& income
+);
 
 }  // namespace ghost::wallet

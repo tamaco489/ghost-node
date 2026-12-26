@@ -19,7 +19,7 @@ std::variant<QueryParameters, Error> parse_query(std::string_view query) {
     const auto name_end = std::min(part.find('='), part.size());
     auto name = percent_decode(part.substr(0, name_end));
     auto value =
-        percent_decode(part.substr(std::min(name_end + 1, part.size())));
+      percent_decode(part.substr(std::min(name_end + 1, part.size())));
     if (!name || !value) {
       return invalid_parameter("malformed percent-encoding in query");
     }

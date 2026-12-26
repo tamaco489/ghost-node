@@ -47,8 +47,10 @@ class FakeConnection final : public db::Connection {
    public:
     explicit FakeTransaction(Events& events) : events_(events) {}
 
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& params) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& params
+    ) override {
       const auto first = params.at(0).get<std::int64_t>();
       if (sql.find("access_token_expires_at") != std::string::npos) {
         events_.emplace_back("authenticate");
@@ -59,8 +61,12 @@ class FakeConnection final : public db::Connection {
       if (first != 1) {
         return {};
       }
-      return {.rows = {{std::int64_t{1100}, std::int64_t{3000}, 100, 37, 20,
-                        kStart, kEnd, "reserved"}}};
+      return {
+        .rows = {
+          {std::int64_t{1100}, std::int64_t{3000}, 100, 37, 20, kStart, kEnd,
+           "reserved"}
+        }
+      };
     }
     void commit() override { events_.emplace_back("commit"); }
 
@@ -78,16 +84,21 @@ struct HandlerResult {
 
 // ワーカーの処理が終わった、次の段まで進める。
 // injection を渡すと、DB の障害を掛ける。
-HandlerResult run_worker(std::int64_t user_id, const std::string& id,
-                         sim::Injection* injection = nullptr) {
+HandlerResult run_worker(
+  std::int64_t user_id,
+  const std::string& id,
+  sim::Injection* injection = nullptr
+) {
   const FixedClock clock;
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.headers = {
-      {"Authorization", "Bearer user-" + std::to_string(user_id)}};
+    {"Authorization", "Bearer user-" + std::to_string(user_id)}
+  };
   exchange->parameters = {{"limited_item_id", id}};
   if (injection != nullptr) {
     exchange->injection = std::make_shared<server::EndpointInjection>(
-        *injection, "limited_item_status");
+      *injection, "limited_item_status"
+    );
   }
   const server::Step first = status_handler(clock)(exchange);
   const auto& offload = std::get<server::Offload>(first.action);
@@ -104,42 +115,56 @@ TEST(StatusHandler, ReadsOnceAndWaitsAfterCommit) {
   const server::Step last = std::get<server::Wait>(result.step.action).next();
   const auto& response = std::get<http::Response>(last.action);
   EXPECT_EQ(response.status, 200);
-  EXPECT_EQ(nlohmann::json::parse(response.body),
-            nlohmann::json({{"id", 1},
-                            {"item_id", 1100},
-                            {"price_paid_gems", 3000},
-                            {"stock_total", 100},
-                            {"reserved_count", 37},
-                            {"sold_count", 20},
-                            {"remaining", 63},
-                            {"sale_starts_at", "2026-01-01T00:00:00.000Z"},
-                            {"sale_ends_at", "2027-01-01T00:00:00.000Z"},
-                            {"my_status", "reserved"}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(response.body),
+    nlohmann::json(
+      {{"id", 1},
+       {"item_id", 1100},
+       {"price_paid_gems", 3000},
+       {"stock_total", 100},
+       {"reserved_count", 37},
+       {"sold_count", 20},
+       {"remaining", 63},
+       {"sale_starts_at", "2026-01-01T00:00:00.000Z"},
+       {"sale_ends_at", "2027-01-01T00:00:00.000Z"},
+       {"my_status", "reserved"}}
+    )
+  );
 }
 
 TEST(StatusHandler, ChecksTokenThenIdThenItemWithoutWaiting) {
-  const auto expect_error = [](const HandlerResult& result, int status,
-                               const std::string& code, const Events& events) {
+  const auto expect_error = [](
+                              const HandlerResult& result, int status,
+                              const std::string& code, const Events& events
+                            ) {
     const auto* response = std::get_if<http::Response>(&result.step.action);
     ASSERT_NE(response, nullptr);
     EXPECT_EQ(response->status, status);
     EXPECT_EQ(nlohmann::json::parse(response->body)["error"]["code"], code);
     EXPECT_EQ(result.events, events);
   };
-  expect_error(run_worker(kExpiredUser, "0"), 401, "token_expired",
-               {"authenticate"});
-  expect_error(run_worker(kUser, "0"), 400, "invalid_parameter",
-               {"authenticate"});
-  expect_error(run_worker(kUser, "7"), 404, "limited_item_not_found",
-               {"authenticate", "read"});
+  expect_error(
+    run_worker(kExpiredUser, "0"), 401, "token_expired", {"authenticate"}
+  );
+  expect_error(
+    run_worker(kUser, "0"), 400, "invalid_parameter", {"authenticate"}
+  );
+  expect_error(
+    run_worker(kUser, "7"), 404, "limited_item_not_found",
+    {"authenticate", "read"}
+  );
 }
 
 TEST(StatusHandler, FailsBeforeReadOnlyForValidRequests) {
   sim::Random random;
-  sim::Injection injection(random, {{"limited_item_status", {}}},
-                           {{std::string(server::kDatabaseTarget), {}}});
-  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
-            sim::ChangeResult::kChanged);
+  sim::Injection injection(
+    random, {{"limited_item_status", {}}},
+    {{std::string(server::kDatabaseTarget), {}}}
+  );
+  ASSERT_EQ(
+    injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+    sim::ChangeResult::kChanged
+  );
   const auto invalid = run_worker(kUser, "0", &injection);
   EXPECT_EQ(std::get<http::Response>(invalid.step.action).status, 400);
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);

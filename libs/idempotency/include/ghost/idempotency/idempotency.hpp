@@ -95,14 +95,18 @@ using Registration = std::variant<Attempt, http::Response>;
 //
 // 同じキーの登録、完了、削除が確定していなければ、確定するまで待つ。
 [[nodiscard]] std::variant<Registration, http::Error> register_key(
-    db::Transaction& transaction, std::int64_t user_id, const std::string& key,
-    const server::Exchange& exchange, sim::Clock::TimePoint now);
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const std::string& key,
+  const server::Exchange& exchange,
+  sim::Clock::TimePoint now
+);
 
 // 本来の処理。渡されたトランザクションの中で SQL を流し、確定しない。
 // 成功の応答は、http::json_response で作った 200〜299 にする。
 // ヘッダーは保存しないので、付けられない。
 using Work =
-    std::function<std::variant<http::Response, http::Error>(db::Transaction&)>;
+  std::function<std::variant<http::Response, http::Error>(db::Transaction&)>;
 
 // work と応答の保存を、1 つのトランザクションで行って確定し、その応答を返す。
 //
@@ -115,7 +119,10 @@ using Work =
 // 確定したかが分からない db::Error のときは、確定していなければキーを消す。
 // 確定していれば記録が残り、再送には、保存した応答を返せる。
 [[nodiscard]] std::variant<http::Response, http::Error> run_registered(
-    db::Connection& connection, const Attempt& attempt, const Work& work);
+  db::Connection& connection,
+  const Attempt& attempt,
+  const Work& work
+);
 
 // 自分の登録を消し、同じキーで再送できるようにする。
 // 別のトランザクションで行い、確定する。

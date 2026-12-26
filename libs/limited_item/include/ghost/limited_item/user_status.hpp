@@ -27,7 +27,8 @@ struct UserStatus {
 
 // none、reserved、purchased のどれかを読む。ほかの文字列なら nullopt を返す。
 [[nodiscard]] std::optional<ReservationStatus> parse_reservation_status(
-    std::string_view text);
+  std::string_view text
+);
 
 // 応答の本文にする。
 [[nodiscard]] nlohmann::json to_json(const UserStatus& item);
@@ -40,7 +41,9 @@ struct UserStatus {
 // 購入と同じ順にして、デッドロックを防ぐため、
 // ユーザーの行をロックする前に呼ぶ。
 [[nodiscard]] std::optional<std::int64_t> lock_stocks(
-    db::Transaction& transaction, std::vector<UserStatus> items);
+  db::Transaction& transaction,
+  std::vector<UserStatus> items
+);
 
 // user_id のユーザーの状態を items に変え、予約数と販売数を合わせる。
 // items にない限定アイテムは変えない。ジェムと所持品も変えない。
@@ -53,11 +56,16 @@ struct UserStatus {
 // 先に lock_stocks で、items のすべての在庫の行をロックしてから呼ぶ。
 // items には、同じ限定アイテムを 2 回入れない。
 [[nodiscard]] std::optional<http::Error> change_user_statuses(
-    db::Transaction& transaction, std::int64_t user_id,
-    const std::vector<UserStatus>& items, sim::Clock::TimePoint now);
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const std::vector<UserStatus>& items,
+  sim::Clock::TimePoint now
+);
 
 // user_id のユーザーが予約したか購入した限定アイテムを、番号の小さい順に返す。
 [[nodiscard]] std::vector<UserStatus> read_user_statuses(
-    db::Transaction& transaction, std::int64_t user_id);
+  db::Transaction& transaction,
+  std::int64_t user_id
+);
 
 }  // namespace ghost::limited_item

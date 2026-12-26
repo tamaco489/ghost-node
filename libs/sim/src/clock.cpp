@@ -6,8 +6,9 @@ namespace ghost::sim {
 
 Clock::TimePoint SystemClock::now() const {
   return std::chrono::floor<TimePoint::duration>(
-      // NOLINTNEXTLINE(bugprone-unsafe-functions): 本物の時刻は、ここだけで読む
-      std::chrono::system_clock::now());
+    // NOLINTNEXTLINE(bugprone-unsafe-functions): 本物の時刻は、ここだけで読む
+    std::chrono::system_clock::now()
+  );
 }
 
 std::chrono::year_month_day japan_date(Clock::TimePoint time) {

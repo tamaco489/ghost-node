@@ -103,8 +103,9 @@ class RecordingHandler : public ConnectionHandler {
   // count 回目の on_receive を待ち、その接続の番号を返す。
   std::optional<ConnectionId> wait_received(std::size_t count) {
     std::unique_lock lock(mutex_);
-    if (!changed_.wait_for(lock, kGuard,
-                           [&] { return received_.size() >= count; })) {
+    if (!changed_.wait_for(lock, kGuard, [&] {
+          return received_.size() >= count;
+        })) {
       ADD_FAILURE() << "on_receive が呼ばれない";
       return std::nullopt;
     }
@@ -114,8 +115,9 @@ class RecordingHandler : public ConnectionHandler {
   // count 回目の on_close を待ち、その理由を返す。
   std::optional<CloseReason> wait_closed(std::size_t count = 1) {
     std::unique_lock lock(mutex_);
-    if (!changed_.wait_for(lock, kGuard,
-                           [&] { return closed_.size() >= count; })) {
+    if (!changed_.wait_for(lock, kGuard, [&] {
+          return closed_.size() >= count;
+        })) {
       ADD_FAILURE() << "on_close が呼ばれない";
       return std::nullopt;
     }
@@ -135,8 +137,9 @@ class RecordingHandler : public ConnectionHandler {
   // count 回目の on_sent を待ち、書き終えた時刻を返す。
   Clock::time_point wait_sent(std::size_t count = 1) {
     std::unique_lock lock(mutex_);
-    if (!changed_.wait_for(lock, kGuard,
-                           [&] { return sent_.size() >= count; })) {
+    if (!changed_.wait_for(lock, kGuard, [&] {
+          return sent_.size() >= count;
+        })) {
       ADD_FAILURE() << "on_sent が呼ばれない";
       return {};
     }
@@ -234,15 +237,17 @@ class Client {
     address.sin_family = AF_INET;
     address.sin_port = htons(server.port());
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    return ::connect(fd_.get(), reinterpret_cast<const sockaddr*>(&address),
-                     sizeof(address)) == 0;
+    return ::connect(
+             fd_.get(), reinterpret_cast<const sockaddr*>(&address),
+             sizeof(address)
+           ) == 0;
   }
 
   // すべて送れたら true を返す。
   bool send(std::string_view data) {
     while (!data.empty()) {
       const ssize_t size =
-          ::send(fd_.get(), data.data(), data.size(), MSG_NOSIGNAL);
+        ::send(fd_.get(), data.data(), data.size(), MSG_NOSIGNAL);
       if (size <= 0) {
         return false;
       }
@@ -324,7 +329,8 @@ class Client {
     sockaddr_in mine{};
     socklen_t size = sizeof(mine);
     EXPECT_EQ(
-        ::getsockname(fd_.get(), reinterpret_cast<sockaddr*>(&mine), &size), 0);
+      ::getsockname(fd_.get(), reinterpret_cast<sockaddr*>(&mine), &size), 0
+    );
     constexpr int kMaxFd = 1024;
     for (int fd = 0; fd < kMaxFd; ++fd) {
       sockaddr_in peer{};
@@ -363,9 +369,10 @@ struct Leaving {
 };
 
 inline constexpr std::array<Leaving, 3> kLeavings = {
-    {{"close", [](Client& client) { client.close(); }},
-     {"reset", [](Client& client) { client.reset(); }},
-     // 送信側だけを閉じて応答を待つ相手も、切ったものとして扱う
-     {"shutdown_write", [](Client& client) { client.shutdown_write(); }}}};
+  {{"close", [](Client& client) { client.close(); }},
+   {"reset", [](Client& client) { client.reset(); }},
+   // 送信側だけを閉じて応答を待つ相手も、切ったものとして扱う
+   {"shutdown_write", [](Client& client) { client.shutdown_write(); }}}
+};
 
 }  // namespace ghost::net

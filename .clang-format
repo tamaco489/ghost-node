@@ -1,3 +1,11 @@
 BasedOnStyle: Google
 Standard: c++20
+# 引数が収まらないときは、1 行に 1 つずつ書く。
+# 閉じる括弧は、行の頭に置く。
+BinPackParameters: OnePerLine
+AllowAllParametersOfDeclarationOnNextLine: false
+AlignAfterOpenBracket: BlockIndent
+ContinuationIndentWidth: 2
+# 引数を分けずに、戻り値の型だけを前の行に残す折り返しを避ける。
+PenaltyReturnTypeOnItsOwnLine: 1000
 CommentPragmas: "^ (DOC:|IWYU pragma:)"

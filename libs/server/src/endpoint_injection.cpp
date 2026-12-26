@@ -7,8 +7,10 @@
 
 namespace ghost::server {
 
-EndpointInjection::EndpointInjection(sim::Injection& injection,
-                                     std::string endpoint)
+EndpointInjection::EndpointInjection(
+  sim::Injection& injection,
+  std::string endpoint
+)
     : injection_(injection),
       settings_(injection.settings()),
       endpoint_(std::move(endpoint)) {}
@@ -27,14 +29,16 @@ bool EndpointInjection::is_reset() {
 sim::CallDecision EndpointInjection::take_call(std::string_view target) {
   if (called_.contains(target)) {
     throw std::logic_error(
-        "呼び出し先の障害は、1 件のリクエストで 1 つにつき 1 回だけ引ける");
+      "呼び出し先の障害は、1 件のリクエストで 1 つにつき 1 回だけ引ける"
+    );
   }
   // 一覧にない target なら、覚える前に例外が出る
   const sim::CallDecision decision = injection_.decide_call(*settings_, target);
   called_.emplace(target);
   if (decision.result != sim::CallResult::kSuccess) {
     failed_calls_.push_back(
-        {.target = std::string(target), .result = decision.result});
+      {.target = std::string(target), .result = decision.result}
+    );
   }
   return decision;
 }
@@ -42,7 +46,7 @@ sim::CallDecision EndpointInjection::take_call(std::string_view target) {
 sim::EndpointDecision EndpointInjection::decide(std::int64_t units) {
   // units が負なら、引く前に例外が出る
   const sim::EndpointDecision decision =
-      injection_.decide_endpoint(*settings_, endpoint_, units);
+    injection_.decide_endpoint(*settings_, endpoint_, units);
   reset_ = decision.reset;
   return decision;
 }

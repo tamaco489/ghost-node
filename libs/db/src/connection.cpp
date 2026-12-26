@@ -30,10 +30,10 @@ using ResultPtr = std::unique_ptr<PGresult, ResultDeleter>;
 // DOC: https://www.postgresql.org/docs/18/libpq-connect.html#LIBPQ-CONNECT-OPTIONS
 // DOC: https://www.postgresql.org/docs/18/runtime-config-client.html
 constexpr const char* kSessionSettings =
-    "-c lock_timeout=5000"
-    " -c statement_timeout=10000"
-    " -c idle_in_transaction_session_timeout=30000"
-    " -c synchronous_commit=off";
+  "-c lock_timeout=5000"
+  " -c statement_timeout=10000"
+  " -c idle_in_transaction_session_timeout=30000"
+  " -c synchronous_commit=off";
 
 // hostaddr: 空と書いておかないと、環境変数 PGHOSTADDR が host より優先される。
 // 項目を配列で渡す PQconnectdbParams では、空の値が無視されて防げない。
@@ -42,7 +42,7 @@ constexpr const char* kSessionSettings =
 // DOC: https://www.postgresql.org/docs/18/libpq-connect.html#LIBPQ-PARAMKEYWORDS
 // DOC: https://www.postgresql.org/docs/18/libpq-envars.html
 constexpr const char* kFixedSettings =
-    " hostaddr='' sslmode=disable gssencmode=disable client_encoding=UTF8";
+  " hostaddr='' sslmode=disable gssencmode=disable client_encoding=UTF8";
 
 // libpq は、残り時間をミリ秒に切り捨てて待つので、上限より少し早く諦める。
 // その分を引いて、時間切れかどうかを決める
@@ -56,8 +56,9 @@ void validate(const ConnectionOptions& options) {
   if (options.host.empty() || options.port == 0 || options.user.empty() ||
       options.password.empty() || options.database.empty()) {
     throw std::invalid_argument(
-        "PostgreSQL のホスト、ポート、ユーザー、パスワード、データベースは、"
-        "すべて指定する");
+      "PostgreSQL のホスト、ポート、ユーザー、パスワード、データベースは、"
+      "すべて指定する"
+    );
   }
   // 0 以下は、いつまでも待つ意味になる
   if (options.connect_timeout <= std::chrono::seconds::zero()) {
@@ -97,11 +98,11 @@ std::string quote(std::string_view value) {
 ConnectionPtr open_connection(const ConnectionOptions& options) {
   const std::string port = std::to_string(options.port);
   const std::string settings =
-      "host=" + quote(options.host) + " port=" + port +
-      " user=" + quote(options.user) + " password=" + quote(options.password) +
-      " dbname=" + quote(options.database) +
-      " connect_timeout=" + std::to_string(options.connect_timeout.count()) +
-      " options=" + quote(kSessionSettings) + kFixedSettings;
+    "host=" + quote(options.host) + " port=" + port +
+    " user=" + quote(options.user) + " password=" + quote(options.password) +
+    " dbname=" + quote(options.database) +
+    " connect_timeout=" + std::to_string(options.connect_timeout.count()) +
+    " options=" + quote(kSessionSettings) + kFixedSettings;
 
   const auto start = std::chrono::steady_clock::now();
   ConnectionPtr connection(PQconnectdb(settings.c_str()));
@@ -111,10 +112,11 @@ ConnectionPtr open_connection(const ConnectionOptions& options) {
   if (PQstatus(connection.get()) != CONNECTION_OK) {
     const bool timed_out = std::chrono::steady_clock::now() - start >=
                            options.connect_timeout - kTimeoutMargin;
-    throw Error("PostgreSQL (" + options.host + ":" + port +
-                    ") に接続できない: " +
-                    connect_failure_reason(connection.get(), timed_out),
-                "", true);
+    throw Error(
+      "PostgreSQL (" + options.host + ":" + port + ") に接続できない: " +
+        connect_failure_reason(connection.get(), timed_out),
+      "", true
+    );
   }
   // 既定では、警告の文章を標準エラーに出す。値が入ることがあるので捨てる
   // DOC: https://www.postgresql.org/docs/18/libpq-notice-processing.html
@@ -129,7 +131,7 @@ Result read_result(PGresult* result) {
   if (!affected.empty()) {
     const char* end = affected.data() + affected.size();
     const auto [parsed_end, error] =
-        std::from_chars(affected.data(), end, read.affected_rows);
+      std::from_chars(affected.data(), end, read.affected_rows);
     if (error != std::errc() || parsed_end != end) {
       throw ValueError("影響した行数を読めない");
     }
@@ -145,8 +147,9 @@ Result read_result(PGresult* result) {
       std::optional<std::string_view> bytes;
       if (PQgetisnull(result, row, column) == 0) {
         bytes.emplace(
-            PQgetvalue(result, row, column),
-            static_cast<std::size_t>(PQgetlength(result, row, column)));
+          PQgetvalue(result, row, column),
+          static_cast<std::size_t>(PQgetlength(result, row, column))
+        );
       }
       values.push_back(decode(PQftype(result, column), bytes));
     }
@@ -170,10 +173,13 @@ class Session {
       open();
     }
     const ResultPtr result(
-        PQexec(connection_.get(), "BEGIN ISOLATION LEVEL READ COMMITTED"));
+      PQexec(connection_.get(), "BEGIN ISOLATION LEVEL READ COMMITTED")
+    );
     if (PQresultStatus(result.get()) != PGRES_COMMAND_OK) {
-      fail(result.get(), "トランザクションを始められない",
-           "トランザクションを始めるときに、接続が切れていた");
+      fail(
+        result.get(), "トランザクションを始められない",
+        "トランザクションを始めるときに、接続が切れていた"
+      );
     }
     in_transaction_ = true;
   }
@@ -189,15 +195,17 @@ class Session {
       const EncodedValue& value = encoded.emplace_back(encode(param));
       types.push_back(value.type);
       values.push_back(value.bytes ? value.bytes->data() : nullptr);
-      lengths.push_back(value.bytes ? static_cast<int>(value.bytes->size())
-                                    : 0);
+      lengths.push_back(
+        value.bytes ? static_cast<int>(value.bytes->size()) : 0
+      );
     }
     const std::vector<int> formats(params.size(), kBinaryFormat);
 
     const std::string& name = prepare(sql, types);
     const ResultPtr result(PQexecPrepared(
-        connection_.get(), name.c_str(), static_cast<int>(params.size()),
-        values.data(), lengths.data(), formats.data(), kBinaryFormat));
+      connection_.get(), name.c_str(), static_cast<int>(params.size()),
+      values.data(), lengths.data(), formats.data(), kBinaryFormat
+    ));
     const ExecStatusType status = PQresultStatus(result.get());
     if (status != PGRES_COMMAND_OK && status != PGRES_TUPLES_OK) {
       fail(result.get(), "SQL に失敗した", "SQL の途中で、接続が切れた");
@@ -215,8 +223,10 @@ class Session {
     in_transaction_ = false;
     const ResultPtr result(PQexec(connection_.get(), "COMMIT"));
     if (PQresultStatus(result.get()) != PGRES_COMMAND_OK) {
-      fail(result.get(), "COMMIT に失敗し、取り消された",
-           "COMMIT の途中で接続が切れた。確定したかは分からない");
+      fail(
+        result.get(), "COMMIT に失敗し、取り消された",
+        "COMMIT の途中で接続が切れた。確定したかは分からない"
+      );
     }
     // 失敗したトランザクションの COMMIT は、エラーにならずに取り消しになる。
     // execute の失敗のあとは送らない。
@@ -252,19 +262,25 @@ class Session {
            PQtransactionStatus(connection_.get()) == PQTRANS_IDLE;
   }
 
-  [[noreturn]] void fail(const PGresult* result, const char* message,
-                         const char* lost_message) const {
+  [[noreturn]] void fail(
+    const PGresult* result,
+    const char* message,
+    const char* lost_message
+  ) const {
     // 文章の欄は使わない。いちばん短い主文にも、変換できなかった値などが入る
     // DOC: https://www.postgresql.org/docs/18/libpq-exec.html#LIBPQ-PQRESULTERRORFIELD
     const char* sqlstate = PQresultErrorField(result, PG_DIAG_SQLSTATE);
     const bool lost = PQstatus(connection_.get()) != CONNECTION_OK;
-    throw Error(lost ? lost_message : message,
-                sqlstate != nullptr ? sqlstate : "", lost);
+    throw Error(
+      lost ? lost_message : message, sqlstate != nullptr ? sqlstate : "", lost
+    );
   }
 
   // 用意したプリペアドステートメントの名前を返す。
-  const std::string& prepare(const std::string& sql,
-                             const std::vector<Oid>& types) {
+  const std::string& prepare(
+    const std::string& sql,
+    const std::vector<Oid>& types
+  ) {
     // 同じ SQL でも、引数の型が違えば別に用意する
     std::string key = sql;
     for (const Oid type : types) {
@@ -276,12 +292,14 @@ class Session {
     }
 
     std::string name = "ghost_" + std::to_string(statements_.size());
-    const ResultPtr result(
-        PQprepare(connection_.get(), name.c_str(), sql.c_str(),
-                  static_cast<int>(types.size()), types.data()));
+    const ResultPtr result(PQprepare(
+      connection_.get(), name.c_str(), sql.c_str(),
+      static_cast<int>(types.size()), types.data()
+    ));
     if (PQresultStatus(result.get()) != PGRES_COMMAND_OK) {
-      fail(result.get(), "SQL を用意できない",
-           "SQL を用意する途中で、接続が切れた");
+      fail(
+        result.get(), "SQL を用意できない", "SQL を用意する途中で、接続が切れた"
+      );
     }
     return statements_.emplace(std::move(key), std::move(name)).first->second;
   }
@@ -311,8 +329,10 @@ class PostgresTransaction final : public Transaction {
   PostgresTransaction(PostgresTransaction&&) = delete;
   PostgresTransaction& operator=(PostgresTransaction&&) = delete;
 
-  Result execute(const std::string& sql,
-                 const std::vector<Value>& params) override {
+  Result execute(
+    const std::string& sql,
+    const std::vector<Value>& params
+  ) override {
     require_open();
     // 結果を読むときの失敗も含め、例外で抜けたら確定できないようにする
     state_ = State::kFailed;

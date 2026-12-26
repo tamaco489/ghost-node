@@ -15,12 +15,18 @@ namespace ghost::quest {
 
 // 進行中のクエストを足す。
 // すでにあれば、主キーの重複で ghost::db::Error を投げる。
-void add_progress(db::Transaction& transaction, std::int64_t user_id,
-                  const Progress& progress);
+void add_progress(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const Progress& progress
+);
 
 // user_id のユーザーの進行中のクエストが quest_id なら、消して true を返す。
 // 進行中のものがないか、別のクエストなら、何も変えずに false を返す。
-[[nodiscard]] bool remove_progress(db::Transaction& transaction,
-                                   std::int64_t user_id, std::int64_t quest_id);
+[[nodiscard]] bool remove_progress(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  std::int64_t quest_id
+);
 
 }  // namespace ghost::quest

@@ -19,10 +19,11 @@ sim::CallDecision Exchange::take_database_fault() const {
 }
 
 sim::CallDecision Exchange::take_call(std::string_view target) const {
-  return injection
-             ? injection->take_call(target)
-             : sim::CallDecision{.result = sim::CallResult::kSuccess,
-                                 .delay = std::chrono::milliseconds::zero()};
+  return injection ? injection->take_call(target)
+                   : sim::CallDecision{
+                       .result = sim::CallResult::kSuccess,
+                       .delay = std::chrono::milliseconds::zero()
+                     };
 }
 
 }  // namespace ghost::server

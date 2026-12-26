@@ -50,35 +50,41 @@ std::string code_of(const Result& result) {
     return "";
   }
   return nlohmann::json::parse(result.response.body)
-      .at("error")
-      .at("code")
-      .get<std::string>();
+    .at("error")
+    .at("code")
+    .get<std::string>();
 }
 
 class DrawDatabaseTest : public ::testing::Test {
  protected:
   // kUser に、有償 5000、無償 1000 のジェムを入れる
   void SetUp() override {
-    run(*connection_,
-        "TRUNCATE users, wallets, inventories, histories, idempotency_keys");
-    run(*connection_,
-        "INSERT INTO users (id, name, level, created_at, "
-        "access_token_expires_at, refresh_token_expires_at) "
-        "VALUES ($1, 'test', 1, $2, $3, $3)",
-        {kUser, kStart, kFar});
-    run(*connection_,
-        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
-        "VALUES ($1, 5000, 1000, 7)",
-        {kUser});
+    run(
+      *connection_,
+      "TRUNCATE users, wallets, inventories, histories, idempotency_keys"
+    );
+    run(
+      *connection_,
+      "INSERT INTO users (id, name, level, created_at, "
+      "access_token_expires_at, refresh_token_expires_at) "
+      "VALUES ($1, 'test', 1, $2, $3, $3)",
+      {kUser, kStart, kFar}
+    );
+    run(
+      *connection_,
+      "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+      "VALUES ($1, 5000, 1000, 7)",
+      {kUser}
+    );
     clock_.set_fixed(kNow);
   }
 
   std::int64_t integer(const std::string& sql) {
     return connection_->begin()
-        ->execute(sql, {})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+      ->execute(sql, {})
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   }
 
   std::int64_t paid_gems() { return integer("SELECT paid_gems FROM wallets"); }
@@ -101,15 +107,17 @@ class DrawDatabaseTest : public ::testing::Test {
     exchange->request.method = "POST";
     exchange->request.path = "/v1/gacha/" + sending.gacha_id + "/draws";
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(kUser)}};
+      {"Authorization", "Bearer user-" + std::to_string(kUser)}
+    };
     if (sending.key) {
       exchange->request.headers.push_back(
-          {.name = "Idempotency-Key", .value = *sending.key});
+        {.name = "Idempotency-Key", .value = *sending.key}
+      );
     }
     exchange->request.body = sending.body;
     exchange->pattern = "/v1/gacha/{gacha_id}/draws";
     const server::Step step =
-        draw_handler(gachas_, items_, clock_, random_)(exchange);
+      draw_handler(gachas_, items_, clock_, random_)(exchange);
     return std::get<server::Offload>(step.action).work(*connection_)();
   }
 
@@ -120,7 +128,7 @@ class DrawDatabaseTest : public ::testing::Test {
     }
     const server::Step next = std::get<server::Wait>(step.action).next();
     const server::Step last =
-        std::get<server::Offload>(next.action).work(*connection_)();
+      std::get<server::Offload>(next.action).work(*connection_)();
     return {.response = std::get<http::Response>(last.action), .waited = true};
   }
 
@@ -136,24 +144,30 @@ class DrawDatabaseTest : public ::testing::Test {
  private:
   master::Items make_items() {
     run(*connection_, "TRUNCATE items");
-    run(*connection_,
-        "INSERT INTO items "
-        "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
-        "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
-        "(1002, '炎の剣', 'weapon', 5, 1, NULL)");
+    run(
+      *connection_,
+      "INSERT INTO items "
+      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+      "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
+      "(1002, '炎の剣', 'weapon', 5, 1, NULL)"
+    );
     return master::Items(*connection_);
   }
 
   // ガチャ 2 からは、マスターにないアイテムが出る
   master::Gachas make_gachas() {
     run(*connection_, "TRUNCATE gachas, gacha_items");
-    run(*connection_,
-        "INSERT INTO gachas (id, starts_at, ends_at, price_single, price_ten) "
-        "VALUES (1, $1, $2, 300, 3000), (2, $1, $2, 300, 3000)",
-        {kStart, kEnd});
-    run(*connection_,
-        "INSERT INTO gacha_items (gacha_id, item_id, probability) VALUES "
-        "(1, 1002, 3000), (1, 1001, 7000), (2, 9999, 10000)");
+    run(
+      *connection_,
+      "INSERT INTO gachas (id, starts_at, ends_at, price_single, price_ten) "
+      "VALUES (1, $1, $2, 300, 3000), (2, $1, $2, 300, 3000)",
+      {kStart, kEnd}
+    );
+    run(
+      *connection_,
+      "INSERT INTO gacha_items (gacha_id, item_id, probability) VALUES "
+      "(1, 1002, 3000), (1, 1001, 7000), (2, 9999, 10000)"
+    );
     return master::Gachas(*connection_);
   }
 };
@@ -166,8 +180,9 @@ TEST_F(DrawDatabaseTest, DrawsItemsDecidedBySeed) {
   EXPECT_EQ(body.at("gacha_id"), 1);
   // 無償の 1000 を使い切り、残りの 2000 を有償から使う
   EXPECT_EQ(
-      body.at("wallet"),
-      nlohmann::json({{"paid_gems", 3000}, {"free_gems", 0}, {"coins", 7}}));
+    body.at("wallet"),
+    nlohmann::json({{"paid_gems", 3000}, {"free_gems", 0}, {"coins", 7}})
+  );
   EXPECT_EQ(paid_gems(), 3000);
   EXPECT_EQ(free_gems(), 0);
 
@@ -189,14 +204,16 @@ TEST_F(DrawDatabaseTest, DrawsItemsDecidedBySeed) {
     // item_id、rarity、item_uid だけを返す
     EXPECT_EQ(item.size(), 3U);
     const auto found = connection_->begin()->execute(
-        "SELECT 1 FROM inventories WHERE item_uid = $1 AND item_id = $2 "
-        "AND user_id = $3 AND quantity = 1 AND acquired_at = $4",
-        {item.at("item_uid").get<std::int64_t>(),
-         item.at("item_id").get<std::int64_t>(), kUser, kNow});
+      "SELECT 1 FROM inventories WHERE item_uid = $1 AND item_id = $2 "
+      "AND user_id = $3 AND quantity = 1 AND acquired_at = $4",
+      {item.at("item_uid").get<std::int64_t>(),
+       item.at("item_id").get<std::int64_t>(), kUser, kNow}
+    );
     EXPECT_EQ(found.rows.size(), 1U);
   }
   const auto histories = connection_->begin()->execute(
-      "SELECT user_id, type, summary, created_at FROM histories", {});
+    "SELECT user_id, type, summary, created_at FROM histories", {}
+  );
   ASSERT_EQ(histories.rows.size(), 1U);
   const db::Row& history = histories.rows.at(0);
   EXPECT_EQ(history.at(0).get<std::int64_t>(), kUser);
@@ -215,8 +232,9 @@ TEST_F(DrawDatabaseTest, SingleDrawUsesSinglePrice) {
 }
 
 TEST_F(DrawDatabaseTest, RejectsInvalidRequestWithoutWaiting) {
-  for (const std::string body : {"{}", R"({"count":0})", R"({"count":2})",
-                                 R"({"count":9})", R"({"count":11})"}) {
+  for (const std::string body :
+       {"{}", R"({"count":0})", R"({"count":2})", R"({"count":9})",
+        R"({"count":11})"}) {
     SCOPED_TRACE(body);
     const Result result = send({.body = body});
     EXPECT_EQ(result.response.status, 400);
@@ -256,14 +274,17 @@ TEST_F(DrawDatabaseTest, ChecksPeriodBeforeDelayAndRecordsTimeAfterLock) {
   clock_.set_fixed(kEnd + 1h);
   EXPECT_EQ(finish(waiting).response.status, 200);
   const auto times = connection_->begin()->execute(
-      "SELECT i.acquired_at, h.created_at FROM inventories AS i, "
-      "histories AS h",
-      {});
+    "SELECT i.acquired_at, h.created_at FROM inventories AS i, "
+    "histories AS h",
+    {}
+  );
   ASSERT_EQ(times.rows.size(), 1U);
-  EXPECT_EQ(times.rows.at(0).at(0).get<db::Timestamp>(),
-            db::Timestamp(kEnd + 1h));
-  EXPECT_EQ(times.rows.at(0).at(1).get<db::Timestamp>(),
-            db::Timestamp(kEnd + 1h));
+  EXPECT_EQ(
+    times.rows.at(0).at(0).get<db::Timestamp>(), db::Timestamp(kEnd + 1h)
+  );
+  EXPECT_EQ(
+    times.rows.at(0).at(1).get<db::Timestamp>(), db::Timestamp(kEnd + 1h)
+  );
 }
 
 TEST_F(DrawDatabaseTest, ShortageWaitsAndChangesNothing) {
@@ -282,11 +303,13 @@ TEST_F(DrawDatabaseTest, ShortageWaitsAndChangesNothing) {
   const Result retried = send({.body = kTen, .key = "k"});
   ASSERT_EQ(retried.response.status, 200) << retried.response.body;
   EXPECT_EQ(paid_gems(), 0);
-  EXPECT_EQ(nlohmann::json::parse(retried.response.body)
-                .at("items")
-                .at(2)
-                .at("item_id"),
-            1002);
+  EXPECT_EQ(
+    nlohmann::json::parse(retried.response.body)
+      .at("items")
+      .at(2)
+      .at("item_id"),
+    1002
+  );
 }
 
 TEST_F(DrawDatabaseTest, ReplaysFirstResponseWithoutWaiting) {

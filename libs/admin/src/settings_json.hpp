@@ -16,15 +16,19 @@ namespace ghost::admin {
 // PUT /admin/faults の応答の形。target は settings の一覧にあるものにする。
 // 一覧になければ例外を投げる。
 // fail_next は残りの回数を読むだけで、減らさない。
-[[nodiscard]] nlohmann::json fault_json(const sim::Injection& injection,
-                                        const sim::InjectionSettings& settings,
-                                        const std::string& target);
+[[nodiscard]] nlohmann::json fault_json(
+  const sim::Injection& injection,
+  const sim::InjectionSettings& settings,
+  const std::string& target
+);
 
 // PUT /admin/latency の応答の形。endpoint は settings の一覧にあるものにする。
 // 一覧になければ例外を投げる。
 // 件数に比例する遅延を使えないエンドポイントでは、per_unit_ms を null にする。
 [[nodiscard]] nlohmann::json latency_json(
-    const sim::Injection& injection, const sim::InjectionSettings& settings,
-    const std::string& endpoint);
+  const sim::Injection& injection,
+  const sim::InjectionSettings& settings,
+  const std::string& endpoint
+);
 
 }  // namespace ghost::admin

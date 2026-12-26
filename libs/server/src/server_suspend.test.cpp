@@ -53,12 +53,14 @@ class WakeBox {
 
 Handler suspend_in(WakeBox& box, std::atomic<int>& resumed) {
   return [&](const ExchangePtr&) {
-    return Suspend{.start = [&](Wake wake) { box.put(std::move(wake)); },
-                   .next =
-                       [&] {
-                         ++resumed;
-                         return text("resumed");
-                       }};
+    return Suspend{
+      .start = [&](Wake wake) { box.put(std::move(wake)); },
+      .next =
+        [&] {
+          ++resumed;
+          return text("resumed");
+        }
+    };
   };
 }
 
@@ -70,28 +72,31 @@ TEST(ServerSuspend, ResumesOnLoopWhenWorkerWakes) {
   std::thread::id next_thread;
   Server::Router load;
   load.add("GET", "/suspend", [&](const ExchangePtr&) {
-    return Suspend{.start =
-                       [&](Wake wake) {
-                         start_thread = std::this_thread::get_id();
-                         box.put(std::move(wake));
-                       },
-                   .next =
-                       [&] {
-                         next_thread = std::this_thread::get_id();
-                         return on_worker(
-                             WorkerGroup::kGeneral,
-                             [](db::Connection&) { return std::string("ok"); },
-                             text);
-                       }};
+    return Suspend{
+      .start =
+        [&](Wake wake) {
+          start_thread = std::this_thread::get_id();
+          box.put(std::move(wake));
+        },
+      .next =
+        [&] {
+          next_thread = std::this_thread::get_id();
+          return on_worker(
+            WorkerGroup::kGeneral,
+            [](db::Connection&) { return std::string("ok"); }, text
+          );
+        }
+    };
   });
   load.add("GET", "/wake", [&](const ExchangePtr&) {
     return on_worker(
-        WorkerGroup::kGeneral,
-        [&](db::Connection&) {
-          box.wake_all();
-          return std::string("woke");
-        },
-        text);
+      WorkerGroup::kGeneral,
+      [&](db::Connection&) {
+        box.wake_all();
+        return std::string("woke");
+      },
+      text
+    );
   });
   RunningServer server(std::move(load));
   Client waiting(server->load_port());
@@ -109,16 +114,18 @@ TEST(ServerSuspend, ResumesOnceEvenIfWokenInStartAndTwice) {
   std::atomic<int> resumed = 0;
   Server::Router load;
   load.add("GET", "/", [&](const ExchangePtr&) {
-    return Suspend{.start =
-                       [](const Wake& wake) {
-                         wake();
-                         wake();
-                       },
-                   .next =
-                       [&] {
-                         ++resumed;
-                         return text("ok");
-                       }};
+    return Suspend{
+      .start =
+        [](const Wake& wake) {
+          wake();
+          wake();
+        },
+      .next =
+        [&] {
+          ++resumed;
+          return text("ok");
+        }
+    };
   });
   RunningServer server(std::move(load));
   Client client(server->load_port());
@@ -134,16 +141,18 @@ TEST(ServerSuspend, Returns500OnceWhenStartFails) {
   std::atomic<int> resumed = 0;
   Server::Router load;
   load.add("GET", "/", [&](const ExchangePtr&) {
-    return Suspend{.start =
-                       [&](Wake wake) {
-                         box.put(std::move(wake));
-                         throw std::runtime_error("failed");
-                       },
-                   .next =
-                       [&] {
-                         ++resumed;
-                         return text("unreachable");
-                       }};
+    return Suspend{
+      .start =
+        [&](Wake wake) {
+          box.put(std::move(wake));
+          throw std::runtime_error("failed");
+        },
+      .next =
+        [&] {
+          ++resumed;
+          return text("unreachable");
+        }
+    };
   });
   load.add("GET", "/ok", respond_with("ok"));
   RunningServer server(std::move(load));
@@ -186,8 +195,9 @@ TEST(ServerSuspend, IgnoresWakeAfterStopTimeoutAndDestruction) {
     load.add("GET", "/", suspend_in(box, resumed));
     // タイマーと一緒に壊れるときに起こす。ループを壊している途中になる
     load.add("GET", "/timer", [&](const ExchangePtr&) {
-      const std::shared_ptr<void> waker(nullptr,
-                                        [&](void*) { box.wake_all(); });
+      const std::shared_ptr<void> waker(nullptr, [&](void*) {
+        box.wake_all();
+      });
       return Wait{.delay = kGuard, .next = [waker] { return text("late"); }};
     });
     load.add("GET", "/ok", respond_with("ok"));

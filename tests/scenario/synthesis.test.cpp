@@ -62,21 +62,23 @@ class Synthesis : public ScenarioTest {
   // 所持品を素材だけにし、コインと合わせて置き換える。
   void give(const Stock& stock) {
     nlohmann::json slot = {{"item_id", kStone}, {"quantity", stock.stones}};
-    change_user(kUser,
-                {{"wallet", {{"coins", stock.coins}}},
-                 {"inventory", nlohmann::json::array({std::move(slot)})}});
+    change_user(
+      kUser, {{"wallet", {{"coins", stock.coins}}},
+              {"inventory", nlohmann::json::array({std::move(slot)})}}
+    );
   }
 
   void reseed(int seed) {
     ASSERT_EQ(
-        put(admin_, "/admin/random", nlohmann::json({{"seed", seed}}).dump())
-            .status,
-        204);
+      put(admin_, "/admin/random", nlohmann::json({{"seed", seed}}).dump())
+        .status,
+      204
+    );
   }
 
   nlohmann::json get(const std::string& path) {
     const HttpResponse response =
-        load_.send(authorized_request(kUser, "GET", path));
+      load_.send(authorized_request(kUser, "GET", path));
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json();
   }
@@ -99,25 +101,27 @@ class Synthesis : public ScenarioTest {
   // DB にある、アイテムの数の合計と、コイン
   std::int64_t stored_quantity(std::int64_t item_id) {
     return database_.integer(
-        "SELECT COALESCE(sum(quantity), 0) FROM inventories WHERE item_id = " +
-        std::to_string(item_id) + " AND user_id = " + std::to_string(kUser));
+      "SELECT COALESCE(sum(quantity), 0) FROM inventories WHERE item_id = " +
+      std::to_string(item_id) + " AND user_id = " + std::to_string(kUser)
+    );
   }
   std::int64_t stored_coins() {
-    return database_.integer("SELECT coins FROM wallets WHERE user_id = " +
-                             std::to_string(kUser));
+    return database_.integer(
+      "SELECT coins FROM wallets WHERE user_id = " + std::to_string(kUser)
+    );
   }
 
   std::int64_t history_count() {
     return get("/v1/users/me/histories?type=synthesis")
-        .at("pagination")
-        .at("total_count");
+      .at("pagination")
+      .at("total_count");
   }
 
   // 新しい順に count 件の、履歴の文
   std::vector<std::string> summaries(std::size_t count) {
-    const nlohmann::json page =
-        get("/v1/users/me/histories?type=synthesis&page_size=" +
-            std::to_string(count));
+    const nlohmann::json page = get(
+      "/v1/users/me/histories?type=synthesis&page_size=" + std::to_string(count)
+    );
     std::vector<std::string> summaries;
     summaries.reserve(count);
     for (const auto& row : page.at("data")) {
@@ -148,29 +152,35 @@ TEST_F(Synthesis, SameSeedGivesSameResults) {
       SCOPED_TRACE(sent);
       const nlohmann::json body = synthesize(single_request());
       EXPECT_EQ(body.at("recipe_id"), kRecipe);
-      EXPECT_EQ(body.at("consumed"),
-                nlohmann::json::array(
-                    {{{"item_id", kStone}, {"quantity", kStoneCost}}}));
+      EXPECT_EQ(
+        body.at("consumed"),
+        nlohmann::json::array({{{"item_id", kStone}, {"quantity", kStoneCost}}})
+      );
       EXPECT_EQ(body.at("coins"), 100'000 - sent * kCoinsCost);
       const bool success = body.at("success");
       if (success) {
         EXPECT_EQ(body.at("item").at("item_id"), kSword);
         EXPECT_EQ(body.at("item").at("quantity"), 1);
-        EXPECT_EQ(body.at("item").at("acquired_at"),
-                  "2030-01-01T00:00:00.000Z");
+        EXPECT_EQ(
+          body.at("item").at("acquired_at"), "2030-01-01T00:00:00.000Z"
+        );
       }
       if (!success) {
         EXPECT_TRUE(body.at("item").is_null());
       }
-      EXPECT_EQ(summaries(1), std::vector<std::string>{
-                                  success ? "レシピ 1 の合成に成功した"
-                                          : "レシピ 1 の合成に失敗した"});
+      EXPECT_EQ(
+        summaries(1),
+        std::vector<std::string>{
+          success ? "レシピ 1 の合成に成功した" : "レシピ 1 の合成に失敗した"
+        }
+      );
       successes.push_back(success);
     }
     EXPECT_EQ(owned(kStone), 0);
     EXPECT_EQ(coins(), 0);
-    EXPECT_EQ(owned(kSword),
-              std::count(successes.begin(), successes.end(), true));
+    EXPECT_EQ(
+      owned(kSword), std::count(successes.begin(), successes.end(), true)
+    );
     EXPECT_EQ(history_count() - histories, 20);
     results.push_back(successes);
   }
@@ -181,18 +191,21 @@ TEST_F(Synthesis, SameSeedGivesSameResults) {
   ASSERT_NO_FATAL_FAILURE(reseed(7));
   const nlohmann::json body = synthesize(bulk_request(20));
   const auto success_count =
-      std::count(results[0].begin(), results[0].end(), true);
+    std::count(results[0].begin(), results[0].end(), true);
   EXPECT_EQ(body.at("success_count"), success_count);
   EXPECT_EQ(body.at("failure_count"), 20 - success_count);
   EXPECT_EQ(body.at("items").size(), static_cast<std::size_t>(success_count));
-  EXPECT_EQ(body.at("consumed"),
-            nlohmann::json::array({{{"item_id", kStone}, {"quantity", 200}}}));
+  EXPECT_EQ(
+    body.at("consumed"),
+    nlohmann::json::array({{{"item_id", kStone}, {"quantity", 200}}})
+  );
   EXPECT_EQ(body.at("coins"), 0);
   EXPECT_EQ(owned(kSword), success_count);
   std::vector<std::string> expected;
   for (auto it = results[0].rbegin(); it != results[0].rend(); ++it) {
-    expected.emplace_back(*it ? "レシピ 1 の合成に成功した"
-                              : "レシピ 1 の合成に失敗した");
+    expected.emplace_back(
+      *it ? "レシピ 1 の合成に成功した" : "レシピ 1 の合成に失敗した"
+    );
   }
   EXPECT_EQ(summaries(20), expected);
 }
@@ -201,9 +214,10 @@ TEST_F(Synthesis, SameSeedGivesSameResults) {
 TEST_F(Synthesis, RecordsTimeOfSynthesis) {
   const auto histories_at_synthesis = [this] {
     return database_.integer(
-        "SELECT count(*) FROM histories WHERE type = 'synthesis' AND "
-        "created_at = '2029-12-31T03:04:05.678Z' AND user_id = " +
-        std::to_string(kUser));
+      "SELECT count(*) FROM histories WHERE type = 'synthesis' AND "
+      "created_at = '2029-12-31T03:04:05.678Z' AND user_id = " +
+      std::to_string(kUser)
+    );
   };
   const std::int64_t before = histories_at_synthesis();
   ASSERT_NO_FATAL_FAILURE(set_clock("2029-12-31T03:04:05.678Z"));
@@ -224,7 +238,8 @@ TEST_F(Synthesis, ChangesNothingWhenShort) {
   // 2 回分はあるが、3 回分には 1 つ足りない
   ASSERT_NO_FATAL_FAILURE(give({.stones = 29, .coins = 100'000}));
   EXPECT_TRUE(
-      is_error(load_.send(bulk_request(3)), 422, "insufficient_materials"));
+    is_error(load_.send(bulk_request(3)), 422, "insufficient_materials")
+  );
   EXPECT_EQ(owned(kStone), 29);
   EXPECT_EQ(coins(), 100'000);
 
@@ -236,7 +251,8 @@ TEST_F(Synthesis, ChangesNothingWhenShort) {
   // 両方足りなければ、素材のほうを返す
   ASSERT_NO_FATAL_FAILURE(give({.stones = 9, .coins = 0}));
   EXPECT_TRUE(
-      is_error(load_.send(single_request()), 422, "insufficient_materials"));
+    is_error(load_.send(single_request()), 422, "insufficient_materials")
+  );
   EXPECT_EQ(history_count(), histories);
 }
 
@@ -271,22 +287,25 @@ TEST_F(Synthesis, DoesNotOverspendWhenSentTogether) {
     ASSERT_NO_FATAL_FAILURE(give({.stones = kStones, .coins = kCoins}));
     const std::int64_t histories = history_count();
     const auto results =
-        send_together(std::vector(kSenders, bulk_request(kCount)));
+      send_together(std::vector(kSenders, bulk_request(kCount)));
     EXPECT_EQ(
-        count_outcomes(results),
-        OutcomeCounts({{"200", kAccepted},
-                       {"422 insufficient_materials", kSenders - kAccepted}}));
+      count_outcomes(results),
+      OutcomeCounts(
+        {{"200", kAccepted},
+         {"422 insufficient_materials", kSenders - kAccepted}}
+      )
+    );
     std::int64_t swords = 0;
     for (const SendResult& result : results) {
       if (result.response.status == 200) {
         swords +=
-            result.response.json().at("success_count").get<std::int64_t>();
+          result.response.json().at("success_count").get<std::int64_t>();
       }
     }
     constexpr std::int64_t kStonesLeft =
-        kStones - kAccepted * kCount * kStoneCost;
+      kStones - kAccepted * kCount * kStoneCost;
     constexpr std::int64_t kCoinsLeft =
-        kCoins - kAccepted * kCount * kCoinsCost;
+      kCoins - kAccepted * kCount * kCoinsCost;
     EXPECT_EQ(owned(kStone), kStonesLeft);
     EXPECT_EQ(coins(), kCoinsLeft);
     EXPECT_EQ(owned(kSword), swords);
@@ -300,11 +319,15 @@ TEST_F(Synthesis, DoesNotOverspendWhenSentTogether) {
 TEST_F(Synthesis, WaitsOnlyFor200And422) {
   ASSERT_NO_FATAL_FAILURE(give({.stones = 30, .coins = 100'000}));
   ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/synthesis", 300ms));
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/synthesis/bulk",)"
-                R"("min_ms":0,"max_ms":0,"per_unit_ms":100})")
-                .status,
-            200);
+  ASSERT_EQ(
+    put(
+      admin_, "/admin/latency",
+      R"({"endpoint":"POST /v1/synthesis/bulk",)"
+      R"("min_ms":0,"max_ms":0,"per_unit_ms":100})"
+    )
+      .status,
+    200
+  );
   const auto elapsed = [this](const HttpRequest& request, int status) {
     const auto start = SteadyClock::now();
     EXPECT_EQ(load_.send(request).status, status);
@@ -345,7 +368,8 @@ TEST_F(Synthesis, DatabaseFaultChangesNothing) {
     // 400 と 404 では、障害を引かない
     EXPECT_TRUE(is_error(load_.send(invalid), 400, "invalid_parameter"));
     EXPECT_TRUE(
-        is_error(load_.send(single_request(999'999)), 404, "recipe_not_found"));
+      is_error(load_.send(single_request(999'999)), 404, "recipe_not_found")
+    );
     EXPECT_TRUE(is_error(load_.send(valid), 500, "internal_error"));
   }
   EXPECT_EQ(owned(kStone), 20);

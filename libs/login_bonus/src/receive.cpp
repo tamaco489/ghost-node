@@ -44,15 +44,19 @@ struct Waiting {
 };
 
 std::variant<Waiting, http::Error> check_receivable(
-    db::Transaction& transaction, const auth::Authenticated& caller) {
+  db::Transaction& transaction,
+  const auth::Authenticated& caller
+) {
   const State state = read_state(transaction, caller.user_id);
   const auto next = next_consecutive_days(state, sim::japan_date(caller.now));
   return Waiting{.user_id = caller.user_id, .receivable = next.has_value()};
 }
 
 // 連続日数が consecutive_days 日目の報酬。1 以上を渡す。
-present::Reward reward_on(const master::LoginBonusRewards& rewards,
-                          std::int32_t consecutive_days) {
+present::Reward reward_on(
+  const master::LoginBonusRewards& rewards,
+  std::int32_t consecutive_days
+) {
   const std::size_t index = (static_cast<std::size_t>(consecutive_days) - 1) %
                             master::kLoginBonusCycleDays;
   const master::LoginBonusReward& reward = rewards.rewards().at(index);
@@ -62,7 +66,8 @@ present::Reward reward_on(const master::LoginBonusRewards& rewards,
     throw std::runtime_error("ログインボーナスの報酬の種類が分からない");
   }
   return {
-      .type = *type, .item_id = reward.item_id, .quantity = reward.quantity};
+    .type = *type, .item_id = reward.item_id, .quantity = reward.quantity
+  };
 }
 
 http::Response to_response(const Received& received) {
@@ -70,10 +75,11 @@ http::Response to_response(const Received& received) {
   if (received.reward) {
     rewards.push_back(present::to_json(*received.reward));
   }
-  return http::json_response(200,
-                             {{"received", received.reward.has_value()},
-                              {"consecutive_days", received.consecutive_days},
-                              {"rewards", std::move(rewards)}});
+  return http::json_response(
+    200, {{"received", received.reward.has_value()},
+          {"consecutive_days", received.consecutive_days},
+          {"rewards", std::move(rewards)}}
+  );
 }
 
 // user_id のユーザーに、今日 (日本時間) の報酬を渡す。
@@ -85,8 +91,11 @@ http::Response to_response(const Received& received) {
 // ユーザーがいなければ auth::unauthorized() を返す。
 // clock は、ロックを取ったあとに 1 回だけ読む。
 std::variant<Received, http::Error> receive(
-    db::Transaction& transaction, const master::LoginBonusRewards& rewards,
-    std::int64_t user_id, const sim::Clock& clock) {
+  db::Transaction& transaction,
+  const master::LoginBonusRewards& rewards,
+  std::int64_t user_id,
+  const sim::Clock& clock
+) {
   if (!auth::lock_user(transaction, user_id)) {
     return auth::unauthorized();
   }
@@ -96,47 +105,55 @@ std::variant<Received, http::Error> receive(
   const State state = read_state(transaction, user_id);
   const auto next = next_consecutive_days(state, today);
   if (!next) {
-    return Received{.consecutive_days = state.consecutive_days,
-                    .reward = std::nullopt};
+    return Received{
+      .consecutive_days = state.consecutive_days, .reward = std::nullopt
+    };
   }
   const present::Reward reward = reward_on(rewards, *next);
-  write_state(transaction, user_id,
-              {.last_date = today, .consecutive_days = *next});
+  write_state(
+    transaction, user_id, {.last_date = today, .consecutive_days = *next}
+  );
   present::add_present(
-      transaction, user_id,
-      {.reward = reward,
-       .message = "ログインボーナス " + std::to_string(*next) + " 日目",
-       .created_at = std::nullopt,
-       .expires_at = now + kPresentLifetime},
-      now);
+    transaction, user_id,
+    {.reward = reward,
+     .message = "ログインボーナス " + std::to_string(*next) + " 日目",
+     .created_at = std::nullopt,
+     .expires_at = now + kPresentLifetime},
+    now
+  );
   return Received{.consecutive_days = *next, .reward = reward};
 }
 
 }  // namespace
 
-server::Handler receive_handler(const master::LoginBonusRewards& rewards,
-                                const sim::Clock& clock) {
-  return [&rewards,
-          &clock](const server::ExchangePtr& exchange) -> server::Step {
-    return auth::on_authenticated_worker(
+server::Handler receive_handler(
+  const master::LoginBonusRewards& rewards,
+  const sim::Clock& clock
+) {
+  return
+    [&rewards, &clock](const server::ExchangePtr& exchange) -> server::Step {
+      return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock, check_receivable,
         [&rewards, &clock, exchange](const Waiting& waiting) {
           return server::Wait{
-              .delay = waiting.receivable ? exchange->take_delay()
-                                          : std::chrono::milliseconds{0},
-              .next = [&rewards, &clock,
-                       user_id = waiting.user_id]() -> server::Step {
-                // 待つ間に、ユーザーが消されることがある。
-                // ほかのトランザクションが消すと、エラーになる
-                return server::on_transaction(
-                    server::WorkerGroup::kGeneral,
-                    [&rewards, &clock, user_id](db::Transaction& transaction) {
-                      return receive(transaction, rewards, user_id, clock);
-                    },
-                    to_response);
-              }};
-        });
-  };
+            .delay = waiting.receivable ? exchange->take_delay()
+                                        : std::chrono::milliseconds{0},
+            .next = [&rewards, &clock,
+                     user_id = waiting.user_id]() -> server::Step {
+              // 待つ間に、ユーザーが消されることがある。
+              // ほかのトランザクションが消すと、エラーになる
+              return server::on_transaction(
+                server::WorkerGroup::kGeneral,
+                [&rewards, &clock, user_id](db::Transaction& transaction) {
+                  return receive(transaction, rewards, user_id, clock);
+                },
+                to_response
+              );
+            }
+          };
+        }
+      );
+    };
 }
 
 }  // namespace ghost::login_bonus

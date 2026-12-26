@@ -27,17 +27,24 @@ constexpr std::int64_t kOther = kUser + 1;
 constexpr std::int64_t kWeapon = 1001;
 constexpr std::int64_t kPotion = 4001;
 
-HttpRequest use_request(const nlohmann::json& item_uid, std::int64_t quantity,
-                        std::int64_t user_id = kUser) {
+HttpRequest use_request(
+  const nlohmann::json& item_uid,
+  std::int64_t quantity,
+  std::int64_t user_id = kUser
+) {
   return authorized_json_request(
-      user_id, "POST", "/v1/items/" + item_uid.dump() + "/use",
-      nlohmann::json({{"quantity", quantity}}).dump());
+    user_id, "POST", "/v1/items/" + item_uid.dump() + "/use",
+    nlohmann::json({{"quantity", quantity}}).dump()
+  );
 }
 
-HttpRequest discard_request(const nlohmann::json& item_uid,
-                            std::int64_t user_id = kUser) {
-  return authorized_request(user_id, "DELETE",
-                            "/v1/users/me/inventory/" + item_uid.dump());
+HttpRequest discard_request(
+  const nlohmann::json& item_uid,
+  std::int64_t user_id = kUser
+) {
+  return authorized_request(
+    user_id, "DELETE", "/v1/users/me/inventory/" + item_uid.dump()
+  );
 }
 
 class ItemUse : public ScenarioTest {
@@ -47,21 +54,26 @@ class ItemUse : public ScenarioTest {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
     ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
     for (const std::int64_t user_id : {kUser, kOther}) {
-      change_user(user_id,
-                  {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
-                   {"inventory", nlohmann::json::array()},
-                   {"stamina",
-                    {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}});
+      change_user(
+        user_id,
+        {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
+         {"inventory", nlohmann::json::array()},
+         {"stamina", {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}}
+      );
     }
   }
 
   // 所持品を 1 つの枠だけにし、その番号を返す。
   // 呼ぶ側は item_id に名前の付いた定数を渡すので、取り違えにくい
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-  nlohmann::json give(std::int64_t item_id, std::int64_t quantity,
-                      std::int64_t user_id = kUser) {
+  // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+  nlohmann::json give(
+    std::int64_t item_id,
+    std::int64_t quantity,
+    std::int64_t user_id = kUser
+  ) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
     const auto slot =
-        nlohmann::json({{"item_id", item_id}, {"quantity", quantity}});
+      nlohmann::json({{"item_id", item_id}, {"quantity", quantity}});
     nlohmann::json user;
     change_user(user_id, {{"inventory", nlohmann::json::array({slot})}}, &user);
     if (HasFatalFailure()) {
@@ -72,7 +84,7 @@ class ItemUse : public ScenarioTest {
 
   nlohmann::json get(const std::string& path, std::int64_t user_id = kUser) {
     const HttpResponse response =
-        load_.send(authorized_request(user_id, "GET", path));
+      load_.send(authorized_request(user_id, "GET", path));
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json();
   }
@@ -86,12 +98,14 @@ class ItemUse : public ScenarioTest {
   // DB にある、所持品の数の合計と、スタミナ
   std::int64_t stored_quantity() {
     return database_.integer(
-        "SELECT COALESCE(sum(quantity), 0) FROM inventories WHERE user_id = " +
-        std::to_string(kUser));
+      "SELECT COALESCE(sum(quantity), 0) FROM inventories WHERE user_id = " +
+      std::to_string(kUser)
+    );
   }
   std::int64_t stored_stamina() {
-    return database_.integer("SELECT current FROM staminas WHERE user_id = " +
-                             std::to_string(kUser));
+    return database_.integer(
+      "SELECT current FROM staminas WHERE user_id = " + std::to_string(kUser)
+    );
   }
 
   HttpClient load_ = load_client();
@@ -104,29 +118,36 @@ TEST_F(ItemUse, UsesItemUntilSlotDisappears) {
   const HttpResponse used = load_.send(use_request(item_uid, 11));
   ASSERT_EQ(used.status, 200) << used.body;
   EXPECT_EQ(used.header("content-type"), "application/json");
-  EXPECT_EQ(used.json(), nlohmann::json({{"item_uid", item_uid},
-                                         {"remaining_quantity", 1},
-                                         {"stamina",
-                                          {{"current", 110},
-                                           {"max", 100},
-                                           {"recover_interval_seconds", 300},
-                                           {"next_recover_at", nullptr}}}}));
+  EXPECT_EQ(
+    used.json(), nlohmann::json(
+                   {{"item_uid", item_uid},
+                    {"remaining_quantity", 1},
+                    {"stamina",
+                     {{"current", 110},
+                      {"max", 100},
+                      {"recover_interval_seconds", 300},
+                      {"next_recover_at", nullptr}}}}
+                 )
+  );
   EXPECT_EQ(slots().at(0).at("quantity"), 1);
   EXPECT_EQ(stamina(), 110);
 
   EXPECT_EQ(
-      load_.send(use_request(item_uid, 1)).json().at("remaining_quantity"), 0);
+    load_.send(use_request(item_uid, 1)).json().at("remaining_quantity"), 0
+  );
   EXPECT_EQ(slots(), nlohmann::json::array());
   EXPECT_EQ(stamina(), 120);
   EXPECT_TRUE(
-      is_error(load_.send(use_request(item_uid, 1)), 404, "item_not_found"));
+    is_error(load_.send(use_request(item_uid, 1)), 404, "item_not_found")
+  );
 }
 
 // 使ったあとに上限を超えると、超えてからは回復しない。
 // 使う前に回復を計算しないと、1 少なくなる。
 TEST_F(ItemUse, AddsToStaminaRecoveredUntilUse) {
   const nlohmann::json stamina_change = {
-      {"stamina", {{"current", 95}, {"updated_at", "2030-01-01T00:00:00Z"}}}};
+    {"stamina", {{"current", 95}, {"updated_at", "2030-01-01T00:00:00Z"}}}
+  };
   const auto item_uid = give(kPotion, 2);
 
   change_user(kUser, stamina_change);
@@ -150,31 +171,40 @@ TEST_F(ItemUse, DiscardsSlot) {
   EXPECT_FALSE(discarded.header("content-length"));
   EXPECT_EQ(slots(), nlohmann::json::array());
   EXPECT_TRUE(
-      is_error(load_.send(discard_request(item_uid)), 404, "item_not_found"));
+    is_error(load_.send(discard_request(item_uid)), 404, "item_not_found")
+  );
 }
 
 TEST_F(ItemUse, RejectsWithoutChange) {
   const auto others = give(kPotion, 5, kOther);
   const auto before = slots(kOther);
   EXPECT_TRUE(
-      is_error(load_.send(use_request(others, 1)), 404, "item_not_found"));
+    is_error(load_.send(use_request(others, 1)), 404, "item_not_found")
+  );
   EXPECT_TRUE(
-      is_error(load_.send(discard_request(others)), 404, "item_not_found"));
+    is_error(load_.send(discard_request(others)), 404, "item_not_found")
+  );
   EXPECT_EQ(slots(kOther), before);
 
-  EXPECT_TRUE(is_error(load_.send(use_request(give(kWeapon, 1), 1)), 422,
-                       "item_not_usable"));
+  EXPECT_TRUE(is_error(
+    load_.send(use_request(give(kWeapon, 1), 1)), 422, "item_not_usable"
+  ));
   const auto item_uid = give(kPotion, 5);
-  EXPECT_TRUE(is_error(load_.send(use_request(item_uid, 6)), 422,
-                       "insufficient_quantity"));
-  EXPECT_TRUE(is_error(load_.send(use_request(item_uid, 100)), 400,
-                       "invalid_parameter"));
   EXPECT_TRUE(
-      is_error(load_.send(discard_request(0)), 400, "invalid_parameter"));
-  EXPECT_TRUE(is_error(load_.send(without_token(use_request(item_uid, 1))), 401,
-                       "unauthorized"));
-  EXPECT_TRUE(is_error(load_.send(without_token(discard_request(item_uid))),
-                       401, "unauthorized"));
+    is_error(load_.send(use_request(item_uid, 6)), 422, "insufficient_quantity")
+  );
+  EXPECT_TRUE(
+    is_error(load_.send(use_request(item_uid, 100)), 400, "invalid_parameter")
+  );
+  EXPECT_TRUE(
+    is_error(load_.send(discard_request(0)), 400, "invalid_parameter")
+  );
+  EXPECT_TRUE(is_error(
+    load_.send(without_token(use_request(item_uid, 1))), 401, "unauthorized"
+  ));
+  EXPECT_TRUE(is_error(
+    load_.send(without_token(discard_request(item_uid))), 401, "unauthorized"
+  ));
   EXPECT_EQ(slots().at(0).at("quantity"), 5);
   EXPECT_EQ(stamina(), 0);
 }
@@ -182,13 +212,15 @@ TEST_F(ItemUse, RejectsWithoutChange) {
 TEST_F(ItemUse, NeverUsesMoreThanOwned) {
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
-    change_user(kUser,
-                {{"stamina",
-                  {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}});
+    change_user(
+      kUser,
+      {{"stamina", {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}}
+    );
     const auto item_uid = give(kPotion, 50);
-    EXPECT_EQ(count_outcomes(
-                  send_together(std::vector(30, use_request(item_uid, 3)))),
-              OutcomeCounts({{"200", 16}, {"422 insufficient_quantity", 14}}));
+    EXPECT_EQ(
+      count_outcomes(send_together(std::vector(30, use_request(item_uid, 3)))),
+      OutcomeCounts({{"200", 16}, {"422 insufficient_quantity", 14}})
+    );
     EXPECT_EQ(slots().at(0).at("quantity"), 2);
     EXPECT_EQ(stamina(), 480);
     EXPECT_EQ(stored_quantity(), 2);
@@ -199,16 +231,17 @@ TEST_F(ItemUse, NeverUsesMoreThanOwned) {
 TEST_F(ItemUse, DiscardsDuringUse) {
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
-    change_user(kUser,
-                {{"stamina",
-                  {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}});
+    change_user(
+      kUser,
+      {{"stamina", {{"current", 0}, {"updated_at", "2030-01-01T00:00:00Z"}}}}
+    );
     const auto item_uid = give(kPotion, 99);
     auto requests = std::vector(20, use_request(item_uid, 1));
     requests.insert(requests.begin() + 10, discard_request(item_uid));
     auto counts = count_outcomes(send_together(requests));
     EXPECT_EQ(counts["204"], 1);
     EXPECT_EQ(counts["200"] + counts["404 item_not_found"], 20)
-        << nlohmann::json(counts);
+      << nlohmann::json(counts);
     EXPECT_EQ(slots(), nlohmann::json::array());
     EXPECT_EQ(stamina(), counts["200"] * 10);
     EXPECT_EQ(stored_quantity(), 0);

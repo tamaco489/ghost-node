@@ -32,10 +32,12 @@ http::Response to_response(const DelayedResult& delayed) {
 
 }  // namespace
 
-std::variant<Started, http::Error> start_quest(db::Transaction& transaction,
-                                               std::int64_t user_id,
-                                               const master::Quest& quest,
-                                               const sim::Clock& clock) {
+std::variant<Started, http::Error> start_quest(
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  const master::Quest& quest,
+  const sim::Clock& clock
+) {
   if (!auth::lock_user(transaction, user_id)) {
     throw std::runtime_error("クエストを始めるユーザーが users にいない");
   }
@@ -43,48 +45,57 @@ std::variant<Started, http::Error> start_quest(db::Transaction& transaction,
   const auto now = clock.now();
 
   if (const auto current = read_progress(transaction, user_id)) {
-    return http::Error{.status = 409,
-                       .code = "quest_in_progress",
-                       .message = "quest " + std::to_string(current->quest_id) +
-                                  " is in progress"};
+    return http::Error{
+      .status = 409,
+      .code = "quest_in_progress",
+      .message =
+        "quest " + std::to_string(current->quest_id) + " is in progress"
+    };
   }
   const user::Stamina before =
-      user::stamina_at(user::read_stamina(transaction, user_id), now);
+    user::stamina_at(user::read_stamina(transaction, user_id), now);
   if (before.current < quest.stamina_cost) {
-    return http::Error{.status = 422,
-                       .code = "insufficient_stamina",
-                       .message = "stamina " + std::to_string(before.current) +
-                                  " is less than " +
-                                  std::to_string(quest.stamina_cost)};
+    return http::Error{
+      .status = 422,
+      .code = "insufficient_stamina",
+      .message = "stamina " + std::to_string(before.current) +
+                 " is less than " + std::to_string(quest.stamina_cost)
+    };
   }
   const user::StoredStamina after{
-      .current = before.current - quest.stamina_cost,
-      .updated_at = before.updated_at};
+    .current = before.current - quest.stamina_cost,
+    .updated_at = before.updated_at
+  };
   user::write_stamina(transaction, user_id, after);
   const Progress progress{.quest_id = quest.id, .started_at = now};
   add_progress(transaction, user_id, progress);
   return Started{.progress = progress, .stamina = user::stamina_at(after, now)};
 }
 
-server::Handler start_handler(const master::Quests& quests,
-                              const sim::Clock& clock) {
-  return [&quests,
-          &clock](const server::ExchangePtr& exchange) -> server::Step {
-    return auth::on_authenticated_worker(
+server::Handler start_handler(
+  const master::Quests& quests,
+  const sim::Clock& clock
+) {
+  return
+    [&quests, &clock](const server::ExchangePtr& exchange) -> server::Step {
+      return auth::on_authenticated_worker(
         server::WorkerGroup::kGeneral, exchange, clock,
         [&quests, exchange](const auth::Authenticated& /*caller*/) {
           return find_quest(*exchange, quests);
         },
-        [&clock](db::Transaction& transaction,
-                 const auth::Authenticated& caller, const master::Quest* quest)
-            -> std::variant<DelayedResult, http::Error> {
+        [&clock](
+          db::Transaction& transaction, const auth::Authenticated& caller,
+          const master::Quest* quest
+        ) -> std::variant<DelayedResult, http::Error> {
           return DelayedResult{
-              start_quest(transaction, caller.user_id, *quest, clock)};
+            start_quest(transaction, caller.user_id, *quest, clock)
+          };
         },
         [exchange](const DelayedResult& delayed) {
           return server::respond_after_delay(exchange, to_response(delayed));
-        });
-  };
+        }
+      );
+    };
 }
 
 }  // namespace ghost::quest

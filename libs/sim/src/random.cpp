@@ -40,12 +40,16 @@ std::uint64_t Random::seed() const {
 }
 
 // 引数の順番は、数直線の並びと同じ「最小、最大」に決めている
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-std::int64_t Random::uniform(std::string_view name, std::int64_t min,
-                             std::int64_t max) {
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+std::int64_t Random::uniform(
+  std::string_view name,
+  std::int64_t min,
+  std::int64_t max
+) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   // 符号付きのままでは max - min + 1 があふれるので、符号なしで計算する
   const std::uint64_t count =
-      static_cast<std::uint64_t>(max) - static_cast<std::uint64_t>(min) + 1;
+    static_cast<std::uint64_t>(max) - static_cast<std::uint64_t>(min) + 1;
   assert(min <= max);
   assert(count != 0 && count <= std::uint64_t{1} << 63U);
   // 2^64 を count で割った余り。
@@ -59,8 +63,9 @@ std::int64_t Random::uniform(std::string_view name, std::int64_t min,
   while (value < threshold) {
     value = stream.engine();
   }
-  return static_cast<std::int64_t>(static_cast<std::uint64_t>(min) +
-                                   value % count);
+  return static_cast<std::int64_t>(
+    static_cast<std::uint64_t>(min) + value % count
+  );
 }
 
 double Random::fraction(std::string_view name) {

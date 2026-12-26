@@ -29,8 +29,10 @@ namespace ghost::auth {
 //
 // 失敗の code は、unauthorized か token_expired。
 [[nodiscard]] std::variant<std::int64_t, http::Error> authenticate(
-    db::Transaction& transaction, const std::string* authorization,
-    sim::Clock::TimePoint now);
+  db::Transaction& transaction,
+  const std::string* authorization,
+  sim::Clock::TimePoint now
+);
 
 struct RefreshedToken {
   std::string access_token;
@@ -51,8 +53,10 @@ struct RefreshedToken {
 // 形の誤りも code は unauthorized だが、ここからは返らない。
 // そのため、呼ぶ側で区別できる。
 [[nodiscard]] std::variant<RefreshedToken, http::Error> refresh(
-    db::Transaction& transaction, std::int64_t user_id,
-    sim::Clock::TimePoint now);
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  sim::Clock::TimePoint now
+);
 
 // ユーザーの行を FOR UPDATE でロックする。
 // ほかのトランザクションがロックしていれば待ち、
@@ -61,7 +65,9 @@ struct RefreshedToken {
 //
 // 複数のユーザーをロックするときは、デッドロックを防ぐため、
 // user_id の小さい順に呼ぶ。
-[[nodiscard]] bool lock_user(db::Transaction& transaction,
-                             std::int64_t user_id);
+[[nodiscard]] bool lock_user(
+  db::Transaction& transaction,
+  std::int64_t user_id
+);
 
 }  // namespace ghost::auth

@@ -9,7 +9,9 @@
 namespace ghost::quest {
 
 std::variant<const master::Quest*, http::Error> find_quest(
-    const server::Exchange& exchange, const master::Quests& quests) {
+  const server::Exchange& exchange,
+  const master::Quests& quests
+) {
   auto id = server::parse_path_id(exchange, "quest_id");
   if (auto* error = std::get_if<http::Error>(&id)) {
     return std::move(*error);
@@ -18,9 +20,10 @@ std::variant<const master::Quest*, http::Error> find_quest(
   const master::Quest* quest = quests.find(quest_id);
   if (quest == nullptr) {
     return http::Error{
-        .status = 404,
-        .code = "quest_not_found",
-        .message = "quest " + std::to_string(quest_id) + " was not found"};
+      .status = 404,
+      .code = "quest_not_found",
+      .message = "quest " + std::to_string(quest_id) + " was not found"
+    };
   }
   return quest;
 }

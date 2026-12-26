@@ -14,7 +14,8 @@ namespace ghost::admin {
 // リクエストを受けるたびに、ループのスレッドで呼ばれる。
 // metrics と、connections が指すものは、処理より長く生きている必要がある。
 [[nodiscard]] server::Handler metrics_handler(
-    const metrics::Metrics& metrics,
-    std::function<metrics::ConnectionCounts()> connections);
+  const metrics::Metrics& metrics,
+  std::function<metrics::ConnectionCounts()> connections
+);
 
 }  // namespace ghost::admin

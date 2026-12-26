@@ -37,57 +37,72 @@ class UseItemDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run(*connection_, "TRUNCATE users, inventories, staminas");
     for (const std::int64_t id : {kUser, kOther}) {
-      run(*connection_,
-          "INSERT INTO users (id, name, level, created_at, "
-          "access_token_expires_at, refresh_token_expires_at) "
-          "VALUES ($1, 'test', 1, $2, $3, $3)",
-          {id, kNow, kNow + 24h});
-      run(*connection_,
-          "INSERT INTO staminas (user_id, current, updated_at) "
-          "VALUES ($1, 90, $2)",
-          {id, kNow - 100s});
+      run(
+        *connection_,
+        "INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES ($1, 'test', 1, $2, $3, $3)",
+        {id, kNow, kNow + 24h}
+      );
+      run(
+        *connection_,
+        "INSERT INTO staminas (user_id, current, updated_at) "
+        "VALUES ($1, 90, $2)",
+        {id, kNow - 100s}
+      );
     }
-    run(*connection_,
-        "INSERT INTO inventories "
-        "(item_uid, user_id, item_id, quantity, acquired_at) VALUES "
-        "(1, $1, 4001, 5, $3), (2, $1, 1001, 1, $3), (3, $2, 4001, 7, $3), "
-        "(4, $1, 9999, 1, $3)",
-        {kUser, kOther, kNow});
+    run(
+      *connection_,
+      "INSERT INTO inventories "
+      "(item_uid, user_id, item_id, quantity, acquired_at) VALUES "
+      "(1, $1, 4001, 5, $3), (2, $1, 1001, 1, $3), (3, $2, 4001, 7, $3), "
+      "(4, $1, 9999, 1, $3)",
+      {kUser, kOther, kNow}
+    );
     clock_.set_fixed(kNow);
   }
 
-  std::int64_t integer(const std::string& sql,
-                       const std::vector<db::Value>& params) {
+  std::int64_t integer(
+    const std::string& sql,
+    const std::vector<db::Value>& params
+  ) {
     return connection_->begin()
-        ->execute(sql, params)
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+      ->execute(sql, params)
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   }
 
   // 枠の数。枠がなければ 0
   std::int64_t quantity(std::int64_t item_uid) {
     return integer(
-        "SELECT COALESCE(sum(quantity), 0)::bigint FROM inventories "
-        "WHERE item_uid = $1",
-        {item_uid});
+      "SELECT COALESCE(sum(quantity), 0)::bigint FROM inventories "
+      "WHERE item_uid = $1",
+      {item_uid}
+    );
   }
 
   // DB に書いたスタミナ
   std::int64_t stamina(std::int64_t user_id) {
-    return integer("SELECT current::bigint FROM staminas WHERE user_id = $1",
-                   {user_id});
+    return integer(
+      "SELECT current::bigint FROM staminas WHERE user_id = $1", {user_id}
+    );
   }
 
   // 処理を最後まで進める。遅延は注入しない。
   // 本文は JSON なので、番号と取り違えにくい
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-  http::Response use(const std::string& item_uid, const std::string& body,
-                     db::Connection& connection) {
+  // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+  http::Response use(
+    const std::string& item_uid,
+    const std::string& body,
+    db::Connection& connection
+  ) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
     auto exchange = std::make_shared<server::Exchange>();
     exchange->parameters = {{"item_uid", item_uid}};
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(kUser)}};
+      {"Authorization", "Bearer user-" + std::to_string(kUser)}
+    };
     exchange->request.body = body;
     server::Step step = use_item_handler(items_, clock_)(exchange);
     step = std::get<server::Offload>(step.action).work(connection)();
@@ -108,17 +123,22 @@ class UseItemDatabaseTest : public ::testing::Test {
  private:
   master::Items make_items() {
     run(*connection_, "TRUNCATE items");
-    run(*connection_,
-        "INSERT INTO items "
-        "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
-        "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
-        "(4001, '水薬', 'consumable', 1, 99, 10)");
+    run(
+      *connection_,
+      "INSERT INTO items "
+      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+      "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
+      "(4001, '水薬', 'consumable', 1, 99, 10)"
+    );
     return master::Items(*connection_);
   }
 };
 
-void expect_error(const http::Response& response, int status,
-                  const std::string& code) {
+void expect_error(
+  const http::Response& response,
+  int status,
+  const std::string& code
+) {
   EXPECT_EQ(response.status, status) << response.body;
   EXPECT_EQ(nlohmann::json::parse(response.body)["error"]["code"], code);
 }
@@ -126,14 +146,17 @@ void expect_error(const http::Response& response, int status,
 TEST_F(UseItemDatabaseTest, RecoversStaminaAboveMaxAndRemovesEmptySlot) {
   const http::Response first = use("1", R"({"quantity":1})");
   ASSERT_EQ(first.status, 200) << first.body;
-  EXPECT_EQ(nlohmann::json::parse(first.body),
-            nlohmann::json({{"item_uid", 1},
-                            {"remaining_quantity", 4},
-                            {"stamina",
-                             {{"current", 100},
-                              {"max", 100},
-                              {"recover_interval_seconds", 300},
-                              {"next_recover_at", nullptr}}}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(first.body), nlohmann::json(
+                                         {{"item_uid", 1},
+                                          {"remaining_quantity", 4},
+                                          {"stamina",
+                                           {{"current", 100},
+                                            {"max", 100},
+                                            {"recover_interval_seconds", 300},
+                                            {"next_recover_at", nullptr}}}}
+                                       )
+  );
   EXPECT_EQ(quantity(1), 4);
   EXPECT_EQ(stamina(kUser), 100);
 
@@ -141,7 +164,8 @@ TEST_F(UseItemDatabaseTest, RecoversStaminaAboveMaxAndRemovesEmptySlot) {
   EXPECT_EQ(last["remaining_quantity"], 0);
   EXPECT_EQ(last["stamina"]["current"], 140);
   EXPECT_EQ(
-      integer("SELECT count(*) FROM inventories WHERE item_uid = $1", {1}), 0);
+    integer("SELECT count(*) FROM inventories WHERE item_uid = $1", {1}), 0
+  );
   EXPECT_EQ(stamina(kUser), 140);
   EXPECT_EQ(quantity(3), 7);
   EXPECT_EQ(stamina(kOther), 90);
@@ -149,8 +173,9 @@ TEST_F(UseItemDatabaseTest, RecoversStaminaAboveMaxAndRemovesEmptySlot) {
 }
 
 TEST_F(UseItemDatabaseTest, KeepsPartOfRecoveryInterval) {
-  run(*connection_, "UPDATE staminas SET current = 50 WHERE user_id = $1",
-      {kUser});
+  run(
+    *connection_, "UPDATE staminas SET current = 50 WHERE user_id = $1", {kUser}
+  );
   // 400 秒で 1 回復し、残りの 100 秒を持ち越す
   clock_.set_fixed(kNow + 300s);
   const auto used = nlohmann::json::parse(use("1", R"({"quantity":1})").body);
@@ -182,21 +207,28 @@ TEST_F(UseItemDatabaseTest, ChecksInOrderWithoutChange) {
 
 TEST_F(UseItemDatabaseTest, FailureKeepsBothSlotAndStamina) {
   // スタミナが列の範囲を超える
-  run(*connection_,
-      "UPDATE staminas SET current = 2147483640 WHERE user_id = $1", {kUser});
+  run(
+    *connection_, "UPDATE staminas SET current = 2147483640 WHERE user_id = $1",
+    {kUser}
+  );
   EXPECT_THROW(use("1", R"({"quantity":1})"), std::runtime_error);
   EXPECT_EQ(quantity(1), 5);
   EXPECT_EQ(stamina(kUser), 2'147'483'640);
 
   // 枠を変える所で失敗しても、スタミナは戻る
-  run(*connection_, "UPDATE staminas SET current = 90 WHERE user_id = $1",
-      {kUser});
-  run(*connection_,
-      "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
-      "'BEGIN RAISE EXCEPTION ''test''; END'");
-  run(*connection_,
-      "CREATE TRIGGER fail_change BEFORE UPDATE ON inventories "
-      "FOR EACH ROW EXECUTE FUNCTION fail_change()");
+  run(
+    *connection_, "UPDATE staminas SET current = 90 WHERE user_id = $1", {kUser}
+  );
+  run(
+    *connection_,
+    "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
+    "'BEGIN RAISE EXCEPTION ''test''; END'"
+  );
+  run(
+    *connection_,
+    "CREATE TRIGGER fail_change BEFORE UPDATE ON inventories "
+    "FOR EACH ROW EXECUTE FUNCTION fail_change()"
+  );
   EXPECT_THROW(use("1", R"({"quantity":1})"), std::exception);
   run(*connection_, "DROP TRIGGER fail_change ON inventories");
   run(*connection_, "DROP FUNCTION fail_change()");
@@ -207,8 +239,11 @@ TEST_F(UseItemDatabaseTest, FailureKeepsBothSlotAndStamina) {
 TEST_F(UseItemDatabaseTest, WaitsForOtherUseOfSameUser) {
   const auto holder = connect();
   auto first = holder->begin();
-  ASSERT_TRUE(std::holds_alternative<UsedItem>(
-      use_item(*first, items_, kUser, 1, 3, clock_)));
+  ASSERT_TRUE(
+    std::holds_alternative<UsedItem>(
+      use_item(*first, items_, kUser, 1, 3, clock_)
+    )
+  );
 
   const auto worker = connect();
   const auto pid = backend_pid(*worker->begin());
@@ -225,9 +260,11 @@ TEST_F(UseItemDatabaseTest, WaitsForOtherUseOfSameUser) {
 }
 
 TEST_F(UseItemDatabaseTest, RecoversForTimeSpentWaitingForLock) {
-  run(*connection_,
-      "UPDATE staminas SET current = 50, updated_at = $2 WHERE user_id = $1",
-      {kUser, kNow});
+  run(
+    *connection_,
+    "UPDATE staminas SET current = 50, updated_at = $2 WHERE user_id = $1",
+    {kUser, kNow}
+  );
   const auto holder = connect();
   auto locked = holder->begin();
   locked->execute("SELECT id FROM users WHERE id = $1 FOR UPDATE", {kUser});

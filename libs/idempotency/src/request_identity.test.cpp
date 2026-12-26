@@ -33,8 +33,10 @@ http::Request make_request() {
 
 TEST(IdempotencyRequestHash, IsSha256OfMethodPathAndBody) {
   // 期待する値は、printf 'POST\n/v1/a\n{}' | sha256sum で計算したもの
-  EXPECT_EQ(request_hash(make_request()),
-            "a82fc93487dd48e9f2cca4b6c3cad7c33685e5911701e630499fb02126fae7c9");
+  EXPECT_EQ(
+    request_hash(make_request()),
+    "a82fc93487dd48e9f2cca4b6c3cad7c33685e5911701e630499fb02126fae7c9"
+  );
 }
 
 }  // namespace

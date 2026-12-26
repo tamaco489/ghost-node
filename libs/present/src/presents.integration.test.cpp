@@ -41,12 +41,15 @@ constexpr std::int64_t kPotion = 4001;
 constexpr std::int64_t kStone = 3001;
 
 NewPresent coins(std::int64_t quantity) {
-  return {.reward = {.type = RewardType::kCoins,
-                     .item_id = std::nullopt,
-                     .quantity = quantity},
-          .message = "test",
-          .created_at = std::nullopt,
-          .expires_at = std::nullopt};
+  return {
+    .reward =
+      {.type = RewardType::kCoins,
+       .item_id = std::nullopt,
+       .quantity = quantity},
+    .message = "test",
+    .created_at = std::nullopt,
+    .expires_at = std::nullopt
+  };
 }
 
 // 番号と個数は桁が違い、取り違えるとアイテムが見つからない
@@ -58,8 +61,11 @@ NewPresent item(std::int64_t item_id, std::int64_t quantity) {
   return present;
 }
 
-nlohmann::json reward(const std::string& type, const nlohmann::json& item_id,
-                      std::int64_t quantity) {
+nlohmann::json reward(
+  const std::string& type,
+  const nlohmann::json& item_id,
+  std::int64_t quantity
+) {
   return {{"type", type}, {"item_id", item_id}, {"quantity", quantity}};
 }
 
@@ -68,21 +74,27 @@ class PresentsDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run(*connection_, "TRUNCATE users, wallets, inventories, presents");
     for (const std::int64_t id : {kUser, kOther}) {
-      run(*connection_,
-          "INSERT INTO users (id, name, level, created_at, "
-          "access_token_expires_at, refresh_token_expires_at) "
-          "VALUES ($1, 'test', 1, $2, $3, $3)",
-          {id, kNow, kNow + 24h});
-      run(*connection_,
-          "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
-          "VALUES ($1, 1, 2, 3)",
-          {id});
+      run(
+        *connection_,
+        "INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES ($1, 'test', 1, $2, $3, $3)",
+        {id, kNow, kNow + 24h}
+      );
+      run(
+        *connection_,
+        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+        "VALUES ($1, 1, 2, 3)",
+        {id}
+      );
     }
     clock_.set_fixed(kNow);
   }
 
-  void set_presents(const std::vector<NewPresent>& presents,
-                    std::int64_t user_id = kUser) {
+  void set_presents(
+    const std::vector<NewPresent>& presents,
+    std::int64_t user_id = kUser
+  ) {
     const auto transaction = connection_->begin();
     replace_presents(*transaction, user_id, presents, kNow);
     transaction->commit();
@@ -116,13 +128,15 @@ class PresentsDatabaseTest : public ::testing::Test {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.query = query;
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(kUser)}};
+      {"Authorization", "Bearer user-" + std::to_string(kUser)}
+    };
     return exchange;
   }
 
   nlohmann::json receive(db::Connection& connection) {
     const http::Response response = run_steps(
-        receive_all_handler(items_, clock_)(make_exchange()), connection);
+      receive_all_handler(items_, clock_)(make_exchange()), connection
+    );
     EXPECT_EQ(response.status, 200) << response.body;
     return nlohmann::json::parse(response.body);
   }
@@ -130,7 +144,8 @@ class PresentsDatabaseTest : public ::testing::Test {
 
   nlohmann::json list(const std::string& query) {
     const http::Response response = run_steps(
-        present_list_handler(clock_)(make_exchange(query)), *connection_);
+      present_list_handler(clock_)(make_exchange(query)), *connection_
+    );
     EXPECT_EQ(response.status, 200) << response.body;
     return nlohmann::json::parse(response.body);
   }
@@ -143,12 +158,14 @@ class PresentsDatabaseTest : public ::testing::Test {
  private:
   master::Items make_items() {
     run(*connection_, "TRUNCATE items");
-    run(*connection_,
-        "INSERT INTO items "
-        "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
-        "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
-        "(3001, '鉄鉱石', 'material', 1, 99, NULL), "
-        "(4001, '水薬', 'consumable', 1, 99, 10)");
+    run(
+      *connection_,
+      "INSERT INTO items "
+      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+      "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
+      "(3001, '鉄鉱石', 'material', 1, 99, NULL), "
+      "(4001, '水薬', 'consumable', 1, 99, 10)"
+    );
     return master::Items(*connection_);
   }
 };
@@ -170,76 +187,98 @@ TEST_F(PresentsDatabaseTest, ListsNewestFirstWithoutExpired) {
   auto first = body["data"][0];
   EXPECT_TRUE(first["id"].is_number_integer());
   first.erase("id");
-  EXPECT_EQ(first,
-            nlohmann::json({{"reward", reward("item", kPotion, 3)},
-                            {"message", "test"},
-                            {"created_at", "2026-01-02T00:00:00.000Z"},
-                            {"expires_at", "2026-01-02T00:00:00.001Z"}}));
+  EXPECT_EQ(
+    first, nlohmann::json(
+             {{"reward", reward("item", kPotion, 3)},
+              {"message", "test"},
+              {"created_at", "2026-01-02T00:00:00.000Z"},
+              {"expires_at", "2026-01-02T00:00:00.001Z"}}
+           )
+  );
   EXPECT_EQ(body["data"][1]["reward"], reward("coins", nullptr, 4));
   EXPECT_EQ(body["data"][1]["expires_at"], nullptr);
   EXPECT_EQ(body["data"][2]["reward"], reward("coins", nullptr, 1));
 
-  EXPECT_EQ(list("page=2&page_size=2")["data"],
-            nlohmann::json::array({body["data"][2]}));
+  EXPECT_EQ(
+    list("page=2&page_size=2")["data"], nlohmann::json::array({body["data"][2]})
+  );
   EXPECT_EQ(list("page=3&page_size=2")["data"], nlohmann::json::array());
-  EXPECT_EQ(run_steps(present_list_handler(clock_)(make_exchange("page=0")),
-                      *connection_)
-                .status,
-            400);
+  EXPECT_EQ(
+    run_steps(
+      present_list_handler(clock_)(make_exchange("page=0")), *connection_
+    )
+      .status,
+    400
+  );
 }
 
 TEST_F(PresentsDatabaseTest, ReceivesEverythingOnce) {
   NewPresent gems = coins(7);
   gems.reward.type = RewardType::kFreeGems;
-  set_presents({item(kPotion, 2), coins(1'000'000'000), item(kSword, 3), gems,
-                coins(1'000'000'000), item(kPotion, 3), coins(1'000'000'000)});
+  set_presents(
+    {item(kPotion, 2), coins(1'000'000'000), item(kSword, 3), gems,
+     coins(1'000'000'000), item(kPotion, 3), coins(1'000'000'000)}
+  );
   set_presents({coins(5)}, kOther);
 
-  EXPECT_EQ(receive(),
-            nlohmann::json(
-                {{"received_count", 7},
-                 {"remaining_count", 0},
-                 {"rewards",
-                  {reward("coins", nullptr, 3'000'000'000),
-                   reward("free_gems", nullptr, 7), reward("item", kSword, 3),
-                   reward("item", kPotion, 5)}}}));
+  EXPECT_EQ(
+    receive(), nlohmann::json(
+                 {{"received_count", 7},
+                  {"remaining_count", 0},
+                  {"rewards",
+                   {reward("coins", nullptr, 3'000'000'000),
+                    reward("free_gems", nullptr, 7), reward("item", kSword, 3),
+                    reward("item", kPotion, 5)}}}
+               )
+  );
   using Slots = std::vector<std::pair<std::int64_t, std::int32_t>>;
-  EXPECT_EQ(slots(),
-            (Slots{{kSword, 1}, {kSword, 1}, {kSword, 1}, {kPotion, 5}}));
+  EXPECT_EQ(
+    slots(), (Slots{{kSword, 1}, {kSword, 1}, {kSword, 1}, {kPotion, 5}})
+  );
   EXPECT_EQ(balance().paid_gems, 1);
   EXPECT_EQ(balance().free_gems, 9);
   EXPECT_EQ(balance().coins, 3'000'000'003);
   EXPECT_EQ(
-      inventory::read_slots(*connection_->begin(), kUser).at(0).acquired_at,
-      kNow);
+    inventory::read_slots(*connection_->begin(), kUser).at(0).acquired_at, kNow
+  );
 
-  EXPECT_EQ(receive(), nlohmann::json({{"received_count", 0},
-                                       {"remaining_count", 0},
-                                       {"rewards", nlohmann::json::array()}}));
+  EXPECT_EQ(
+    receive(), nlohmann::json(
+                 {{"received_count", 0},
+                  {"remaining_count", 0},
+                  {"rewards", nlohmann::json::array()}}
+               )
+  );
   EXPECT_EQ(balance().coins, 3'000'000'003);
   EXPECT_EQ(unreceived(kOther), 1U);
   EXPECT_EQ(balance(kOther).coins, 3);
 }
 
 TEST_F(PresentsDatabaseTest, DiscardsPartAboveMaxStack) {
-  set_slots({{.item_id = kPotion, .quantity = 98},
-             {.item_id = kStone, .quantity = 99}});
+  set_slots(
+    {{.item_id = kPotion, .quantity = 98}, {.item_id = kStone, .quantity = 99}}
+  );
   set_presents({item(kPotion, 3), item(kStone, 1), item(kPotion, 3)});
-  EXPECT_EQ(receive(),
-            nlohmann::json({{"received_count", 3},
-                            {"remaining_count", 0},
-                            {"rewards", {reward("item", kPotion, 1)}}}));
+  EXPECT_EQ(
+    receive(), nlohmann::json(
+                 {{"received_count", 3},
+                  {"remaining_count", 0},
+                  {"rewards", {reward("item", kPotion, 1)}}}
+               )
+  );
   using Slots = std::vector<std::pair<std::int64_t, std::int32_t>>;
   EXPECT_EQ(slots(), (Slots{{kStone, 99}, {kPotion, 99}}));
   // すでにある枠の日時は変えない
   EXPECT_EQ(
-      inventory::read_slots(*connection_->begin(), kUser).at(1).acquired_at,
-      kNow - 1h);
+    inventory::read_slots(*connection_->begin(), kUser).at(1).acquired_at,
+    kNow - 1h
+  );
 
   set_slots({});
   set_presents({item(kPotion, 1'000'000'000)});
-  EXPECT_EQ(receive()["rewards"],
-            nlohmann::json::array({reward("item", kPotion, 99)}));
+  EXPECT_EQ(
+    receive()["rewards"], nlohmann::json::array({reward("item", kPotion, 99)})
+  );
   EXPECT_EQ(slots(), (Slots{{kPotion, 99}}));
 }
 
@@ -252,15 +291,17 @@ TEST_F(PresentsDatabaseTest, ReceivesOldest100AtOnce) {
   const auto first = receive();
   EXPECT_EQ(first["received_count"], 100);
   EXPECT_EQ(first["remaining_count"], 1);
-  EXPECT_EQ(first["rewards"],
-            nlohmann::json::array({reward("coins", nullptr, 100)}));
+  EXPECT_EQ(
+    first["rewards"], nlohmann::json::array({reward("coins", nullptr, 100)})
+  );
 
   // 同じ時刻なら、先に入れたほうが先になる
   presents.assign(100, coins(1));
   presents.push_back(coins(1'000'000));
   set_presents(presents);
-  EXPECT_EQ(receive()["rewards"],
-            nlohmann::json::array({reward("coins", nullptr, 100)}));
+  EXPECT_EQ(
+    receive()["rewards"], nlohmann::json::array({reward("coins", nullptr, 100)})
+  );
 }
 
 TEST_F(PresentsDatabaseTest, DoesNotReceiveExpired) {
@@ -285,12 +326,16 @@ TEST_F(PresentsDatabaseTest, FailureKeepsEverything) {
 
   // 受け取り済みにする所で失敗する
   set_presents({coins(1), item(kPotion, 1)});
-  run(*connection_,
-      "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
-      "'BEGIN RAISE EXCEPTION ''test''; END'");
-  run(*connection_,
-      "CREATE TRIGGER fail_change BEFORE UPDATE ON presents "
-      "FOR EACH ROW EXECUTE FUNCTION fail_change()");
+  run(
+    *connection_,
+    "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
+    "'BEGIN RAISE EXCEPTION ''test''; END'"
+  );
+  run(
+    *connection_,
+    "CREATE TRIGGER fail_change BEFORE UPDATE ON presents "
+    "FOR EACH ROW EXECUTE FUNCTION fail_change()"
+  );
   EXPECT_THROW(receive(), std::exception);
   run(*connection_, "DROP TRIGGER fail_change ON presents");
   run(*connection_, "DROP FUNCTION fail_change()");
@@ -309,7 +354,7 @@ TEST_F(PresentsDatabaseTest, ChecksExpiryAfterWaitingForLock) {
   const auto worker = connect();
   const auto pid = test_support::backend_pid(*worker->begin());
   auto received =
-      std::async(std::launch::async, [&] { return receive(*worker); });
+    std::async(std::launch::async, [&] { return receive(*worker); });
   EXPECT_TRUE(test_support::wait_until_blocked(pid));
   clock_.set_fixed(kNow + 1s);
   locked->commit();

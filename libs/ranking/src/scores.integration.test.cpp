@@ -31,21 +31,25 @@ class AdjustedClock final : public sim::Clock {
   TimePoint time = kStart + 1ms;
 };
 
-const master::Event kEvent{.id = 1,
-                           .name = "ランキング",
-                           .type = "ranking",
-                           .starts_at = kStart,
-                           .ends_at = kEnd};
+const master::Event kEvent{
+  .id = 1,
+  .name = "ランキング",
+  .type = "ranking",
+  .starts_at = kStart,
+  .ends_at = kEnd
+};
 
 class ScoresDatabaseTest : public RankingDatabaseTest {
  protected:
   // 送って確定する。
   SubmitResult submit(
-      std::int64_t user_id, std::int64_t score,
-      const std::function<void()>& wait_in_lock = [] {}) {
+    std::int64_t user_id,
+    std::int64_t score,
+    const std::function<void()>& wait_in_lock = [] {}
+  ) {
     const auto transaction = connection_->begin();
-    auto result = submit_score(*transaction, kEvent, user_id, score, clock_,
-                               wait_in_lock);
+    auto result =
+      submit_score(*transaction, kEvent, user_id, score, clock_, wait_in_lock);
     transaction->commit();
     return result;
   }
@@ -56,30 +60,34 @@ class ScoresDatabaseTest : public RankingDatabaseTest {
   }
 
   std::int64_t best_score(std::int64_t user_id) {
-    return run(*connection_,
-               "SELECT best_score FROM ranking_scores "
-               "WHERE event_id = 1 AND user_id = $1",
-               {user_id})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+    return run(
+             *connection_,
+             "SELECT best_score FROM ranking_scores "
+             "WHERE event_id = 1 AND user_id = $1",
+             {user_id}
+    )
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   }
 
   db::Timestamp achieved_at(std::int64_t user_id) {
-    return run(*connection_,
-               "SELECT achieved_at FROM ranking_scores "
-               "WHERE event_id = 1 AND user_id = $1",
-               {user_id})
-        .rows.at(0)
-        .at(0)
-        .get<db::Timestamp>();
+    return run(
+             *connection_,
+             "SELECT achieved_at FROM ranking_scores "
+             "WHERE event_id = 1 AND user_id = $1",
+             {user_id}
+    )
+      .rows.at(0)
+      .at(0)
+      .get<db::Timestamp>();
   }
 
   std::int64_t count_scores() {
     return run(*connection_, "SELECT count(*) FROM ranking_scores")
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   }
 
   AdjustedClock clock_;
@@ -132,8 +140,8 @@ TEST_F(ScoresDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
     const auto transaction = other->begin();
     try {
       transaction->execute(
-          "SELECT 1 FROM ranking_events WHERE event_id = 1 FOR UPDATE NOWAIT",
-          {});
+        "SELECT 1 FROM ranking_events WHERE event_id = 1 FOR UPDATE NOWAIT", {}
+      );
     } catch (const db::Error& error) {
       sqlstate = error.sqlstate();
     }
@@ -149,20 +157,23 @@ TEST_F(ScoresDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
 // ロックを待つ間に確定した、同じ人のスコアを、判定に使うか
 TEST_F(ScoresDatabaseTest, KeepsHighestScoreOfSameUserSentConcurrently) {
   const auto holder = connection_->begin();
-  holder->execute("SELECT 1 FROM ranking_events WHERE event_id = 1 FOR UPDATE",
-                  {});
   holder->execute(
-      "INSERT INTO ranking_scores (event_id, user_id, best_score, achieved_at) "
-      "VALUES (1, 1, 100, $1)",
-      {kStart});
+    "SELECT 1 FROM ranking_events WHERE event_id = 1 FOR UPDATE", {}
+  );
+  holder->execute(
+    "INSERT INTO ranking_scores (event_id, user_id, best_score, achieved_at) "
+    "VALUES (1, 1, 100, $1)",
+    {kStart}
+  );
   std::optional<bool> updated;
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) {
-        const auto result =
-            submit_score(transaction, kEvent, 1, 50, clock_, [] {});
-        updated = std::get<ScoreSubmission>(result).updated;
-      },
-      [&] { holder->commit(); }));
+    [&](db::Transaction& transaction) {
+      const auto result =
+        submit_score(transaction, kEvent, 1, 50, clock_, [] {});
+      updated = std::get<ScoreSubmission>(result).updated;
+    },
+    [&] { holder->commit(); }
+  ));
   EXPECT_EQ(updated, std::optional<bool>(false));
   EXPECT_EQ(best_score(1), 100);
   EXPECT_TRUE(achieved_at(1) == kStart);

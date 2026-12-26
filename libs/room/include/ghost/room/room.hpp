@@ -42,7 +42,9 @@ struct Room {
 // ルーム 1 つの状態を読む。行はロックしない。
 // ルームがなければ、404 の room_not_found を返す。
 [[nodiscard]] std::variant<Room, http::Error> read_room(
-    db::Transaction& transaction, std::int64_t id);
+  db::Transaction& transaction,
+  std::int64_t id
+);
 
 // owner_user_id のユーザーが作ったルームを足し、そのユーザーを参加させる。
 // clock を 1 回だけ読み、作成と参加の日時にする。users の行はロックしない。
@@ -50,9 +52,12 @@ struct Room {
 // すでにどこかのルームにいれば、409 の already_in_room を返す。
 // 足したルームは、呼ぶ側が取り消す。
 [[nodiscard]] std::variant<Room, http::Error> create_room(
-    db::Transaction& transaction, std::int64_t owner_user_id,
-    std::int32_t capacity, const std::string& server_address,
-    const sim::Clock& clock);
+  db::Transaction& transaction,
+  std::int64_t owner_user_id,
+  std::int32_t capacity,
+  const std::string& server_address,
+  const sim::Clock& clock
+);
 
 // user_id のユーザーを、ルームに参加させる。
 //
@@ -66,8 +71,12 @@ struct Room {
 // - どこかのルームに参加済み: 409 の already_in_room
 // - 定員に達している: 409 の room_full
 [[nodiscard]] std::variant<Room, http::Error> join(
-    db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
-    const sim::Clock& clock, const std::function<void()>& wait_in_lock);
+  db::Transaction& transaction,
+  std::int64_t id,
+  std::int64_t user_id,
+  const sim::Clock& clock,
+  const std::function<void()>& wait_in_lock
+);
 
 // すべてのルームと参加者を消す。ルームの行は、番号の昇順にロックする。
 void clear_rooms(db::Transaction& transaction);
@@ -92,10 +101,12 @@ void clear_rooms(db::Transaction& transaction);
 //
 // clock と random は参照を持ち続けるので、
 // 処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler create_handler(const sim::Clock& clock,
-                                             sim::Random& random);
-server::Handler create_handler(const sim::Clock&& clock,
-                               sim::Random& random) = delete;
+[[nodiscard]] server::Handler create_handler(
+  const sim::Clock& clock,
+  sim::Random& random
+);
+server::Handler create_handler(const sim::Clock&& clock, sim::Random& random) =
+  delete;
 
 // トークンのユーザーが、パスの room_id のルームの状態を読む処理を作る。
 // 一般用のワーカーで動かす。

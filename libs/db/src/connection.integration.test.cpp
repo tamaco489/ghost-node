@@ -29,22 +29,28 @@ std::string environment(const char* name) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
   const char* value = std::getenv(name);
   if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
+    throw std::runtime_error(
+      std::string(name) + " がない。just test-db で動かす"
+    );
   }
   return value;
 }
 
 ConnectionOptions make_options() {
-  return {.host = environment("GHOST_TEST_DB_HOST"),
-          .user = environment("GHOST_TEST_DB_USER"),
-          .password = environment("GHOST_TEST_DB_PASSWORD"),
-          .database = environment("GHOST_TEST_DB_NAME")};
+  return {
+    .host = environment("GHOST_TEST_DB_HOST"),
+    .user = environment("GHOST_TEST_DB_USER"),
+    .password = environment("GHOST_TEST_DB_PASSWORD"),
+    .database = environment("GHOST_TEST_DB_NAME")
+  };
 }
 
 // 1 つの SQL だけのトランザクションを確定し、結果を返す。
-Result run(Connection& connection, const std::string& sql,
-           const std::vector<Value>& params) {
+Result run(
+  Connection& connection,
+  const std::string& sql,
+  const std::vector<Value>& params
+) {
   const auto transaction = connection.begin();
   Result result = transaction->execute(sql, params);
   transaction->commit();
@@ -66,10 +72,12 @@ class DatabaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
     run(*connection_, "DROP TABLE IF EXISTS items", {});
-    run(*connection_,
-        "CREATE TABLE items (id bigint PRIMARY KEY, quantity int, name text, "
-        "created_at timestamptz)",
-        {});
+    run(
+      *connection_,
+      "CREATE TABLE items (id bigint PRIMARY KEY, quantity int, name text, "
+      "created_at timestamptz)",
+      {}
+    );
   }
 
   void insert_item(std::int64_t id) {
@@ -78,22 +86,22 @@ class DatabaseTest : public ::testing::Test {
 
   std::int64_t count_items() {
     return run(*connection_, "SELECT count(*) FROM items", {})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   }
 
   static std::int32_t backend_pid(Transaction& transaction) {
     return transaction.execute("SELECT pg_backend_pid()", {})
-        .rows.at(0)
-        .at(0)
-        .get<std::int32_t>();
+      .rows.at(0)
+      .at(0)
+      .get<std::int32_t>();
   }
 
   // 別の接続から切り、サーバーの側で終わるまで待つ。
   void terminate(std::int32_t pid) {
     const Result result =
-        run(*other_, "SELECT pg_terminate_backend($1, 10000)::int", {pid});
+      run(*other_, "SELECT pg_terminate_backend($1, 10000)::int", {pid});
     ASSERT_EQ(result.rows.at(0).at(0).get<std::int32_t>(), 1);
   }
 
@@ -102,7 +110,7 @@ class DatabaseTest : public ::testing::Test {
     const auto deadline = SteadyClock::now() + kGuard;
     while (SteadyClock::now() < deadline) {
       const Result result =
-          run(*other_, "SELECT cardinality(pg_blocking_pids($1))", {pid});
+        run(*other_, "SELECT cardinality(pg_blocking_pids($1))", {pid});
       if (result.rows.at(0).at(0).get<std::int32_t>() > 0) {
         return true;
       }
@@ -119,15 +127,17 @@ TEST_F(DatabaseTest, ReadsWrittenValues) {
   const Timestamp time = std::chrono::sys_days{2026y / 1 / 2} + 3h + 4us;
   const auto transaction = connection_->begin();
   const Result inserted = transaction->execute(
-      "INSERT INTO items VALUES ($1, $2, $3, $4), ($5, $6, $7, $8)",
-      {std::int64_t{9'000'000'000}, -7, "apple", time, std::int64_t{2},
-       std::optional<std::int32_t>(), std::optional<std::string>(),
-       std::optional<Timestamp>()});
+    "INSERT INTO items VALUES ($1, $2, $3, $4), ($5, $6, $7, $8)",
+    {std::int64_t{9'000'000'000}, -7, "apple", time, std::int64_t{2},
+     std::optional<std::int32_t>(), std::optional<std::string>(),
+     std::optional<Timestamp>()}
+  );
   EXPECT_EQ(inserted.affected_rows, 2);
   EXPECT_TRUE(inserted.rows.empty());
 
   const Result read = transaction->execute(
-      "SELECT id, quantity, name, created_at FROM items ORDER BY id DESC", {});
+    "SELECT id, quantity, name, created_at FROM items ORDER BY id DESC", {}
+  );
   transaction->commit();
 
   ASSERT_EQ(read.rows.size(), 2);
@@ -157,10 +167,11 @@ TEST_F(DatabaseTest, TreatsSpecialCharactersAsValue) {
        {"'); DROP TABLE items; --", "a'b\"c;d\\e$1", "日本語\n", ""}) {
     SCOPED_TRACE(value);
     const auto transaction = connection_->begin();
-    transaction->execute("INSERT INTO items (id, name) VALUES (1, $1)",
-                         {value});
+    transaction->execute(
+      "INSERT INTO items (id, name) VALUES (1, $1)", {value}
+    );
     const Result result =
-        transaction->execute("SELECT name FROM items WHERE name = $1", {value});
+      transaction->execute("SELECT name FROM items WHERE name = $1", {value});
     ASSERT_EQ(result.rows.size(), 1);
     EXPECT_EQ(result.rows.at(0).at(0).get<std::string>(), value);
   }
@@ -168,8 +179,9 @@ TEST_F(DatabaseTest, TreatsSpecialCharactersAsValue) {
 
 TEST_F(DatabaseTest, RejectsNulCharacterInsteadOfTruncating) {
   const auto transaction = connection_->begin();
-  const auto error = catch_error(
-      [&] { transaction->execute("SELECT $1", {std::string("a\0b", 3)}); });
+  const auto error = catch_error([&] {
+    transaction->execute("SELECT $1", {std::string("a\0b", 3)});
+  });
   EXPECT_EQ(error.sqlstate(), "22021");
 }
 
@@ -181,18 +193,21 @@ TEST_F(DatabaseTest, KeepsTimestampToMicrosecond) {
     std::string text;
   };
   const std::vector<Case> cases{
-      {std::chrono::sys_days{2026y / 12 / 31} + 23h + 59min + 59s + 999999us,
-       "2026-12-31 23:59:59.999999"},
-      {std::chrono::sys_days{1999y / 12 / 31} + 1us,
-       "1999-12-31 00:00:00.000001"},
-      {std::chrono::sys_days{1969y / 7 / 20} + 123456us,
-       "1969-07-20 00:00:00.123456"}};
+    {std::chrono::sys_days{2026y / 12 / 31} + 23h + 59min + 59s + 999999us,
+     "2026-12-31 23:59:59.999999"},
+    {std::chrono::sys_days{1999y / 12 / 31} + 1us,
+     "1999-12-31 00:00:00.000001"},
+    {std::chrono::sys_days{1969y / 7 / 20} + 123456us,
+     "1969-07-20 00:00:00.123456"}
+  };
   for (const Case& expected : cases) {
     SCOPED_TRACE(expected.text);
-    const Result result = run(*connection_,
-                              "SELECT $1, to_char($1 AT TIME ZONE 'UTC', "
-                              "'YYYY-MM-DD HH24:MI:SS.US')",
-                              {expected.time});
+    const Result result = run(
+      *connection_,
+      "SELECT $1, to_char($1 AT TIME ZONE 'UTC', "
+      "'YYYY-MM-DD HH24:MI:SS.US')",
+      {expected.time}
+    );
     EXPECT_TRUE(result.rows.at(0).at(0).get<Timestamp>() == expected.time);
     EXPECT_EQ(result.rows.at(0).at(1).get<std::string>(), expected.text);
   }
@@ -202,8 +217,9 @@ TEST_F(DatabaseTest, RollsBackAfterFailure) {
   {
     const auto transaction = connection_->begin();
     transaction->execute("INSERT INTO items (id) VALUES (1)", {});
-    const auto error = catch_error(
-        [&] { transaction->execute("INSERT INTO items (id) VALUES (1)", {}); });
+    const auto error = catch_error([&] {
+      transaction->execute("INSERT INTO items (id) VALUES (1)", {});
+    });
     EXPECT_EQ(error.sqlstate(), "23505");
     EXPECT_FALSE(error.connection_lost());
 
@@ -223,7 +239,7 @@ TEST_F(DatabaseTest, RollsBackWithoutCommit) {
   }
   // 抜けた時点でロックが外れ、ほかの接続を待たせない
   const Result result =
-      run(*other_, "SELECT quantity FROM items FOR UPDATE NOWAIT", {});
+    run(*other_, "SELECT quantity FROM items FOR UPDATE NOWAIT", {});
   EXPECT_EQ(result.rows.at(0).at(0).get<std::int32_t>(), 0);
   // 取り消しただけなら、同じ接続を使い続ける
   EXPECT_EQ(backend_pid(*connection_->begin()), pid);
@@ -232,21 +248,26 @@ TEST_F(DatabaseTest, RollsBackWithoutCommit) {
 TEST_F(DatabaseTest, CannotCommitAfterUnreadableResult) {
   {
     const auto transaction = connection_->begin();
-    EXPECT_THROW(transaction->execute(
-                     "INSERT INTO items (id) VALUES (1) RETURNING true", {}),
-                 ValueError);
+    EXPECT_THROW(
+      transaction->execute(
+        "INSERT INTO items (id) VALUES (1) RETURNING true", {}
+      ),
+      ValueError
+    );
     EXPECT_THROW(transaction->commit(), std::logic_error);
   }
   EXPECT_EQ(count_items(), 0);
 }
 
 TEST_F(DatabaseTest, RollsBackWhenCommitFails) {
-  run(*connection_,
-      "ALTER TABLE items ADD UNIQUE (quantity) DEFERRABLE INITIALLY DEFERRED",
-      {});
+  run(
+    *connection_,
+    "ALTER TABLE items ADD UNIQUE (quantity) DEFERRABLE INITIALLY DEFERRED", {}
+  );
   const auto transaction = connection_->begin();
-  transaction->execute("INSERT INTO items (id, quantity) VALUES (1, 5), (2, 5)",
-                       {});
+  transaction->execute(
+    "INSERT INTO items (id, quantity) VALUES (1, 5), (2, 5)", {}
+  );
   const auto error = catch_error([&] { transaction->commit(); });
   EXPECT_EQ(error.sqlstate(), "23505");
   EXPECT_FALSE(error.connection_lost());
@@ -340,12 +361,13 @@ TEST_F(DatabaseTest, FailsWhenLockTimesOut) {
 
 void expect_session_settings(Transaction& transaction) {
   const Result result = transaction.execute(
-      "SELECT current_setting('lock_timeout'), "
-      "current_setting('statement_timeout'), "
-      "current_setting('idle_in_transaction_session_timeout'), "
-      "current_setting('synchronous_commit'), "
-      "current_setting('transaction_isolation')",
-      {});
+    "SELECT current_setting('lock_timeout'), "
+    "current_setting('statement_timeout'), "
+    "current_setting('idle_in_transaction_session_timeout'), "
+    "current_setting('synchronous_commit'), "
+    "current_setting('transaction_isolation')",
+    {}
+  );
   const Row& row = result.rows.at(0);
   EXPECT_EQ(row.at(0).get<std::string>(), "5s");
   EXPECT_EQ(row.at(1).get<std::string>(), "10s");
@@ -365,7 +387,7 @@ TEST_F(DatabaseTest, ReconnectsAfterConnectionIsLostInTransaction) {
     ASSERT_NO_FATAL_FAILURE(terminate(lost_pid));
 
     const auto error =
-        catch_error([&] { transaction->execute(insert, {std::int64_t{2}}); });
+      catch_error([&] { transaction->execute(insert, {std::int64_t{2}}); });
     EXPECT_TRUE(error.connection_lost());
     EXPECT_THROW(transaction->commit(), std::logic_error);
   }
@@ -402,8 +424,9 @@ TEST_F(DatabaseTest, ReportsConnectionLostDuringCommit) {
 
   const auto error = catch_error([&] { transaction->commit(); });
   EXPECT_TRUE(error.connection_lost());
-  EXPECT_NE(std::string_view(error.what()).find("分からない"),
-            std::string_view::npos);
+  EXPECT_NE(
+    std::string_view(error.what()).find("分からない"), std::string_view::npos
+  );
   EXPECT_EQ(count_items(), 0);
 }
 
@@ -411,13 +434,14 @@ TEST_F(DatabaseTest, PreparesEachStatementOnce) {
   const std::string sql = "SELECT $1";
   const auto count_prepared = [](Transaction& transaction) {
     return transaction
-        .execute(
-            "SELECT count(*) FROM pg_prepared_statements "
-            "WHERE statement = 'SELECT $1'",
-            {})
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+      .execute(
+        "SELECT count(*) FROM pg_prepared_statements "
+        "WHERE statement = 'SELECT $1'",
+        {}
+      )
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   };
   {
     // 取り消しても、用意したものは残る
@@ -429,19 +453,20 @@ TEST_F(DatabaseTest, PreparesEachStatementOnce) {
   EXPECT_EQ(count_prepared(*transaction), 1);
   // 引数の型が違えば、別に用意する
   EXPECT_EQ(
-      transaction->execute(sql, {"x"}).rows.at(0).at(0).get<std::string>(),
-      "x");
+    transaction->execute(sql, {"x"}).rows.at(0).at(0).get<std::string>(), "x"
+  );
   EXPECT_EQ(count_prepared(*transaction), 2);
 }
 
 TEST_F(DatabaseTest, HidesValuesInErrors) {
   const auto transaction = connection_->begin();
-  const auto error = catch_error(
-      [&] { transaction->execute("SELECT $1::int", {"secret-value"}); });
+  const auto error = catch_error([&] {
+    transaction->execute("SELECT $1::int", {"secret-value"});
+  });
   EXPECT_EQ(error.sqlstate(), "22P02");
-  EXPECT_EQ(std::string_view(error.what()).find("secret-value"),
-            std::string_view::npos)
-      << error.what();
+  EXPECT_EQ(
+    std::string_view(error.what()).find("secret-value"), std::string_view::npos
+  ) << error.what();
 }
 
 TEST(ConnectTest, IgnoresHostAddressInEnvironment) {
@@ -455,8 +480,10 @@ TEST(ConnectTest, IgnoresHostAddressInEnvironment) {
 
 TEST_F(DatabaseTest, ConnectsWithSpecialCharactersInPassword) {
   run(*connection_, "DROP ROLE IF EXISTS quoted", {});
-  run(*connection_, R"(CREATE ROLE quoted LOGIN PASSWORD 'a''b\ c'' host=''x')",
-      {});
+  run(
+    *connection_, R"(CREATE ROLE quoted LOGIN PASSWORD 'a''b\ c'' host=''x')",
+    {}
+  );
   ConnectionOptions options = make_options();
   options.user = "quoted";
   options.password = R"(a'b\ c' host='x)";

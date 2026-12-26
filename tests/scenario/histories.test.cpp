@@ -26,29 +26,38 @@ constexpr std::int64_t kExpiredUser = 1011;
 
 class Histories : public ScenarioTest {
  protected:
-  HttpResponse send(const std::string& query,
-                    std::int64_t user_id = kManyHistoriesUser) {
+  HttpResponse send(
+    const std::string& query,
+    std::int64_t user_id = kManyHistoriesUser
+  ) {
     return load_.send(
-        authorized_request(user_id, "GET", "/v1/users/me/histories" + query));
+      authorized_request(user_id, "GET", "/v1/users/me/histories" + query)
+    );
   }
 
   // 全ページを順に読み、行を返った順に並べる。
   // どのページの件数も、total と同じになることを確かめる。
-  nlohmann::json read_all(const std::string& filter, std::int64_t page_size,
-                          std::int64_t total) {
+  nlohmann::json read_all(
+    const std::string& filter,
+    std::int64_t page_size,
+    std::int64_t total
+  ) {
     nlohmann::json rows = nlohmann::json::array();
     const std::int64_t pages = (total + page_size - 1) / page_size;
     for (std::int64_t page = 1; page <= pages + 1; ++page) {
       SCOPED_TRACE(page);
-      const HttpResponse response =
-          send("?page=" + std::to_string(page) +
-               "&page_size=" + std::to_string(page_size) + filter);
+      const HttpResponse response = send(
+        "?page=" + std::to_string(page) +
+        "&page_size=" + std::to_string(page_size) + filter
+      );
       EXPECT_EQ(response.status, 200) << response.body;
       const nlohmann::json body = response.json();
-      EXPECT_EQ(body.at("pagination"),
-                nlohmann::json({{"page", page},
-                                {"page_size", page_size},
-                                {"total_count", total}}));
+      EXPECT_EQ(
+        body.at("pagination"),
+        nlohmann::json(
+          {{"page", page}, {"page_size", page_size}, {"total_count", total}}
+        )
+      );
       // 最後のページの次は、空になる
       EXPECT_EQ(body.at("data").empty(), page > pages);
       rows.insert(rows.end(), body.at("data").begin(), body.at("data").end());
@@ -78,8 +87,9 @@ class Histories : public ScenarioTest {
 TEST_F(Histories, ReadsEveryRowOnceAcrossPages) {
   const nlohmann::json rows = read_all("", 20, kHistoryCount);
   const auto key = [](const nlohmann::json& row) {
-    return std::tuple(row.at("created_at").get<std::string>(),
-                      row.at("id").get<std::int64_t>());
+    return std::tuple(
+      row.at("created_at").get<std::string>(), row.at("id").get<std::int64_t>()
+    );
   };
   // 必ず前の行より小さければ、重複もない
   for (std::size_t i = 1; i < rows.size(); ++i) {
@@ -92,17 +102,20 @@ TEST_F(Histories, RejectsInvalidQuery) {
 }
 
 TEST_F(Histories, RejectsUnauthenticatedRequestFirst) {
-  EXPECT_TRUE(is_error(load_.get("/v1/users/me/histories?type=other"), 401,
-                       "unauthorized"));
+  EXPECT_TRUE(is_error(
+    load_.get("/v1/users/me/histories?type=other"), 401, "unauthorized"
+  ));
   EXPECT_TRUE(
-      is_error(send("?type=other", kExpiredUser), 401, "token_expired"));
+    is_error(send("?type=other", kExpiredUser), 401, "token_expired")
+  );
 }
 
 TEST_F(Histories, WaitsForInjectedDelayInProportionToPageNumber) {
   EXPECT_EQ(
-      change_latency({{"min_ms", 50}, {"max_ms", 50}, {"per_unit_ms", 100}})
-          .at("per_unit_ms"),
-      100);
+    change_latency({{"min_ms", 50}, {"max_ms", 50}, {"per_unit_ms", 100}})
+      .at("per_unit_ms"),
+    100
+  );
   EXPECT_GE(elapsed(1), milliseconds{150});
   EXPECT_GE(elapsed(4), milliseconds{450});
   // 比例する分は 500 ミリ秒で止まる。
@@ -127,8 +140,9 @@ TEST_F(Histories, WaitsByDefaultInProportionToPageNumber) {
   EXPECT_GE(elapsed(100), milliseconds{205});
   EXPECT_GE(elapsed(1000), milliseconds{505});
   // 省いた per_unit_ms は、今の値が返る
-  EXPECT_EQ(change_latency({{"min_ms", 5}, {"max_ms", 5}}).at("per_unit_ms"),
-            2);
+  EXPECT_EQ(
+    change_latency({{"min_ms", 5}, {"max_ms", 5}}).at("per_unit_ms"), 2
+  );
 }
 
 }  // namespace

@@ -22,23 +22,29 @@ constexpr std::size_t kEtagLength = 12;
 db::Result read_notices(db::Connection& connection) {
   const auto transaction = connection.begin();
   db::Result result = db::execute_on_loaded_table(
-      *transaction, "SELECT id, title, body, published_at FROM notices",
-      "お知らせの表 (notices) がない");
+    *transaction, "SELECT id, title, body, published_at FROM notices",
+    "お知らせの表 (notices) がない"
+  );
   transaction->commit();
   return result;
 }
 
 nlohmann::json to_json(const Notice& notice) {
-  return {{"id", notice.id},
-          {"title", notice.title},
-          {"body", notice.body},
-          {"published_at", sim::to_utc_text(notice.published_at)}};
+  return {
+    {"id", notice.id},
+    {"title", notice.title},
+    {"body", notice.body},
+    {"published_at", sim::to_utc_text(notice.published_at)}
+  };
 }
 
 // now に公開しているお知らせを返す、ETag を付けた 200 の応答。
 // if_none_match が ETag と一致すれば、本文のない 304 にする。
-http::Response make_response(const Notices& notices, sim::Clock::TimePoint now,
-                             const std::string* if_none_match) {
+http::Response make_response(
+  const Notices& notices,
+  sim::Clock::TimePoint now,
+  const std::string* if_none_match
+) {
   nlohmann::json data = nlohmann::json::array();
   for (const Notice& notice : notices.notices()) {
     if (notice.published_at <= now) {
@@ -46,9 +52,9 @@ http::Response make_response(const Notices& notices, sim::Clock::TimePoint now,
     }
   }
   http::Response response =
-      http::json_response(200, {{"data", std::move(data)}});
+    http::json_response(200, {{"data", std::move(data)}});
   const std::string etag =
-      "\"" + http::sha256_hex(response.body).substr(0, kEtagLength) + "\"";
+    "\"" + http::sha256_hex(response.body).substr(0, kEtagLength) + "\"";
   if (if_none_match != nullptr &&
       http::if_none_match_matches(*if_none_match, etag)) {
     response = {.status = 304};
@@ -66,11 +72,13 @@ Notices::Notices(db::Connection& connection) {
   }
   notices_.reserve(result.rows.size());
   for (const db::Row& row : result.rows) {
-    notices_.push_back({.id = row.at(0).get<std::int64_t>(),
-                        .title = row.at(1).get<std::string>(),
-                        .body = row.at(2).get<std::string>(),
-                        .published_at = sim::floor_to_milliseconds(
-                            row.at(3).get<db::Timestamp>())});
+    notices_.push_back(
+      {.id = row.at(0).get<std::int64_t>(),
+       .title = row.at(1).get<std::string>(),
+       .body = row.at(2).get<std::string>(),
+       .published_at =
+         sim::floor_to_milliseconds(row.at(3).get<db::Timestamp>())}
+    );
   }
   // SQL では並べない。切り捨てる前の時刻で並び、同じ時刻の ID の順がずれうる
   std::ranges::sort(notices_, std::ranges::greater{}, [](const Notice& notice) {
@@ -78,15 +86,19 @@ Notices::Notices(db::Connection& connection) {
   });
 }
 
-server::Handler notice_list_handler(const Notices& notices,
-                                    const sim::Clock& clock) {
+server::Handler notice_list_handler(
+  const Notices& notices,
+  const sim::Clock& clock
+) {
   return
-      [&notices, &clock](const server::ExchangePtr& exchange) -> server::Step {
-        return server::respond_after_delay(
-            exchange,
-            make_response(notices, clock.now(),
-                          exchange->request.find_header("If-None-Match")));
-      };
+    [&notices, &clock](const server::ExchangePtr& exchange) -> server::Step {
+      return server::respond_after_delay(
+        exchange,
+        make_response(
+          notices, clock.now(), exchange->request.find_header("If-None-Match")
+        )
+      );
+    };
 }
 
 }  // namespace ghost::notice

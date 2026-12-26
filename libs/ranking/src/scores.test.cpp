@@ -65,8 +65,10 @@ class FakeConnection final : public db::Connection {
     explicit FakeTransaction(FakeConnection& connection)
         : calls_(connection.calls_), state_(connection.state_) {}
 
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       if (sql.find("access_token_expires_at") != std::string::npos) {
         calls_.emplace_back("authenticate");
         return {.rows = {{state_.token_expires_at}}};
@@ -113,10 +115,16 @@ class EventsConnection final : public db::Connection {
  private:
   class Transaction final : public db::Transaction {
    public:
-    db::Result execute(const std::string& /*sql*/,
-                       const std::vector<db::Value>& /*params*/) override {
-      return {.rows = {{kRankingEvent, "ランキング", "ranking", kStart, kEnd},
-                       {kRaidEvent, "レイド", "raid", kStart, kEnd}}};
+    db::Result execute(
+      const std::string& /*sql*/,
+      const std::vector<db::Value>& /*params*/
+    ) override {
+      return {
+        .rows = {
+          {kRankingEvent, "ランキング", "ranking", kStart, kEnd},
+          {kRaidEvent, "レイド", "raid", kStart, kEnd}
+        }
+      };
     }
     void commit() override {}
   };
@@ -139,15 +147,19 @@ struct SubmitResult {
   Calls calls;
 };
 
-SubmitResult run_submit(const State& state, std::int64_t score,
-                        sim::Clock::TimePoint now) {
+SubmitResult run_submit(
+  const State& state,
+  std::int64_t score,
+  sim::Clock::TimePoint now
+) {
   Calls calls;
   const RecordingClock clock(calls, now);
   FakeConnection connection(calls, state);
   const auto transaction = connection.begin();
   const auto result =
-      submit_score(*transaction, ranking_event(), 2, score, clock,
-                   [&calls] { calls.emplace_back("wait"); });
+    submit_score(*transaction, ranking_event(), 2, score, clock, [&calls] {
+      calls.emplace_back("wait");
+    });
   SubmitResult submitted{.code = "", .submission = std::nullopt, .calls = {}};
   if (const auto* error = std::get_if<http::Error>(&result)) {
     submitted.code = error->code;
@@ -200,8 +212,9 @@ TEST(SubmitScore, WaitsBeforeInactiveConflict) {
 
 TEST(SubmitScore, ThrowsWhenLockRowIsMissing) {
   const State state{.has_lock_row = false};
-  EXPECT_THROW(static_cast<void>(run_submit(state, 1, kStart)),
-               std::runtime_error);
+  EXPECT_THROW(
+    static_cast<void>(run_submit(state, 1, kStart)), std::runtime_error
+  );
 }
 
 struct HandlerResult {
@@ -210,9 +223,12 @@ struct HandlerResult {
 };
 
 // 引数はどちらも文字列だが、テストの中でしか呼ばない
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-server::ExchangePtr make_exchange(const std::string& id,
-                                  const std::string& body) {
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+server::ExchangePtr make_exchange(
+  const std::string& id,
+  const std::string& body
+) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.headers = {{"Authorization", "Bearer user-2"}};
   exchange->request.body = body;
@@ -221,19 +237,23 @@ server::ExchangePtr make_exchange(const std::string& id,
 }
 
 // 処理を最後まで進める。
-HandlerResult run_score_handler(const State& state, const std::string& id,
-                                const std::string& body) {
+HandlerResult run_score_handler(
+  const State& state,
+  const std::string& id,
+  const std::string& body
+) {
   Calls calls;
   const RecordingClock clock(calls, kStart);
   FakeConnection connection(calls, state);
   const master::Events events = make_events();
   const server::Step first =
-      score_handler(events, clock)(make_exchange(id, body));
+    score_handler(events, clock)(make_exchange(id, body));
   const auto& offload = std::get<server::Offload>(first.action);
   EXPECT_EQ(offload.group, server::WorkerGroup::kContention);
   const server::Step last = offload.work(connection)();
-  return {.response = std::get<http::Response>(last.action),
-          .calls = std::move(calls)};
+  return {
+    .response = std::get<http::Response>(last.action), .calls = std::move(calls)
+  };
 }
 
 HandlerResult run_rank_handler(const State& state, const std::string& id) {
@@ -242,18 +262,21 @@ HandlerResult run_rank_handler(const State& state, const std::string& id) {
   FakeConnection connection(calls, state);
   const master::Events events = make_events();
   const server::Step first =
-      my_rank_handler(events, clock)(make_exchange(id, ""));
+    my_rank_handler(events, clock)(make_exchange(id, ""));
   const auto& offload = std::get<server::Offload>(first.action);
   EXPECT_EQ(offload.group, server::WorkerGroup::kGeneral);
   const server::Step next = offload.work(connection)();
   const auto* wait = std::get_if<server::Wait>(&next.action);
   if (wait != nullptr) {
     const server::Step last = wait->next();
-    return {.response = std::get<http::Response>(last.action),
-            .calls = std::move(calls)};
+    return {
+      .response = std::get<http::Response>(last.action),
+      .calls = std::move(calls)
+    };
   }
-  return {.response = std::get<http::Response>(next.action),
-          .calls = std::move(calls)};
+  return {
+    .response = std::get<http::Response>(next.action), .calls = std::move(calls)
+  };
 }
 
 std::string error_code(const http::Response& response) {
@@ -264,16 +287,22 @@ TEST(ScoreHandler, RespondsWithBestScore) {
   const auto result = run_score_handler({}, "1", R"({"score":42})");
   EXPECT_EQ(result.response.status, 200);
   EXPECT_EQ(
-      nlohmann::json::parse(result.response.body),
-      nlohmann::json({{"event_id", 1}, {"best_score", 42}, {"updated", true}}));
-  EXPECT_EQ(result.calls, Calls({"clock", "authenticate", "lock", "clock",
-                                 "find", "insert", "commit"}));
+    nlohmann::json::parse(result.response.body),
+    nlohmann::json({{"event_id", 1}, {"best_score", 42}, {"updated", true}})
+  );
+  EXPECT_EQ(
+    result.calls,
+    Calls(
+      {"clock", "authenticate", "lock", "clock", "find", "insert", "commit"}
+    )
+  );
 
   const auto lower =
-      run_score_handler({.best_score = 50}, "1", R"({"score":42})");
-  EXPECT_EQ(nlohmann::json::parse(lower.response.body),
-            nlohmann::json(
-                {{"event_id", 1}, {"best_score", 50}, {"updated", false}}));
+    run_score_handler({.best_score = 50}, "1", R"({"score":42})");
+  EXPECT_EQ(
+    nlohmann::json::parse(lower.response.body),
+    nlohmann::json({{"event_id", 1}, {"best_score", 50}, {"updated", false}})
+  );
 }
 
 TEST(ScoreHandler, ChecksTokenThenIdThenBodyThenEvent) {
@@ -329,9 +358,9 @@ TEST(ScoreHandler, ReturnsConflictOutsidePeriod) {
   FakeConnection connection(calls, {.token_expires_at = kEnd + 1h});
   const master::Events events = make_events();
   const server::Step first =
-      score_handler(events, clock)(make_exchange("1", R"({"score":1})"));
+    score_handler(events, clock)(make_exchange("1", R"({"score":1})"));
   const server::Step last =
-      std::get<server::Offload>(first.action).work(connection)();
+    std::get<server::Offload>(first.action).work(connection)();
   const auto& response = std::get<http::Response>(last.action);
   EXPECT_EQ(response.status, 409);
   EXPECT_EQ(error_code(response), "event_not_active");
@@ -340,21 +369,25 @@ TEST(ScoreHandler, ReturnsConflictOutsidePeriod) {
 TEST(MyRankHandler, RespondsWithRank) {
   const auto result = run_rank_handler({.best_score = 70}, "1");
   EXPECT_EQ(result.response.status, 200);
-  EXPECT_EQ(nlohmann::json::parse(result.response.body),
-            nlohmann::json({{"event_id", 1},
-                            {"rank", 3},
-                            {"score", 70},
-                            {"total_participants", 5}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(result.response.body),
+    nlohmann::json(
+      {{"event_id", 1}, {"rank", 3}, {"score", 70}, {"total_participants", 5}}
+    )
+  );
 }
 
 TEST(MyRankHandler, RespondsWithNullsWithoutScore) {
   const auto result = run_rank_handler({}, "1");
   EXPECT_EQ(result.response.status, 200);
-  EXPECT_EQ(nlohmann::json::parse(result.response.body),
-            nlohmann::json({{"event_id", 1},
-                            {"rank", nullptr},
-                            {"score", nullptr},
-                            {"total_participants", 5}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(result.response.body), nlohmann::json(
+                                                   {{"event_id", 1},
+                                                    {"rank", nullptr},
+                                                    {"score", nullptr},
+                                                    {"total_participants", 5}}
+                                                 )
+  );
 }
 
 TEST(MyRankHandler, ChecksTokenThenIdThenEvent) {

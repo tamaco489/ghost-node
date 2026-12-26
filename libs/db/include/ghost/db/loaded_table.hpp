@@ -15,8 +15,10 @@ namespace ghost::db {
 // 引数のない sql を流す。
 // 表がなければ、missing を reason にして throw_no_data を呼ぶ。
 // ほかの失敗は、Error をそのまま投げる。確定はしない。
-[[nodiscard]] Result execute_on_loaded_table(Transaction& transaction,
-                                             const std::string& sql,
-                                             const std::string& missing);
+[[nodiscard]] Result execute_on_loaded_table(
+  Transaction& transaction,
+  const std::string& sql,
+  const std::string& missing
+);
 
 }  // namespace ghost::db

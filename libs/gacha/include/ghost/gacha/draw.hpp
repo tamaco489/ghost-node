@@ -20,21 +20,29 @@ namespace ghost::gacha {
 // 注入した DB の失敗の 500 では、障害の遅延だけを待つ。
 //
 // 引数は参照を持ち続けるので、処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler draw_handler(const master::Gachas& gachas,
-                                           const master::Items& items,
-                                           const sim::Clock& clock,
-                                           sim::Random& random);
-server::Handler draw_handler(const master::Gachas&& gachas,
-                             const master::Items& items,
-                             const sim::Clock& clock,
-                             sim::Random& random) = delete;
-server::Handler draw_handler(const master::Gachas& gachas,
-                             const master::Items&& items,
-                             const sim::Clock& clock,
-                             sim::Random& random) = delete;
-server::Handler draw_handler(const master::Gachas& gachas,
-                             const master::Items& items,
-                             const sim::Clock&& clock,
-                             sim::Random& random) = delete;
+[[nodiscard]] server::Handler draw_handler(
+  const master::Gachas& gachas,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+);
+server::Handler draw_handler(
+  const master::Gachas&& gachas,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) = delete;
+server::Handler draw_handler(
+  const master::Gachas& gachas,
+  const master::Items&& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) = delete;
+server::Handler draw_handler(
+  const master::Gachas& gachas,
+  const master::Items& items,
+  const sim::Clock&& clock,
+  sim::Random& random
+) = delete;
 
 }  // namespace ghost::gacha

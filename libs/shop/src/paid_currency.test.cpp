@@ -26,7 +26,7 @@ std::string failure_of(const http::Request& request) {
 // キーの形式と商品の有無は、あとで確かめるので、そのまま受け取る
 TEST(ParseOrder, ReadsKeyAndProduct) {
   const auto result =
-      parse_order(make_request(R"({"product_id":"none","other":1})"));
+    parse_order(make_request(R"({"product_id":"none","other":1})"));
   ASSERT_TRUE(std::holds_alternative<Order>(result));
   const auto& order = std::get<Order>(result);
   EXPECT_EQ(order.idempotency_key, "key 1");

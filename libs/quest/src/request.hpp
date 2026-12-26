@@ -13,6 +13,8 @@ namespace ghost::quest {
 // クエストがなければ、404 の quest_not_found を返す。
 // 指す先は、quests を壊すまで変わらない。
 [[nodiscard]] std::variant<const master::Quest*, http::Error> find_quest(
-    const server::Exchange& exchange, const master::Quests& quests);
+  const server::Exchange& exchange,
+  const master::Quests& quests
+);
 
 }  // namespace ghost::quest

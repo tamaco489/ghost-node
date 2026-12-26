@@ -30,18 +30,22 @@ class StockDatabaseTest : public LimitedItemDatabaseTest {
       add_reservation(*transaction, id, user_id);
     }
     transaction->execute(
-        "UPDATE limited_item_reservations SET purchased_at = $2 "
-        "WHERE limited_item_id = $1 AND user_id = 1",
-        {id, kStart});
+      "UPDATE limited_item_reservations SET purchased_at = $2 "
+      "WHERE limited_item_id = $1 AND user_id = 1",
+      {id, kStart}
+    );
     transaction->execute(
-        "UPDATE limited_item_stocks SET sold_count = 1 "
-        "WHERE limited_item_id = $1",
-        {id});
+      "UPDATE limited_item_stocks SET sold_count = 1 "
+      "WHERE limited_item_id = $1",
+      {id}
+    );
     transaction->commit();
   }
 
-  std::variant<LimitedItem, http::Error> change(std::int64_t id,
-                                                const StockChange& change) {
+  std::variant<LimitedItem, http::Error> change(
+    std::int64_t id,
+    const StockChange& change
+  ) {
     const auto transaction = connection_->begin();
     auto result = change_stock(*transaction, id, change);
     transaction->commit();
@@ -60,8 +64,12 @@ class StockDatabaseTest : public LimitedItemDatabaseTest {
   }
 
   // Error を返し、値も記録も変わらないかを確かめる。
-  void expect_rejected(std::int64_t id, const StockChange& change, int status,
-                       const std::string& code) {
+  void expect_rejected(
+    std::int64_t id,
+    const StockChange& change,
+    int status,
+    const std::string& code
+  ) {
     const auto before = state(1);
     const auto records = count_reservations(1);
     const auto result = this->change(id, change);
@@ -79,39 +87,53 @@ TEST_F(StockDatabaseTest, ChangesOnlyGivenFields) {
   add_records(1);
   const auto other = state(2);
   auto expected = state(1);
-  EXPECT_EQ(expected,
-            nlohmann::json({{"id", 1},
-                            {"item_id", 1001},
-                            {"price_paid_gems", 100},
-                            {"stock_total", 10},
-                            {"reserved_count", 3},
-                            {"sold_count", 1},
-                            {"remaining", 7},
-                            {"sale_starts_at", "2026-01-01T00:00:00.000Z"},
-                            {"sale_ends_at", "2027-01-01T00:00:00.000Z"},
-                            {"my_status", "none"}}));
+  EXPECT_EQ(
+    expected, nlohmann::json(
+                {{"id", 1},
+                 {"item_id", 1001},
+                 {"price_paid_gems", 100},
+                 {"stock_total", 10},
+                 {"reserved_count", 3},
+                 {"sold_count", 1},
+                 {"remaining", 7},
+                 {"sale_starts_at", "2026-01-01T00:00:00.000Z"},
+                 {"sale_ends_at", "2027-01-01T00:00:00.000Z"},
+                 {"my_status", "none"}}
+              )
+  );
 
-  const auto expect_changed = [&](const StockChange& change,
-                                  const nlohmann::json& patch) {
-    SCOPED_TRACE(patch.dump());
-    expected.update(patch);
-    // 返す値と、あとから読む値の両方
-    EXPECT_EQ(to_json(std::get<LimitedItem>(this->change(1, change)), "none"),
-              expected);
-    EXPECT_EQ(state(1), expected);
-  };
-  expect_changed({.stock_total = 1'000'000'000},
-                 {{"stock_total", 1'000'000'000}, {"remaining", 999'999'997}});
-  expect_changed({.price_paid_gems = 1'000'000'000'000'000},
-                 {{"price_paid_gems", 1'000'000'000'000'000}});
-  expect_changed({.sale_starts_at = kEnd - 1ms},
-                 {{"sale_starts_at", "2026-12-31T23:59:59.999Z"}});
-  expect_changed({.sale_ends_at = kEnd + 1ms},
-                 {{"sale_ends_at", "2027-01-01T00:00:00.001Z"}});
+  const auto expect_changed =
+    [&](const StockChange& change, const nlohmann::json& patch) {
+      SCOPED_TRACE(patch.dump());
+      expected.update(patch);
+      // 返す値と、あとから読む値の両方
+      EXPECT_EQ(
+        to_json(std::get<LimitedItem>(this->change(1, change)), "none"),
+        expected
+      );
+      EXPECT_EQ(state(1), expected);
+    };
+  expect_changed(
+    {.stock_total = 1'000'000'000},
+    {{"stock_total", 1'000'000'000}, {"remaining", 999'999'997}}
+  );
+  expect_changed(
+    {.price_paid_gems = 1'000'000'000'000'000},
+    {{"price_paid_gems", 1'000'000'000'000'000}}
+  );
+  expect_changed(
+    {.sale_starts_at = kEnd - 1ms},
+    {{"sale_starts_at", "2026-12-31T23:59:59.999Z"}}
+  );
+  expect_changed(
+    {.sale_ends_at = kEnd + 1ms}, {{"sale_ends_at", "2027-01-01T00:00:00.001Z"}}
+  );
   // 今の期間と重ならない期間にも、1 回で動かせる
-  expect_changed({.sale_starts_at = kStart - 48h, .sale_ends_at = kStart - 24h},
-                 {{"sale_starts_at", "2025-12-30T00:00:00.000Z"},
-                  {"sale_ends_at", "2025-12-31T00:00:00.000Z"}});
+  expect_changed(
+    {.sale_starts_at = kStart - 48h, .sale_ends_at = kStart - 24h},
+    {{"sale_starts_at", "2025-12-30T00:00:00.000Z"},
+     {"sale_ends_at", "2025-12-31T00:00:00.000Z"}}
+  );
 
   EXPECT_EQ(count_reservations(1), 3);
   EXPECT_EQ(state(2), other);
@@ -121,28 +143,35 @@ TEST_F(StockDatabaseTest, ChangesOnlyGivenFields) {
 TEST_F(StockDatabaseTest, KeepsOmittedPeriodToMicrosecond) {
   constexpr db::Timestamp kPreciseStart = kStart + 500us;
   constexpr db::Timestamp kPreciseEnd = kEnd + 500us;
-  run(*connection_,
-      "UPDATE limited_item_stocks SET sale_starts_at = $1, sale_ends_at = $2",
-      {kPreciseStart, kPreciseEnd});
+  run(
+    *connection_,
+    "UPDATE limited_item_stocks SET sale_starts_at = $1, sale_ends_at = $2",
+    {kPreciseStart, kPreciseEnd}
+  );
   // 1 つだけ指定したときは、もう片方も残る
-  const auto expect_period = [this](const StockChange& change,
-                                    db::Timestamp starts_at,
-                                    db::Timestamp ends_at) {
+  const auto expect_period = [this](
+                               const StockChange& change,
+                               db::Timestamp starts_at, db::Timestamp ends_at
+                             ) {
     ASSERT_TRUE(std::holds_alternative<LimitedItem>(this->change(1, change)));
-    const db::Result result =
-        run(*connection_,
-            "SELECT sale_starts_at, sale_ends_at FROM limited_item_stocks "
-            "WHERE limited_item_id = 1");
+    const db::Result result = run(
+      *connection_,
+      "SELECT sale_starts_at, sale_ends_at FROM limited_item_stocks "
+      "WHERE limited_item_id = 1"
+    );
     const db::Row& row = result.rows.at(0);
     EXPECT_TRUE(row.at(0).get<db::Timestamp>() == starts_at);
     EXPECT_TRUE(row.at(1).get<db::Timestamp>() == ends_at);
   };
   ASSERT_NO_FATAL_FAILURE(
-      expect_period({.stock_total = 5}, kPreciseStart, kPreciseEnd));
-  ASSERT_NO_FATAL_FAILURE(expect_period({.sale_starts_at = kStart + 1ms},
-                                        kStart + 1ms, kPreciseEnd));
+    expect_period({.stock_total = 5}, kPreciseStart, kPreciseEnd)
+  );
   ASSERT_NO_FATAL_FAILURE(
-      expect_period({.sale_ends_at = kEnd + 1ms}, kStart + 1ms, kEnd + 1ms));
+    expect_period({.sale_starts_at = kStart + 1ms}, kStart + 1ms, kPreciseEnd)
+  );
+  ASSERT_NO_FATAL_FAILURE(
+    expect_period({.sale_ends_at = kEnd + 1ms}, kStart + 1ms, kEnd + 1ms)
+  );
 }
 
 TEST_F(StockDatabaseTest, ClearsRecordsOfOneItem) {
@@ -162,7 +191,8 @@ TEST_F(StockDatabaseTest, ClearsRecordsOfOneItem) {
 
 TEST_F(StockDatabaseTest, RejectsUnknownItem) {
   ASSERT_NO_FATAL_FAILURE(
-      expect_rejected(3, {.stock_total = 1}, 404, "limited_item_not_found"));
+    expect_rejected(3, {.stock_total = 1}, 404, "limited_item_not_found")
+  );
 }
 
 TEST_F(StockDatabaseTest, RejectsPeriodThatDoesNotStartBeforeEnd) {
@@ -173,17 +203,19 @@ TEST_F(StockDatabaseTest, RejectsPeriodThatDoesNotStartBeforeEnd) {
         StockChange{.sale_starts_at = kStart, .sale_ends_at = kStart},
         StockChange{.sale_starts_at = kEnd, .sale_ends_at = kStart}}) {
     ASSERT_NO_FATAL_FAILURE(
-        expect_rejected(1, change, 400, "invalid_parameter"));
+      expect_rejected(1, change, 400, "invalid_parameter")
+    );
   }
 }
 
 TEST_F(StockDatabaseTest, RejectsStockBelowReservedCount) {
   add_records(1);
-  ASSERT_NO_FATAL_FAILURE(
-      expect_rejected(1, {.stock_total = 2, .price_paid_gems = 1}, 409,
-                      "stock_below_reserved"));
-  EXPECT_EQ(std::get<LimitedItem>(change(1, {.stock_total = 3})).stock_total,
-            3);
+  ASSERT_NO_FATAL_FAILURE(expect_rejected(
+    1, {.stock_total = 2, .price_paid_gems = 1}, 409, "stock_below_reserved"
+  ));
+  EXPECT_EQ(
+    std::get<LimitedItem>(change(1, {.stock_total = 3})).stock_total, 3
+  );
 }
 
 TEST_F(StockDatabaseTest, RestoresInitialValuesOfAllItems) {
@@ -191,10 +223,12 @@ TEST_F(StockDatabaseTest, RestoresInitialValuesOfAllItems) {
   const auto second = state(2);
   for (const std::int64_t id : {1, 2}) {
     add_records(id);
-    change(id, {.stock_total = 3,
-                .price_paid_gems = 0,
-                .sale_starts_at = kStart - 48h,
-                .sale_ends_at = kStart - 24h});
+    change(
+      id, {.stock_total = 3,
+           .price_paid_gems = 0,
+           .sale_starts_at = kStart - 48h,
+           .sale_ends_at = kStart - 24h}
+    );
   }
   restore();
   EXPECT_EQ(state(1), first);
@@ -212,10 +246,12 @@ TEST_F(StockDatabaseTest, FailsToRestoreItemWithoutInitialValues) {
 TEST_F(StockDatabaseTest, RemovesReservationCommittedWhileWaiting) {
   bool changed = false;
   const std::vector<std::function<void(db::Transaction&)>> actions = {
-      restore_stocks, [&changed](db::Transaction& transaction) {
-        changed = std::holds_alternative<LimitedItem>(
-            change_stock(transaction, 1, {.clear_records = true}));
-      }};
+    restore_stocks, [&changed](db::Transaction& transaction) {
+      changed = std::holds_alternative<LimitedItem>(
+        change_stock(transaction, 1, {.clear_records = true})
+      );
+    }
+  };
   for (std::size_t i = 0; i < actions.size(); ++i) {
     SCOPED_TRACE(i);
     const auto holder = connection_->begin();
@@ -233,13 +269,14 @@ TEST_F(StockDatabaseTest, ComparesStockWithCountCommittedWhileWaiting) {
   add_reservation(*holder, 1, 1);
   std::string code;
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) {
-        const auto result = change_stock(transaction, 1, {.stock_total = 0});
-        if (const auto* error = std::get_if<http::Error>(&result)) {
-          code = error->code;
-        }
-      },
-      [&] { holder->commit(); }));
+    [&](db::Transaction& transaction) {
+      const auto result = change_stock(transaction, 1, {.stock_total = 0});
+      if (const auto* error = std::get_if<http::Error>(&result)) {
+        code = error->code;
+      }
+    },
+    [&] { holder->commit(); }
+  ));
   EXPECT_EQ(code, "stock_below_reserved");
   EXPECT_EQ(state(1)["stock_total"], 10);
 }
@@ -251,9 +288,10 @@ TEST_F(StockDatabaseTest, LocksItemsInOrderOfId) {
   add_reservation(*holder, 1, 1);
   EXPECT_TRUE(blocks_until(restore_stocks, [&] {
     EXPECT_NO_THROW(holder->execute(
-        "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 2 "
-        "FOR UPDATE NOWAIT",
-        {}));
+      "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 2 "
+      "FOR UPDATE NOWAIT",
+      {}
+    ));
     holder->commit();
   }));
 }

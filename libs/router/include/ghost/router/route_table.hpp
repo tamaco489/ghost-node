@@ -44,7 +44,8 @@ class RouteTable {
   void add(std::string_view method, std::string_view pattern);
 
   [[nodiscard]] std::variant<Match, RouteError> match(
-      const http::Request& request) const;
+    const http::Request& request
+  ) const;
 
   // 登録した順の、すべてのルート。
   [[nodiscard]] std::vector<RouteName> routes() const;
@@ -63,12 +64,16 @@ class RouteTable {
 
   static std::vector<Segment> parse_pattern(std::string_view pattern);
   // 変数の名前だけが違うものも、同じ形とみなす。
-  static bool is_same_shape(const std::vector<Segment>& a,
-                            const std::vector<Segment>& b);
+  static bool is_same_shape(
+    const std::vector<Segment>& a,
+    const std::vector<Segment>& b
+  );
   // パスが合えば true を返し、変数の部分を復号せずに values に入れる。
-  static bool match_path(const std::vector<Segment>& segments,
-                         std::string_view path,
-                         std::vector<std::string_view>& values);
+  static bool match_path(
+    const std::vector<Segment>& segments,
+    std::string_view path,
+    std::vector<std::string_view>& values
+  );
 
   std::vector<Route> routes_;
 };

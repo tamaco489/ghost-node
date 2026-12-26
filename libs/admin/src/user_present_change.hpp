@@ -26,14 +26,17 @@ struct PresentInput {
 // body の presents を読む。なければ nullopt を返す。
 // 誤りは body が覚えるので、値を使う前に body.finish() を呼ぶ。
 [[nodiscard]] std::optional<std::vector<PresentInput>> read_presents(
-    http::JsonBody& body);
+  http::JsonBody& body
+);
 
 // 値を確かめ、これから作るプレゼントにする。
 // 誤りがあれば、400 の invalid_parameter を返す。
 // マスターにないアイテムは、ここでは誤りにしない。
 // ユーザーがいない 404 を先に返すため。
 [[nodiscard]] std::variant<std::vector<present::NewPresent>, http::Error>
-to_new_presents(const std::vector<PresentInput>& inputs,
-                const master::Items& items);
+to_new_presents(
+  const std::vector<PresentInput>& inputs,
+  const master::Items& items
+);
 
 }  // namespace ghost::admin

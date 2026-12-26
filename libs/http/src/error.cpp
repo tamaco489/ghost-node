@@ -43,21 +43,23 @@ bool closes_connection(const Error& error) {
 }  // namespace
 
 Error invalid_parameter(std::string message) {
-  return {.status = 400,
-          .code = "invalid_parameter",
-          .message = std::move(message)};
+  return {
+    .status = 400, .code = "invalid_parameter", .message = std::move(message)
+  };
 }
 
 Error internal_error() {
-  return {.status = 500,
-          .code = "internal_error",
-          .message = "internal server error"};
+  return {
+    .status = 500, .code = "internal_error", .message = "internal server error"
+  };
 }
 
 Error to_error(const ParseError& error) {
-  return {.status = error.status,
-          .code = error.code,
-          .message = std::string(parse_error_message(error.status))};
+  return {
+    .status = error.status,
+    .code = error.code,
+    .message = std::string(parse_error_message(error.status))
+  };
 }
 
 Response error_response(const Error& error) {

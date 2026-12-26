@@ -19,8 +19,8 @@ using Timestamp = std::chrono::sys_time<std::chrono::microseconds>;
 // 扱う型。順に int、bigint、text、timestamptz に対応する。
 template <typename T>
 concept ValueType =
-    std::same_as<T, std::int32_t> || std::same_as<T, std::int64_t> ||
-    std::same_as<T, std::string> || std::same_as<T, Timestamp>;
+  std::same_as<T, std::int32_t> || std::same_as<T, std::int64_t> ||
+  std::same_as<T, std::string> || std::same_as<T, Timestamp>;
 
 // SQL の引数と、結果の 1 つの列。NULL も、どの型の NULL かを持つ。
 //
@@ -44,13 +44,16 @@ class Value {
 
   // 秒やミリ秒の時刻。マイクロ秒より細かいものは、呼ぶ側で丸める
   template <typename Duration>
-    requires(!std::same_as<Duration, std::chrono::microseconds> &&
-             std::convertible_to<Duration, std::chrono::microseconds>)
+    requires(
+      !std::same_as<Duration, std::chrono::microseconds> &&
+      std::convertible_to<Duration, std::chrono::microseconds>
+    )
   Value(std::chrono::sys_time<Duration> value) : Value(Timestamp(value)) {}
 
   [[nodiscard]] bool is_null() const {
-    return std::visit([](const auto& value) { return !value.has_value(); },
-                      data_);
+    return std::visit(
+      [](const auto& value) { return !value.has_value(); }, data_
+    );
   }
 
   // 値を返す。型が違うか、NULL なら ValueError を投げる。
@@ -74,9 +77,11 @@ class Value {
     return *value;
   }
 
-  using Data =
-      std::variant<std::optional<std::int32_t>, std::optional<std::int64_t>,
-                   std::optional<std::string>, std::optional<Timestamp>>;
+  using Data = std::variant<
+    std::optional<std::int32_t>,
+    std::optional<std::int64_t>,
+    std::optional<std::string>,
+    std::optional<Timestamp>>;
   [[nodiscard]] const Data& data() const { return data_; }
 
  private:

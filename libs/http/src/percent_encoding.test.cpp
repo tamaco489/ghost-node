@@ -16,18 +16,18 @@ TEST(PercentDecodeTest, DecodesValidText) {
     std::string_view expected;
   };
   for (const auto& [input, expected] : {
-           Case{"", ""},
-           Case{"abc", "abc"},
-           Case{"%41b%43", "AbC"},
-           Case{"%2f%2F", "//"},
-           Case{"%aF%Fa", "\xaf\xfa"},
-           Case{"a+b", "a+b"},
-           Case{"%2B", "+"},
-           // 復号した結果を、もう一度は復号しない
-           Case{"%2541", "%41"},
-           Case{"a%00b", "a\0b"sv},
-           Case{"%0d%0A", "\r\n"},
-           Case{"%E3%81%82", "\xe3\x81\x82"},
+         Case{"", ""},
+         Case{"abc", "abc"},
+         Case{"%41b%43", "AbC"},
+         Case{"%2f%2F", "//"},
+         Case{"%aF%Fa", "\xaf\xfa"},
+         Case{"a+b", "a+b"},
+         Case{"%2B", "+"},
+         // 復号した結果を、もう一度は復号しない
+         Case{"%2541", "%41"},
+         Case{"a%00b", "a\0b"sv},
+         Case{"%0d%0A", "\r\n"},
+         Case{"%E3%81%82", "\xe3\x81\x82"},
        }) {
     SCOPED_TRACE(input);
     EXPECT_EQ(percent_decode(input), std::string(expected));

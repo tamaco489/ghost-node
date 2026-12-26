@@ -22,15 +22,16 @@ std::vector<std::int64_t> draw(sim::Random& random) {
 TEST(RandomHandler, RestartsFromGivenSeed) {
   sim::Random random;
   const auto handler = random_handler(random);
-  for (const std::uint64_t seed : {std::uint64_t{0}, std::uint64_t{7},
-                                   std::uint64_t{9'007'199'254'740'991}}) {
+  for (const std::uint64_t seed :
+       {std::uint64_t{0}, std::uint64_t{7},
+        std::uint64_t{9'007'199'254'740'991}}) {
     SCOPED_TRACE(seed);
     sim::Random expected(seed);
     const auto values = draw(expected);
     // 2 回目も、列の途中からではなく、初めからになる
     for (int i = 0; i < 2; ++i) {
       const http::Response response =
-          send_body(handler, R"({"seed":)" + std::to_string(seed) + "}");
+        send_body(handler, R"({"seed":)" + std::to_string(seed) + "}");
       EXPECT_EQ(response.status, 204);
       EXPECT_EQ(response.body, "");
       EXPECT_EQ(draw(random), values);

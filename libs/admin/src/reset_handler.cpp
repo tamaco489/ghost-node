@@ -47,18 +47,18 @@ struct TargetName {
 
 // targets に書ける名前。並びは、エラーの文章に出す順
 constexpr std::array kTargetNames = {
-    TargetName{"limited_items", &Targets::limited_items},
-    TargetName{"guilds", &Targets::guilds},
-    TargetName{"friend_requests", &Targets::friend_requests},
-    TargetName{"raids", &Targets::raids},
-    TargetName{"rankings", &Targets::rankings},
-    TargetName{"rooms", &Targets::rooms},
-    TargetName{"receipts", &Targets::receipts},
-    TargetName{"idempotency", &Targets::idempotency},
-    TargetName{"clock", &Targets::clock},
-    TargetName{"random", &Targets::random},
-    TargetName{"latency", &Targets::latency},
-    TargetName{"faults", &Targets::faults},
+  TargetName{"limited_items", &Targets::limited_items},
+  TargetName{"guilds", &Targets::guilds},
+  TargetName{"friend_requests", &Targets::friend_requests},
+  TargetName{"raids", &Targets::raids},
+  TargetName{"rankings", &Targets::rankings},
+  TargetName{"rooms", &Targets::rooms},
+  TargetName{"receipts", &Targets::receipts},
+  TargetName{"idempotency", &Targets::idempotency},
+  TargetName{"clock", &Targets::clock},
+  TargetName{"random", &Targets::random},
+  TargetName{"latency", &Targets::latency},
+  TargetName{"faults", &Targets::faults},
 };
 
 struct TableReset {
@@ -68,16 +68,16 @@ struct TableReset {
 
 // DB の表を戻す対象。並びは、行をロックする順。変えるとデッドロックになりうる
 constexpr std::array kTableResets = {
-    TableReset{&Targets::limited_items, limited_item::restore_stocks},
-    TableReset{&Targets::raids, raid::restore_raids},
-    TableReset{&Targets::guilds, guild::restore_guilds},
-    TableReset{&Targets::rooms, room::clear_rooms},
-    TableReset{&Targets::rankings, ranking::restore_scores},
-    TableReset{&Targets::friend_requests, friends::clear_friend_requests},
-    TableReset{&Targets::receipts, shop::clear_receipts},
-    // ほかの行を先にロックする。
-    // 本来の処理も、記録を最後に変えるので、同じ順になり、デッドロックを防げる
-    TableReset{&Targets::idempotency, idempotency::clear},
+  TableReset{&Targets::limited_items, limited_item::restore_stocks},
+  TableReset{&Targets::raids, raid::restore_raids},
+  TableReset{&Targets::guilds, guild::restore_guilds},
+  TableReset{&Targets::rooms, room::clear_rooms},
+  TableReset{&Targets::rankings, ranking::restore_scores},
+  TableReset{&Targets::friend_requests, friends::clear_friend_requests},
+  TableReset{&Targets::receipts, shop::clear_receipts},
+  // ほかの行を先にロックする。
+  // 本来の処理も、記録を最後に変えるので、同じ順になり、デッドロックを防げる
+  TableReset{&Targets::idempotency, idempotency::clear},
 };
 
 Targets all_targets() {
@@ -115,7 +115,7 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
   Targets targets;
   for (const std::string& name : *names) {
     const auto* found =
-        std::ranges::find(kTargetNames, name, &TargetName::name);
+      std::ranges::find(kTargetNames, name, &TargetName::name);
     if (found == kTargetNames.end()) {
       return http::invalid_parameter(unknown_target_message());
     }
@@ -126,9 +126,12 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
 
 }  // namespace
 
-server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
-                              sim::Injection& injection,
-                              ranking::TopCache& ranking_cache) {
+server::Handler reset_handler(
+  sim::AdjustableClock& clock,
+  sim::Random& random,
+  sim::Injection& injection,
+  ranking::TopCache& ranking_cache
+) {
   return [&clock, &random, &injection,
           &ranking_cache](const server::ExchangePtr& exchange) -> server::Step {
     const auto parsed = parse_targets(exchange->request.body);
@@ -158,28 +161,29 @@ server::Handler reset_handler(sim::AdjustableClock& clock, sim::Random& random,
       return http::Response{.status = 204};
     };
     const bool changes_tables =
-        std::ranges::any_of(kTableResets, [&targets](const TableReset& reset) {
-          return targets.*reset.selected;
-        });
+      std::ranges::any_of(kTableResets, [&targets](const TableReset& reset) {
+        return targets.*reset.selected;
+      });
     if (!changes_tables) {
       return restore_settings();
     }
     return server::on_worker(
-        server::WorkerGroup::kAdmin,
-        [targets](db::Connection& connection) {
-          const auto transaction = connection.begin();
-          // 1 つのトランザクションで、決めた表の順に行をロックする
-          for (const TableReset& reset : kTableResets) {
-            if (targets.*reset.selected) {
-              reset.restore(*transaction);
-            }
+      server::WorkerGroup::kAdmin,
+      [targets](db::Connection& connection) {
+        const auto transaction = connection.begin();
+        // 1 つのトランザクションで、決めた表の順に行をロックする
+        for (const TableReset& reset : kTableResets) {
+          if (targets.*reset.selected) {
+            reset.restore(*transaction);
           }
-          transaction->commit();
-          return std::monostate{};
-        },
-        [restore_settings](std::monostate /*unused*/) {
-          return restore_settings();
-        });
+        }
+        transaction->commit();
+        return std::monostate{};
+      },
+      [restore_settings](std::monostate /*unused*/) {
+        return restore_settings();
+      }
+    );
   };
 }
 

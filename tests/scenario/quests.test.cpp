@@ -28,10 +28,13 @@ constexpr std::int64_t kOtherQuest = 10;
 constexpr std::int64_t kMissingQuest = 99'999;
 constexpr std::int64_t kCertainItem = 3002;
 
-HttpRequest quest_request(const std::string& action,
-                          std::int64_t quest_id = kQuest) {
+HttpRequest quest_request(
+  const std::string& action,
+  std::int64_t quest_id = kQuest
+) {
   return authorized_request(
-      kUser, "POST", "/v1/quests/" + std::to_string(quest_id) + "/" + action);
+    kUser, "POST", "/v1/quests/" + std::to_string(quest_id) + "/" + action
+  );
 }
 
 nlohmann::json in_progress(std::int64_t quest_id) {
@@ -44,29 +47,32 @@ class Quests : public ScenarioTest {
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
     ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
-    change_user(kUser, {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
-                        {"inventory", nlohmann::json::array()},
-                        {"quest_in_progress", nullptr}});
+    change_user(
+      kUser, {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
+              {"inventory", nlohmann::json::array()},
+              {"quest_in_progress", nullptr}}
+    );
     set_stamina(100);
   }
 
   void set_stamina(int current) {
     change_user(
-        kUser,
-        {{"stamina",
-          {{"current", current}, {"updated_at", "2030-01-01T00:00:00Z"}}}});
+      kUser, {{"stamina",
+               {{"current", current}, {"updated_at", "2030-01-01T00:00:00Z"}}}}
+    );
   }
 
   void set_seed(int seed) {
     ASSERT_EQ(
-        put(admin_, "/admin/random", nlohmann::json({{"seed", seed}}).dump())
-            .status,
-        204);
+      put(admin_, "/admin/random", nlohmann::json({{"seed", seed}}).dump())
+        .status,
+      204
+    );
   }
 
   nlohmann::json get(const std::string& path) {
     const HttpResponse response =
-        load_.send(authorized_request(kUser, "GET", path));
+      load_.send(authorized_request(kUser, "GET", path));
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json();
   }
@@ -80,7 +86,8 @@ class Quests : public ScenarioTest {
     const nlohmann::json body = get("/v1/users/me/inventory");
     for (const auto& slot : body.at("data")) {
       items.push_back(
-          {{"item_id", slot.at("item_id")}, {"quantity", slot.at("quantity")}});
+        {{"item_id", slot.at("item_id")}, {"quantity", slot.at("quantity")}}
+      );
     }
     return items;
   }
@@ -119,10 +126,12 @@ TEST_F(Quests, StartsAndFinishes) {
   EXPECT_EQ(progress(), nlohmann::json::array());
 
   nlohmann::json expected = in_progress(kQuest);
-  expected["stamina"] = {{"current", 90},
-                         {"max", 100},
-                         {"recover_interval_seconds", 300},
-                         {"next_recover_at", "2030-01-01T00:05:00.000Z"}};
+  expected["stamina"] = {
+    {"current", 90},
+    {"max", 100},
+    {"recover_interval_seconds", 300},
+    {"next_recover_at", "2030-01-01T00:05:00.000Z"}
+  };
   EXPECT_EQ(send_ok("start"), expected);
   EXPECT_EQ(stamina(), 90);
   EXPECT_EQ(progress(), nlohmann::json::array({in_progress(kQuest)}));
@@ -141,8 +150,9 @@ TEST_F(Quests, StartsAndFinishes) {
 TEST_F(Quests, StartsOnceStaminaRecovers) {
   ASSERT_NO_FATAL_FAILURE(set_stamina(9));
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:04:59Z"));
-  EXPECT_TRUE(is_error(load_.send(quest_request("start")), 422,
-                       "insufficient_stamina"));
+  EXPECT_TRUE(
+    is_error(load_.send(quest_request("start")), 422, "insufficient_stamina")
+  );
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:05:00Z"));
   EXPECT_EQ(load_.send(quest_request("start")).status, 200);
   EXPECT_EQ(stamina(), 0);
@@ -184,15 +194,18 @@ TEST_F(Quests, RetryAfterFailureGivesSameDrops) {
   }
   ASSERT_NO_FATAL_FAILURE(set_seed(1));
   for (const nlohmann::json& drops : expected) {
-    ASSERT_NO_FATAL_FAILURE(
-        change_user(kUser, {{"inventory", nlohmann::json::array()},
-                            {"quest_in_progress", in_progress(kQuest)}}));
+    ASSERT_NO_FATAL_FAILURE(change_user(
+      kUser, {{"inventory", nlohmann::json::array()},
+              {"quest_in_progress", in_progress(kQuest)}}
+    ));
     ASSERT_NO_FATAL_FAILURE(fail_next_database());
     EXPECT_TRUE(
-        is_error(load_.send(quest_request("finish")), 500, "internal_error"));
+      is_error(load_.send(quest_request("finish")), 500, "internal_error")
+    );
     // 別のクエストの完了も断られ、乱数を引かない
-    EXPECT_TRUE(is_error(load_.send(quest_request("finish", kOtherQuest)), 409,
-                         "quest_not_started"));
+    EXPECT_TRUE(is_error(
+      load_.send(quest_request("finish", kOtherQuest)), 409, "quest_not_started"
+    ));
     EXPECT_EQ(progress(), nlohmann::json::array({in_progress(kQuest)}));
     EXPECT_EQ(owned(), nlohmann::json::array());
     EXPECT_EQ(send_ok("finish").at("drops"), drops);
@@ -202,29 +215,37 @@ TEST_F(Quests, RetryAfterFailureGivesSameDrops) {
 TEST_F(Quests, RejectsWithoutChange) {
   // 開始していない
   EXPECT_TRUE(
-      is_error(load_.send(quest_request("finish")), 409, "quest_not_started"));
+    is_error(load_.send(quest_request("finish")), 409, "quest_not_started")
+  );
   ASSERT_NO_FATAL_FAILURE(set_stamina(9));
-  EXPECT_TRUE(is_error(load_.send(quest_request("start")), 422,
-                       "insufficient_stamina"));
+  EXPECT_TRUE(
+    is_error(load_.send(quest_request("start")), 422, "insufficient_stamina")
+  );
   EXPECT_EQ(progress(), nlohmann::json::array());
   EXPECT_EQ(stamina(), 9);
 
   // スタミナも足りないが、進行中のものがあることを先に返す
   ASSERT_NO_FATAL_FAILURE(
-      change_user(kUser, {{"quest_in_progress", in_progress(kOtherQuest)}}));
+    change_user(kUser, {{"quest_in_progress", in_progress(kOtherQuest)}})
+  );
   EXPECT_TRUE(
-      is_error(load_.send(quest_request("start")), 409, "quest_in_progress"));
+    is_error(load_.send(quest_request("start")), 409, "quest_in_progress")
+  );
   EXPECT_TRUE(
-      is_error(load_.send(quest_request("finish")), 409, "quest_not_started"));
+    is_error(load_.send(quest_request("finish")), 409, "quest_not_started")
+  );
 
   for (const std::string action : {"start", "finish"}) {
     SCOPED_TRACE(action);
-    EXPECT_TRUE(is_error(load_.send(quest_request(action, 0)), 400,
-                         "invalid_parameter"));
-    EXPECT_TRUE(is_error(load_.send(quest_request(action, kMissingQuest)), 404,
-                         "quest_not_found"));
-    EXPECT_TRUE(is_error(load_.send(without_token(quest_request(action))), 401,
-                         "unauthorized"));
+    EXPECT_TRUE(
+      is_error(load_.send(quest_request(action, 0)), 400, "invalid_parameter")
+    );
+    EXPECT_TRUE(is_error(
+      load_.send(quest_request(action, kMissingQuest)), 404, "quest_not_found"
+    ));
+    EXPECT_TRUE(is_error(
+      load_.send(without_token(quest_request(action))), 401, "unauthorized"
+    ));
   }
   EXPECT_TRUE(is_error(load_.get("/v1/users/me/quests"), 401, "unauthorized"));
 
@@ -236,26 +257,33 @@ TEST_F(Quests, RejectsWithoutChange) {
 TEST_F(Quests, GrantsOnceWhenSentTogether) {
   constexpr int kSenders = 20;
   const auto stored = [this](const std::string& select) {
-    return database_.integer(select +
-                             " WHERE user_id = " + std::to_string(kUser));
+    return database_.integer(
+      select + " WHERE user_id = " + std::to_string(kUser)
+    );
   };
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
-    ASSERT_NO_FATAL_FAILURE(
-        change_user(kUser, {{"inventory", nlohmann::json::array()},
-                            {"quest_in_progress", nullptr}}));
+    ASSERT_NO_FATAL_FAILURE(change_user(
+      kUser,
+      {{"inventory", nlohmann::json::array()}, {"quest_in_progress", nullptr}}
+    ));
     ASSERT_NO_FATAL_FAILURE(set_stamina(100));
-    EXPECT_EQ(count_outcomes(
-                  send_together(std::vector(kSenders, quest_request("start")))),
-              OutcomeCounts({{"200", 1}, {"409 quest_in_progress", 19}}));
+    EXPECT_EQ(
+      count_outcomes(
+        send_together(std::vector(kSenders, quest_request("start")))
+      ),
+      OutcomeCounts({{"200", 1}, {"409 quest_in_progress", 19}})
+    );
     EXPECT_EQ(stamina(), 90);
     EXPECT_EQ(stored("SELECT current FROM staminas"), 90);
     EXPECT_EQ(stored("SELECT count(*) FROM quest_progress"), 1);
 
     const auto results =
-        send_together(std::vector(kSenders, quest_request("finish")));
-    EXPECT_EQ(count_outcomes(results),
-              OutcomeCounts({{"200", 1}, {"409 quest_not_started", 19}}));
+      send_together(std::vector(kSenders, quest_request("finish")));
+    EXPECT_EQ(
+      count_outcomes(results),
+      OutcomeCounts({{"200", 1}, {"409 quest_not_started", 19}})
+    );
     std::int64_t dropped = 0;
     for (const SendResult& result : results) {
       if (result.response.status == 200) {
@@ -266,8 +294,9 @@ TEST_F(Quests, GrantsOnceWhenSentTogether) {
         }
       }
     }
-    EXPECT_EQ(stored("SELECT COALESCE(sum(quantity), 0) FROM inventories"),
-              dropped);
+    EXPECT_EQ(
+      stored("SELECT COALESCE(sum(quantity), 0) FROM inventories"), dropped
+    );
     EXPECT_EQ(progress(), nlohmann::json::array());
     EXPECT_EQ(stored("SELECT count(*) FROM quest_progress"), 0);
   }
@@ -301,7 +330,8 @@ TEST_F(Quests, WaitsByDefaultOnFinish) {
   // 遅延だけを既定に戻す
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   ASSERT_NO_FATAL_FAILURE(
-      change_user(kUser, {{"quest_in_progress", in_progress(kQuest)}}));
+    change_user(kUser, {{"quest_in_progress", in_progress(kQuest)}})
+  );
   EXPECT_GE(time_of(quest_request("finish"), 200), 10ms);
   EXPECT_GE(time_of(quest_request("finish"), 409), 10ms);
 }
@@ -309,16 +339,18 @@ TEST_F(Quests, WaitsByDefaultOnFinish) {
 TEST_F(Quests, DatabaseFaultChangesNothing) {
   ASSERT_NO_FATAL_FAILURE(fail_next_database());
   EXPECT_TRUE(
-      is_error(load_.send(quest_request("start")), 500, "internal_error"));
+    is_error(load_.send(quest_request("start")), 500, "internal_error")
+  );
   EXPECT_EQ(progress(), nlohmann::json::array());
   EXPECT_EQ(stamina(), 100);
 
   ASSERT_NO_FATAL_FAILURE(fail_next_database());
   // クエストがなければ PostgreSQL を使わないので、障害に当たらない
-  EXPECT_TRUE(is_error(load_.send(quest_request("start", kMissingQuest)), 404,
-                       "quest_not_found"));
+  EXPECT_TRUE(is_error(
+    load_.send(quest_request("start", kMissingQuest)), 404, "quest_not_found"
+  ));
   const HttpRequest list =
-      authorized_request(kUser, "GET", "/v1/users/me/quests");
+    authorized_request(kUser, "GET", "/v1/users/me/quests");
   EXPECT_TRUE(is_error(load_.send(list), 500, "internal_error"));
   EXPECT_EQ(progress(), nlohmann::json::array());
 }

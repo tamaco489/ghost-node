@@ -22,7 +22,7 @@ using Events = std::vector<std::string>;
 
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kTokenExpires =
-    std::chrono::sys_days{2027y / 1 / 1};
+  std::chrono::sys_days{2027y / 1 / 1};
 
 class RecordingClock final : public sim::Clock {
  public:
@@ -60,8 +60,10 @@ class FakeConnection final : public db::Connection {
     explicit FakeTransaction(FakeConnection& connection)
         : events_(connection.events_), state_(connection.state_) {}
 
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       if (sql.find("access_token_expires_at") != std::string::npos) {
         events_.emplace_back("authenticate");
         return {.rows = {{state_.token_expires_at}}};
@@ -78,7 +80,8 @@ class FakeConnection final : public db::Connection {
         return {};
       }
       events_.emplace_back(
-          sql.find("'defeated'") != std::string::npos ? "defeat" : "update");
+        sql.find("'defeated'") != std::string::npos ? "defeat" : "update"
+      );
       return {};
     }
     void commit() override { events_.emplace_back("commit"); }
@@ -102,8 +105,9 @@ AttackOutcome run_attack(const State& state, std::int64_t damage) {
   const RecordingClock clock(events);
   FakeConnection connection(events, state);
   const auto transaction = connection.begin();
-  auto result = attack(*transaction, 1, 2, damage, clock,
-                       [&events] { events.emplace_back("wait"); });
+  auto result = attack(*transaction, 1, 2, damage, clock, [&events] {
+    events.emplace_back("wait");
+  });
   return {.result = std::move(result), .events = std::move(events)};
 }
 
@@ -119,8 +123,9 @@ TEST(Attack, WaitsAndReadsClockAfterLock) {
   EXPECT_EQ(result.damage_dealt, 300);
   EXPECT_EQ(result.current_hp, 700);
   EXPECT_FALSE(result.defeated);
-  EXPECT_EQ(outcome.events,
-            Events({"lock", "wait", "clock", "insert", "update"}));
+  EXPECT_EQ(
+    outcome.events, Events({"lock", "wait", "clock", "insert", "update"})
+  );
 }
 
 TEST(Attack, TruncatesDamageToRemainingHpAndDefeats) {
@@ -129,8 +134,9 @@ TEST(Attack, TruncatesDamageToRemainingHpAndDefeats) {
   EXPECT_EQ(result.damage_dealt, 50);
   EXPECT_EQ(result.current_hp, 0);
   EXPECT_TRUE(result.defeated);
-  EXPECT_EQ(outcome.events,
-            Events({"lock", "wait", "clock", "insert", "defeat"}));
+  EXPECT_EQ(
+    outcome.events, Events({"lock", "wait", "clock", "insert", "defeat"})
+  );
 }
 
 TEST(Attack, DefeatsWhenDamageEqualsRemainingHp) {
@@ -163,10 +169,14 @@ constexpr const char* kAttackEndpoint = "POST /v1/raids/{raid_id}/attacks";
 
 // 処理を最後まで進める。injection を渡すと、DB の障害を掛ける。
 // id と body を取り違えると、400 が返って検査が落ちるので、型を分けない
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-HandlerOutcome run_handler(const State& state, const std::string& id,
-                           const std::string& body,
-                           sim::Injection* injection = nullptr) {
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+HandlerOutcome run_handler(
+  const State& state,
+  const std::string& id,
+  const std::string& body,
+  sim::Injection* injection = nullptr
+) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   Events events;
   const RecordingClock clock(events);
   FakeConnection connection(events, state);
@@ -175,32 +185,41 @@ HandlerOutcome run_handler(const State& state, const std::string& id,
   exchange->request.body = body;
   exchange->parameters = {{"raid_id", id}};
   if (injection != nullptr) {
-    exchange->injection = std::make_shared<server::EndpointInjection>(
-        *injection, kAttackEndpoint);
+    exchange->injection =
+      std::make_shared<server::EndpointInjection>(*injection, kAttackEndpoint);
   }
   const server::Step first = attack_handler(clock)(exchange);
   const auto& offload = std::get<server::Offload>(first.action);
   EXPECT_EQ(offload.group, server::WorkerGroup::kContention);
   const server::Step last = offload.work(connection)();
-  return {.response = std::get<http::Response>(last.action),
-          .events = std::move(events)};
+  return {
+    .response = std::get<http::Response>(last.action),
+    .events = std::move(events)
+  };
 }
 
 TEST(AttackHandler, RespondsRightAfterCommit) {
   const auto outcome = run_handler({}, "1", R"({"damage":300})");
   EXPECT_EQ(outcome.response.status, 200);
-  EXPECT_EQ(nlohmann::json::parse(outcome.response.body),
-            nlohmann::json({{"raid_id", 1},
-                            {"damage_dealt", 300},
-                            {"current_hp", 700},
-                            {"defeated", false}}));
-  EXPECT_EQ(outcome.events, Events({"clock", "authenticate", "lock", "clock",
-                                    "insert", "update", "commit"}));
+  EXPECT_EQ(
+    nlohmann::json::parse(outcome.response.body), nlohmann::json(
+                                                    {{"raid_id", 1},
+                                                     {"damage_dealt", 300},
+                                                     {"current_hp", 700},
+                                                     {"defeated", false}}
+                                                  )
+  );
+  EXPECT_EQ(
+    outcome.events,
+    Events(
+      {"clock", "authenticate", "lock", "clock", "insert", "update", "commit"}
+    )
+  );
 }
 
 TEST(AttackHandler, ChecksTokenThenIdThenBodyThenRaid) {
   const auto expired =
-      run_handler({.token_expires_at = kNow}, "0", R"({"damage":0})");
+    run_handler({.token_expires_at = kNow}, "0", R"({"damage":0})");
   EXPECT_EQ(expired.response.status, 401);
   EXPECT_EQ(expired.events, Events({"clock", "authenticate"}));
 
@@ -212,8 +231,10 @@ TEST(AttackHandler, ChecksTokenThenIdThenBodyThenRaid) {
     SCOPED_TRACE(body);
     const auto invalid = run_handler({.has_raid = false}, "1", body);
     EXPECT_EQ(invalid.response.status, 400);
-    EXPECT_EQ(nlohmann::json::parse(invalid.response.body)["error"]["code"],
-              "invalid_parameter");
+    EXPECT_EQ(
+      nlohmann::json::parse(invalid.response.body)["error"]["code"],
+      "invalid_parameter"
+    );
     EXPECT_EQ(invalid.events, Events({"clock", "authenticate"}));
   }
   for (const std::string body : {R"({"damage":1})", R"({"damage":100000})"}) {
@@ -222,14 +243,19 @@ TEST(AttackHandler, ChecksTokenThenIdThenBodyThenRaid) {
   }
   const auto missing = run_handler({.has_raid = false}, "7", R"({"damage":1})");
   EXPECT_EQ(missing.response.status, 404);
-  EXPECT_EQ(nlohmann::json::parse(missing.response.body),
-            nlohmann::json({{"error",
-                             {{"code", "raid_not_found"},
-                              {"message", "raid 7 was not found"}}}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(missing.response.body),
+    nlohmann::json(
+      {{"error",
+        {{"code", "raid_not_found"}, {"message", "raid 7 was not found"}}}}
+    )
+  );
   const auto defeated = run_handler({.current_hp = 0}, "1", R"({"damage":1})");
   EXPECT_EQ(defeated.response.status, 409);
-  EXPECT_EQ(nlohmann::json::parse(defeated.response.body)["error"]["code"],
-            "raid_defeated");
+  EXPECT_EQ(
+    nlohmann::json::parse(defeated.response.body)["error"]["code"],
+    "raid_defeated"
+  );
 }
 
 TEST(AttackHandler, IgnoresUnknownFields) {
@@ -243,21 +269,28 @@ TEST(AttackHandler, IgnoresUnknownFields) {
 
 TEST(AttackHandler, FailsBeforeLockOnlyForValidRequests) {
   sim::Random random;
-  sim::Injection injection(random, {{kAttackEndpoint, {}}},
-                           {{std::string(server::kDatabaseTarget), {}}});
-  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
-            sim::ChangeResult::kChanged);
-  EXPECT_EQ(run_handler({}, "0", R"({"damage":1})", &injection).response.status,
-            400);
-  EXPECT_EQ(run_handler({}, "1", R"({"damage":0})", &injection).response.status,
-            400);
+  sim::Injection injection(
+    random, {{kAttackEndpoint, {}}},
+    {{std::string(server::kDatabaseTarget), {}}}
+  );
+  ASSERT_EQ(
+    injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+    sim::ChangeResult::kChanged
+  );
+  EXPECT_EQ(
+    run_handler({}, "0", R"({"damage":1})", &injection).response.status, 400
+  );
+  EXPECT_EQ(
+    run_handler({}, "1", R"({"damage":0})", &injection).response.status, 400
+  );
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
   const auto failed = run_handler({}, "1", R"({"damage":1})", &injection);
   EXPECT_EQ(failed.response.status, 500);
   EXPECT_EQ(failed.events, Events({"clock", "authenticate"}));
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 0);
-  EXPECT_EQ(run_handler({}, "1", R"({"damage":1})", &injection).response.status,
-            200);
+  EXPECT_EQ(
+    run_handler({}, "1", R"({"damage":1})", &injection).response.status, 200
+  );
 }
 
 }  // namespace

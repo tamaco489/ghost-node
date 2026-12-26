@@ -68,8 +68,10 @@ class RecordingConnection final : public db::Connection {
     RecordingTransaction(RecordingTransaction&&) = delete;
     RecordingTransaction& operator=(RecordingTransaction&&) = delete;
 
-    db::Result execute(const std::string& /*sql*/,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& /*sql*/,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       connection_.events_.emplace_back("sql");
       if (!connection_.expires_at_) {
         return {};
@@ -100,11 +102,12 @@ class AuthenticatedWorkerTest : public ::testing::Test {
       exchange->request.headers = {{"authorization", *authorization}};
     }
     const server::Offload offload = on_authenticated_worker(
-        server::WorkerGroup::kContention, exchange, clock_, std::move(work),
-        [this](std::string value) -> server::Step {
-          events_.emplace_back("then");
-          return http::Response{.body = std::move(value)};
-        });
+      server::WorkerGroup::kContention, exchange, clock_, std::move(work),
+      [this](std::string value) -> server::Step {
+        events_.emplace_back("then");
+        return http::Response{.body = std::move(value)};
+      }
+    );
     EXPECT_EQ(offload.group, server::WorkerGroup::kContention);
     RecordingConnection connection(events_, expires_at_);
     return offload.work(connection)();
@@ -116,8 +119,11 @@ class AuthenticatedWorkerTest : public ::testing::Test {
 };
 
 // Wait ではなく、すぐに返した応答を確かめる。
-void expect_error(const server::Step& step, int status,
-                  const std::string& code) {
+void expect_error(
+  const server::Step& step,
+  int status,
+  const std::string& code
+) {
   const auto* response = std::get_if<http::Response>(&step.action);
   ASSERT_NE(response, nullptr);
   EXPECT_EQ(response->status, status);
@@ -131,14 +137,17 @@ void expect_error(const server::Step& step, int status,
 
 TEST_F(AuthenticatedWorkerTest, CommitsWorkBeforeThen) {
   Authenticated received{};
-  const server::Step step = run("Bearer user-123",
-                                [&](db::Transaction& transaction,
-                                    const Authenticated& caller) -> WorkResult {
-                                  events_.emplace_back("work");
-                                  transaction.execute("", {});
-                                  received = caller;
-                                  return "done";
-                                });
+  const server::Step step = run(
+    "Bearer user-123",
+    [&](
+      db::Transaction& transaction, const Authenticated& caller
+    ) -> WorkResult {
+      events_.emplace_back("work");
+      transaction.execute("", {});
+      received = caller;
+      return "done";
+    }
+  );
   const auto* response = std::get_if<http::Response>(&step.action);
   ASSERT_NE(response, nullptr);
   EXPECT_EQ(response->body, "done");
@@ -149,39 +158,45 @@ TEST_F(AuthenticatedWorkerTest, CommitsWorkBeforeThen) {
 }
 
 TEST_F(AuthenticatedWorkerTest, RejectsBeforeWork) {
-  const auto work = [this](db::Transaction&,
-                           const Authenticated&) -> WorkResult {
+  const auto work =
+    [this](db::Transaction&, const Authenticated&) -> WorkResult {
     events_.emplace_back("work");
     return http::Error{.status = 400, .code = "invalid", .message = "invalid"};
   };
   // 形式の誤りは、DB を読まずに分かる
   ASSERT_NO_FATAL_FAILURE(
-      expect_error(run(std::nullopt, work), 401, "unauthorized"));
+    expect_error(run(std::nullopt, work), 401, "unauthorized")
+  );
   ASSERT_NO_FATAL_FAILURE(
-      expect_error(run("Bearer user-0", work), 401, "unauthorized"));
+    expect_error(run("Bearer user-0", work), 401, "unauthorized")
+  );
   EXPECT_EQ(events_, Events({"begin", "rollback", "begin", "rollback"}));
 
   events_.clear();
   expires_at_ = std::nullopt;
   ASSERT_NO_FATAL_FAILURE(
-      expect_error(run("Bearer user-123", work), 401, "unauthorized"));
+    expect_error(run("Bearer user-123", work), 401, "unauthorized")
+  );
   EXPECT_EQ(events_, Events({"begin", "sql", "rollback"}));
 
   events_.clear();
   expires_at_ = kNow;
   ASSERT_NO_FATAL_FAILURE(
-      expect_error(run("Bearer user-123", work), 401, "token_expired"));
+    expect_error(run("Bearer user-123", work), 401, "token_expired")
+  );
   EXPECT_EQ(events_, Events({"begin", "sql", "rollback"}));
 }
 
 TEST_F(AuthenticatedWorkerTest, RollsBackWhenWorkReturnsError) {
-  const server::Step step =
-      run("Bearer user-123",
-          [this](db::Transaction&, const Authenticated&) -> WorkResult {
-            events_.emplace_back("work");
-            return http::Error{
-                .status = 409, .code = "conflict", .message = "conflict"};
-          });
+  const server::Step step = run(
+    "Bearer user-123",
+    [this](db::Transaction&, const Authenticated&) -> WorkResult {
+      events_.emplace_back("work");
+      return http::Error{
+        .status = 409, .code = "conflict", .message = "conflict"
+      };
+    }
+  );
   ASSERT_NO_FATAL_FAILURE(expect_error(step, 409, "conflict"));
   EXPECT_EQ(events_, Events({"begin", "sql", "work", "rollback"}));
 }
@@ -200,33 +215,38 @@ class DatabaseFaultTest : public AuthenticatedWorkerTest {
   using Arguments = std::variant<int, http::Error>;
 
   void change(const sim::TargetChange& change) {
-    ASSERT_EQ(injection_.change_target(server::kDatabaseTarget, change),
-              sim::ChangeResult::kChanged);
+    ASSERT_EQ(
+      injection_.change_target(server::kDatabaseTarget, change),
+      sim::ChangeResult::kChanged
+    );
   }
 
   // on_authenticated_worker の 1 件のリクエストを、最後まで進める。
   http::Response send(const std::string& authorization = "Bearer user-123") {
     const auto exchange = make_exchange(authorization);
     return finish(on_authenticated_worker(
-        server::WorkerGroup::kContention, exchange, clocks_.back(), validate(),
-        work(), [this](std::string value) {
-          events_.emplace_back("then");
-          return http::Response{.body = std::move(value)};
-        }));
+      server::WorkerGroup::kContention, exchange, clocks_.back(), validate(),
+      work(), [this](std::string value) {
+        events_.emplace_back("then");
+        return http::Response{.body = std::move(value)};
+      }
+    ));
   }
 
   // on_authenticated_precheck の 1 件のリクエストを、最後まで進める。
   http::Response send_precheck(
-      const std::function<server::Step(const server::ExchangePtr&)>& then,
-      const std::string& authorization = "Bearer user-123") {
+    const std::function<server::Step(const server::ExchangePtr&)>& then,
+    const std::string& authorization = "Bearer user-123"
+  ) {
     const auto exchange = make_exchange(authorization);
     return finish(on_authenticated_precheck(
-        server::WorkerGroup::kContention, exchange, clocks_.back(), validate(),
-        work(), [this, exchange, then](const std::string& value) {
-          EXPECT_EQ(value, "done");
-          events_.emplace_back("then");
-          return then(exchange);
-        }));
+      server::WorkerGroup::kContention, exchange, clocks_.back(), validate(),
+      work(), [this, exchange, then](const std::string& value) {
+        EXPECT_EQ(value, "done");
+        events_.emplace_back("then");
+        return then(exchange);
+      }
+    ));
   }
 
   [[nodiscard]] std::int64_t remaining() const {
@@ -236,10 +256,11 @@ class DatabaseFaultTest : public AuthenticatedWorkerTest {
   // 最後に送ったリクエストが、DB の失敗を引いたか。
   [[nodiscard]] bool has_database_error() const {
     return std::ranges::any_of(
-        injected_->failed_calls(), [](const server::FailedCall& failed) {
-          return failed.target == server::kDatabaseTarget &&
-                 failed.result == sim::CallResult::kError;
-        });
+      injected_->failed_calls(), [](const server::FailedCall& failed) {
+        return failed.target == server::kDatabaseTarget &&
+               failed.result == sim::CallResult::kError;
+      }
+    );
   }
 
  private:
@@ -250,7 +271,7 @@ class DatabaseFaultTest : public AuthenticatedWorkerTest {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.headers = {{"authorization", authorization}};
     injected_ =
-        std::make_shared<server::EndpointInjection>(injection_, "GET /");
+      std::make_shared<server::EndpointInjection>(injection_, "GET /");
     exchange->injection = injected_;
     return exchange;
   }
@@ -266,15 +287,17 @@ class DatabaseFaultTest : public AuthenticatedWorkerTest {
 
   std::function<WorkResult(db::Transaction&, const Authenticated&, int)>
   work() {
-    return [this](db::Transaction& transaction, const Authenticated& caller,
-                  int argument) {
-      events_.emplace_back("work");
-      transaction.execute("", {});
-      EXPECT_EQ(caller.user_id, 123);
-      EXPECT_TRUE(caller.now == kNow);
-      EXPECT_EQ(argument, 7);
-      return work_result_;
-    };
+    return
+      [this](
+        db::Transaction& transaction, const Authenticated& caller, int argument
+      ) {
+        events_.emplace_back("work");
+        transaction.execute("", {});
+        EXPECT_EQ(caller.user_id, 123);
+        EXPECT_TRUE(caller.now == kNow);
+        EXPECT_EQ(argument, 7);
+        return work_result_;
+      };
   }
 
   // 応答まで進める。ワーカーに渡すことと、ループで待つことも、順に記録する。
@@ -286,10 +309,11 @@ class DatabaseFaultTest : public AuthenticatedWorkerTest {
       }
       if (auto* wait = std::get_if<server::Wait>(&step.action)) {
         events_.emplace_back(
-            "wait " +
-            std::to_string(
-                std::chrono::round<std::chrono::milliseconds>(wait->delay)
-                    .count()));
+          "wait " +
+          std::to_string(
+            std::chrono::round<std::chrono::milliseconds>(wait->delay).count()
+          )
+        );
         step = server::Next(std::move(wait->next))();
         continue;
       }
@@ -306,7 +330,10 @@ class DatabaseFaultTest : public AuthenticatedWorkerTest {
   std::list<SteppingClock> clocks_;
   sim::Random random_;
   sim::Injection injection_{
-      random_, {{"GET /", {}}}, {{std::string(server::kDatabaseTarget), {}}}};
+    random_,
+    {{"GET /", {}}},
+    {{std::string(server::kDatabaseTarget), {}}}
+  };
   // 最後に送ったリクエストの注入
   std::shared_ptr<server::EndpointInjection> injected_;
 };
@@ -325,8 +352,9 @@ TEST_F(DatabaseFaultTest, KeepsOneTransactionWithoutDelay) {
 TEST_F(DatabaseFaultTest, FailsWithoutWork) {
   ASSERT_NO_FATAL_FAILURE(change({.fail_next = 1}));
   ASSERT_NO_FATAL_FAILURE(expect_error(send(), 500, "internal_error"));
-  EXPECT_EQ(events_,
-            Events({"worker", "begin", "sql", "validate", "rollback"}));
+  EXPECT_EQ(
+    events_, Events({"worker", "begin", "sql", "validate", "rollback"})
+  );
   EXPECT_TRUE(has_database_error());
 
   EXPECT_EQ(send().status, 200);
@@ -338,24 +366,33 @@ TEST_F(DatabaseFaultTest, WaitsOutsideTransactionAndWorker) {
   ASSERT_NO_FATAL_FAILURE(change({.min_delay = 50ms, .max_delay = 50ms}));
   EXPECT_EQ(send().body, "done");
   EXPECT_EQ(clocks_.back().reads(), 1);
-  EXPECT_EQ(events_,
-            Events({"worker", "begin", "sql", "validate", "rollback", "wait 50",
-                    "worker", "begin", "work", "sql", "commit", "then"}));
+  EXPECT_EQ(
+    events_, Events(
+               {"worker", "begin", "sql", "validate", "rollback", "wait 50",
+                "worker", "begin", "work", "sql", "commit", "then"}
+             )
+  );
 
   work_result_ =
-      http::Error{.status = 409, .code = "conflict", .message = "conflict"};
+    http::Error{.status = 409, .code = "conflict", .message = "conflict"};
   ASSERT_NO_FATAL_FAILURE(expect_error(send(), 409, "conflict"));
-  EXPECT_EQ(events_,
-            Events({"worker", "begin", "sql", "validate", "rollback", "wait 50",
-                    "worker", "begin", "work", "sql", "rollback"}));
+  EXPECT_EQ(
+    events_, Events(
+               {"worker", "begin", "sql", "validate", "rollback", "wait 50",
+                "worker", "begin", "work", "sql", "rollback"}
+             )
+  );
 }
 
 TEST_F(DatabaseFaultTest, WaitsBeforeFailure) {
   ASSERT_NO_FATAL_FAILURE(
-      change({.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1}));
+    change({.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1})
+  );
   ASSERT_NO_FATAL_FAILURE(expect_error(send(), 500, "internal_error"));
-  EXPECT_EQ(events_, Events({"worker", "begin", "sql", "validate", "rollback",
-                             "wait 50"}));
+  EXPECT_EQ(
+    events_,
+    Events({"worker", "begin", "sql", "validate", "rollback", "wait 50"})
+  );
   EXPECT_TRUE(has_database_error());
 }
 
@@ -370,22 +407,25 @@ TEST_F(DatabaseFaultTest, DrawsOncePerRequest) {
 
 TEST_F(DatabaseFaultTest, DoesNotApplyToRejectedRequests) {
   ASSERT_NO_FATAL_FAILURE(
-      change({.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1}));
+    change({.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1})
+  );
   // 401 は、検査より先に返す
   arguments_ =
-      http::Error{.status = 400, .code = "invalid", .message = "invalid"};
+    http::Error{.status = 400, .code = "invalid", .message = "invalid"};
   ASSERT_NO_FATAL_FAILURE(expect_error(send("Bearer x"), 401, "unauthorized"));
   EXPECT_EQ(events_, Events({"worker", "begin", "rollback"}));
   ASSERT_NO_FATAL_FAILURE(expect_error(send(), 400, "invalid"));
-  EXPECT_EQ(events_,
-            Events({"worker", "begin", "sql", "validate", "rollback"}));
+  EXPECT_EQ(
+    events_, Events({"worker", "begin", "sql", "validate", "rollback"})
+  );
   EXPECT_FALSE(has_database_error());
   EXPECT_EQ(remaining(), 1);
 }
 
 TEST_F(DatabaseFaultTest, PrecheckDoesNotDraw) {
   ASSERT_NO_FATAL_FAILURE(
-      change({.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1}));
+    change({.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1})
+  );
   const auto respond = [](const server::ExchangePtr&) {
     return http::Response{.body = "responded"};
   };
@@ -394,22 +434,27 @@ TEST_F(DatabaseFaultTest, PrecheckDoesNotDraw) {
   EXPECT_EQ(remaining(), 1);
 
   work_result_ =
-      http::Error{.status = 409, .code = "conflict", .message = "conflict"};
+    http::Error{.status = 409, .code = "conflict", .message = "conflict"};
   ASSERT_NO_FATAL_FAILURE(
-      expect_error(send_precheck(respond), 409, "conflict"));
-  EXPECT_EQ(events_, Events({"worker", "begin", "sql", "validate", "work",
-                             "sql", "rollback"}));
+    expect_error(send_precheck(respond), 409, "conflict")
+  );
+  EXPECT_EQ(
+    events_,
+    Events({"worker", "begin", "sql", "validate", "work", "sql", "rollback"})
+  );
   EXPECT_EQ(remaining(), 1);
 
   arguments_ =
-      http::Error{.status = 400, .code = "invalid", .message = "invalid"};
+    http::Error{.status = 400, .code = "invalid", .message = "invalid"};
   ASSERT_NO_FATAL_FAILURE(expect_error(send_precheck(respond), 400, "invalid"));
-  EXPECT_EQ(events_,
-            Events({"worker", "begin", "sql", "validate", "rollback"}));
+  EXPECT_EQ(
+    events_, Events({"worker", "begin", "sql", "validate", "rollback"})
+  );
   EXPECT_EQ(remaining(), 1);
 
   ASSERT_NO_FATAL_FAILURE(
-      expect_error(send_precheck(respond, "Bearer x"), 401, "unauthorized"));
+    expect_error(send_precheck(respond, "Bearer x"), 401, "unauthorized")
+  );
   EXPECT_EQ(events_, Events({"worker", "begin", "rollback"}));
   EXPECT_EQ(remaining(), 1);
   EXPECT_FALSE(has_database_error());
@@ -418,42 +463,47 @@ TEST_F(DatabaseFaultTest, PrecheckDoesNotDraw) {
 // 先のトランザクションが確定したまま、次のトランザクションだけが失敗する
 TEST_F(DatabaseFaultTest, PrecheckLetsThenDrawForNextTransaction) {
   ASSERT_NO_FATAL_FAILURE(
-      change({.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1}));
+    change({.min_delay = 50ms, .max_delay = 50ms, .fail_next = 1})
+  );
   const auto draw =
-      [this](const server::ExchangePtr& exchange) -> server::Step {
+    [this](const server::ExchangePtr& exchange) -> server::Step {
     const auto fault = exchange->take_database_fault();
     return server::Wait{
-        .delay = fault.delay, .next = [this, fault] {
-          return server::on_worker(
-              server::WorkerGroup::kContention,
-              [this, fault](db::Connection& connection) -> WorkResult {
-                const auto transaction = connection.begin();
-                if (fault.result != sim::CallResult::kSuccess) {
-                  return http::internal_error();
-                }
-                events_.emplace_back("next work");
-                transaction->commit();
-                return "next";
-              },
-              [](const WorkResult& result) {
-                const auto* error = std::get_if<http::Error>(&result);
-                return error == nullptr
-                           ? http::Response{.body = std::get<0>(result)}
-                           : http::error_response(*error);
-              });
-        }};
+      .delay = fault.delay, .next = [this, fault] {
+        return server::on_worker(
+          server::WorkerGroup::kContention,
+          [this, fault](db::Connection& connection) -> WorkResult {
+            const auto transaction = connection.begin();
+            if (fault.result != sim::CallResult::kSuccess) {
+              return http::internal_error();
+            }
+            events_.emplace_back("next work");
+            transaction->commit();
+            return "next";
+          },
+          [](const WorkResult& result) {
+            const auto* error = std::get_if<http::Error>(&result);
+            return error == nullptr
+                     ? http::Response{.body = std::get<0>(result)}
+                     : http::error_response(*error);
+          }
+        );
+      }
+    };
   };
   Events expected = kWithoutDelay;
   expected.insert(expected.end(), {"wait 50", "worker", "begin", "rollback"});
   ASSERT_NO_FATAL_FAILURE(
-      expect_error(send_precheck(draw), 500, "internal_error"));
+    expect_error(send_precheck(draw), 500, "internal_error")
+  );
   EXPECT_EQ(events_, expected);
   EXPECT_TRUE(has_database_error());
   EXPECT_EQ(remaining(), 0);
 
   expected = kWithoutDelay;
-  expected.insert(expected.end(),
-                  {"wait 50", "worker", "begin", "next work", "commit"});
+  expected.insert(
+    expected.end(), {"wait 50", "worker", "begin", "next work", "commit"}
+  );
   EXPECT_EQ(send_precheck(draw).body, "next");
   EXPECT_EQ(events_, expected);
   EXPECT_FALSE(has_database_error());

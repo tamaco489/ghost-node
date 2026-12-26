@@ -26,7 +26,8 @@ class Products {
 
   // 購入で増える有償ジェムの数。商品がなければ nullopt を返す。
   [[nodiscard]] std::optional<std::int64_t> find_paid_gems(
-      std::string_view product_id) const;
+    std::string_view product_id
+  ) const;
 
  private:
   std::map<std::string, std::int64_t, std::less<>> paid_gems_;

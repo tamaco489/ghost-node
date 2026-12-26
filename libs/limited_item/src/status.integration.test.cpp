@@ -26,11 +26,14 @@ class StatusDatabaseTest : public LimitedItemDatabaseTest {
     transaction->commit();
   }
 
-  static nlohmann::json read(db::Connection& connection, std::int64_t id,
-                             std::int64_t user_id) {
+  static nlohmann::json read(
+    db::Connection& connection,
+    std::int64_t id,
+    std::int64_t user_id
+  ) {
     const auto transaction = connection.begin();
     const auto status =
-        std::get<Status>(read_status(*transaction, id, user_id));
+      std::get<Status>(read_status(*transaction, id, user_id));
     return to_json(status.item, status.my_status);
   }
   nlohmann::json read(std::int64_t id, std::int64_t user_id) {
@@ -39,16 +42,18 @@ class StatusDatabaseTest : public LimitedItemDatabaseTest {
 };
 
 TEST_F(StatusDatabaseTest, ReturnsCountsAndStatusOfUser) {
-  nlohmann::json expected = {{"id", 1},
-                             {"item_id", 1001},
-                             {"price_paid_gems", 100},
-                             {"stock_total", 10},
-                             {"reserved_count", 0},
-                             {"sold_count", 0},
-                             {"remaining", 10},
-                             {"sale_starts_at", "2026-01-01T00:00:00.000Z"},
-                             {"sale_ends_at", "2027-01-01T00:00:00.000Z"},
-                             {"my_status", "none"}};
+  nlohmann::json expected = {
+    {"id", 1},
+    {"item_id", 1001},
+    {"price_paid_gems", 100},
+    {"stock_total", 10},
+    {"reserved_count", 0},
+    {"sold_count", 0},
+    {"remaining", 10},
+    {"sale_starts_at", "2026-01-01T00:00:00.000Z"},
+    {"sale_ends_at", "2027-01-01T00:00:00.000Z"},
+    {"my_status", "none"}
+  };
   EXPECT_EQ(read(1, 7), expected);
 
   reserve(1, 7);
@@ -59,13 +64,17 @@ TEST_F(StatusDatabaseTest, ReturnsCountsAndStatusOfUser) {
   expected["my_status"] = "reserved";
   EXPECT_EQ(read(1, 7), expected);
 
-  run(*connection_,
-      "UPDATE limited_item_reservations SET purchased_at = $1 "
-      "WHERE user_id = 8",
-      {kStart});
-  run(*connection_,
-      "UPDATE limited_item_stocks SET sold_count = 1 "
-      "WHERE limited_item_id = 1");
+  run(
+    *connection_,
+    "UPDATE limited_item_reservations SET purchased_at = $1 "
+    "WHERE user_id = 8",
+    {kStart}
+  );
+  run(
+    *connection_,
+    "UPDATE limited_item_stocks SET sold_count = 1 "
+    "WHERE limited_item_id = 1"
+  );
   // 購入済みの分は、残りから 2 回は引かない
   expected["sold_count"] = 1;
   EXPECT_EQ(read(1, 7), expected);
@@ -81,12 +90,13 @@ TEST_F(StatusDatabaseTest, ReturnsCountsAndStatusOfUser) {
 
 TEST_F(StatusDatabaseTest, ReturnsChangedValuesInsteadOfInitialValues) {
   const auto transaction = connection_->begin();
-  const auto changed =
-      change_stock(*transaction, 1,
-                   {.stock_total = 5,
-                    .price_paid_gems = 1,
-                    .sale_starts_at = kEnd,
-                    .sale_ends_at = kEnd + std::chrono::seconds{20}});
+  const auto changed = change_stock(
+    *transaction, 1,
+    {.stock_total = 5,
+     .price_paid_gems = 1,
+     .sale_starts_at = kEnd,
+     .sale_ends_at = kEnd + std::chrono::seconds{20}}
+  );
   transaction->commit();
   EXPECT_EQ(read(1, 7), to_json(std::get<LimitedItem>(changed), "none"));
 }

@@ -23,10 +23,12 @@ class NoticesDatabaseTest : public ::testing::Test {
 };
 
 TEST_F(NoticesDatabaseTest, ReadsAllNoticesOnce) {
-  run(*connection_,
-      "INSERT INTO notices (id, title, body, published_at) VALUES "
-      "(1, '古い', '本文 1', '2026-01-01T00:00:00Z'), "
-      "(9000000000, '新しい', '本文 2', '2026-01-02T09:00:00.123456+09:00')");
+  run(
+    *connection_,
+    "INSERT INTO notices (id, title, body, published_at) VALUES "
+    "(1, '古い', '本文 1', '2026-01-01T00:00:00Z'), "
+    "(9000000000, '新しい', '本文 2', '2026-01-02T09:00:00.123456+09:00')"
+  );
   const Notices notices(*connection_);
   // 読んだあとの変更は、見えない
   run(*connection_, "TRUNCATE notices");

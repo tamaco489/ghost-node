@@ -20,14 +20,17 @@ bool is_entity_tag(std::string_view tag) {
 }  // namespace
 
 // 呼ぶ側が渡す順番は、名前と単体テストで確かめる
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-bool if_none_match_matches(std::string_view header_value,
-                           std::string_view etag) {
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+bool if_none_match_matches(
+  std::string_view header_value,
+  std::string_view etag
+) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   const std::string_view target = strip_weak_prefix(etag);
   while (true) {
     const auto comma = header_value.find(',');
     const std::string_view element =
-        trim_whitespace(header_value.substr(0, comma));
+      trim_whitespace(header_value.substr(0, comma));
     if (element == "*") {
       return true;
     }

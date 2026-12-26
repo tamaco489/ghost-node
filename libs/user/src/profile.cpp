@@ -24,29 +24,33 @@ struct Profile {
 };
 
 std::variant<Profile, http::Error> read_profile(
-    db::Transaction& transaction, const auth::Authenticated& caller) {
+  db::Transaction& transaction,
+  const auth::Authenticated& caller
+) {
   const db::Result result = transaction.execute(
-      "SELECT name, level, created_at FROM users WHERE id = $1",
-      {caller.user_id});
+    "SELECT name, level, created_at FROM users WHERE id = $1", {caller.user_id}
+  );
   if (result.rows.empty()) {
     // 認証のあとに、ほかのトランザクションがユーザーを消した
     return auth::unauthorized();
   }
   const db::Row& row = result.rows.at(0);
-  return Profile{.id = caller.user_id,
-                 .name = row.at(0).get<std::string>(),
-                 .level = row.at(1).get<std::int32_t>(),
-                 .created_at = row.at(2).get<db::Timestamp>()};
+  return Profile{
+    .id = caller.user_id,
+    .name = row.at(0).get<std::string>(),
+    .level = row.at(1).get<std::int32_t>(),
+    .created_at = row.at(2).get<db::Timestamp>()
+  };
 }
 
 http::Response to_response(const Profile& profile) {
   return http::json_response(
-      200,
-      {{"id", profile.id},
-       {"name", profile.name},
-       {"level", profile.level},
-       {"created_at",
-        sim::to_utc_text(sim::floor_to_milliseconds(profile.created_at))}});
+    200, {{"id", profile.id},
+          {"name", profile.name},
+          {"level", profile.level},
+          {"created_at",
+           sim::to_utc_text(sim::floor_to_milliseconds(profile.created_at))}}
+  );
 }
 
 }  // namespace
@@ -54,10 +58,11 @@ http::Response to_response(const Profile& profile) {
 server::Handler profile_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
-        server::WorkerGroup::kGeneral, exchange, clock, read_profile,
-        [exchange](const Profile& profile) {
-          return server::respond_after_delay(exchange, to_response(profile));
-        });
+      server::WorkerGroup::kGeneral, exchange, clock, read_profile,
+      [exchange](const Profile& profile) {
+        return server::respond_after_delay(exchange, to_response(profile));
+      }
+    );
   };
 }
 

@@ -16,17 +16,25 @@ namespace ghost::admin {
 //
 // items、quests、clock は参照を持ち続けるので、
 // 処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler user_handler(const master::Items& items,
-                                           const master::Quests& quests,
-                                           const sim::Clock& clock);
-server::Handler user_handler(const master::Items&& items,
-                             const master::Quests& quests,
-                             const sim::Clock& clock) = delete;
-server::Handler user_handler(const master::Items& items,
-                             const master::Quests&& quests,
-                             const sim::Clock& clock) = delete;
-server::Handler user_handler(const master::Items& items,
-                             const master::Quests& quests,
-                             const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler user_handler(
+  const master::Items& items,
+  const master::Quests& quests,
+  const sim::Clock& clock
+);
+server::Handler user_handler(
+  const master::Items&& items,
+  const master::Quests& quests,
+  const sim::Clock& clock
+) = delete;
+server::Handler user_handler(
+  const master::Items& items,
+  const master::Quests&& quests,
+  const sim::Clock& clock
+) = delete;
+server::Handler user_handler(
+  const master::Items& items,
+  const master::Quests& quests,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::admin

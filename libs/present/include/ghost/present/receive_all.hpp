@@ -14,11 +14,17 @@ namespace ghost::present {
 // 同じユーザーが同時に送ると、待った長さと受け取った件数が合わないことがある。
 //
 // items と clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler receive_all_handler(const master::Items& items,
-                                                  const sim::Clock& clock);
-server::Handler receive_all_handler(const master::Items&& items,
-                                    const sim::Clock& clock) = delete;
-server::Handler receive_all_handler(const master::Items& items,
-                                    const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler receive_all_handler(
+  const master::Items& items,
+  const sim::Clock& clock
+);
+server::Handler receive_all_handler(
+  const master::Items&& items,
+  const sim::Clock& clock
+) = delete;
+server::Handler receive_all_handler(
+  const master::Items& items,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::present

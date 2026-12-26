@@ -23,7 +23,10 @@ struct Status {
 // 行をロックしないので、予約がロックを持っていても待たず、確定済みの値を返す。
 // 限定アイテムがなければ、404 の limited_item_not_found を返す。
 [[nodiscard]] std::variant<Status, http::Error> read_status(
-    db::Transaction& transaction, std::int64_t id, std::int64_t user_id);
+  db::Transaction& transaction,
+  std::int64_t id,
+  std::int64_t user_id
+);
 
 // 限定アイテムの現在の値と、トークンのユーザーの状態を返す処理を作る。
 // 販売期間の外でも返す。注入した遅延を待つのは、200 を返すときだけ。

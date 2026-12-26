@@ -20,7 +20,8 @@ class Notices : public ScenarioTest {
  protected:
   HttpResponse get_if_none_match(const std::string& etag) {
     return client_.send(
-        {.path = "/v1/notices", .headers = {{"If-None-Match", etag}}});
+      {.path = "/v1/notices", .headers = {{"If-None-Match", etag}}}
+    );
   }
 
   HttpClient client_ = load_client();
@@ -39,11 +40,13 @@ TEST_F(Notices, AppearsAtPublishedTimeWithNewEtag) {
     EXPECT_EQ(old_data.at(i).at("id"), 20 - i);
   }
   EXPECT_EQ(
-      old_data.at(0),
-      nlohmann::json({{"id", 20},
-                      {"title", "年末イベント開催のお知らせ"},
-                      {"body", "12 月 24 日から年末イベントを開催します。"},
-                      {"published_at", "2026-12-24T03:00:00.000Z"}}));
+    old_data.at(0), nlohmann::json(
+                      {{"id", 20},
+                       {"title", "年末イベント開催のお知らせ"},
+                       {"body", "12 月 24 日から年末イベントを開催します。"},
+                       {"published_at", "2026-12-24T03:00:00.000Z"}}
+                    )
+  );
   const std::string old_etag = before.header("etag").value_or("");
   // 引用符と、12 桁
   EXPECT_EQ(old_etag.size(), 14U) << old_etag;
@@ -62,7 +65,7 @@ TEST_F(Notices, AppearsAtPublishedTimeWithNewEtag) {
 TEST_F(Notices, ReturnsNotModifiedWhenEtagMatches) {
   ASSERT_NO_FATAL_FAILURE(set_clock(kPublished));
   const std::string etag =
-      client_.get("/v1/notices").header("etag").value_or("");
+    client_.get("/v1/notices").header("etag").value_or("");
   ASSERT_FALSE(etag.empty());
   const HttpResponse response = get_if_none_match(etag);
   EXPECT_EQ(response.status, 304);
@@ -73,7 +76,8 @@ TEST_F(Notices, ReturnsNotModifiedWhenEtagMatches) {
 TEST_F(Notices, WaitsForInjectedDelayOnBodyAndNotModified) {
   constexpr std::chrono::milliseconds kDelay{200};
   ASSERT_NO_FATAL_FAILURE(
-      set_latency("GET /v1/notices", std::chrono::milliseconds{200}));
+    set_latency("GET /v1/notices", std::chrono::milliseconds{200})
+  );
   const auto expect_delayed = [&](const std::string& condition, int status) {
     SCOPED_TRACE(status);
     const auto start = std::chrono::steady_clock::now();

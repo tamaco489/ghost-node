@@ -15,8 +15,9 @@ namespace {
 db::Result read_meta(db::Connection& connection) {
   const auto transaction = connection.begin();
   db::Result result = db::execute_on_loaded_table(
-      *transaction, "SELECT version, loaded_at FROM master_meta",
-      "マスターの情報の表 (master_meta) がない");
+    *transaction, "SELECT version, loaded_at FROM master_meta",
+    "マスターの情報の表 (master_meta) がない"
+  );
   transaction->commit();
   return result;
 }
@@ -31,18 +32,20 @@ Version::Version(db::Connection& connection) {
   const db::Row& row = result.rows.at(0);
   version_ = row.at(0).get<std::string>();
   const auto updated_at =
-      sim::floor_to_milliseconds(row.at(1).get<db::Timestamp>());
+    sim::floor_to_milliseconds(row.at(1).get<db::Timestamp>());
   response_ = http::json_response(
-      200,
-      {{"version", version_}, {"updated_at", sim::to_utc_text(updated_at)}});
+    200, {{"version", version_}, {"updated_at", sim::to_utc_text(updated_at)}}
+  );
 }
 
 server::Handler version_handler(const Version& version) {
   return [response = version.response()](
-             const server::ExchangePtr& exchange) -> server::Step {
+           const server::ExchangePtr& exchange
+         ) -> server::Step {
     const http::Response* const body = &response;
-    return server::Wait{.delay = exchange->take_delay(),
-                        .next = [body] { return *body; }};
+    return server::Wait{.delay = exchange->take_delay(), .next = [body] {
+                          return *body;
+                        }};
   };
 }
 

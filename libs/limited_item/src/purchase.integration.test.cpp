@@ -40,9 +40,9 @@ class AdjustedClock final : public sim::Clock {
 
 std::string code_of(const http::Response& response) {
   return nlohmann::json::parse(response.body)
-      .at("error")
-      .at("code")
-      .get<std::string>();
+    .at("error")
+    .at("code")
+    .get<std::string>();
 }
 
 // SQL の失敗の SQLSTATE。成功すれば空。
@@ -62,18 +62,24 @@ class PurchaseDatabaseTest : public LimitedItemDatabaseTest {
   // 限定アイテム 1 の価格は 100
   void SetUp() override {
     LimitedItemDatabaseTest::SetUp();
-    run(*connection_,
-        "TRUNCATE users, wallets, inventories, histories, idempotency_keys");
+    run(
+      *connection_,
+      "TRUNCATE users, wallets, inventories, histories, idempotency_keys"
+    );
     for (const std::int64_t id : {kUser, kOther}) {
-      run(*connection_,
-          "INSERT INTO users (id, name, level, created_at, "
-          "access_token_expires_at, refresh_token_expires_at) "
-          "VALUES ($1, 'test', 1, $2, $3, $3)",
-          {id, kStart, kEnd + 24h});
-      run(*connection_,
-          "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
-          "VALUES ($1, 250, 5, 7)",
-          {id});
+      run(
+        *connection_,
+        "INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES ($1, 'test', 1, $2, $3, $3)",
+        {id, kStart, kEnd + 24h}
+      );
+      run(
+        *connection_,
+        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+        "VALUES ($1, 250, 5, 7)",
+        {id}
+      );
     }
   }
 
@@ -85,17 +91,21 @@ class PurchaseDatabaseTest : public LimitedItemDatabaseTest {
 
   // kUser が買い、確定する。
   PurchaseResult buy(
-      std::int64_t id, const std::function<void()>& wait_in_lock = [] {}) {
+    std::int64_t id,
+    const std::function<void()>& wait_in_lock = [] {}
+  ) {
     const auto transaction = connection_->begin();
     auto result =
-        purchase(*transaction, items_, id, kUser, clock_, wait_in_lock);
+      purchase(*transaction, items_, id, kUser, clock_, wait_in_lock);
     transaction->commit();
     return result;
   }
 
   void set_paid_gems(std::int64_t paid_gems) {
-    run(*connection_, "UPDATE wallets SET paid_gems = $1 WHERE user_id = $2",
-        {paid_gems, kUser});
+    run(
+      *connection_, "UPDATE wallets SET paid_gems = $1 WHERE user_id = $2",
+      {paid_gems, kUser}
+    );
   }
 
   std::int64_t integer(const std::string& sql) {
@@ -104,29 +114,34 @@ class PurchaseDatabaseTest : public LimitedItemDatabaseTest {
 
   // 購入で変わる表の、すべての行。
   std::string state() {
-    return run(*connection_,
-               "SELECT string_agg(line, chr(10) ORDER BY line) FROM ("
-               "SELECT 'wallets ' || t::text AS line FROM wallets AS t "
-               "UNION ALL SELECT 'inventories ' || t::text "
-               "FROM inventories AS t "
-               "UNION ALL SELECT 'histories ' || t::text FROM histories AS t "
-               "UNION ALL SELECT 'reservations ' || t::text "
-               "FROM limited_item_reservations AS t "
-               "UNION ALL SELECT 'stocks ' || t::text "
-               "FROM limited_item_stocks AS t) AS lines")
-        .rows.at(0)
-        .at(0)
-        .get<std::string>();
+    return run(
+             *connection_,
+             "SELECT string_agg(line, chr(10) ORDER BY line) FROM ("
+             "SELECT 'wallets ' || t::text AS line FROM wallets AS t "
+             "UNION ALL SELECT 'inventories ' || t::text "
+             "FROM inventories AS t "
+             "UNION ALL SELECT 'histories ' || t::text FROM histories AS t "
+             "UNION ALL SELECT 'reservations ' || t::text "
+             "FROM limited_item_reservations AS t "
+             "UNION ALL SELECT 'stocks ' || t::text "
+             "FROM limited_item_stocks AS t) AS lines"
+    )
+      .rows.at(0)
+      .at(0)
+      .get<std::string>();
   }
 
   // 処理を最後まで進める。遅延は注入しない。
-  http::Response post(const std::string& id,
-                      const std::optional<std::string>& key = std::nullopt) {
+  http::Response post(
+    const std::string& id,
+    const std::optional<std::string>& key = std::nullopt
+  ) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.method = "POST";
     exchange->request.path = "/v1/limited-items/" + id + "/purchases";
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(kUser)}};
+      {"Authorization", "Bearer user-" + std::to_string(kUser)}
+    };
     if (key) {
       exchange->request.headers.push_back({"Idempotency-Key", *key});
     }
@@ -141,11 +156,13 @@ class PurchaseDatabaseTest : public LimitedItemDatabaseTest {
  private:
   master::Items make_items() {
     run(*connection_, "TRUNCATE items");
-    run(*connection_,
-        "INSERT INTO items "
-        "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
-        "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
-        "(1002, '鋼の剣', 'weapon', 4, 1, NULL)");
+    run(
+      *connection_,
+      "INSERT INTO items "
+      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+      "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
+      "(1002, '鋼の剣', 'weapon', 4, 1, NULL)"
+    );
     return master::Items(*connection_);
   }
 };
@@ -163,24 +180,27 @@ TEST_F(PurchaseDatabaseTest, WritesEverythingOfOnePurchase) {
   EXPECT_EQ(purchased.wallet.free_gems, 5);
   EXPECT_EQ(purchased.wallet.coins, 7);
 
-  const db::Result wallets =
-      run(*connection_,
-          "SELECT paid_gems, free_gems, coins FROM wallets ORDER BY user_id");
+  const db::Result wallets = run(
+    *connection_,
+    "SELECT paid_gems, free_gems, coins FROM wallets ORDER BY user_id"
+  );
   EXPECT_EQ(wallets.rows.at(0).at(0).get<std::int64_t>(), 250);
   EXPECT_EQ(wallets.rows.at(1).at(0).get<std::int64_t>(), 150);
   EXPECT_EQ(wallets.rows.at(1).at(1).get<std::int64_t>(), 5);
   EXPECT_EQ(wallets.rows.at(1).at(2).get<std::int64_t>(), 7);
 
   const db::Result slots =
-      run(*connection_, "SELECT item_uid, user_id, item_id FROM inventories");
+    run(*connection_, "SELECT item_uid, user_id, item_id FROM inventories");
   ASSERT_EQ(slots.rows.size(), 1);
-  EXPECT_EQ(slots.rows.at(0).at(0).get<std::int64_t>(),
-            purchased.item.item_uid);
+  EXPECT_EQ(
+    slots.rows.at(0).at(0).get<std::int64_t>(), purchased.item.item_uid
+  );
   EXPECT_EQ(slots.rows.at(0).at(1).get<std::int64_t>(), kUser);
   EXPECT_EQ(slots.rows.at(0).at(2).get<std::int64_t>(), 1001);
 
   const db::Result histories = run(
-      *connection_, "SELECT user_id, type, summary, created_at FROM histories");
+    *connection_, "SELECT user_id, type, summary, created_at FROM histories"
+  );
   ASSERT_EQ(histories.rows.size(), 1);
   const db::Row& history = histories.rows.at(0);
   EXPECT_EQ(history.at(0).get<std::int64_t>(), kUser);
@@ -188,17 +208,20 @@ TEST_F(PurchaseDatabaseTest, WritesEverythingOfOnePurchase) {
   EXPECT_EQ(history.at(2).get<std::string>(), "限定アイテム 1 を購入した");
   EXPECT_TRUE(history.at(3).get<db::Timestamp>() == clock_.time);
 
-  const db::Result reservations =
-      run(*connection_,
-          "SELECT purchased_at FROM limited_item_reservations "
-          "ORDER BY limited_item_id");
-  EXPECT_TRUE(reservations.rows.at(0).at(0).get<db::Timestamp>() ==
-              clock_.time);
+  const db::Result reservations = run(
+    *connection_,
+    "SELECT purchased_at FROM limited_item_reservations "
+    "ORDER BY limited_item_id"
+  );
+  EXPECT_TRUE(
+    reservations.rows.at(0).at(0).get<db::Timestamp>() == clock_.time
+  );
   EXPECT_TRUE(reservations.rows.at(1).at(0).is_null());
-  const db::Result stocks =
-      run(*connection_,
-          "SELECT reserved_count, sold_count FROM limited_item_stocks "
-          "ORDER BY limited_item_id");
+  const db::Result stocks = run(
+    *connection_,
+    "SELECT reserved_count, sold_count FROM limited_item_stocks "
+    "ORDER BY limited_item_id"
+  );
   EXPECT_EQ(stocks.rows.at(0).at(0).get<std::int32_t>(), 1);
   EXPECT_EQ(stocks.rows.at(0).at(1).get<std::int32_t>(), 1);
   EXPECT_EQ(stocks.rows.at(1).at(1).get<std::int32_t>(), 0);
@@ -217,19 +240,22 @@ TEST_F(PurchaseDatabaseTest, AcceptsFromStartUntilJustBeforeEnd) {
   clock_.time = kEnd - 1ms;
   // 残りのジェムが、価格とちょうど同じ
   EXPECT_EQ(code_of(buy(2)), "");
-  EXPECT_EQ(integer("SELECT paid_gems FROM wallets WHERE user_id = " +
-                    std::to_string(kUser)),
-            0);
+  EXPECT_EQ(
+    integer(
+      "SELECT paid_gems FROM wallets WHERE user_id = " + std::to_string(kUser)
+    ),
+    0
+  );
 }
 
 TEST_F(PurchaseDatabaseTest, RejectsWithoutChange) {
-  const auto expect_rejected = [this](std::int64_t id,
-                                      const std::string& code) {
-    SCOPED_TRACE(code);
-    const std::string before = state();
-    EXPECT_EQ(code_of(buy(id)), code);
-    EXPECT_EQ(state(), before);
-  };
+  const auto expect_rejected =
+    [this](std::int64_t id, const std::string& code) {
+      SCOPED_TRACE(code);
+      const std::string before = state();
+      EXPECT_EQ(code_of(buy(id)), code);
+      EXPECT_EQ(state(), before);
+    };
   expect_rejected(3, "limited_item_not_found");
   // ほかの限定アイテムと、ほかのユーザーの予約では買えない
   reserve_item(2);
@@ -253,9 +279,11 @@ TEST_F(PurchaseDatabaseTest, HoldsOnlyStockLockWhileWaitingThenReadsClock) {
   std::string stock;
   std::string user = "確かめていない";
   const auto result = buy(1, [&] {
-    stock = sqlstate_of(*other,
-                        "SELECT 1 FROM limited_item_stocks "
-                        "WHERE limited_item_id = 1 FOR UPDATE NOWAIT");
+    stock = sqlstate_of(
+      *other,
+      "SELECT 1 FROM limited_item_stocks "
+      "WHERE limited_item_id = 1 FOR UPDATE NOWAIT"
+    );
     user = sqlstate_of(*other, "SELECT 1 FROM users FOR UPDATE NOWAIT");
     // 待つ間に、販売が終わる
     clock_.time = kEnd;
@@ -273,15 +301,20 @@ TEST_F(PurchaseDatabaseTest, SeesPurchaseCommittedWhileWaitingForStock) {
   ASSERT_EQ(code_of(purchase(*holder, items_, 1, kUser, clock_, [] {})), "");
   std::string code;
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) {
-        code = code_of(purchase(transaction, items_, 1, kUser, clock_, [] {}));
-      },
-      [&] { holder->commit(); }));
+    [&](db::Transaction& transaction) {
+      code = code_of(purchase(transaction, items_, 1, kUser, clock_, [] {}));
+    },
+    [&] { holder->commit(); }
+  ));
   EXPECT_EQ(code, "already_purchased");
   EXPECT_EQ(integer("SELECT count(*) FROM inventories"), 1);
-  EXPECT_EQ(integer("SELECT sold_count::bigint FROM limited_item_stocks "
-                    "WHERE limited_item_id = 1"),
-            1);
+  EXPECT_EQ(
+    integer(
+      "SELECT sold_count::bigint FROM limited_item_stocks "
+      "WHERE limited_item_id = 1"
+    ),
+    1
+  );
 }
 
 // ユーザーの行を持つ処理が減らした残高で、足りるかを確かめるか
@@ -289,14 +322,16 @@ TEST_F(PurchaseDatabaseTest, SeesBalanceCommittedWhileWaitingForUser) {
   reserve_item(1);
   const auto holder = connection_->begin();
   holder->execute("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", {kUser});
-  holder->execute("UPDATE wallets SET paid_gems = 99 WHERE user_id = $1",
-                  {kUser});
+  holder->execute(
+    "UPDATE wallets SET paid_gems = 99 WHERE user_id = $1", {kUser}
+  );
   std::string code;
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) {
-        code = code_of(purchase(transaction, items_, 1, kUser, clock_, [] {}));
-      },
-      [&] { holder->commit(); }));
+    [&](db::Transaction& transaction) {
+      code = code_of(purchase(transaction, items_, 1, kUser, clock_, [] {}));
+    },
+    [&] { holder->commit(); }
+  ));
   EXPECT_EQ(code, "insufficient_gems");
 }
 

@@ -123,8 +123,9 @@ TEST(EventLoopTest, WaitsForTimerWithoutSpinning) {
     rusage usage{};
     EXPECT_EQ(getrusage(RUSAGE_THREAD, &usage), 0);
     return std::chrono::seconds{usage.ru_utime.tv_sec + usage.ru_stime.tv_sec} +
-           std::chrono::microseconds{usage.ru_utime.tv_usec +
-                                     usage.ru_stime.tv_usec};
+           std::chrono::microseconds{
+             usage.ru_utime.tv_usec + usage.ru_stime.tv_usec
+           };
   };
   const auto before = cpu_time();
   loop.run();
@@ -136,7 +137,7 @@ TEST(EventLoopTest, DoesNotRunCancelledTimer) {
   EventLoop loop;
   bool ran = false;
   const TimerId before_run =
-      loop.add_timer(milliseconds{1}, [&] { ran = true; });
+    loop.add_timer(milliseconds{1}, [&] { ran = true; });
   loop.cancel_timer(before_run);
   loop.cancel_timer(before_run);
   loop.cancel_timer(TimerId{});

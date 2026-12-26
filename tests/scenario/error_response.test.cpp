@@ -21,11 +21,12 @@ TEST_F(ErrorResponse, UnknownPathIsNotFoundOnAdminPort) {
 // 本文を読み飛ばさないと、同じ接続の次のリクエストがずれる
 TEST_F(ErrorResponse, WrongMethodKeepsConnectionUsable) {
   HttpClient client = load_client();
-  const HttpResponse response =
-      client.send({.method = "POST",
-                   .path = "/v1/health",
-                   .headers = {{"Content-Type", "application/json"}},
-                   .body = R"({"key":"value"})"});
+  const HttpResponse response = client.send(
+    {.method = "POST",
+     .path = "/v1/health",
+     .headers = {{"Content-Type", "application/json"}},
+     .body = R"({"key":"value"})"}
+  );
   EXPECT_TRUE(is_error(response, 405, "method_not_allowed"));
   EXPECT_EQ(response.header("allow"), "GET");
 

@@ -24,8 +24,10 @@
 namespace ghost::server {
 
 // 注入の一覧で使う、エンドポイントの名前。
-[[nodiscard]] std::string endpoint_name(std::string_view method,
-                                        std::string_view pattern);
+[[nodiscard]] std::string endpoint_name(
+  std::string_view method,
+  std::string_view pattern
+);
 
 // 1 つのポートの HTTP サーバー。
 // 接続ごとにリクエストを 1 件ずつ取り出し、処理を進めて、応答を書く。
@@ -38,10 +40,15 @@ class HttpServer final : private net::ConnectionHandler {
   // on_drained は、begin_shutdown のあとで is_drained が true になると動く。
   // metrics は nullptr でもよい。そのときは、リクエストを数えない。
   // injection も nullptr でもよい。そのときは、遅延と切断を掛けない。
-  HttpServer(net::EventLoop& loop, WorkerGroups& workers,
-             const net::TcpServerOptions& options, Server::Router router,
-             std::function<void()> on_drained, metrics::Metrics* metrics,
-             sim::Injection* injection);
+  HttpServer(
+    net::EventLoop& loop,
+    WorkerGroups& workers,
+    const net::TcpServerOptions& options,
+    Server::Router router,
+    std::function<void()> on_drained,
+    metrics::Metrics* metrics,
+    sim::Injection* injection
+  );
 
   [[nodiscard]] std::uint16_t port() const { return tcp_.port(); }
 
@@ -88,14 +95,19 @@ class HttpServer final : private net::ConnectionHandler {
     std::optional<Sending> sending;
   };
 
-  net::ReceiveResult on_receive(net::ConnectionId id,
-                                std::string_view data) override;
+  net::ReceiveResult on_receive(
+    net::ConnectionId id,
+    std::string_view data
+  ) override;
   void on_sent(net::ConnectionId id, TimePoint sent_at) override;
   void on_close(net::ConnectionId id, net::CloseReason reason) override;
 
   net::ReceiveResult receive(net::ConnectionId id, std::string_view data);
-  void start(net::ConnectionId id, http::Request request,
-             TimePoint received_at);
+  void start(
+    net::ConnectionId id,
+    http::Request request,
+    TimePoint received_at
+  );
 
   // next を呼び、応答が決まるまで進める。例外は外に出さず、500 にする。
   void run(const InFlight& in_flight, Next next);
@@ -107,8 +119,11 @@ class HttpServer final : private net::ConnectionHandler {
   // 1 つのリクエストにつき 1 回だけ呼ぶ。
   void complete(const InFlight& in_flight, http::Response response);
   // 注入した失敗を数える。
-  void count_fault(const InFlight& in_flight, std::string_view target,
-                   metrics::FaultKind kind);
+  void count_fault(
+    const InFlight& in_flight,
+    std::string_view target,
+    metrics::FaultKind kind
+  );
   // 注入した切断に当たれば接続を閉じ、当たらなければ応答を書く。
   void respond_unless_reset(const InFlight& in_flight, http::Response response);
   // 注入した切断に当たったか。

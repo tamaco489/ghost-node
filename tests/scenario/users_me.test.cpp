@@ -24,8 +24,9 @@ constexpr std::int64_t kAccessTokenExpired = 1011;
 constexpr std::int64_t kBothTokensExpired = 1021;
 
 HttpRequest request_with(const std::string& authorization) {
-  return {.path = "/v1/users/me",
-          .headers = {{"Authorization", authorization}}};
+  return {
+    .path = "/v1/users/me", .headers = {{"Authorization", authorization}}
+  };
 }
 
 HttpRequest request_of(std::int64_t user_id) {
@@ -36,11 +37,14 @@ TEST_F(UsersMe, ReturnsProfileOfTokenUser) {
   const HttpResponse response = load_client().send(request_of(kUser));
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");
-  EXPECT_EQ(response.json(),
-            nlohmann::json({{"id", kUser},
-                            {"name", "player00123"},
-                            {"level", 42},
-                            {"created_at", "2026-09-03T05:26:45.000Z"}}));
+  EXPECT_EQ(
+    response.json(), nlohmann::json(
+                       {{"id", kUser},
+                        {"name", "player00123"},
+                        {"level", 42},
+                        {"created_at", "2026-09-03T05:26:45.000Z"}}
+                     )
+  );
 }
 
 TEST_F(UsersMe, RejectsMissingOrInvalidToken) {

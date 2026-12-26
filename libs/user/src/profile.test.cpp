@@ -35,7 +35,7 @@ using Clock = std::chrono::steady_clock;
 constexpr std::chrono::seconds kGuard{10};
 
 constexpr sim::Clock::TimePoint kNow =
-    std::chrono::sys_days{std::chrono::year{2026} / 1 / 2};
+  std::chrono::sys_days{std::chrono::year{2026} / 1 / 2};
 
 // どのユーザーも認証を通る。
 // ただし kExpired は期限が切れていて、kDeleted は、認証のあとに行がなくなる。
@@ -68,12 +68,15 @@ class FakeConnection final : public db::Connection {
     explicit FakeTransaction(std::counting_semaphore<>& committed)
         : committed_(committed) {}
 
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& params) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& params
+    ) override {
       const auto user_id = params.at(0).get<std::int64_t>();
       if (sql.find("access_token_expires_at") != std::string::npos) {
         return {
-            .rows = {{user_id == kExpired ? kNow : kNow + milliseconds{1}}}};
+          .rows = {{user_id == kExpired ? kNow : kNow + milliseconds{1}}}
+        };
       }
       if (user_id == kDeleted) {
         return {};
@@ -93,7 +96,8 @@ TEST(Profile, RejectsUserDeletedAfterAuthentication) {
   const FixedClock clock;
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.headers = {
-      {"Authorization", "Bearer " + token_of(kDeleted)}};
+    {"Authorization", "Bearer " + token_of(kDeleted)}
+  };
   const server::Step first = profile_handler(clock)(exchange);
   const auto* offload = std::get_if<server::Offload>(&first.action);
   ASSERT_NE(offload, nullptr);
@@ -105,8 +109,9 @@ TEST(Profile, RejectsUserDeletedAfterAuthentication) {
   const auto* response = std::get_if<http::Response>(&last.action);
   ASSERT_NE(response, nullptr);
   EXPECT_EQ(response->status, 401);
-  EXPECT_EQ(nlohmann::json::parse(response->body)["error"]["code"],
-            "unauthorized");
+  EXPECT_EQ(
+    nlohmann::json::parse(response->body)["error"]["code"], "unauthorized"
+  );
 }
 
 // token を付けて、プロフィールの GET を送った接続。
@@ -121,15 +126,20 @@ class PendingRequest {
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    EXPECT_EQ(::connect(fd_, reinterpret_cast<const sockaddr*>(&address),
-                        sizeof(address)),
-              0);
+    EXPECT_EQ(
+      ::connect(
+        fd_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)
+      ),
+      0
+    );
     const std::string request =
-        "GET /me HTTP/1.1\r\nHost: test\r\nConnection: close\r\n"
-        "Authorization: Bearer " +
-        token + "\r\n\r\n";
-    EXPECT_EQ(::send(fd_, request.data(), request.size(), MSG_NOSIGNAL),
-              static_cast<ssize_t>(request.size()));
+      "GET /me HTTP/1.1\r\nHost: test\r\nConnection: close\r\n"
+      "Authorization: Bearer " +
+      token + "\r\n\r\n";
+    EXPECT_EQ(
+      ::send(fd_, request.data(), request.size(), MSG_NOSIGNAL),
+      static_cast<ssize_t>(request.size())
+    );
   }
   ~PendingRequest() { ::close(fd_); }
 
@@ -166,13 +176,19 @@ class PendingRequest {
 class DelayedServer {
  public:
   explicit DelayedServer(milliseconds delay)
-      : injection_(random_,
-                   {{"GET /me",
-                     {.defaults = {.min_delay = delay, .max_delay = delay}}}},
-                   {{std::string(server::kDatabaseTarget), {}}}),
+      : injection_(
+          random_,
+          {{"GET /me", {.defaults = {.min_delay = delay, .max_delay = delay}}}},
+          {{std::string(server::kDatabaseTarget), {}}}
+        ),
         server_(
-            options(), router(clock_), {}, metrics_, injection_,
-            [this] { return std::make_unique<FakeConnection>(committed_); }),
+          options(),
+          router(clock_),
+          {},
+          metrics_,
+          injection_,
+          [this] { return std::make_unique<FakeConnection>(committed_); }
+        ),
         thread_([this] { server_.run(); }) {}
   ~DelayedServer() {
     server_.request_stop();
@@ -223,8 +239,10 @@ TEST(ProfileDelay, DelaysProfile) {
   constexpr milliseconds kDelay{200};
   const DelayedServer server(kDelay);
   const auto start = Clock::now();
-  EXPECT_EQ(PendingRequest(server.port(), token_of(kValid)).status_line(),
-            "HTTP/1.1 200 OK");
+  EXPECT_EQ(
+    PendingRequest(server.port(), token_of(kValid)).status_line(),
+    "HTTP/1.1 200 OK"
+  );
   EXPECT_GE(Clock::now() - start, kDelay);
 }
 
@@ -238,8 +256,10 @@ TEST(ProfileDelay, KeepsWorkerFreeAndDoesNotDelayErrors) {
   // 応答より先に、読む側の期限が来る
   for (const std::int64_t user_id : {kExpired, kDeleted}) {
     SCOPED_TRACE(user_id);
-    EXPECT_EQ(PendingRequest(server.port(), token_of(user_id)).status_line(),
-              "HTTP/1.1 401 Unauthorized");
+    EXPECT_EQ(
+      PendingRequest(server.port(), token_of(user_id)).status_line(),
+      "HTTP/1.1 401 Unauthorized"
+    );
   }
   EXPECT_TRUE(delayed.is_waiting());
 }

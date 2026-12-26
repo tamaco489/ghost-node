@@ -65,8 +65,9 @@ struct ExpectedError {
 
 void expect_error(const Reply& reply, const ExpectedError& expected) {
   EXPECT_EQ(reply.response.status, expected.status) << reply.response.body;
-  EXPECT_EQ(nlohmann::json::parse(reply.response.body)["error"]["code"],
-            expected.code);
+  EXPECT_EQ(
+    nlohmann::json::parse(reply.response.body)["error"]["code"], expected.code
+  );
   EXPECT_EQ(reply.waited, expected.waited);
 }
 
@@ -74,52 +75,66 @@ class QuestsDatabaseTest : public ::testing::Test {
  protected:
   // 2 人のスタミナを、100 秒前に 50 にする
   void SetUp() override {
-    run(*connection_,
-        "TRUNCATE users, staminas, inventories, quest_progress, histories");
+    run(
+      *connection_,
+      "TRUNCATE users, staminas, inventories, quest_progress, histories"
+    );
     for (const std::int64_t id : {kUser, kOther}) {
-      run(*connection_,
-          "INSERT INTO users (id, name, level, created_at, "
-          "access_token_expires_at, refresh_token_expires_at) "
-          "VALUES ($1, 'test', 1, $2, $3, $3)",
-          {id, kNow, kNow + 24h});
-      run(*connection_,
-          "INSERT INTO staminas (user_id, current, updated_at) "
-          "VALUES ($1, 50, $2)",
-          {id, kNow - 100s});
+      run(
+        *connection_,
+        "INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES ($1, 'test', 1, $2, $3, $3)",
+        {id, kNow, kNow + 24h}
+      );
+      run(
+        *connection_,
+        "INSERT INTO staminas (user_id, current, updated_at) "
+        "VALUES ($1, 50, $2)",
+        {id, kNow - 100s}
+      );
     }
     clock_.set_fixed(kNow);
   }
 
-  std::int64_t integer(const std::string& sql,
-                       const std::vector<db::Value>& params) {
+  std::int64_t integer(
+    const std::string& sql,
+    const std::vector<db::Value>& params
+  ) {
     return connection_->begin()
-        ->execute(sql, params)
-        .rows.at(0)
-        .at(0)
-        .get<std::int64_t>();
+      ->execute(sql, params)
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
   }
 
   void set_stamina(std::int32_t current) {
-    run(*connection_, "UPDATE staminas SET current = $2 WHERE user_id = $1",
-        {kUser, current});
+    run(
+      *connection_, "UPDATE staminas SET current = $2 WHERE user_id = $1",
+      {kUser, current}
+    );
   }
 
   // DB に書いたスタミナ
   std::int64_t stamina(std::int64_t user_id = kUser) {
-    return integer("SELECT current::bigint FROM staminas WHERE user_id = $1",
-                   {user_id});
+    return integer(
+      "SELECT current::bigint FROM staminas WHERE user_id = $1", {user_id}
+    );
   }
 
   // アイテムの、すべての枠の合計
   std::int64_t owned(std::int64_t item_id, std::int64_t user_id = kUser) {
     return integer(
-        "SELECT COALESCE(sum(quantity), 0)::bigint FROM inventories "
-        "WHERE item_id = $1 AND user_id = $2",
-        {item_id, user_id});
+      "SELECT COALESCE(sum(quantity), 0)::bigint FROM inventories "
+      "WHERE item_id = $1 AND user_id = $2",
+      {item_id, user_id}
+    );
   }
 
-  void set_progress(const std::optional<Progress>& progress,
-                    std::int64_t user_id = kUser) {
+  void set_progress(
+    const std::optional<Progress>& progress,
+    std::int64_t user_id = kUser
+  ) {
     const auto transaction = connection_->begin();
     replace_progress(*transaction, user_id, progress);
     transaction->commit();
@@ -133,17 +148,23 @@ class QuestsDatabaseTest : public ::testing::Test {
   }
 
   // 処理を最後まで進める。
-  static Reply send(const server::Handler& handler, const std::string& quest_id,
-                    db::Connection& connection) {
+  static Reply send(
+    const server::Handler& handler,
+    const std::string& quest_id,
+    db::Connection& connection
+  ) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->parameters = {{"quest_id", quest_id}};
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(kUser)}};
+      {"Authorization", "Bearer user-" + std::to_string(kUser)}
+    };
     server::Step step = handler(exchange);
     step = std::get<server::Offload>(step.action).work(connection)();
     if (auto* wait = std::get_if<server::Wait>(&step.action)) {
-      return {.response = std::get<http::Response>(wait->next().action),
-              .waited = true};
+      return {
+        .response = std::get<http::Response>(wait->next().action),
+        .waited = true
+      };
     }
     return {.response = std::get<http::Response>(step.action), .waited = false};
   }
@@ -156,8 +177,9 @@ class QuestsDatabaseTest : public ::testing::Test {
     return start(quest_id, *connection_);
   }
   Reply finish(const std::string& quest_id, db::Connection& connection) {
-    return send(finish_handler(quests_, items_, clock_, random_), quest_id,
-                connection);
+    return send(
+      finish_handler(quests_, items_, clock_, random_), quest_id, connection
+    );
   }
   Reply finish(const std::string& quest_id) {
     return finish(quest_id, *connection_);
@@ -180,60 +202,80 @@ class QuestsDatabaseTest : public ::testing::Test {
  private:
   master::Items make_items() {
     run(*connection_, "TRUNCATE items");
-    run(*connection_,
-        "INSERT INTO items "
-        "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
-        "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
-        "(3001, '石', 'material', 1, 999, NULL), "
-        "(3002, '木', 'material', 1, 999, NULL)");
+    run(
+      *connection_,
+      "INSERT INTO items "
+      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+      "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
+      "(3001, '石', 'material', 1, 999, NULL), "
+      "(3002, '木', 'material', 1, 999, NULL)"
+    );
     return master::Items(*connection_);
   }
 
   master::Quests make_quests() {
     run(*connection_, "TRUNCATE quests, quest_drops");
-    run(*connection_,
-        "INSERT INTO quests (id, name, stamina_cost) VALUES "
-        "(10, '草原', 10), (11, '洞窟', 20), (12, '沼', 1)");
-    run(*connection_,
-        "INSERT INTO quest_drops "
-        "(quest_id, item_id, probability, min_quantity, max_quantity) VALUES "
-        "(10, 1001, 10000, 2, 2), (10, 3001, 10000, 5, 5), "
-        "(10, 3002, 0, 1, 1), (11, 3001, 5000, 1, 500), "
-        "(11, 3002, 5000, 1, 500), (12, 3001, 10000, 1, 1), "
-        "(12, 9999, 10000, 1, 1)");
+    run(
+      *connection_,
+      "INSERT INTO quests (id, name, stamina_cost) VALUES "
+      "(10, '草原', 10), (11, '洞窟', 20), (12, '沼', 1)"
+    );
+    run(
+      *connection_,
+      "INSERT INTO quest_drops "
+      "(quest_id, item_id, probability, min_quantity, max_quantity) VALUES "
+      "(10, 1001, 10000, 2, 2), (10, 3001, 10000, 5, 5), "
+      "(10, 3002, 0, 1, 1), (11, 3001, 5000, 1, 500), "
+      "(11, 3002, 5000, 1, 500), (12, 3001, 10000, 1, 1), "
+      "(12, 9999, 10000, 1, 1)"
+    );
     return master::Quests(*connection_);
   }
 };
 
 TEST_F(QuestsDatabaseTest, StartsAndFinishesQuest) {
-  EXPECT_EQ(json_of(list()),
-            nlohmann::json({{"data", nlohmann::json::array()}}));
+  EXPECT_EQ(
+    json_of(list()), nlohmann::json({{"data", nlohmann::json::array()}})
+  );
   // 200 秒後に、1 回復する
   EXPECT_EQ(
-      json_of(start("10")),
-      nlohmann::json({{"quest_id", 10},
-                      {"started_at", "2026-01-02T00:00:00.000Z"},
-                      {"stamina",
-                       {{"current", 40},
-                        {"max", 100},
-                        {"recover_interval_seconds", 300},
-                        {"next_recover_at", "2026-01-02T00:03:20.000Z"}}}}));
+    json_of(start("10")),
+    nlohmann::json(
+      {{"quest_id", 10},
+       {"started_at", "2026-01-02T00:00:00.000Z"},
+       {"stamina",
+        {{"current", 40},
+         {"max", 100},
+         {"recover_interval_seconds", 300},
+         {"next_recover_at", "2026-01-02T00:03:20.000Z"}}}}
+    )
+  );
   EXPECT_EQ(stamina(), 40);
-  const nlohmann::json progress = {{"quest_id", 10},
-                                   {"started_at", "2026-01-02T00:00:00.000Z"}};
-  EXPECT_EQ(json_of(list()),
-            nlohmann::json({{"data", nlohmann::json::array({progress})}}));
+  const nlohmann::json progress = {
+    {"quest_id", 10}, {"started_at", "2026-01-02T00:00:00.000Z"}
+  };
+  EXPECT_EQ(
+    json_of(list()),
+    nlohmann::json({{"data", nlohmann::json::array({progress})}})
+  );
 
   // 剣は 1 本ずつ別の枠になる。落ちなかった木は入れない
   const nlohmann::json sword = {{"item_id", kSword}, {"quantity", 2}};
   const nlohmann::json stone = {{"item_id", kStone}, {"quantity", 5}};
-  EXPECT_EQ(json_of(finish("10")),
-            nlohmann::json({{"quest_id", 10},
-                            {"drops", nlohmann::json::array({sword, stone})}}));
-  EXPECT_EQ(integer("SELECT count(*) FROM inventories WHERE user_id = $1 "
-                    "AND acquired_at = $2",
-                    {kUser, kNow}),
-            3);
+  EXPECT_EQ(
+    json_of(finish("10")),
+    nlohmann::json(
+      {{"quest_id", 10}, {"drops", nlohmann::json::array({sword, stone})}}
+    )
+  );
+  EXPECT_EQ(
+    integer(
+      "SELECT count(*) FROM inventories WHERE user_id = $1 "
+      "AND acquired_at = $2",
+      {kUser, kNow}
+    ),
+    3
+  );
   EXPECT_EQ(owned(kSword), 2);
   EXPECT_EQ(owned(kStone), 5);
   EXPECT_EQ(owned(kWood), 0);
@@ -291,15 +333,18 @@ TEST_F(QuestsDatabaseTest, RejectsFinishOfQuestNotStarted) {
 }
 
 TEST_F(QuestsDatabaseTest, DiscardsPartAboveMaxStack) {
-  run(*connection_,
-      "INSERT INTO inventories (user_id, item_id, quantity, acquired_at) "
-      "VALUES ($1, 3001, 996, $2)",
-      {kUser, kNow});
+  run(
+    *connection_,
+    "INSERT INTO inventories (user_id, item_id, quantity, acquired_at) "
+    "VALUES ($1, 3001, 996, $2)",
+    {kUser, kNow}
+  );
   const nlohmann::json sword = {{"item_id", kSword}, {"quantity", 2}};
   const nlohmann::json stone = {{"item_id", kStone}, {"quantity", 3}};
   set_progress(Progress{.quest_id = kCertain, .started_at = kNow});
-  EXPECT_EQ(json_of(finish("10"))["drops"],
-            nlohmann::json::array({sword, stone}));
+  EXPECT_EQ(
+    json_of(finish("10"))["drops"], nlohmann::json::array({sword, stone})
+  );
   // 1 つも加えられなければ、含めない
   set_progress(Progress{.quest_id = kCertain, .started_at = kNow});
   EXPECT_EQ(json_of(finish("10"))["drops"], nlohmann::json::array({sword}));
@@ -330,12 +375,16 @@ TEST_F(QuestsDatabaseTest, FailureKeepsProgressAndInventory) {
 
   // 始めるときは、スタミナを減らしたあとで失敗する
   set_progress(std::nullopt);
-  run(*connection_,
-      "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
-      "'BEGIN RAISE EXCEPTION ''test''; END'");
-  run(*connection_,
-      "CREATE TRIGGER fail_change BEFORE INSERT ON quest_progress "
-      "FOR EACH ROW EXECUTE FUNCTION fail_change()");
+  run(
+    *connection_,
+    "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
+    "'BEGIN RAISE EXCEPTION ''test''; END'"
+  );
+  run(
+    *connection_,
+    "CREATE TRIGGER fail_change BEFORE INSERT ON quest_progress "
+    "FOR EACH ROW EXECUTE FUNCTION fail_change()"
+  );
   EXPECT_THROW(start("10"), std::exception);
   run(*connection_, "DROP TRIGGER fail_change ON quest_progress");
   run(*connection_, "DROP FUNCTION fail_change()");
@@ -346,12 +395,15 @@ TEST_F(QuestsDatabaseTest, FailureKeepsProgressAndInventory) {
 TEST_F(QuestsDatabaseTest, WaitsForOtherStartOfSameUser) {
   const auto holder = connect();
   auto first = holder->begin();
-  ASSERT_TRUE(std::holds_alternative<Started>(
-      start_quest(*first, kUser, *quests_.find(kCertain), clock_)));
+  ASSERT_TRUE(
+    std::holds_alternative<Started>(
+      start_quest(*first, kUser, *quests_.find(kCertain), clock_)
+    )
+  );
   const auto worker = connect();
   const auto pid = backend_pid(*worker->begin());
   auto second =
-      std::async(std::launch::async, [&] { return start("11", *worker); });
+    std::async(std::launch::async, [&] { return start("11", *worker); });
   EXPECT_TRUE(wait_until_blocked(pid));
   first->commit();
   expect_error(second.get(), {409, "quest_in_progress", true});
@@ -366,7 +418,7 @@ TEST_F(QuestsDatabaseTest, StartReadsClockAfterWaitingForLock) {
   const auto worker = connect();
   const auto pid = backend_pid(*worker->begin());
   auto started =
-      std::async(std::launch::async, [&] { return start("10", *worker); });
+    std::async(std::launch::async, [&] { return start("10", *worker); });
   EXPECT_TRUE(wait_until_blocked(pid));
   clock_.set_fixed(kNow + 200s);
   locked->commit();
@@ -383,15 +435,19 @@ TEST_F(QuestsDatabaseTest, FinishReadsClockAfterWaitingForLock) {
   const auto worker = connect();
   const auto pid = backend_pid(*worker->begin());
   auto finished =
-      std::async(std::launch::async, [&] { return finish("10", *worker); });
+    std::async(std::launch::async, [&] { return finish("10", *worker); });
   EXPECT_TRUE(wait_until_blocked(pid));
   clock_.set_fixed(kNow + 200s);
   locked->commit();
   EXPECT_EQ(finished.get().response.status, 200);
-  EXPECT_EQ(integer("SELECT count(*) FROM inventories "
-                    "WHERE item_id = $1 AND acquired_at = $2",
-                    {kStone, kNow + 200s}),
-            1);
+  EXPECT_EQ(
+    integer(
+      "SELECT count(*) FROM inventories "
+      "WHERE item_id = $1 AND acquired_at = $2",
+      {kStone, kNow + 200s}
+    ),
+    1
+  );
 }
 
 }  // namespace

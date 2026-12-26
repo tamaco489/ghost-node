@@ -36,13 +36,15 @@ TEST(TcpServerTest, ServesTwoPortsOnOneLoop) {
   TcpServer first(loop, make_options(), first_handler);
   TcpServer second(loop, make_options(), second_handler);
   first_handler.react = [&](ConnectionId id, std::string_view data) {
-    EXPECT_EQ(first.write(id, "1:" + std::string(data)),
-              WriteResult::kAccepted);
+    EXPECT_EQ(
+      first.write(id, "1:" + std::string(data)), WriteResult::kAccepted
+    );
     return used(data.size());
   };
   second_handler.react = [&](ConnectionId id, std::string_view data) {
-    EXPECT_EQ(second.write(id, "2:" + std::string(data)),
-              WriteResult::kAccepted);
+    EXPECT_EQ(
+      second.write(id, "2:" + std::string(data)), WriteResult::kAccepted
+    );
     return used(data.size());
   };
   const LoopThread thread(loop);
@@ -94,20 +96,26 @@ TEST(TcpServerTest, RejectsInvalidOptions) {
     const TcpServer server(loop, options, handler);
   };
 
-  EXPECT_THROW(create([](auto& o) { o.max_connections = 0; }),
-               std::invalid_argument);
-  EXPECT_THROW(create([](auto& o) { o.max_receive_buffer = 0; }),
-               std::invalid_argument);
-  EXPECT_THROW(create([](auto& o) { o.max_send_buffer = 0; }),
-               std::invalid_argument);
-  EXPECT_THROW(create([](auto& o) { o.send_timeout = {}; }),
-               std::invalid_argument);
-  EXPECT_THROW(create([](auto& o) { o.address = "localhost"; }),
-               std::invalid_argument);
+  EXPECT_THROW(
+    create([](auto& o) { o.max_connections = 0; }), std::invalid_argument
+  );
+  EXPECT_THROW(
+    create([](auto& o) { o.max_receive_buffer = 0; }), std::invalid_argument
+  );
+  EXPECT_THROW(
+    create([](auto& o) { o.max_send_buffer = 0; }), std::invalid_argument
+  );
+  EXPECT_THROW(
+    create([](auto& o) { o.send_timeout = {}; }), std::invalid_argument
+  );
+  EXPECT_THROW(
+    create([](auto& o) { o.address = "localhost"; }), std::invalid_argument
+  );
 
   const TcpServer server(loop, make_options(), handler);
-  EXPECT_THROW(create([&](auto& o) { o.port = server.port(); }),
-               std::system_error);
+  EXPECT_THROW(
+    create([&](auto& o) { o.port = server.port(); }), std::system_error
+  );
 }
 
 TEST(TcpServerTest, ClosesConnectionOverLimitAndCountsIt) {
@@ -251,8 +259,9 @@ TEST(TcpServerTest, DestructorClosesConnectionsAndTimers) {
   constexpr auto kIdleTimeout = milliseconds{200};
   options.idle_timeout = kIdleTimeout;
   std::unique_ptr<TcpServer> server;
-  thread.run(
-      [&] { server = std::make_unique<TcpServer>(loop, options, handler); });
+  thread.run([&] {
+    server = std::make_unique<TcpServer>(loop, options, handler);
+  });
   Client client;
   ASSERT_TRUE(client.connect(*server));
 

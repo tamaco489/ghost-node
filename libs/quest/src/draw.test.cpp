@@ -12,17 +12,24 @@ namespace {
 
 constexpr int kTimes = 10'000;
 
-master::QuestDrop drop(std::int64_t item_id, std::int32_t probability,
-                       std::int32_t max_quantity) {
-  return {.item_id = item_id,
-          .probability_basis_points = probability,
-          .min_quantity = 1,
-          .max_quantity = max_quantity};
+master::QuestDrop drop(
+  std::int64_t item_id,
+  std::int32_t probability,
+  std::int32_t max_quantity
+) {
+  return {
+    .item_id = item_id,
+    .probability_basis_points = probability,
+    .min_quantity = 1,
+    .max_quantity = max_quantity
+  };
 }
 
 // 比べられる形にする。
 std::vector<std::tuple<std::int64_t, std::int32_t>> draw(
-    const std::vector<master::QuestDrop>& drops, sim::Random& random) {
+  const std::vector<master::QuestDrop>& drops,
+  sim::Random& random
+) {
   std::vector<std::tuple<std::int64_t, std::int32_t>> result;
   const auto items = draw_items(drops, random);
   result.reserve(items.size());
@@ -35,9 +42,11 @@ std::vector<std::tuple<std::int64_t, std::int32_t>> draw(
 TEST(QuestDraw, FollowsCertainProbabilities) {
   sim::Random random(1);
   const std::vector<master::QuestDrop> drops = {
-      drop(1, 0, 3), drop(2, 10'000, 1), drop(3, 0, 1), drop(4, 10'000, 1)};
-  const std::vector<std::tuple<std::int64_t, std::int32_t>> expected = {{2, 1},
-                                                                        {4, 1}};
+    drop(1, 0, 3), drop(2, 10'000, 1), drop(3, 0, 1), drop(4, 10'000, 1)
+  };
+  const std::vector<std::tuple<std::int64_t, std::int32_t>> expected = {
+    {2, 1}, {4, 1}
+  };
   for (int i = 0; i < kTimes; ++i) {
     ASSERT_EQ(draw(drops, random), expected) << i;
   }
@@ -47,10 +56,11 @@ TEST(QuestDraw, FollowsCertainProbabilities) {
 TEST(QuestDraw, DrawsAtGivenRateAndUniformQuantity) {
   sim::Random random(1);
   const std::vector<master::QuestDrop> drops = {
-      {.item_id = 1,
-       .probability_basis_points = 3000,
-       .min_quantity = 2,
-       .max_quantity = 4}};
+    {.item_id = 1,
+     .probability_basis_points = 3000,
+     .min_quantity = 2,
+     .max_quantity = 4}
+  };
   std::map<std::int32_t, int> counts;
   for (int i = 0; i < kTimes; ++i) {
     for (const auto& [item_id, quantity] : draw(drops, random)) {
@@ -66,8 +76,9 @@ TEST(QuestDraw, DrawsAtGivenRateAndUniformQuantity) {
 }
 
 TEST(QuestDraw, RepeatsWithSameSeed) {
-  const std::vector<master::QuestDrop> drops = {drop(1, 5000, 1000),
-                                                drop(2, 5000, 1000)};
+  const std::vector<master::QuestDrop> drops = {
+    drop(1, 5000, 1000), drop(2, 5000, 1000)
+  };
   sim::Random random(7);
   const auto draw_all = [&] {
     std::vector<std::vector<std::tuple<std::int64_t, std::int32_t>>> results;
@@ -85,10 +96,12 @@ TEST(QuestDraw, RepeatsWithSameSeed) {
 
 TEST(QuestDraw, MissDoesNotShiftLaterResults) {
   // 1 つ目の確率だけが違う
-  const std::vector<master::QuestDrop> miss = {drop(1, 0, 1000),
-                                               drop(2, 10'000, 1000)};
-  const std::vector<master::QuestDrop> hit = {drop(1, 10'000, 1000),
-                                              drop(2, 10'000, 1000)};
+  const std::vector<master::QuestDrop> miss = {
+    drop(1, 0, 1000), drop(2, 10'000, 1000)
+  };
+  const std::vector<master::QuestDrop> hit = {
+    drop(1, 10'000, 1000), drop(2, 10'000, 1000)
+  };
   sim::Random missing(3);
   sim::Random hitting(3);
   for (int i = 0; i < 20; ++i) {

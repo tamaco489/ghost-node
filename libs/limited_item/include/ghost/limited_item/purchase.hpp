@@ -42,9 +42,13 @@ struct Purchase {
 // ユーザーがいないときと、売るアイテムがマスターにないときは、
 // std::runtime_error を投げる。
 [[nodiscard]] std::variant<Purchase, http::Error> purchase(
-    db::Transaction& transaction, const master::Items& items, std::int64_t id,
-    std::int64_t user_id, const sim::Clock& clock,
-    const std::function<void()>& wait_in_lock);
+  db::Transaction& transaction,
+  const master::Items& items,
+  std::int64_t id,
+  std::int64_t user_id,
+  const sim::Clock& clock,
+  const std::function<void()>& wait_in_lock
+);
 
 // トークンのユーザーが、パスの limited_item_id を買う処理を作る。
 // 注入した遅延は、在庫の行をロックしたまま、競合用のワーカーで待つ。
@@ -54,11 +58,17 @@ struct Purchase {
 // 前回の応答と、キーの 400、409、422 は、在庫の行のロックも遅延も待たずに返す。
 //
 // items と clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler purchase_handler(const master::Items& items,
-                                               const sim::Clock& clock);
-server::Handler purchase_handler(const master::Items&& items,
-                                 const sim::Clock& clock) = delete;
-server::Handler purchase_handler(const master::Items& items,
-                                 const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler purchase_handler(
+  const master::Items& items,
+  const sim::Clock& clock
+);
+server::Handler purchase_handler(
+  const master::Items&& items,
+  const sim::Clock& clock
+) = delete;
+server::Handler purchase_handler(
+  const master::Items& items,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::limited_item

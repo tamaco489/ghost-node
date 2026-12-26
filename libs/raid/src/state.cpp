@@ -27,21 +27,26 @@ std::optional<sim::Clock::TimePoint> to_time_point(const db::Value& value) {
 }
 
 Raid to_raid(std::int64_t id, const db::Row& row) {
-  return Raid{.id = id,
-              .name = row.at(0).get<std::string>(),
-              .max_hp = row.at(1).get<std::int64_t>(),
-              .current_hp = row.at(2).get<std::int64_t>(),
-              .status = row.at(3).get<std::string>(),
-              .defeated_at = to_time_point(row.at(4)),
-              .defeated_by_user_id = row.at(5).get_optional<std::int64_t>()};
+  return Raid{
+    .id = id,
+    .name = row.at(0).get<std::string>(),
+    .max_hp = row.at(1).get<std::int64_t>(),
+    .current_hp = row.at(2).get<std::int64_t>(),
+    .status = row.at(3).get<std::string>(),
+    .defeated_at = to_time_point(row.at(4)),
+    .defeated_by_user_id = row.at(5).get_optional<std::int64_t>()
+  };
 }
 
-std::variant<Raid, http::Error> read_raid(db::Transaction& transaction,
-                                          std::int64_t id) {
+std::variant<Raid, http::Error> read_raid(
+  db::Transaction& transaction,
+  std::int64_t id
+) {
   const db::Result result = transaction.execute(
-      "SELECT name, max_hp, current_hp, status, defeated_at, "
-      "defeated_by_user_id FROM raids WHERE id = $1",
-      {id});
+    "SELECT name, max_hp, current_hp, status, defeated_at, "
+    "defeated_by_user_id FROM raids WHERE id = $1",
+    {id}
+  );
   if (result.rows.empty()) {
     return not_found(id);
   }
@@ -59,23 +64,27 @@ nlohmann::json to_json(const Raid& raid) {
   if (raid.defeated_by_user_id) {
     defeated_by = *raid.defeated_by_user_id;
   }
-  return {{"id", raid.id},
-          {"name", raid.name},
-          {"max_hp", raid.max_hp},
-          {"current_hp", raid.current_hp},
-          {"status", raid.status},
-          {"defeated_at", std::move(defeated_at)},
-          {"defeated_by_user_id", std::move(defeated_by)}};
+  return {
+    {"id", raid.id},
+    {"name", raid.name},
+    {"max_hp", raid.max_hp},
+    {"current_hp", raid.current_hp},
+    {"status", raid.status},
+    {"defeated_at", std::move(defeated_at)},
+    {"defeated_by_user_id", std::move(defeated_by)}
+  };
 }
 
-std::variant<Raid, http::Error> change_hp(db::Transaction& transaction,
-                                          std::int64_t id,
-                                          const HpChange& change,
-                                          sim::Clock::TimePoint now) {
+std::variant<Raid, http::Error> change_hp(
+  db::Transaction& transaction,
+  std::int64_t id,
+  const HpChange& change,
+  sim::Clock::TimePoint now
+) {
   // ロックを取る文では、その行だけを読む
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
-  const db::Result locked = transaction.execute(
-      "SELECT id FROM raids WHERE id = $1 FOR UPDATE", {id});
+  const db::Result locked =
+    transaction.execute("SELECT id FROM raids WHERE id = $1 FOR UPDATE", {id});
   if (locked.rows.empty()) {
     return not_found(id);
   }
@@ -84,12 +93,13 @@ std::variant<Raid, http::Error> change_hp(db::Transaction& transaction,
   transaction.execute("DELETE FROM raid_attacks WHERE raid_id = $1", {id});
   const bool defeated = change.current_hp == 0;
   const std::optional<db::Timestamp> defeated_at =
-      defeated ? std::optional<db::Timestamp>(now) : std::nullopt;
+    defeated ? std::optional<db::Timestamp>(now) : std::nullopt;
   transaction.execute(
-      "UPDATE raids SET max_hp = $2, current_hp = $3, status = $4, "
-      "defeated_at = $5, defeated_by_user_id = NULL WHERE id = $1",
-      {id, change.max_hp, change.current_hp,
-       std::string(defeated ? kDefeated : kActive), defeated_at});
+    "UPDATE raids SET max_hp = $2, current_hp = $3, status = $4, "
+    "defeated_at = $5, defeated_by_user_id = NULL WHERE id = $1",
+    {id, change.max_hp, change.current_hp,
+     std::string(defeated ? kDefeated : kActive), defeated_at}
+  );
   return read_raid(transaction, id);
 }
 
@@ -101,24 +111,29 @@ void restore_raids(db::Transaction& transaction) {
   // すべてのレイドの行をロックしたので、処理中の攻撃はもうない
   transaction.execute("DELETE FROM raid_attacks", {});
   transaction.execute(
-      "UPDATE raids SET max_hp = initial_max_hp, current_hp = initial_max_hp, "
-      "status = 'active', defeated_at = NULL, defeated_by_user_id = NULL",
-      {});
+    "UPDATE raids SET max_hp = initial_max_hp, current_hp = initial_max_hp, "
+    "status = 'active', defeated_at = NULL, defeated_by_user_id = NULL",
+    {}
+  );
 }
 
 server::Handler status_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     return auth::on_authenticated_worker(
-        server::WorkerGroup::kGeneral, exchange, clock,
-        [exchange](const auth::Authenticated& /*caller*/) {
-          return server::parse_path_id(*exchange, "raid_id");
-        },
-        [](db::Transaction& transaction, const auth::Authenticated& /*caller*/,
-           std::int64_t id) { return read_raid(transaction, id); },
-        [exchange](const Raid& raid) {
-          return server::respond_after_delay(
-              exchange, http::json_response(200, to_json(raid)));
-        });
+      server::WorkerGroup::kGeneral, exchange, clock,
+      [exchange](const auth::Authenticated& /*caller*/) {
+        return server::parse_path_id(*exchange, "raid_id");
+      },
+      [](
+        db::Transaction& transaction, const auth::Authenticated& /*caller*/,
+        std::int64_t id
+      ) { return read_raid(transaction, id); },
+      [exchange](const Raid& raid) {
+        return server::respond_after_delay(
+          exchange, http::json_response(200, to_json(raid))
+        );
+      }
+    );
   };
 }
 

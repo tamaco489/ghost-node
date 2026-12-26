@@ -37,16 +37,18 @@ class LimitedItem : public ScenarioTest {
 };
 
 TEST_F(LimitedItem, ShowsReservationOnlyToItsUser) {
-  nlohmann::json expected = {{"id", 1},
-                             {"item_id", 1100},
-                             {"price_paid_gems", 3000},
-                             {"stock_total", 100},
-                             {"reserved_count", 0},
-                             {"sold_count", 0},
-                             {"remaining", 100},
-                             {"sale_starts_at", "2000-01-01T00:00:00.000Z"},
-                             {"sale_ends_at", "2099-12-31T23:59:59.000Z"},
-                             {"my_status", "none"}};
+  nlohmann::json expected = {
+    {"id", 1},
+    {"item_id", 1100},
+    {"price_paid_gems", 3000},
+    {"stock_total", 100},
+    {"reserved_count", 0},
+    {"sold_count", 0},
+    {"remaining", 100},
+    {"sale_starts_at", "2000-01-01T00:00:00.000Z"},
+    {"sale_ends_at", "2099-12-31T23:59:59.000Z"},
+    {"my_status", "none"}
+  };
   EXPECT_EQ(read(kUser), expected);
 
   HttpRequest reservation = request(kUser);
@@ -71,14 +73,17 @@ TEST_F(LimitedItem, RejectsInvalidRequest) {
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
   EXPECT_TRUE(
-      is_error(load_.send(request(kUser, "0")), 400, "invalid_parameter"));
-  EXPECT_TRUE(is_error(load_.send(request(kUser, "99999")), 404,
-                       "limited_item_not_found"));
+    is_error(load_.send(request(kUser, "0")), 400, "invalid_parameter")
+  );
+  EXPECT_TRUE(
+    is_error(load_.send(request(kUser, "99999")), 404, "limited_item_not_found")
+  );
 }
 
 TEST_F(LimitedItem, WaitsForInjectedDelay) {
   ASSERT_NO_FATAL_FAILURE(
-      set_latency("GET /v1/limited-items/{limited_item_id}", 200ms));
+    set_latency("GET /v1/limited-items/{limited_item_id}", 200ms)
+  );
   const auto start = std::chrono::steady_clock::now();
   read(kUser);
   EXPECT_GE(std::chrono::steady_clock::now() - start, 200ms);

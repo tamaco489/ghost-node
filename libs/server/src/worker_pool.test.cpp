@@ -51,19 +51,20 @@ TEST(WorkerPool, RunsJobsOnAllThreadsWithTheirOwnConnections) {
     TimedLatch& done = latches.emplace_back(kThreads);
     for (int i = 0; i < kThreads; ++i) {
       ASSERT_TRUE(pool.try_submit(
-          [&](db::Connection& connection) -> Delivery {
-            // 同時に動かなければ、そろわない
-            all_running.count_down();
-            if (!all_running.wait()) {
-              all_ran_together = false;
-            }
-            {
-              const std::scoped_lock lock(mutex);
-              used.emplace(std::this_thread::get_id(), &connection);
-            }
-            return [&done] { done.count_down(); };
-          },
-          Admission::kFirst));
+        [&](db::Connection& connection) -> Delivery {
+          // 同時に動かなければ、そろわない
+          all_running.count_down();
+          if (!all_running.wait()) {
+            all_ran_together = false;
+          }
+          {
+            const std::scoped_lock lock(mutex);
+            used.emplace(std::this_thread::get_id(), &connection);
+          }
+          return [&done] { done.count_down(); };
+        },
+        Admission::kFirst
+      ));
     }
     ASSERT_TRUE(done.wait());
   }
@@ -86,14 +87,15 @@ TEST(WorkerPool, DeliversAfterJobIsOver) {
   const std::weak_ptr<int> watched = held;
   WorkerPool pool(make_connections(1), 1);
   ASSERT_TRUE(pool.try_submit(
-      [&, held = std::move(held)](db::Connection&) -> Delivery {
-        return [&] {
-          running = pool.has_running_job();
-          uses = watched.use_count();
-          delivered.count_down();
-        };
-      },
-      Admission::kFirst));
+    [&, held = std::move(held)](db::Connection&) -> Delivery {
+      return [&] {
+        running = pool.has_running_job();
+        uses = watched.use_count();
+        delivered.count_down();
+      };
+    },
+    Admission::kFirst
+  ));
   ASSERT_TRUE(delivered.wait());
   EXPECT_FALSE(running) << "結果を渡すときに、まだ動いているように見える";
   EXPECT_EQ(uses, 0) << "結果を渡すときに、処理が持っているものが残っている";
@@ -151,11 +153,12 @@ TEST(WorkerPool, StopDiscardsQueuedJobsAndKeepsRunningOne) {
     ASSERT_TRUE(pool.try_submit(wait_at(gate), Admission::kFirst));
     ASSERT_TRUE(gate.wait_entered());
     ASSERT_TRUE(pool.try_submit(
-        [&queued_ran, held](db::Connection&) -> Delivery {
-          queued_ran = true;
-          return {};
-        },
-        Admission::kFirst));
+      [&queued_ran, held](db::Connection&) -> Delivery {
+        queued_ran = true;
+        return {};
+      },
+      Admission::kFirst
+    ));
 
     pool.request_stop();
     EXPECT_TRUE(pool.has_running_job());

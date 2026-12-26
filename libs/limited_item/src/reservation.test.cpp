@@ -67,8 +67,10 @@ class FakeConnection final : public db::Connection {
     explicit FakeTransaction(FakeConnection& connection)
         : events_(connection.events_), state_(connection.state_) {}
 
-    db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& /*params*/) override {
+    db::Result execute(
+      const std::string& sql,
+      const std::vector<db::Value>& /*params*/
+    ) override {
       if (sql.find("access_token_expires_at") != std::string::npos) {
         events_.emplace_back("authenticate");
         return {.rows = {{state_.token_expires_at}}};
@@ -115,23 +117,26 @@ ReserveResult run_reserve(const State& state, sim::Clock::TimePoint now) {
   const RecordingClock clock(events, now);
   FakeConnection connection(events, state);
   const auto transaction = connection.begin();
-  const auto result = reserve(*transaction, 1, 2, clock,
-                              [&events] { events.emplace_back("wait"); });
+  const auto result = reserve(*transaction, 1, 2, clock, [&events] {
+    events.emplace_back("wait");
+  });
   const auto* error = std::get_if<http::Error>(&result);
-  return {.code = error == nullptr ? "" : error->code,
-          .events = std::move(events)};
+  return {
+    .code = error == nullptr ? "" : error->code, .events = std::move(events)
+  };
 }
 
 TEST(Reserve, WaitsAndReadsClockAfterLock) {
   const auto result = run_reserve({}, kStart);
   EXPECT_EQ(result.code, "");
-  EXPECT_EQ(result.events,
-            Events({"lock", "wait", "clock", "find", "insert", "update"}));
+  EXPECT_EQ(
+    result.events, Events({"lock", "wait", "clock", "find", "insert", "update"})
+  );
 }
 
 TEST(Reserve, WaitsBeforeEveryConflict) {
   auto result =
-      run_reserve({.reserved_count = 10, .has_reservation = true}, kEnd);
+    run_reserve({.reserved_count = 10, .has_reservation = true}, kEnd);
   EXPECT_EQ(result.code, "not_on_sale");
   EXPECT_EQ(result.events, Events({"lock", "wait", "clock"}));
 
@@ -161,8 +166,11 @@ struct HandlerResult {
 
 // 処理を最後まで進める。ワーカーのあとに、もう一度待てば失敗にする。
 // injection を渡すと、DB の障害を掛ける。
-HandlerResult run_handler(const State& state, const std::string& id,
-                          sim::Injection* injection = nullptr) {
+HandlerResult run_handler(
+  const State& state,
+  const std::string& id,
+  sim::Injection* injection = nullptr
+) {
   Events events;
   const RecordingClock clock(events, kStart);
   FakeConnection connection(events, state);
@@ -171,62 +179,85 @@ HandlerResult run_handler(const State& state, const std::string& id,
   exchange->parameters = {{"limited_item_id", id}};
   if (injection != nullptr) {
     exchange->injection =
-        std::make_shared<server::EndpointInjection>(*injection, "reservations");
+      std::make_shared<server::EndpointInjection>(*injection, "reservations");
   }
   const server::Step first = reservation_handler(clock)(exchange);
   const auto& offload = std::get<server::Offload>(first.action);
   EXPECT_EQ(offload.group, server::WorkerGroup::kContention);
   const server::Step last = offload.work(connection)();
-  return {.response = std::get<http::Response>(last.action),
-          .events = std::move(events)};
+  return {
+    .response = std::get<http::Response>(last.action),
+    .events = std::move(events)
+  };
 }
 
 TEST(ReservationHandler, RespondsRightAfterCommit) {
   const auto result = run_handler({}, "1");
   EXPECT_EQ(result.response.status, 201);
-  EXPECT_EQ(nlohmann::json::parse(result.response.body),
-            nlohmann::json({{"reservation_id", kReservationId},
-                            {"limited_item_id", 1},
-                            {"reserved_at", "2026-01-01T00:00:00.000Z"}}));
-  EXPECT_EQ(result.events, Events({"clock", "authenticate", "lock", "clock",
-                                   "find", "insert", "update", "commit"}));
+  EXPECT_EQ(
+    nlohmann::json::parse(result.response.body),
+    nlohmann::json(
+      {{"reservation_id", kReservationId},
+       {"limited_item_id", 1},
+       {"reserved_at", "2026-01-01T00:00:00.000Z"}}
+    )
+  );
+  EXPECT_EQ(
+    result.events, Events(
+                     {"clock", "authenticate", "lock", "clock", "find",
+                      "insert", "update", "commit"}
+                   )
+  );
 }
 
 TEST(ReservationHandler, ChecksTokenThenIdThenItemThenConflict) {
-  const auto expect_error = [](const HandlerResult& result, int status,
-                               const std::string& code,
-                               const std::string& message) {
+  const auto expect_error = [](
+                              const HandlerResult& result, int status,
+                              const std::string& code,
+                              const std::string& message
+                            ) {
     SCOPED_TRACE(code);
     EXPECT_EQ(result.response.status, status);
     EXPECT_EQ(
-        nlohmann::json::parse(result.response.body),
-        nlohmann::json({{"error", {{"code", code}, {"message", message}}}}));
+      nlohmann::json::parse(result.response.body),
+      nlohmann::json({{"error", {{"code", code}, {"message", message}}}})
+    );
   };
   const auto expired =
-      run_handler({.token_expires_at = kStart, .has_item = false}, "0");
+    run_handler({.token_expires_at = kStart, .has_item = false}, "0");
   EXPECT_EQ(expired.response.status, 401);
   EXPECT_EQ(expired.events, Events({"clock", "authenticate"}));
 
   const auto invalid_id = run_handler({.has_item = false}, "0");
   EXPECT_EQ(invalid_id.response.status, 400);
-  EXPECT_EQ(nlohmann::json::parse(invalid_id.response.body)["error"]["code"],
-            "invalid_parameter");
+  EXPECT_EQ(
+    nlohmann::json::parse(invalid_id.response.body)["error"]["code"],
+    "invalid_parameter"
+  );
   EXPECT_EQ(invalid_id.events, Events({"clock", "authenticate"}));
-  expect_error(run_handler({.has_item = false}, "7"), 404,
-               "limited_item_not_found", "limited item 7 was not found");
+  expect_error(
+    run_handler({.has_item = false}, "7"), 404, "limited_item_not_found",
+    "limited item 7 was not found"
+  );
   const auto out_of_stock = run_handler({.reserved_count = 10}, "1");
-  expect_error(out_of_stock, 409, "out_of_stock",
-               "limited item 1 is out of stock");
-  EXPECT_EQ(out_of_stock.events,
-            Events({"clock", "authenticate", "lock", "clock", "find"}));
+  expect_error(
+    out_of_stock, 409, "out_of_stock", "limited item 1 is out of stock"
+  );
+  EXPECT_EQ(
+    out_of_stock.events,
+    Events({"clock", "authenticate", "lock", "clock", "find"})
+  );
 }
 
 TEST(ReservationHandler, FailsBeforeLockOnlyForValidRequests) {
   sim::Random random;
-  sim::Injection injection(random, {{"reservations", {}}},
-                           {{std::string(server::kDatabaseTarget), {}}});
-  ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
-            sim::ChangeResult::kChanged);
+  sim::Injection injection(
+    random, {{"reservations", {}}}, {{std::string(server::kDatabaseTarget), {}}}
+  );
+  ASSERT_EQ(
+    injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
+    sim::ChangeResult::kChanged
+  );
   EXPECT_EQ(run_handler({}, "0", &injection).response.status, 400);
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
   const auto failed = run_handler({}, "1", &injection);

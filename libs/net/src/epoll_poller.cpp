@@ -36,8 +36,10 @@ void EpollPoller::remove(const UniqueFd& fd) {
 }
 
 std::span<const epoll_event> EpollPoller::wait(int timeout_ms) {
-  const int count = ::epoll_wait(epoll_fd_.get(), events_.data(),
-                                 static_cast<int>(events_.size()), timeout_ms);
+  const int count = ::epoll_wait(
+    epoll_fd_.get(), events_.data(), static_cast<int>(events_.size()),
+    timeout_ms
+  );
   if (count < 0) {
     if (errno == EINTR) {
       return {};
@@ -47,8 +49,11 @@ std::span<const epoll_event> EpollPoller::wait(int timeout_ms) {
   return std::span(events_).first(static_cast<std::size_t>(count));
 }
 
-void EpollPoller::control(int operation, const UniqueFd& fd,
-                          epoll_event* event) {
+void EpollPoller::control(
+  int operation,
+  const UniqueFd& fd,
+  epoll_event* event
+) {
   if (::epoll_ctl(epoll_fd_.get(), operation, fd.get(), event) != 0) {
     throw std::system_error(errno, std::system_category(), "epoll_ctl");
   }

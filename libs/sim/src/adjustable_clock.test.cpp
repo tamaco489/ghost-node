@@ -38,8 +38,10 @@ class TickingClock final : public Clock {
   mutable std::atomic<int> ticks_ = 0;
 };
 
-static_assert(!std::is_constructible_v<AdjustableClock, SystemClock>,
-              "一時オブジェクトから作れると、参照の先が先に壊れる");
+static_assert(
+  !std::is_constructible_v<AdjustableClock, SystemClock>,
+  "一時オブジェクトから作れると、参照の先が先に壊れる"
+);
 
 TEST(AdjustableClockTest, ReturnsBaseTimeAtFirst) {
   FakeClock base;

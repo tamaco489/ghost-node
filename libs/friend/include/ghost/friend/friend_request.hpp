@@ -36,8 +36,11 @@ struct FriendRequest {
 // - 相手のフレンドと、相手が受け取った申請の合計が kFriendLimit 以上:
 //   422 の friend_limit_reached
 [[nodiscard]] std::variant<FriendRequest, http::Error> request_friend(
-    db::Transaction& transaction, std::int64_t user_id,
-    std::int64_t target_user_id, const sim::Clock& clock);
+  db::Transaction& transaction,
+  std::int64_t user_id,
+  std::int64_t target_user_id,
+  const sim::Clock& clock
+);
 
 // 確定しているフレンド申請を、すべて消す。フレンドの関係は変えない。
 // ユーザーの行をロックしないので、処理中の申請を待たない。

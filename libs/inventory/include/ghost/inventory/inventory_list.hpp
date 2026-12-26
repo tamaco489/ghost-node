@@ -15,9 +15,13 @@ namespace ghost::inventory {
 //
 // clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
 // items は作るときに読むだけなので、作ったあとに壊してよい。
-[[nodiscard]] server::Handler inventory_list_handler(const master::Items& items,
-                                                     const sim::Clock& clock);
-server::Handler inventory_list_handler(const master::Items& items,
-                                       const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler inventory_list_handler(
+  const master::Items& items,
+  const sim::Clock& clock
+);
+server::Handler inventory_list_handler(
+  const master::Items& items,
+  const sim::Clock&& clock
+) = delete;
 
 }  // namespace ghost::inventory

@@ -13,21 +13,29 @@ namespace ghost::quest {
 // 400、401、404 では待たない。
 //
 // 引数はどれも参照を持ち続けるので、処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler finish_handler(const master::Quests& quests,
-                                             const master::Items& items,
-                                             const sim::Clock& clock,
-                                             sim::Random& random);
-server::Handler finish_handler(const master::Quests&& quests,
-                               const master::Items& items,
-                               const sim::Clock& clock,
-                               sim::Random& random) = delete;
-server::Handler finish_handler(const master::Quests& quests,
-                               const master::Items&& items,
-                               const sim::Clock& clock,
-                               sim::Random& random) = delete;
-server::Handler finish_handler(const master::Quests& quests,
-                               const master::Items& items,
-                               const sim::Clock&& clock,
-                               sim::Random& random) = delete;
+[[nodiscard]] server::Handler finish_handler(
+  const master::Quests& quests,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+);
+server::Handler finish_handler(
+  const master::Quests&& quests,
+  const master::Items& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) = delete;
+server::Handler finish_handler(
+  const master::Quests& quests,
+  const master::Items&& items,
+  const sim::Clock& clock,
+  sim::Random& random
+) = delete;
+server::Handler finish_handler(
+  const master::Quests& quests,
+  const master::Items& items,
+  const sim::Clock&& clock,
+  sim::Random& random
+) = delete;
 
 }  // namespace ghost::quest

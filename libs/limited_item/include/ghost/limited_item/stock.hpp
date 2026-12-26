@@ -36,8 +36,10 @@ struct LimitedItem {
 
 // 応答の本文にする。
 // my_status は、呼び出したユーザーの状態 (none、reserved、purchased)。
-[[nodiscard]] nlohmann::json to_json(const LimitedItem& item,
-                                     std::string_view my_status);
+[[nodiscard]] nlohmann::json to_json(
+  const LimitedItem& item,
+  std::string_view my_status
+);
 
 // 現在の値の変更。値のない項目は変えない。数は 0 以上にする。
 struct StockChange {
@@ -58,7 +60,10 @@ struct StockChange {
 // - 変えたあとの在庫が予約数より小さい: 409 の stock_below_reserved。
 //   clear_records が true なら起きない
 [[nodiscard]] std::variant<LimitedItem, http::Error> change_stock(
-    db::Transaction& transaction, std::int64_t id, const StockChange& change);
+  db::Transaction& transaction,
+  std::int64_t id,
+  const StockChange& change
+);
 
 // すべての限定アイテムを初期値に戻し、予約と購入の記録をすべて消す。
 // 初期値のない限定アイテムがあれば std::runtime_error を投げる。

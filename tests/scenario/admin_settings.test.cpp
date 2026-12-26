@@ -38,25 +38,37 @@ Timed timed_get(HttpClient& client, const std::string& path) {
 
 class AdminSettings : public ScenarioTest {
  protected:
-  static std::string latency_body(const std::string& endpoint, int delay_ms,
-                                  double reset_rate) {
-    return nlohmann::json({{"endpoint", endpoint},
-                           {"min_ms", delay_ms},
-                           {"max_ms", delay_ms},
-                           {"reset_rate", reset_rate}})
-        .dump();
+  static std::string latency_body(
+    const std::string& endpoint,
+    int delay_ms,
+    double reset_rate
+  ) {
+    return nlohmann::json(
+             {{"endpoint", endpoint},
+              {"min_ms", delay_ms},
+              {"max_ms", delay_ms},
+              {"reset_rate", reset_rate}}
+    ).dump();
   }
 
-  void change_latency_and_check(const std::string& endpoint, int delay_ms,
-                                double reset_rate) {
+  void change_latency_and_check(
+    const std::string& endpoint,
+    int delay_ms,
+    double reset_rate
+  ) {
     const HttpResponse response = put(
-        admin_, "/admin/latency", latency_body(endpoint, delay_ms, reset_rate));
+      admin_, "/admin/latency", latency_body(endpoint, delay_ms, reset_rate)
+    );
     ASSERT_EQ(response.status, 200) << response.body;
-    EXPECT_EQ(response.json(), nlohmann::json({{"endpoint", endpoint},
-                                               {"min_ms", delay_ms},
-                                               {"max_ms", delay_ms},
-                                               {"per_unit_ms", nullptr},
-                                               {"reset_rate", reset_rate}}));
+    EXPECT_EQ(
+      response.json(), nlohmann::json(
+                         {{"endpoint", endpoint},
+                          {"min_ms", delay_ms},
+                          {"max_ms", delay_ms},
+                          {"per_unit_ms", nullptr},
+                          {"reset_rate", reset_rate}}
+                       )
+    );
   }
 
   // GET /admin/state の本文
@@ -100,20 +112,22 @@ TEST_F(AdminSettings, WaitsForInjectedDelayOnHealth) {
 // 遅延に上限があるエンドポイント。上限は、どれも 200 ミリ秒
 TEST_F(AdminSettings, LimitsDelayOfEndpoints) {
   const auto status = [this](const std::string& endpoint, int max_ms) {
-    return put(admin_, "/admin/latency",
-               nlohmann::json(
-                   {{"endpoint", endpoint}, {"min_ms", 0}, {"max_ms", max_ms}})
-                   .dump())
-        .status;
+    return put(
+             admin_, "/admin/latency",
+             nlohmann::json(
+               {{"endpoint", endpoint}, {"min_ms", 0}, {"max_ms", max_ms}}
+             ).dump()
+    )
+      .status;
   };
   for (const std::string endpoint : {
-           "POST /v1/guilds/{guild_id}/join",
-           "POST /v1/guilds/{guild_id}/donations",
-           "POST /v1/raids/{raid_id}/attacks",
-           "POST /v1/rankings/{event_id}/scores",
-           "POST /v1/rooms/{room_id}/join",
-           "POST /v1/limited-items/{limited_item_id}/reservations",
-           "POST /v1/limited-items/{limited_item_id}/purchases",
+         "POST /v1/guilds/{guild_id}/join",
+         "POST /v1/guilds/{guild_id}/donations",
+         "POST /v1/raids/{raid_id}/attacks",
+         "POST /v1/rankings/{event_id}/scores",
+         "POST /v1/rooms/{room_id}/join",
+         "POST /v1/limited-items/{limited_item_id}/reservations",
+         "POST /v1/limited-items/{limited_item_id}/purchases",
        }) {
     SCOPED_TRACE(endpoint);
     EXPECT_EQ(status(endpoint, 201), 400);
@@ -123,9 +137,9 @@ TEST_F(AdminSettings, LimitsDelayOfEndpoints) {
 
 TEST_F(AdminSettings, ResetsConnectionAndCountsIt) {
   constexpr auto kClosed =
-      R"(ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="499"})";
+    R"(ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="499"})";
   constexpr auto kResets =
-      R"(ghost_node_fault_injections_total{target="connection",kind="reset"})";
+    R"(ghost_node_fault_injections_total{target="connection",kind="reset"})";
   constexpr int kRequests = 3;
   ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kHealth, 0, 1));
 
@@ -145,9 +159,10 @@ TEST_F(AdminSettings, RepeatsResultsOfSameSeed) {
   // 32 件の、どれが切れたかを返す
   const auto resets = [this](int seed) {
     EXPECT_EQ(
-        put(admin_, "/admin/random", R"({"seed":)" + std::to_string(seed) + "}")
-            .status,
-        204);
+      put(admin_, "/admin/random", R"({"seed":)" + std::to_string(seed) + "}")
+        .status,
+      204
+    );
     std::vector<bool> results;
     for (int i = 0; i < 32; ++i) {
       try {
@@ -164,32 +179,41 @@ TEST_F(AdminSettings, RepeatsResultsOfSameSeed) {
 }
 
 TEST_F(AdminSettings, ChangesClock) {
-  const HttpResponse fixed =
-      put(admin_, "/admin/clock",
-          R"({"mode":"fixed","now":"2030-01-02T09:00:00.1239+09:00"})");
+  const HttpResponse fixed = put(
+    admin_, "/admin/clock",
+    R"({"mode":"fixed","now":"2030-01-02T09:00:00.1239+09:00"})"
+  );
   EXPECT_EQ(fixed.status, 200);
   EXPECT_EQ(
-      fixed.json(),
-      nlohmann::json({{"mode", "fixed"}, {"now", "2030-01-02T00:00:00.123Z"}}));
+    fixed.json(),
+    nlohmann::json({{"mode", "fixed"}, {"now", "2030-01-02T00:00:00.123Z"}})
+  );
   // Date ヘッダーは、時刻を切り替えても実時間のまま
-  EXPECT_NE(load_client().get("/v1/health").header("date"),
-            "Wed, 02 Jan 2030 00:00:00 GMT");
+  EXPECT_NE(
+    load_client().get("/v1/health").header("date"),
+    "Wed, 02 Jan 2030 00:00:00 GMT"
+  );
 
   // 止めた時刻から動き始めるので、応答の時刻は、進めた分より少しあとになる
-  const HttpResponse offset = put(
-      admin_, "/admin/clock", R"({"mode":"offset","advance_seconds":3600})");
+  const HttpResponse offset =
+    put(admin_, "/admin/clock", R"({"mode":"offset","advance_seconds":3600})");
   EXPECT_EQ(offset.status, 200);
   EXPECT_EQ(offset.json()["mode"], "offset");
-  EXPECT_GE(offset.json()["now"].get<std::string>(),
-            "2030-01-02T01:00:00.123Z");
-  EXPECT_LT(offset.json()["now"].get<std::string>(),
-            "2030-01-02T01:01:00.000Z");
+  EXPECT_GE(
+    offset.json()["now"].get<std::string>(), "2030-01-02T01:00:00.123Z"
+  );
+  EXPECT_LT(
+    offset.json()["now"].get<std::string>(), "2030-01-02T01:01:00.000Z"
+  );
 
   // 止めた時刻も、進めた分も残らない
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2090-01-01T00:00:00Z"})")
-                .status,
-            200);
+  ASSERT_EQ(
+    put(
+      admin_, "/admin/clock", R"({"mode":"fixed","now":"2090-01-01T00:00:00Z"})"
+    )
+      .status,
+    200
+  );
   const HttpResponse real = put(admin_, "/admin/clock", R"({"mode":"real"})");
   EXPECT_EQ(real.status, 200);
   EXPECT_EQ(real.json()["mode"], "real");
@@ -198,26 +222,32 @@ TEST_F(AdminSettings, ChangesClock) {
 
 TEST_F(AdminSettings, RejectsInvalidBodiesWithoutChange) {
   ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kItem, 5, 0));
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})")
-                .status,
-            200);
+  ASSERT_EQ(
+    put(
+      admin_, "/admin/clock", R"({"mode":"fixed","now":"2030-01-01T00:00:00Z"})"
+    )
+      .status,
+    200
+  );
 
   struct Case {
     std::string path;
     std::string body;
   };
   for (const auto& [path, body] : {
-           Case{"/admin/clock", ""},
-           Case{"/admin/clock", R"({"mode":"real","unknown":1})"},
-           Case{"/admin/clock", R"({"mode":"offset"})"},
-           Case{"/admin/random", R"({"seed":9007199254740992})"},
-           Case{"/admin/latency",
-                R"({"endpoint":"GET /v1/master/items/{item_id}",)"
-                R"("min_ms":0,"max_ms":60001,"reset_rate":1})"},
-           Case{"/admin/latency",
-                R"({"endpoint":"GET /v1/master/items/{item_id}",)"
-                R"("min_ms":0,"max_ms":0,"per_unit_ms":0,"reset_rate":1})"},
+         Case{"/admin/clock", ""},
+         Case{"/admin/clock", R"({"mode":"real","unknown":1})"},
+         Case{"/admin/clock", R"({"mode":"offset"})"},
+         Case{"/admin/random", R"({"seed":9007199254740992})"},
+         Case{
+           "/admin/latency", R"({"endpoint":"GET /v1/master/items/{item_id}",)"
+                             R"("min_ms":0,"max_ms":60001,"reset_rate":1})"
+         },
+         Case{
+           "/admin/latency",
+           R"({"endpoint":"GET /v1/master/items/{item_id}",)"
+           R"("min_ms":0,"max_ms":0,"per_unit_ms":0,"reset_rate":1})"
+         },
        }) {
     SCOPED_TRACE(body);
     const HttpResponse response = put(admin_, path, body);
@@ -226,22 +256,24 @@ TEST_F(AdminSettings, RejectsInvalidBodiesWithoutChange) {
 
   // 0 秒進めると、止まっていた時刻が分かる
   const HttpResponse clock =
-      put(admin_, "/admin/clock", R"({"mode":"offset","advance_seconds":0})");
+    put(admin_, "/admin/clock", R"({"mode":"offset","advance_seconds":0})");
   EXPECT_TRUE(clock.json()["now"].get<std::string>().starts_with("2030-01-01"));
   // 省略した reset_rate は、今の値が返る
-  const HttpResponse latency =
-      put(admin_, "/admin/latency",
-          R"({"endpoint":"GET /v1/master/items/{item_id}",)"
-          R"("min_ms":5,"max_ms":5})");
+  const HttpResponse latency = put(
+    admin_, "/admin/latency",
+    R"({"endpoint":"GET /v1/master/items/{item_id}",)"
+    R"("min_ms":5,"max_ms":5})"
+  );
   EXPECT_EQ(latency.json()["reset_rate"], 0);
 }
 
 TEST_F(AdminSettings, ReportsUnknownEndpoint) {
   for (const std::string endpoint : {"GET /v1/none", "GET /metrics"}) {
     SCOPED_TRACE(endpoint);
-    EXPECT_TRUE(
-        is_error(put(admin_, "/admin/latency", latency_body(endpoint, 0, 0)),
-                 404, "endpoint_not_found"));
+    EXPECT_TRUE(is_error(
+      put(admin_, "/admin/latency", latency_body(endpoint, 0, 0)), 404,
+      "endpoint_not_found"
+    ));
   }
 }
 
@@ -255,7 +287,8 @@ TEST_F(AdminSettings, SurvivesHostileJson) {
   wide += "]}";
   for (const std::string& body : {std::string(kSize, '['), wide}) {
     EXPECT_TRUE(
-        is_error(put(admin_, "/admin/random", body), 400, "invalid_parameter"));
+      is_error(put(admin_, "/admin/random", body), 400, "invalid_parameter")
+    );
   }
   EXPECT_EQ(admin_.get("/metrics").new_connections, 0);
 }
@@ -272,8 +305,9 @@ TEST_F(AdminSettings, StateReturnsDefaultsAfterReset) {
     EXPECT_EQ(latency["reset_rate"], 0) << latency;
   }
 
-  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
-            204);
+  ASSERT_EQ(
+    admin_.send({.method = "POST", .path = "/admin/reset"}).status, 204
+  );
   const nlohmann::json after = state();
   EXPECT_EQ(after["clock"]["mode"], "real");
   EXPECT_EQ(after["seed"], 42);
@@ -298,44 +332,51 @@ TEST_F(AdminSettings, FaultTargetsMatchServer) {
   std::vector<std::string> extra;
   std::ranges::set_difference(listed, server, std::back_inserter(extra));
   EXPECT_TRUE(missing.empty())
-      << "kFaultTargets にない対象: " << nlohmann::json(missing);
+    << "kFaultTargets にない対象: " << nlohmann::json(missing);
   EXPECT_TRUE(extra.empty())
-      << "サーバーにない kFaultTargets の対象: " << nlohmann::json(extra);
+    << "サーバーにない kFaultTargets の対象: " << nlohmann::json(extra);
   EXPECT_EQ(kFaultTargets.size(), listed.size())
-      << "kFaultTargets に重複がある";
+    << "kFaultTargets に重複がある";
 }
 
 TEST_F(AdminSettings, StateReturnsValuesSetByAdminEndpoints) {
-  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
-            204);
-  const HttpResponse clock =
-      put(admin_, "/admin/clock",
-          R"({"mode":"fixed","now":"2030-01-02T09:00:00+09:00"})");
+  ASSERT_EQ(
+    admin_.send({.method = "POST", .path = "/admin/reset"}).status, 204
+  );
+  const HttpResponse clock = put(
+    admin_, "/admin/clock",
+    R"({"mode":"fixed","now":"2030-01-02T09:00:00+09:00"})"
+  );
   ASSERT_EQ(clock.status, 200);
-  ASSERT_EQ(put(admin_, "/admin/random", R"({"seed":9007199254740991})").status,
-            204);
+  ASSERT_EQ(
+    put(admin_, "/admin/random", R"({"seed":9007199254740991})").status, 204
+  );
   const HttpResponse faults = put(
-      admin_, "/admin/faults",
-      R"({"target":"payment","latency_ms":{"min":1,"max":2},"fail_next":3})");
+    admin_, "/admin/faults",
+    R"({"target":"payment","latency_ms":{"min":1,"max":2},"fail_next":3})"
+  );
   ASSERT_EQ(faults.status, 200);
   const HttpResponse latency =
-      put(admin_, "/admin/latency", latency_body(kHealth, 5, 0.5));
+    put(admin_, "/admin/latency", latency_body(kHealth, 5, 0.5));
   ASSERT_EQ(latency.status, 200);
 
   nlohmann::json expected_faults = default_faults();
   expected_faults[1] = faults.json();
   EXPECT_EQ(
-      state(),
-      nlohmann::json({{"clock", clock.json()},
-                      {"seed", 9007199254740991},
-                      {"faults", expected_faults},
-                      {"latencies", nlohmann::json::array({latency.json()})}}));
+    state(), nlohmann::json(
+               {{"clock", clock.json()},
+                {"seed", 9007199254740991},
+                {"faults", expected_faults},
+                {"latencies", nlohmann::json::array({latency.json()})}}
+             )
+  );
 }
 
 TEST_F(AdminSettings, ReadingStateKeepsFailNextAndRandomStreams) {
-  ASSERT_EQ(put(admin_, "/admin/faults", R"({"target":"store","fail_next":3})")
-                .status,
-            200);
+  ASSERT_EQ(
+    put(admin_, "/admin/faults", R"({"target":"store","fail_next":3})").status,
+    200
+  );
   ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kHealth, 0, 0.5));
   // 32 件の、どれが切れたかを返す。始める前に、reads の回数だけ状態を読む
   const auto resets = [this](int reads) {

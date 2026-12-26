@@ -27,14 +27,16 @@ void TopCache::Aggregation::complete(std::shared_ptr<const Top> top) {
   cache_.finish(ticket_, std::move(top));
 }
 
-TopCache::Lookup TopCache::find(std::int64_t event_id,
-                                sim::Clock::TimePoint now) {
+TopCache::Lookup TopCache::find(
+  std::int64_t event_id,
+  sim::Clock::TimePoint now
+) {
   const std::scoped_lock lock(mutex_);
   Entry& entry = entries_[event_id];
   Lookup lookup{.top = entry.top, .aggregation = nullptr};
   if (!entry.aggregating && (!entry.top || is_expired(*entry.top, now))) {
     lookup.aggregation =
-        std::make_shared<Aggregation>(*this, Ticket{event_id, generation_});
+      std::make_shared<Aggregation>(*this, Ticket{event_id, generation_});
     entry.aggregating = true;
   }
   return lookup;

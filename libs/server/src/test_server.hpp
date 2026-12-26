@@ -47,8 +47,10 @@ enum class ReceiveBuffer : std::uint16_t { kDefault = 0, kSmall = 4096 };
 // ブロックするソケットの相手側。待ちには期限を付ける。
 class Client {
  public:
-  explicit Client(std::uint16_t port,
-                  ReceiveBuffer receive_buffer = ReceiveBuffer::kDefault)
+  explicit Client(
+    std::uint16_t port,
+    ReceiveBuffer receive_buffer = ReceiveBuffer::kDefault
+  )
       : fd_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
     if (receive_buffer != ReceiveBuffer::kDefault) {
       const int size = static_cast<int>(receive_buffer);
@@ -62,9 +64,12 @@ class Client {
     address.sin_family = AF_INET;
     address.sin_port = htons(port);
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    EXPECT_EQ(::connect(fd_, reinterpret_cast<const sockaddr*>(&address),
-                        sizeof(address)),
-              0);
+    EXPECT_EQ(
+      ::connect(
+        fd_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)
+      ),
+      0
+    );
   }
   ~Client() { close(); }
 
@@ -135,7 +140,7 @@ class Client {
       return received;
     }
     const auto length =
-        std::stoul(received.head.substr(length_at + kLength.size()));
+      std::stoul(received.head.substr(length_at + kLength.size()));
     while (buffer_.size() < length) {
       if (!receive_some()) {
         ADD_FAILURE() << "本文が途中で終わった";
@@ -179,14 +184,17 @@ class Client {
   std::string buffer_;
 };
 
-inline std::string request(std::string_view method, std::string_view path,
-                           std::string_view headers = "") {
+inline std::string request(
+  std::string_view method,
+  std::string_view path,
+  std::string_view headers = ""
+) {
   return std::string(method)
-      .append(" ")
-      .append(path)
-      .append(" HTTP/1.1\r\nHost: test\r\n")
-      .append(headers)
-      .append("\r\n");
+    .append(" ")
+    .append(path)
+    .append(" HTTP/1.1\r\nHost: test\r\n")
+    .append(headers)
+    .append("\r\n");
 }
 
 // ポートを OS に選ばせ、ワーカーを 1 本ずつにした設定。
@@ -204,11 +212,13 @@ inline ServerOptions make_options() {
 
 // router のすべてのルートの一覧。既定では何も注入せず、どの項目も変えられる。
 inline sim::Injection::EndpointSpecs make_endpoint_specs(
-    const Server::Router& router) {
+  const Server::Router& router
+) {
   sim::Injection::EndpointSpecs specs;
   for (const auto& route : router.routes()) {
-    specs[route.method + " " + route.pattern] = {.unit_delay_limit =
-                                                     sim::kMaxDelay};
+    specs[route.method + " " + route.pattern] = {
+      .unit_delay_limit = sim::kMaxDelay
+    };
   }
   return specs;
 }
@@ -220,24 +230,31 @@ inline constexpr std::string_view kExternalTarget = "external";
 // 同じ一覧で 2 つ作ると、もう片方で、選ばれるはずの値を調べられる。
 struct TestInjection {
   explicit TestInjection(const sim::Injection::EndpointSpecs& specs = {})
-      : injection(random, specs,
-                  {{std::string(kDatabaseTarget), {}},
-                   {std::string(kExternalTarget),
-                    {.timeout = std::chrono::milliseconds{1000}}}}) {}
+      : injection(
+          random,
+          specs,
+          {{std::string(kDatabaseTarget), {}},
+           {std::string(kExternalTarget),
+            {.timeout = std::chrono::milliseconds{1000}}}}
+        ) {}
 
   void change(std::string_view endpoint, const sim::EndpointChange& change) {
-    EXPECT_EQ(injection.change_endpoint(endpoint, change),
-              sim::ChangeResult::kChanged);
+    EXPECT_EQ(
+      injection.change_endpoint(endpoint, change), sim::ChangeResult::kChanged
+    );
   }
   void change_database(const sim::TargetChange& change) {
     change_target(kDatabaseTarget, change);
   }
   void change_target(std::string_view target, const sim::TargetChange& change) {
-    EXPECT_EQ(injection.change_target(target, change),
-              sim::ChangeResult::kChanged);
+    EXPECT_EQ(
+      injection.change_target(target, change), sim::ChangeResult::kChanged
+    );
   }
-  sim::EndpointDecision next(std::string_view endpoint,
-                             std::int64_t units = 0) {
+  sim::EndpointDecision next(
+    std::string_view endpoint,
+    std::int64_t units = 0
+  ) {
     return injection.decide_endpoint(*injection.settings(), endpoint, units);
   }
 
@@ -248,12 +265,21 @@ struct TestInjection {
 // 別のスレッドでサーバーを動かし、壊れるときに止める。
 class RunningServer {
  public:
-  explicit RunningServer(Server::Router load = {}, Server::Router admin = {},
-                         const ServerOptions& options = make_options(),
-                         const Server::Connect& connect = fake_connect)
+  explicit RunningServer(
+    Server::Router load = {},
+    Server::Router admin = {},
+    const ServerOptions& options = make_options(),
+    const Server::Connect& connect = fake_connect
+  )
       : injection_(make_endpoint_specs(load)),
-        server_(options, std::move(load), std::move(admin), metrics_,
-                injection_.injection, connect),
+        server_(
+          options,
+          std::move(load),
+          std::move(admin),
+          metrics_,
+          injection_.injection,
+          connect
+        ),
         thread_([this] { server_.run(); }) {}
   ~RunningServer() { stop(); }
 
@@ -328,12 +354,13 @@ inline Handler respond_with(std::string body) {
 inline Handler wait_at(Gate& gate, WorkerGroup group = WorkerGroup::kGeneral) {
   return [&gate, group](const ExchangePtr&) {
     return on_worker(
-        group,
-        [&gate](db::Connection&) {
-          gate.pass();
-          return std::string("done");
-        },
-        text);
+      group,
+      [&gate](db::Connection&) {
+        gate.pass();
+        return std::string("done");
+      },
+      text
+    );
   };
 }
 

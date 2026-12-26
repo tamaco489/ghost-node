@@ -22,12 +22,14 @@ class TopDatabaseTest : public RankingDatabaseTest {
   void SetUp() override {
     RankingDatabaseTest::SetUp();
     run(*connection_, "TRUNCATE users");
-    run(*connection_,
-        "INSERT INTO users (id, name, level, created_at, "
-        "access_token_expires_at, refresh_token_expires_at) "
-        "SELECT i, 'user-' || i, 1, $1, $2, $2 FROM generate_series(1, 200) "
-        "AS i",
-        {kStart, kEnd});
+    run(
+      *connection_,
+      "INSERT INTO users (id, name, level, created_at, "
+      "access_token_expires_at, refresh_token_expires_at) "
+      "SELECT i, 'user-' || i, 1, $1, $2, $2 FROM generate_series(1, 200) "
+      "AS i",
+      {kStart, kEnd}
+    );
   }
 
   Top read(std::int64_t event_id) {
@@ -61,10 +63,12 @@ TEST_F(TopDatabaseTest, OrdersByScoreThenTimeThenUserId) {
 }
 
 TEST_F(TopDatabaseTest, ReadsOnlyTop100) {
-  run(*connection_,
-      "INSERT INTO ranking_scores (event_id, user_id, best_score, achieved_at) "
-      "SELECT 1, i, i, $1 FROM generate_series(1, 150) AS i",
-      {kStart});
+  run(
+    *connection_,
+    "INSERT INTO ranking_scores (event_id, user_id, best_score, achieved_at) "
+    "SELECT 1, i, i, $1 FROM generate_series(1, 150) AS i",
+    {kStart}
+  );
   const Top top = read(1);
   ASSERT_EQ(top.entries.size(), 100U);
   EXPECT_EQ(top.entries.front().user_id, 150);

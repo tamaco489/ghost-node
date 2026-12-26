@@ -37,8 +37,12 @@ class Metrics {
   // status は、応答を書き終える前に切れたら 499。
   // duration は、最初のバイトを読んでから応答を書き終えるまでの 0 以上の長さ。
   // 続けて届いたリクエストは、前の応答を書き終えたあとから測る。
-  void count_request(std::string_view method, std::string_view endpoint,
-                     int status, std::chrono::steady_clock::duration duration);
+  void count_request(
+    std::string_view method,
+    std::string_view endpoint,
+    int status,
+    std::chrono::steady_clock::duration duration
+  );
 
   // 注入した 1 件の失敗を数える。target は、注入した場所の決まった名前。
   void count_fault(std::string_view target, FaultKind kind);
@@ -67,10 +71,10 @@ class Metrics {
 
   // method、endpoint、status の組
   std::map<std::tuple<std::string, std::string, int>, Requests, std::less<>>
-      requests_;
+    requests_;
   // target、kind の組
   std::map<std::tuple<std::string, FaultKind>, std::uint64_t, std::less<>>
-      faults_;
+    faults_;
 };
 
 }  // namespace ghost::metrics

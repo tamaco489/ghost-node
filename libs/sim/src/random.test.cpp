@@ -34,10 +34,10 @@ TEST(RandomTest, MatchesExpectedValues) {
     Values expected;
   };
   const std::vector<Case> cases = {
-      {42, "draw", {6893, 1570, 8192, 2822, 3022}},
-      {42, "latency:GET /v1/health", {4511, 316, 4670, 9869, 2608}},
-      {42, "latency:GET /v1/users/me", {8789, 3119, 4201, 426, 2192}},
-      {43, "draw", {4668, 8729, 4755, 4256, 9883}},
+    {42, "draw", {6893, 1570, 8192, 2822, 3022}},
+    {42, "latency:GET /v1/health", {4511, 316, 4670, 9869, 2608}},
+    {42, "latency:GET /v1/users/me", {8789, 3119, 4201, 426, 2192}},
+    {43, "draw", {4668, 8729, 4755, 4256, 9883}},
   };
   for (const auto& test_case : cases) {
     SCOPED_TRACE(test_case.seed);
@@ -90,9 +90,9 @@ TEST(RandomTest, UniformRedrawsValuesThatWouldBias) {
   // 2^64 を割った余りが 2^62 になる幅。この列では、7 回目に引き直しが起きる。
   constexpr std::int64_t kCount = 3 * (std::int64_t{1} << 61);
   const Values expected = {
-      653655325239105037,  554069288182149714,  242984503032164480,
-      2681822875754479110, 587128913816909310,  1221019370164072395,
-      4554587692077302950, 1841971681978105245,
+    653655325239105037,  554069288182149714,  242984503032164480,
+    2681822875754479110, 587128913816909310,  1221019370164072395,
+    4554587692077302950, 1841971681978105245,
   };
   Random random(42);
   for (const auto value : expected) {

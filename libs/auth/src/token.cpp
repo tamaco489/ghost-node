@@ -10,8 +10,10 @@ namespace {
 constexpr std::string_view kAccessPrefix = "user-";
 constexpr std::string_view kRefreshPrefix = "refresh-";
 
-std::optional<std::int64_t> parse_token(std::string_view token,
-                                        std::string_view prefix) {
+std::optional<std::int64_t> parse_token(
+  std::string_view token,
+  std::string_view prefix
+) {
   if (!token.starts_with(prefix)) {
     return std::nullopt;
   }

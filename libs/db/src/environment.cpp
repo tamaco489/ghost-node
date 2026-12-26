@@ -16,8 +16,9 @@ std::uint16_t parse_port(const std::string& text) {
   const char* end = text.data() + text.size();
   const auto [parsed_end, error] = std::from_chars(text.data(), end, port);
   if (error != std::errc() || parsed_end != end || port == 0) {
-    throw std::invalid_argument(std::string(kPortName) +
-                                " は 1 から 65535 の整数にする");
+    throw std::invalid_argument(
+      std::string(kPortName) + " は 1 から 65535 の整数にする"
+    );
   }
   return port;
 }

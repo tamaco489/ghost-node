@@ -49,7 +49,7 @@ std::string bucket(const std::string& le) {
 }
 
 const std::string kSum =
-    "ghost_node_http_request_duration_seconds_sum{" + kLabels + "}";
+  "ghost_node_http_request_duration_seconds_sum{" + kLabels + "}";
 
 struct Bound {
   std::chrono::nanoseconds value;
@@ -57,11 +57,11 @@ struct Bound {
 };
 
 const std::vector<Bound> kBounds = {
-    {1ms, "0.001"},  {2ms, "0.002"},  {5ms, "0.005"},  {10ms, "0.01"},
-    {20ms, "0.02"},  {30ms, "0.03"},  {50ms, "0.05"},  {100ms, "0.1"},
-    {150ms, "0.15"}, {200ms, "0.2"},  {300ms, "0.3"},  {500ms, "0.5"},
-    {800ms, "0.8"},  {1000ms, "1"},   {1500ms, "1.5"}, {2000ms, "2"},
-    {3000ms, "3"},   {3500ms, "3.5"}, {5000ms, "5"},   {10000ms, "10"},
+  {1ms, "0.001"},  {2ms, "0.002"},  {5ms, "0.005"},  {10ms, "0.01"},
+  {20ms, "0.02"},  {30ms, "0.03"},  {50ms, "0.05"},  {100ms, "0.1"},
+  {150ms, "0.15"}, {200ms, "0.2"},  {300ms, "0.3"},  {500ms, "0.5"},
+  {800ms, "0.8"},  {1000ms, "1"},   {1500ms, "1.5"}, {2000ms, "2"},
+  {3000ms, "3"},   {3500ms, "3.5"}, {5000ms, "5"},   {10000ms, "10"},
 };
 
 // 小数点と桁の区切りが、既定と違うロケール
@@ -77,7 +77,7 @@ class CommaPunct final : public std::numpunct<char> {
 };
 
 constexpr std::string_view kEmptyText =
-    R"(# HELP ghost_node_http_requests_total Number of HTTP requests.
+  R"(# HELP ghost_node_http_requests_total Number of HTTP requests.
 # TYPE ghost_node_http_requests_total counter
 # HELP ghost_node_http_request_duration_seconds Time from reading the first byte of a request to writing the last byte of its response.
 # TYPE ghost_node_http_request_duration_seconds histogram
@@ -95,7 +95,7 @@ ghost_node_http_connections_rejected_total 0
 )";
 
 constexpr std::string_view kFullText =
-    R"(# HELP ghost_node_http_requests_total Number of HTTP requests.
+  R"(# HELP ghost_node_http_requests_total Number of HTTP requests.
 # TYPE ghost_node_http_requests_total counter
 ghost_node_http_requests_total{method="GET",endpoint="/items/{id}",status="200"} 3
 ghost_node_http_requests_total{method="POST",endpoint="/items",status="499"} 1
@@ -177,8 +177,9 @@ TEST(MetricsTest, WritesAllMetrics) {
   metrics.count_fault("database", FaultKind::kError);
   metrics.count_fault("database", FaultKind::kError);
   metrics.count_fault("database", FaultKind::kTimeout);
-  EXPECT_EQ(metrics.to_text({.open = 2, .accepted = 10, .rejected = 3}),
-            kFullText);
+  EXPECT_EQ(
+    metrics.to_text({.open = 2, .accepted = 10, .rejected = 3}), kFullText
+  );
 }
 
 TEST(MetricsTest, OutputDoesNotDependOnCountingOrder) {
@@ -191,8 +192,9 @@ TEST(MetricsTest, OutputDoesNotDependOnCountingOrder) {
   metrics.count_request("GET", "/items/{id}", 200, 12s);
   metrics.count_request("GET", "/items/{id}", 200, 45ms);
   metrics.count_request("GET", "/items/{id}", 200, 500us);
-  EXPECT_EQ(metrics.to_text({.open = 2, .accepted = 10, .rejected = 3}),
-            kFullText);
+  EXPECT_EQ(
+    metrics.to_text({.open = 2, .accepted = 10, .rejected = 3}), kFullText
+  );
 }
 
 TEST(MetricsTest, OutputDoesNotDependOnLocale) {
@@ -201,7 +203,7 @@ TEST(MetricsTest, OutputDoesNotDependOnLocale) {
 
   CommaPunct punct;
   const std::locale previous =
-      std::locale::global(std::locale(std::locale::classic(), &punct));
+    std::locale::global(std::locale(std::locale::classic(), &punct));
   const std::string text = metrics.to_text({.open = 1234567});
   std::locale::global(previous);
 
@@ -241,8 +243,9 @@ TEST(MetricsTest, BucketsAreCumulative) {
   for (const auto& bound : kBounds) {
     SCOPED_TRACE(bound.le);
     ++expected;
-    EXPECT_EQ(values_of(text, bucket(bound.le)),
-              Values{std::to_string(expected)});
+    EXPECT_EQ(
+      values_of(text, bucket(bound.le)), Values{std::to_string(expected)}
+    );
   }
   EXPECT_EQ(values_of(text, bucket("+Inf")), Values{"21"});
 }
@@ -254,12 +257,12 @@ TEST(MetricsTest, SumIsExact) {
     std::string expected;
   };
   const std::vector<Case> cases = {
-      {0ns, 0ns, "0"},
-      {0ns, 1ns, "0.000000001"},
-      {100ms, 200ms, "0.3"},
-      {4s, 6s, "10"},
-      // double で足すと、1 ナノ秒が消える大きさ
-      {1000000000s, 1ns, "1000000000.000000001"},
+    {0ns, 0ns, "0"},
+    {0ns, 1ns, "0.000000001"},
+    {100ms, 200ms, "0.3"},
+    {4s, 6s, "10"},
+    // double で足すと、1 ナノ秒が消える大きさ
+    {1000000000s, 1ns, "1000000000.000000001"},
   };
   for (const auto& test_case : cases) {
     SCOPED_TRACE(test_case.expected);
@@ -285,8 +288,9 @@ TEST(MetricsTest, UnknownMethodsShareOneSeries) {
     labels += rest;
     EXPECT_EQ(values_of(text, requests_total(labels)), Values{"1"});
   }
-  EXPECT_EQ(values_of(text, requests_total("method=\"other" + rest)),
-            Values{"5"});
+  EXPECT_EQ(
+    values_of(text, requests_total("method=\"other" + rest)), Values{"5"}
+  );
 }
 
 TEST(MetricsTest, SeparatesSeriesByEachLabel) {
@@ -312,21 +316,32 @@ TEST(MetricsTest, EscapesLabelValues) {
   metrics.count_fault("a\\b\"c\nd", FaultKind::kError);
   const std::string text = metrics.to_text({});
   const std::string labels =
-      R"(method="GET",endpoint="a\\b\"c\nd",status="200")";
+    R"(method="GET",endpoint="a\\b\"c\nd",status="200")";
   EXPECT_EQ(values_of(text, requests_total(labels)), Values{"1"});
-  EXPECT_EQ(values_of(text, "ghost_node_http_request_duration_seconds_count{" +
-                                labels + "}"),
-            Values{"1"});
-  EXPECT_EQ(values_of(text, R"(ghost_node_fault_injections_total{)"
-                            R"(target="a\\b\"c\nd",kind="error"})"),
-            Values{"1"});
+  EXPECT_EQ(
+    values_of(
+      text, "ghost_node_http_request_duration_seconds_count{" + labels + "}"
+    ),
+    Values{"1"}
+  );
+  EXPECT_EQ(
+    values_of(
+      text, R"(ghost_node_fault_injections_total{)"
+            R"(target="a\\b\"c\nd",kind="error"})"
+    ),
+    Values{"1"}
+  );
 }
 
 TEST(MetricsTest, WritesLargestConnectionCounts) {
   constexpr auto kMax = std::numeric_limits<std::uint64_t>::max();
-  EXPECT_EQ(values_of(Metrics().to_text({.accepted = kMax}),
-                      "ghost_node_http_connections_accepted_total"),
-            Values{"18446744073709551615"});
+  EXPECT_EQ(
+    values_of(
+      Metrics().to_text({.accepted = kMax}),
+      "ghost_node_http_connections_accepted_total"
+    ),
+    Values{"18446744073709551615"}
+  );
 }
 
 }  // namespace

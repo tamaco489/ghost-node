@@ -26,7 +26,7 @@ using test_support::run;
 using TimePoint = sim::Clock::TimePoint;
 
 constexpr TimePoint kNow =
-    std::chrono::sys_days{2026y / 1 / 2} + 3h + 4min + 5s + 678ms;
+  std::chrono::sys_days{2026y / 1 / 2} + 3h + 4min + 5s + 678ms;
 constexpr TimePoint kFar = std::chrono::sys_days{2099y / 12 / 31};
 
 struct Expirations {
@@ -54,34 +54,46 @@ class AuthDatabaseTest : public ::testing::Test {
  protected:
   void SetUp() override { run(*connection_, "TRUNCATE users"); }
 
-  void insert_user(std::int64_t id, db::Timestamp access,
-                   db::Timestamp refresh) {
-    run(*connection_,
-        "INSERT INTO users (id, name, level, created_at, "
-        "access_token_expires_at, refresh_token_expires_at) "
-        "VALUES ($1, 'test', 1, $2, $3, $4)",
-        {id, kNow, access, refresh});
+  void insert_user(
+    std::int64_t id,
+    db::Timestamp access,
+    db::Timestamp refresh
+  ) {
+    run(
+      *connection_,
+      "INSERT INTO users (id, name, level, created_at, "
+      "access_token_expires_at, refresh_token_expires_at) "
+      "VALUES ($1, 'test', 1, $2, $3, $4)",
+      {id, kNow, access, refresh}
+    );
   }
 
   Expirations expirations(std::int64_t id) {
-    const db::Result result =
-        run(*connection_,
-            "SELECT access_token_expires_at, refresh_token_expires_at "
-            "FROM users WHERE id = $1",
-            {id});
+    const db::Result result = run(
+      *connection_,
+      "SELECT access_token_expires_at, refresh_token_expires_at "
+      "FROM users WHERE id = $1",
+      {id}
+    );
     const db::Row& row = result.rows.at(0);
-    return {.access = row.at(0).get<db::Timestamp>(),
-            .refresh = row.at(1).get<db::Timestamp>()};
+    return {
+      .access = row.at(0).get<db::Timestamp>(),
+      .refresh = row.at(1).get<db::Timestamp>()
+    };
   }
 
   std::variant<std::int64_t, http::Error> authenticate_with(
-      const std::string& authorization, TimePoint now) {
+    const std::string& authorization,
+    TimePoint now
+  ) {
     const auto transaction = connection_->begin();
     return authenticate(*transaction, &authorization, now);
   }
 
   std::variant<RefreshedToken, http::Error> refresh_and_commit(
-      std::int64_t user_id, TimePoint now) {
+    std::int64_t user_id,
+    TimePoint now
+  ) {
     const auto transaction = connection_->begin();
     auto result = refresh(*transaction, user_id, now);
     transaction->commit();
@@ -109,8 +121,9 @@ TEST_F(AuthDatabaseTest, RejectsMissingOrMalformedHeader) {
   insert_user(1, kFar, kFar);
   {
     const auto transaction = connection_->begin();
-    EXPECT_EQ(error_code(authenticate(*transaction, nullptr, kNow)),
-              "unauthorized");
+    EXPECT_EQ(
+      error_code(authenticate(*transaction, nullptr, kNow)), "unauthorized"
+    );
   }
   for (const std::string value : {"Bearer user-abc"}) {
     SCOPED_TRACE(value);
@@ -120,8 +133,9 @@ TEST_F(AuthDatabaseTest, RejectsMissingOrMalformedHeader) {
 
 TEST_F(AuthDatabaseTest, RejectsUnknownUser) {
   insert_user(1, kFar, kFar);
-  EXPECT_EQ(error_code(authenticate_with("Bearer user-2", kNow)),
-            "unauthorized");
+  EXPECT_EQ(
+    error_code(authenticate_with("Bearer user-2", kNow)), "unauthorized"
+  );
   EXPECT_EQ(error_code(refresh_and_commit(2, kNow)), "unauthorized");
 }
 
@@ -129,10 +143,12 @@ TEST_F(AuthDatabaseTest, AccessTokenExpiresAtExactTime) {
   // リフレッシュトークンの期限は、認証に影響しない
   insert_user(1, kNow, kNow - 1h);
   EXPECT_EQ(error_code(authenticate_with("Bearer user-1", kNow - 1ms)), "");
-  EXPECT_EQ(error_code(authenticate_with("Bearer user-1", kNow)),
-            "token_expired");
-  EXPECT_EQ(error_code(authenticate_with("Bearer user-1", kNow + 1ms)),
-            "token_expired");
+  EXPECT_EQ(
+    error_code(authenticate_with("Bearer user-1", kNow)), "token_expired"
+  );
+  EXPECT_EQ(
+    error_code(authenticate_with("Bearer user-1", kNow + 1ms)), "token_expired"
+  );
 }
 
 TEST_F(AuthDatabaseTest, RefreshedTokenExpiresAfterExactly24Hours) {
@@ -150,10 +166,12 @@ TEST_F(AuthDatabaseTest, RefreshedTokenExpiresAfterExactly24Hours) {
     EXPECT_TRUE(token.expires_at == kNow + 24h);
 
     const std::string authorization = "Bearer " + token.access_token;
-    EXPECT_EQ(error_code(authenticate_with(authorization, kNow + 24h - 1ms)),
-              "");
-    EXPECT_EQ(error_code(authenticate_with(authorization, kNow + 24h)),
-              "token_expired");
+    EXPECT_EQ(
+      error_code(authenticate_with(authorization, kNow + 24h - 1ms)), ""
+    );
+    EXPECT_EQ(
+      error_code(authenticate_with(authorization, kNow + 24h)), "token_expired"
+    );
 
     const Expirations refreshed = expirations(1);
     EXPECT_TRUE(refreshed.access == kNow + 24h);
@@ -173,7 +191,7 @@ TEST_F(AuthDatabaseTest, HandlerReturnsCommittedExpiration) {
 
   const server::Step first = token_refresh_handler(clock)(exchange);
   const server::Step second =
-      std::get<server::Offload>(first.action).work(*connection_)();
+    std::get<server::Offload>(first.action).work(*connection_)();
   // 遅延を待つ前に、確定している
   const Expirations committed = expirations(1);
   EXPECT_TRUE(committed.access == kNow + 24h);
@@ -182,9 +200,12 @@ TEST_F(AuthDatabaseTest, HandlerReturnsCommittedExpiration) {
   const server::Step last = std::get<server::Wait>(second.action).next();
   const auto& response = std::get<http::Response>(last.action);
   EXPECT_EQ(response.status, 200);
-  EXPECT_EQ(nlohmann::json::parse(response.body),
-            nlohmann::json({{"access_token", "user-1"},
-                            {"expires_at", "2026-01-03T03:04:05.678Z"}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(response.body),
+    nlohmann::json(
+      {{"access_token", "user-1"}, {"expires_at", "2026-01-03T03:04:05.678Z"}}
+    )
+  );
 }
 
 TEST_F(AuthDatabaseTest, ExpiredRefreshTokenKeepsAccessToken) {
@@ -212,15 +233,17 @@ TEST_F(AuthDatabaseTest, RefreshUsesExpirationChangedWhileWaiting) {
   insert_user(1, kFar, kFar);
   const auto holder = connection_->begin();
   ASSERT_TRUE(lock_user(*holder, 1));
-  holder->execute("UPDATE users SET refresh_token_expires_at = $1 WHERE id = 1",
-                  {kNow});
+  holder->execute(
+    "UPDATE users SET refresh_token_expires_at = $1 WHERE id = 1", {kNow}
+  );
 
   std::string code;
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) {
-        code = error_code(refresh(transaction, 1, kNow));
-      },
-      [&] { holder->commit(); }));
+    [&](db::Transaction& transaction) {
+      code = error_code(refresh(transaction, 1, kNow));
+    },
+    [&] { holder->commit(); }
+  ));
 
   EXPECT_EQ(code, "refresh_token_expired");
   EXPECT_TRUE(expirations(1).access == kFar);
@@ -240,8 +263,9 @@ TEST_F(AuthDatabaseTest, LockUserWaitsForSameUserOnly) {
 
   std::optional<bool> locked;
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) { locked = lock_user(transaction, 1); },
-      [&] { holder->commit(); }));
+    [&](db::Transaction& transaction) { locked = lock_user(transaction, 1); },
+    [&] { holder->commit(); }
+  ));
   EXPECT_EQ(locked, true);
 }
 

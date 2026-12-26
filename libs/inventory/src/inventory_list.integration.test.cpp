@@ -38,21 +38,29 @@ class InventoryListDatabaseTest : public ::testing::Test {
   void SetUp() override {
     run(*connection_, "TRUNCATE users, inventories");
     for (const std::int64_t id : {kUser, kOther}) {
-      run(*connection_,
-          "INSERT INTO users (id, name, level, created_at, "
-          "access_token_expires_at, refresh_token_expires_at) "
-          "VALUES ($1, 'test', 1, $2, $3, $3)",
-          {id, kNow, kNow + 1ms});
+      run(
+        *connection_,
+        "INSERT INTO users (id, name, level, created_at, "
+        "access_token_expires_at, refresh_token_expires_at) "
+        "VALUES ($1, 'test', 1, $2, $3, $3)",
+        {id, kNow, kNow + 1ms}
+      );
     }
   }
 
-  void insert(std::int64_t uid, std::int64_t user_id, std::int64_t item_id,
-              db::Timestamp acquired_at) {
-    run(*connection_,
-        "INSERT INTO inventories "
-        "(item_uid, user_id, item_id, quantity, acquired_at) "
-        "VALUES ($1, $2, $3, 2, $4)",
-        {uid, user_id, item_id, acquired_at});
+  void insert(
+    std::int64_t uid,
+    std::int64_t user_id,
+    std::int64_t item_id,
+    db::Timestamp acquired_at
+  ) {
+    run(
+      *connection_,
+      "INSERT INTO inventories "
+      "(item_uid, user_id, item_id, quantity, acquired_at) "
+      "VALUES ($1, $2, $3, 2, $4)",
+      {uid, user_id, item_id, acquired_at}
+    );
   }
 
   // 処理を最後まで進めた 200 の本文を返す。遅延は注入しない。
@@ -60,10 +68,11 @@ class InventoryListDatabaseTest : public ::testing::Test {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.query = query;
     exchange->request.headers = {
-        {"Authorization", "Bearer user-" + std::to_string(user_id)}};
+      {"Authorization", "Bearer user-" + std::to_string(user_id)}
+    };
     const server::Step first = inventory_list_handler(items_, clock_)(exchange);
     const server::Step wait =
-        std::get<server::Offload>(first.action).work(*connection_)();
+      std::get<server::Offload>(first.action).work(*connection_)();
     const server::Step last = std::get<server::Wait>(wait.action).next();
     const auto& response = std::get<http::Response>(last.action);
     EXPECT_EQ(response.status, 200);
@@ -72,9 +81,10 @@ class InventoryListDatabaseTest : public ::testing::Test {
 
   Page page(const std::string& query, std::int64_t user_id = kUser) {
     const nlohmann::json body = get(query, user_id);
-    Page page{.ids = {},
-              .total_count =
-                  body.at("pagination").at("total_count").get<std::int64_t>()};
+    Page page{
+      .ids = {},
+      .total_count = body.at("pagination").at("total_count").get<std::int64_t>()
+    };
     for (const auto& row : body.at("data")) {
       page.ids.push_back(row.at("item_uid").get<std::int64_t>());
     }
@@ -89,13 +99,15 @@ class InventoryListDatabaseTest : public ::testing::Test {
  private:
   master::Items make_items() {
     run(*connection_, "TRUNCATE items");
-    run(*connection_,
-        "INSERT INTO items "
-        "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
-        "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
-        "(1002, '鋼の剣', 'weapon', 4, 1, NULL), "
-        "(3001, '鉄鉱石', 'material', 1, 99, NULL), "
-        "(4001, '水薬', 'consumable', 1, 99, 10)");
+    run(
+      *connection_,
+      "INSERT INTO items "
+      "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
+      "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
+      "(1002, '鋼の剣', 'weapon', 4, 1, NULL), "
+      "(3001, '鉄鉱石', 'material', 1, 99, NULL), "
+      "(4001, '水薬', 'consumable', 1, 99, 10)"
+    );
     return master::Items(*connection_);
   }
 };
@@ -111,14 +123,16 @@ TEST_F(InventoryListDatabaseTest, SortsByItemAndUidWithoutOthers) {
 
   EXPECT_EQ(page(""), (Page{{2, 9'000'000'003, 6, 4}, 4}));
   EXPECT_EQ(
-      get("page=4&page_size=1"),
-      nlohmann::json({{"data",
-                       {{{"item_uid", 4},
-                         {"item_id", 4001},
-                         {"quantity", 2},
-                         {"acquired_at", "2026-01-02T00:00:00.001Z"}}}},
-                      {"pagination",
-                       {{"page", 4}, {"page_size", 1}, {"total_count", 4}}}}));
+    get("page=4&page_size=1"),
+    nlohmann::json(
+      {{"data",
+        {{{"item_uid", 4},
+          {"item_id", 4001},
+          {"quantity", 2},
+          {"acquired_at", "2026-01-02T00:00:00.001Z"}}}},
+       {"pagination", {{"page", 4}, {"page_size", 1}, {"total_count", 4}}}}
+    )
+  );
   EXPECT_EQ(page("", kOther), (Page{{5}, 1}));
 }
 
@@ -156,8 +170,9 @@ TEST_F(InventoryListDatabaseTest, ReturnsTwentyRowsByDefault) {
   const nlohmann::json body = get("");
   EXPECT_EQ(body.at("data").size(), 20U);
   EXPECT_EQ(
-      body.at("pagination"),
-      nlohmann::json({{"page", 1}, {"page_size", 20}, {"total_count", 21}}));
+    body.at("pagination"),
+    nlohmann::json({{"page", 1}, {"page_size", 20}, {"total_count", 21}})
+  );
 }
 
 }  // namespace

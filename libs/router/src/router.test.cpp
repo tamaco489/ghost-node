@@ -42,8 +42,12 @@ http::Request make_request(std::string_view method, std::string_view path) {
   return request;
 }
 
-void expect_match(const TestRouter& router, const http::Request& request,
-                  std::string_view pattern, const PathParameters& parameters) {
+void expect_match(
+  const TestRouter& router,
+  const http::Request& request,
+  std::string_view pattern,
+  const PathParameters& parameters
+) {
   const auto result = router.match(request);
   ASSERT_TRUE(std::holds_alternative<RouteMatch<std::string>>(result));
   const auto& match = std::get<RouteMatch<std::string>>(result);
@@ -53,9 +57,14 @@ void expect_match(const TestRouter& router, const http::Request& request,
 }
 
 // 405 でなければ、allow と pattern は空にする。
-void expect_error(const TestRouter& router, const http::Request& request,
-                  int status, std::string_view code,
-                  std::string_view allow = "", std::string_view pattern = "") {
+void expect_error(
+  const TestRouter& router,
+  const http::Request& request,
+  int status,
+  std::string_view code,
+  std::string_view allow = "",
+  std::string_view pattern = ""
+) {
   const auto result = router.match(request);
   ASSERT_TRUE(std::holds_alternative<RouteError>(result));
   const auto& [error, matched_pattern] = std::get<RouteError>(result);
@@ -73,54 +82,73 @@ void expect_error(const TestRouter& router, const http::Request& request,
 }
 
 TEST(RouterTest, MatchesFixedAndVariablePaths) {
-  const auto router = make_router({{"GET", "/"},
-                                   {"GET", "/items"},
-                                   {"POST", "/items"},
-                                   {"GET", "/items/{id}"},
-                                   {"GET", "/items/{id}/parts/{part}"}});
+  const auto router = make_router(
+    {{"GET", "/"},
+     {"GET", "/items"},
+     {"POST", "/items"},
+     {"GET", "/items/{id}"},
+     {"GET", "/items/{id}/parts/{part}"}}
+  );
   expect_match(router, make_request("GET", "/"), "/", {});
   expect_match(router, make_request("GET", "/items"), "/items", {});
   expect_match(router, make_request("POST", "/items"), "/items", {});
-  expect_match(router, make_request("GET", "/items/15"), "/items/{id}",
-               {{"id", "15"}});
-  expect_match(router, make_request("GET", "/items/15/parts/x"),
-               "/items/{id}/parts/{part}", {{"id", "15"}, {"part", "x"}});
+  expect_match(
+    router, make_request("GET", "/items/15"), "/items/{id}", {{"id", "15"}}
+  );
+  expect_match(
+    router, make_request("GET", "/items/15/parts/x"),
+    "/items/{id}/parts/{part}", {{"id", "15"}, {"part", "x"}}
+  );
 }
 
 TEST(RouterTest, MatchesVariableWithNonNumericValue) {
   const auto router = make_router({{"GET", "/items/{id}"}});
   for (const std::string value : {"abc", "-1", "1.5", "15x", "{id}", "+"}) {
     SCOPED_TRACE(value);
-    expect_match(router, make_request("GET", "/items/" + value), "/items/{id}",
-                 {{"id", value}});
+    expect_match(
+      router, make_request("GET", "/items/" + value), "/items/{id}",
+      {{"id", value}}
+    );
   }
 }
 
 TEST(RouterTest, DecodesOnlyVariablesAfterSplitting) {
   const auto router =
-      make_router({{"GET", "/items/{id}"}, {"GET", "/a%20b/{id}"}});
-  expect_match(router, make_request("GET", "/items/a%2Fb%2fc"), "/items/{id}",
-               {{"id", "a/b/c"}});
-  expect_match(router, make_request("GET", "/items/a+b%2B"), "/items/{id}",
-               {{"id", "a+b+"}});
-  expect_match(router, make_request("GET", "/items/%2541"), "/items/{id}",
-               {{"id", "%41"}});
-  expect_match(router, make_request("GET", "/items/1%00%0D%0A"), "/items/{id}",
-               {{"id", std::string("1\0\r\n"sv)}});
+    make_router({{"GET", "/items/{id}"}, {"GET", "/a%20b/{id}"}});
+  expect_match(
+    router, make_request("GET", "/items/a%2Fb%2fc"), "/items/{id}",
+    {{"id", "a/b/c"}}
+  );
+  expect_match(
+    router, make_request("GET", "/items/a+b%2B"), "/items/{id}",
+    {{"id", "a+b+"}}
+  );
+  expect_match(
+    router, make_request("GET", "/items/%2541"), "/items/{id}", {{"id", "%41"}}
+  );
+  expect_match(
+    router, make_request("GET", "/items/1%00%0D%0A"), "/items/{id}",
+    {{"id", std::string("1\0\r\n"sv)}}
+  );
   // 変数でない部分は、復号すると同じになるパスにも合わない
-  expect_match(router, make_request("GET", "/a%20b/1"), "/a%20b/{id}",
-               {{"id", "1"}});
-  expect_error(router, make_request("GET", "/%69tems/1"), 404,
-               "route_not_found");
-  expect_error(router, make_request("GET", "/items%2F1"), 404,
-               "route_not_found");
+  expect_match(
+    router, make_request("GET", "/a%20b/1"), "/a%20b/{id}", {{"id", "1"}}
+  );
+  expect_error(
+    router, make_request("GET", "/%69tems/1"), 404, "route_not_found"
+  );
+  expect_error(
+    router, make_request("GET", "/items%2F1"), 404, "route_not_found"
+  );
 }
 
 TEST(RouterTest, DistinguishesEmptySegmentsAndTrailingSlash) {
-  const auto router = make_router({{"GET", "/items"},
-                                   {"GET", "/items/{id}"},
-                                   {"GET", "/items/{id}/parts"},
-                                   {"GET", "/boxes/"}});
+  const auto router = make_router(
+    {{"GET", "/items"},
+     {"GET", "/items/{id}"},
+     {"GET", "/items/{id}/parts"},
+     {"GET", "/boxes/"}}
+  );
   for (const std::string_view path :
        {"/items/", "/items/1/", "/items//parts", "//items", "/items/1//parts",
         "/items/1/parts/", "/boxes", "/boxes//", "/", "", "*", "items", "/item",
@@ -133,23 +161,28 @@ TEST(RouterTest, DistinguishesEmptySegmentsAndTrailingSlash) {
 
 TEST(RouterTest, PrefersRouteRegisteredFirst) {
   const auto fixed_first =
-      make_router({{"GET", "/items/new"}, {"GET", "/items/{id}"}});
-  expect_match(fixed_first, make_request("GET", "/items/new"), "/items/new",
-               {});
-  expect_match(fixed_first, make_request("GET", "/items/1"), "/items/{id}",
-               {{"id", "1"}});
+    make_router({{"GET", "/items/new"}, {"GET", "/items/{id}"}});
+  expect_match(
+    fixed_first, make_request("GET", "/items/new"), "/items/new", {}
+  );
+  expect_match(
+    fixed_first, make_request("GET", "/items/1"), "/items/{id}", {{"id", "1"}}
+  );
 
   const auto variable_first =
-      make_router({{"GET", "/items/{id}"}, {"GET", "/items/new"}});
-  expect_match(variable_first, make_request("GET", "/items/new"), "/items/{id}",
-               {{"id", "new"}});
+    make_router({{"GET", "/items/{id}"}, {"GET", "/items/new"}});
+  expect_match(
+    variable_first, make_request("GET", "/items/new"), "/items/{id}",
+    {{"id", "new"}}
+  );
 }
 
 TEST(RouterTest, SkipsRouteWithDifferentMethod) {
   const auto router =
-      make_router({{"GET", "/items/new"}, {"DELETE", "/items/{id}"}});
-  expect_match(router, make_request("DELETE", "/items/new"), "/items/{id}",
-               {{"id", "new"}});
+    make_router({{"GET", "/items/new"}, {"DELETE", "/items/{id}"}});
+  expect_match(
+    router, make_request("DELETE", "/items/new"), "/items/{id}", {{"id", "new"}}
+  );
 }
 
 TEST(RouterTest, ReturnsErrorsInDecidedOrder) {
@@ -165,10 +198,12 @@ TEST(RouterTest, ReturnsErrorsInDecidedOrder) {
   // 標準にないメソッドは、パスに合うかによらない
   for (const std::string_view method : {"BREW", "get", "GETS", "PROPFIND"}) {
     SCOPED_TRACE(method);
-    expect_error(router, make_request(method, "/items/1"), 501,
-                 "method_not_implemented");
-    expect_error(router, make_request(method, "/none"), 501,
-                 "method_not_implemented");
+    expect_error(
+      router, make_request(method, "/items/1"), 501, "method_not_implemented"
+    );
+    expect_error(
+      router, make_request(method, "/none"), 501, "method_not_implemented"
+    );
   }
   expect_error(router, make_request("GET", "/none"), 404, "route_not_found");
   expect_error(router, make_request("POST", "/none"), 404, "route_not_found");
@@ -176,22 +211,30 @@ TEST(RouterTest, ReturnsErrorsInDecidedOrder) {
        {"HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE",
         "PATCH"}) {
     SCOPED_TRACE(method);
-    expect_error(router, make_request(method, "/items/1"), 405,
-                 "method_not_allowed", "GET", "/items/{id}");
+    expect_error(
+      router, make_request(method, "/items/1"), 405, "method_not_allowed",
+      "GET", "/items/{id}"
+    );
   }
 }
 
 TEST(RouterTest, ListsAllowedMethodsOfEveryMatchingRouteOnce) {
-  const auto router = make_router({{"GET", "/items/new"},
-                                   {"PUT", "/other"},
-                                   {"GET", "/items/{id}"},
-                                   {"DELETE", "/items/{id}"},
-                                   {"POST", "/items/new"},
-                                   {"PUT", "/items/{id}"}});
-  expect_error(router, make_request("PATCH", "/items/new"), 405,
-               "method_not_allowed", "GET, DELETE, POST, PUT", "/items/new");
-  expect_error(router, make_request("PATCH", "/items/1"), 405,
-               "method_not_allowed", "GET, DELETE, PUT", "/items/{id}");
+  const auto router = make_router(
+    {{"GET", "/items/new"},
+     {"PUT", "/other"},
+     {"GET", "/items/{id}"},
+     {"DELETE", "/items/{id}"},
+     {"POST", "/items/new"},
+     {"PUT", "/items/{id}"}}
+  );
+  expect_error(
+    router, make_request("PATCH", "/items/new"), 405, "method_not_allowed",
+    "GET, DELETE, POST, PUT", "/items/new"
+  );
+  expect_error(
+    router, make_request("PATCH", "/items/1"), 405, "method_not_allowed",
+    "GET, DELETE, PUT", "/items/{id}"
+  );
 }
 
 TEST(RouterTest, RejectsDuplicateRoutes) {
@@ -199,16 +242,19 @@ TEST(RouterTest, RejectsDuplicateRoutes) {
   for (const std::string_view pattern :
        {"/items", "/items/{id}", "/items/{name}"}) {
     SCOPED_TRACE(pattern);
-    EXPECT_THROW(router.add("GET", pattern, "duplicate"),
-                 std::invalid_argument);
+    EXPECT_THROW(
+      router.add("GET", pattern, "duplicate"), std::invalid_argument
+    );
   }
   // 失敗した登録のあとも、処理とルートの組がずれない
   router.add("POST", "/items", "POST /items");
   router.add("GET", "/items/{id}/parts", "GET /items/{id}/parts");
   expect_match(router, make_request("GET", "/items"), "/items", {});
   expect_match(router, make_request("POST", "/items"), "/items", {});
-  expect_match(router, make_request("GET", "/items/1/parts"),
-               "/items/{id}/parts", {{"id", "1"}});
+  expect_match(
+    router, make_request("GET", "/items/1/parts"), "/items/{id}/parts",
+    {{"id", "1"}}
+  );
 }
 
 TEST(RouterTest, RejectsInvalidRoutes) {
@@ -241,15 +287,17 @@ TEST(RouterTest, KeepsMatchAfterRequestIsGone) {
 
 TEST(RouterTest, ListsRoutesInOrderOfRegistration) {
   const auto router = make_router(
-      {{"POST", "/items"}, {"GET", "/items/{id}"}, {"GET", "/items"}});
+    {{"POST", "/items"}, {"GET", "/items/{id}"}, {"GET", "/items"}}
+  );
   std::vector<std::pair<std::string, std::string>> names;
   for (const auto& route : router.routes()) {
     names.emplace_back(route.method, route.pattern);
   }
   EXPECT_EQ(
-      names,
-      (std::vector<std::pair<std::string, std::string>>{
-          {"POST", "/items"}, {"GET", "/items/{id}"}, {"GET", "/items"}}));
+    names, (std::vector<std::pair<std::string, std::string>>{
+             {"POST", "/items"}, {"GET", "/items/{id}"}, {"GET", "/items"}
+           })
+  );
 }
 
 TEST(RouterTest, AcceptsCallableAndMoveOnlyHandlers) {

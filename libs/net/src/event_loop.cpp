@@ -40,8 +40,9 @@ EventLoop::Impl::Impl()
     : wake_fd_(check_fd(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC), "eventfd")),
       // std::chrono::steady_clock は、Linux では CLOCK_MONOTONIC を読む
       timer_fd_(check_fd(
-          ::timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC),
-          "timerfd_create")),
+        ::timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC),
+        "timerfd_create"
+      )),
       last_watch_(static_cast<std::uint64_t>(kTimerWatch)) {
   poller_.add(wake_fd_, kWakeWatch, EPOLLIN);
   poller_.add(timer_fd_, kTimerWatch, EPOLLIN);
@@ -98,8 +99,8 @@ void EventLoop::Impl::post(Task task) {
 
 TimerId EventLoop::Impl::add_timer(Clock::duration delay, Task task) {
   const auto now = Clock::now();
-  const auto wait = std::clamp(delay, Clock::duration::zero(),
-                               Clock::time_point::max() - now);
+  const auto wait =
+    std::clamp(delay, Clock::duration::zero(), Clock::time_point::max() - now);
   const TimerId id{.deadline = now + wait, .sequence = ++last_timer_};
   timers_.emplace(id, std::move(task));
   return id;
@@ -107,16 +108,22 @@ TimerId EventLoop::Impl::add_timer(Clock::duration delay, Task task) {
 
 void EventLoop::Impl::cancel_timer(TimerId id) { timers_.erase(id); }
 
-WatchId EventLoop::Impl::watch(const UniqueFd& fd, std::uint32_t events,
-                               IoHandler& handler) {
+WatchId EventLoop::Impl::watch(
+  const UniqueFd& fd,
+  std::uint32_t events,
+  IoHandler& handler
+) {
   const WatchId id{++last_watch_};
   poller_.add(fd, id, events);
   handlers_.emplace(id, &handler);
   return id;
 }
 
-void EventLoop::Impl::rewatch(const UniqueFd& fd, WatchId id,
-                              std::uint32_t events) {
+void EventLoop::Impl::rewatch(
+  const UniqueFd& fd,
+  WatchId id,
+  std::uint32_t events
+) {
   poller_.modify(fd, id, events);
 }
 
@@ -143,10 +150,11 @@ int EventLoop::Impl::prepare_wait() {
   if (deadline < armed_) {
     const auto since_epoch = deadline.time_since_epoch();
     const auto seconds =
-        std::chrono::duration_cast<std::chrono::seconds>(since_epoch);
+      std::chrono::duration_cast<std::chrono::seconds>(since_epoch);
     const auto nanoseconds =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(since_epoch -
-                                                             seconds);
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+        since_epoch - seconds
+      );
     itimerspec spec{};
     spec.it_value.tv_sec = seconds.count();
     spec.it_value.tv_nsec = nanoseconds.count();

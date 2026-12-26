@@ -33,8 +33,11 @@ class FakeClock final : public sim::Clock {
   TimePoint now_;
 };
 
-db::Row event_row(std::int64_t id, const std::string& starts_at,
-                  const std::string& ends_at) {
+db::Row event_row(
+  std::int64_t id,
+  const std::string& starts_at,
+  const std::string& ends_at
+) {
   return {id, "イベント", "ranking", at(starts_at), at(ends_at)};
 }
 
@@ -54,8 +57,8 @@ std::vector<std::int64_t> ids_of(const http::Response& response) {
 }
 
 TEST(MasterEvents, ReturnsEventsFromStartUntilJustBeforeEnd) {
-  const Events events = make_events(
-      {event_row(1, "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z")});
+  const Events events =
+    make_events({event_row(1, "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z")});
   FakeClock clock(at("2025-12-31T23:59:59.999Z"));
   const server::Handler handler = event_list_handler(events, clock);
   // 1 件もなくても、null ではなく空の配列にする
@@ -78,44 +81,55 @@ TEST(MasterEvents, ReturnsEventsFromStartUntilJustBeforeEnd) {
 }
 
 TEST(MasterEvents, ReturnsAllFieldsWithoutEtag) {
-  FakeConnection connection(std::vector<std::vector<db::Row>>{
+  FakeConnection connection(
+    std::vector<std::vector<db::Row>>{
       {{std::int64_t{5}, "販売会", "limited_sale",
         at("2026-01-01T09:00:00+09:00"),
         db::Timestamp(at("2026-02-01T00:00:00.001Z")) +
-            std::chrono::microseconds{999}}}});
+          std::chrono::microseconds{999}}}
+    }
+  );
   const Events events(connection);
   const FakeClock clock(at("2026-01-15T00:00:00Z"));
   const http::Response response = run(event_list_handler(events, clock));
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.content_type, "application/json");
   EXPECT_FALSE(header_of(response, "ETag").has_value());
-  EXPECT_EQ(nlohmann::json::parse(response.body),
-            nlohmann::json({{"data",
-                             {{{"id", 5},
-                               {"name", "販売会"},
-                               {"type", "limited_sale"},
-                               {"starts_at", "2026-01-01T00:00:00.000Z"},
-                               {"ends_at", "2026-02-01T00:00:00.001Z"}}}}}));
+  EXPECT_EQ(
+    nlohmann::json::parse(response.body),
+    nlohmann::json(
+      {{"data",
+        {{{"id", 5},
+          {"name", "販売会"},
+          {"type", "limited_sale"},
+          {"starts_at", "2026-01-01T00:00:00.000Z"},
+          {"ends_at", "2026-02-01T00:00:00.001Z"}}}}}
+    )
+  );
 }
 
 TEST(MasterEvents, SortsByStartThenId) {
   const std::string end = "2026-12-31T00:00:00Z";
-  const Events events =
-      make_events({event_row(3, "2026-01-02T00:00:00Z", end),
-                   event_row(1, "2026-01-03T00:00:00Z", end),
-                   event_row(4, "2026-01-01T00:00:00Z", end),
-                   event_row(2, "2026-01-02T00:00:00Z", end)});
+  const Events events = make_events(
+    {event_row(3, "2026-01-02T00:00:00Z", end),
+     event_row(1, "2026-01-03T00:00:00Z", end),
+     event_row(4, "2026-01-01T00:00:00Z", end),
+     event_row(2, "2026-01-02T00:00:00Z", end)}
+  );
   const FakeClock clock(at("2026-06-01T00:00:00Z"));
-  EXPECT_EQ(ids_of(run(event_list_handler(events, clock))),
-            (std::vector<std::int64_t>{4, 2, 3, 1}));
+  EXPECT_EQ(
+    ids_of(run(event_list_handler(events, clock))),
+    (std::vector<std::int64_t>{4, 2, 3, 1})
+  );
 }
 
 TEST(MasterEvents, UsesTimeBeforeDelay) {
-  const Events events = make_events(
-      {event_row(1, "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z")});
+  const Events events =
+    make_events({event_row(1, "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z")});
   FakeClock clock(at("2026-01-15T00:00:00Z"));
-  const server::Step step = event_list_handler(
-      events, clock)(std::make_shared<const server::Exchange>());
+  const server::Step step = event_list_handler(events, clock)(
+    std::make_shared<const server::Exchange>()
+  );
   const auto* wait = std::get_if<server::Wait>(&step.action);
   ASSERT_NE(wait, nullptr);
   clock.set(at("2026-03-01T00:00:00Z"));
@@ -126,14 +140,16 @@ TEST(MasterEvents, UsesTimeBeforeDelay) {
 }
 
 TEST(MasterEvents, GuidesToLoadDataWhenNothingIsLoaded) {
-  EXPECT_EQ(load_failure<Events>(
-                FakeConnection(std::vector<std::vector<db::Row>>{{}})),
-            "イベントのマスター (events) が 1 件もない。"
-            "just db-load all でデータを入れてから、もう一度起動する");
   EXPECT_EQ(
-      load_failure<Events>(FakeConnection(db::Error("failed", "42P01", false))),
-      "イベントのマスターの表 (events) がない。"
-      "just db-load all でデータを入れてから、もう一度起動する");
+    load_failure<Events>(FakeConnection(std::vector<std::vector<db::Row>>{{}})),
+    "イベントのマスター (events) が 1 件もない。"
+    "just db-load all でデータを入れてから、もう一度起動する"
+  );
+  EXPECT_EQ(
+    load_failure<Events>(FakeConnection(db::Error("failed", "42P01", false))),
+    "イベントのマスターの表 (events) がない。"
+    "just db-load all でデータを入れてから、もう一度起動する"
+  );
 }
 
 }  // namespace

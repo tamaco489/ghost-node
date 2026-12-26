@@ -22,8 +22,9 @@ std::string current_etag(HttpClient& client) {
 }
 
 HttpRequest items_request(const std::string& if_none_match) {
-  return {.path = "/v1/master/items",
-          .headers = {{"If-None-Match", if_none_match}}};
+  return {
+    .path = "/v1/master/items", .headers = {{"If-None-Match", if_none_match}}
+  };
 }
 
 TEST_F(MasterVersion, ReturnsVersionAndUpdatedAt) {
@@ -50,16 +51,22 @@ TEST_F(MasterItems, ReturnsAllItemsInAscendingIdOrder) {
   ASSERT_GT(data.size(), 1U);
   for (std::size_t i = 1; i < data.size(); ++i) {
     SCOPED_TRACE(i);
-    EXPECT_LT(data.at(i - 1).at("id").get<long long>(),
-              data.at(i).at("id").get<long long>());
+    EXPECT_LT(
+      data.at(i - 1).at("id").get<long long>(),
+      data.at(i).at("id").get<long long>()
+    );
   }
   // 1 件の形は、アイテムを 1 件返す API と同じ
   for (const nlohmann::json& item : data) {
     if (item.at("id") == 1001 || item.at("id") == 4001) {
-      EXPECT_EQ(item, client
-                          .get("/v1/master/items/" +
-                               std::to_string(item.at("id").get<long long>()))
-                          .json());
+      EXPECT_EQ(
+        item,
+        client
+          .get(
+            "/v1/master/items/" + std::to_string(item.at("id").get<long long>())
+          )
+          .json()
+      );
     }
   }
 }
@@ -89,22 +96,28 @@ TEST_F(MasterQuests, ReturnsQuestsWithDrops) {
   const nlohmann::json body = response.json();
   const nlohmann::json& data = body.at("data");
   ASSERT_GT(data.size(), 1U);
-  EXPECT_EQ(data.at(0), nlohmann::json({{"id", 10},
-                                        {"name", "はじまりの森"},
-                                        {"stamina_cost", 10},
-                                        {"drops",
-                                         {{{"item_id", 3001},
-                                           {"probability", 0.8},
-                                           {"min_quantity", 1},
-                                           {"max_quantity", 3}},
-                                          {{"item_id", 3002},
-                                           {"probability", 0.1},
-                                           {"min_quantity", 1},
-                                           {"max_quantity", 1}}}}}));
+  EXPECT_EQ(
+    data.at(0), nlohmann::json(
+                  {{"id", 10},
+                   {"name", "はじまりの森"},
+                   {"stamina_cost", 10},
+                   {"drops",
+                    {{{"item_id", 3001},
+                      {"probability", 0.8},
+                      {"min_quantity", 1},
+                      {"max_quantity", 3}},
+                     {{"item_id", 3002},
+                      {"probability", 0.1},
+                      {"min_quantity", 1},
+                      {"max_quantity", 1}}}}}
+                )
+  );
   for (std::size_t i = 1; i < data.size(); ++i) {
     SCOPED_TRACE(i);
-    EXPECT_LT(data.at(i - 1).at("id").get<long long>(),
-              data.at(i).at("id").get<long long>());
+    EXPECT_LT(
+      data.at(i - 1).at("id").get<long long>(),
+      data.at(i).at("id").get<long long>()
+    );
   }
 }
 

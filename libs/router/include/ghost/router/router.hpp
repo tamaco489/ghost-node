@@ -63,9 +63,10 @@ class Router {
       return std::move(*error);
     }
     auto& found = std::get<RouteTable::Match>(result);
-    return RouteMatch<Handler>{&handlers_.at(found.index),
-                               std::move(found.pattern),
-                               std::move(found.parameters)};
+    return RouteMatch<Handler>{
+      &handlers_.at(found.index), std::move(found.pattern),
+      std::move(found.parameters)
+    };
   }
 
   // 登録した順の、すべてのルートのメソッドとパスの形。

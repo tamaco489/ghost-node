@@ -20,17 +20,25 @@ TEST(Reward, ParsesOnlyKnownTypes) {
 
 TEST(Reward, WritesNullForCurrency) {
   EXPECT_EQ(
-      to_json(Reward{.type = RewardType::kItem,
-                     .item_id = 4001,
-                     .quantity = 9'000'000'000}),
-      nlohmann::json(
-          {{"type", "item"}, {"item_id", 4001}, {"quantity", 9'000'000'000}}));
+    to_json(
+      Reward{
+        .type = RewardType::kItem, .item_id = 4001, .quantity = 9'000'000'000
+      }
+    ),
+    nlohmann::json(
+      {{"type", "item"}, {"item_id", 4001}, {"quantity", 9'000'000'000}}
+    )
+  );
   EXPECT_EQ(
-      to_json(Reward{.type = RewardType::kFreeGems,
-                     .item_id = std::nullopt,
-                     .quantity = 1}),
-      nlohmann::json(
-          {{"type", "free_gems"}, {"item_id", nullptr}, {"quantity", 1}}));
+    to_json(
+      Reward{
+        .type = RewardType::kFreeGems, .item_id = std::nullopt, .quantity = 1
+      }
+    ),
+    nlohmann::json(
+      {{"type", "free_gems"}, {"item_id", nullptr}, {"quantity", 1}}
+    )
+  );
 }
 
 }  // namespace

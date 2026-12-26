@@ -38,41 +38,53 @@ struct Checked {
 // validate が検査して返す値の型。
 template <typename Validate>
 using ArgumentsOf = std::variant_alternative_t<
-    0, std::decay_t<std::invoke_result_t<Validate&, const Authenticated&>>>;
+  0,
+  std::decay_t<std::invoke_result_t<Validate&, const Authenticated&>>>;
 
 // work が返す、値か http::Error の型。
 template <typename Work, typename Arguments>
-using ResultOf =
-    std::decay_t<std::invoke_result_t<Work&, db::Transaction&,
-                                      const Authenticated&, const Arguments&>>;
+using ResultOf = std::decay_t<std::invoke_result_t<
+  Work&,
+  db::Transaction&,
+  const Authenticated&,
+  const Arguments&>>;
 
 // 認証してから、validate を呼ぶ。
 template <typename Validate>
 std::variant<Checked<ArgumentsOf<Validate>>, http::Error> check(
-    db::Transaction& transaction, const server::Exchange& exchange,
-    const sim::Clock& clock, Validate& validate) {
+  db::Transaction& transaction,
+  const server::Exchange& exchange,
+  const sim::Clock& clock,
+  Validate& validate
+) {
   const auto now = clock.now();
-  auto user = authenticate(transaction,
-                           exchange.request.find_header("Authorization"), now);
+  auto user = authenticate(
+    transaction, exchange.request.find_header("Authorization"), now
+  );
   if (auto* error = std::get_if<http::Error>(&user)) {
     return std::move(*error);
   }
-  const Authenticated caller{.user_id = std::get<std::int64_t>(user),
-                             .now = now};
+  const Authenticated caller{
+    .user_id = std::get<std::int64_t>(user), .now = now
+  };
   auto validated = std::invoke(validate, caller);
   if (auto* error = std::get_if<http::Error>(&validated)) {
     return std::move(*error);
   }
   return Checked<ArgumentsOf<Validate>>{
-      .caller = caller, .arguments = std::get<0>(std::move(validated))};
+    .caller = caller, .arguments = std::get<0>(std::move(validated))
+  };
 }
 
 // work を動かし、値を返せば確定する。Error なら、確定せずに返す。
 template <typename Result, typename Work, typename Arguments>
-Result work_and_commit(db::Transaction& transaction, Work& work,
-                       const Checked<Arguments>& checked) {
+Result work_and_commit(
+  db::Transaction& transaction,
+  Work& work,
+  const Checked<Arguments>& checked
+) {
   Result result =
-      std::invoke(work, transaction, checked.caller, checked.arguments);
+    std::invoke(work, transaction, checked.caller, checked.arguments);
   if (!std::holds_alternative<http::Error>(result)) {
     transaction.commit();
   }
@@ -137,8 +149,13 @@ server::Step respond(Result result, Then& then) {
 // そのときは、then で respond_after_delay を使わない。
 template <typename Validate, typename Work, typename Then>
 [[nodiscard]] server::Offload on_authenticated_worker(
-    server::WorkerGroup group, server::ExchangePtr exchange,
-    const sim::Clock& clock, Validate validate, Work work, Then then) {
+  server::WorkerGroup group,
+  server::ExchangePtr exchange,
+  const sim::Clock& clock,
+  Validate validate,
+  Work work,
+  Then then
+) {
   using Arguments = detail::ArgumentsOf<Validate>;
   using Result = detail::ResultOf<Work, Arguments>;
   // 障害を引いたリクエスト
@@ -148,53 +165,59 @@ template <typename Validate, typename Work, typename Then>
   };
   using Outcome = std::variant<Result, Accepted>;
   return server::on_worker(
-      group,
-      [exchange = std::move(exchange), &clock, validate = std::move(validate),
-       work](db::Connection& connection) mutable -> Outcome {
-        const auto transaction = connection.begin();
-        auto checked = detail::check(*transaction, *exchange, clock, validate);
-        if (auto* error = std::get_if<http::Error>(&checked)) {
-          return Result(std::move(*error));
+    group,
+    [exchange = std::move(exchange), &clock, validate = std::move(validate),
+     work](db::Connection& connection) mutable -> Outcome {
+      const auto transaction = connection.begin();
+      auto checked = detail::check(*transaction, *exchange, clock, validate);
+      if (auto* error = std::get_if<http::Error>(&checked)) {
+        return Result(std::move(*error));
+      }
+      Accepted accepted{
+        .checked = std::get<0>(std::move(checked)),
+        .fault = exchange->take_database_fault()
+      };
+      if (accepted.fault.delay > std::chrono::milliseconds::zero()) {
+        return accepted;
+      }
+      if (accepted.fault.result != sim::CallResult::kSuccess) {
+        return Result(http::internal_error());
+      }
+      return detail::work_and_commit<Result>(
+        *transaction, work, accepted.checked
+      );
+    },
+    [group, work, then](Outcome outcome) mutable -> server::Step {
+      if (auto* result = std::get_if<Result>(&outcome)) {
+        return detail::respond(std::move(*result), then);
+      }
+      auto& accepted = std::get<Accepted>(outcome);
+      const auto delay = accepted.fault.delay;
+      return server::Wait{
+        .delay = delay,
+        .next = [group, accepted = std::move(accepted), work = std::move(work),
+                 then = std::move(then)]() mutable -> server::Step {
+          if (accepted.fault.result != sim::CallResult::kSuccess) {
+            return http::error_response(http::internal_error());
+          }
+          return server::on_worker(
+            group,
+            [checked = std::move(accepted.checked),
+             work =
+               std::move(work)](db::Connection& connection) mutable -> Result {
+              const auto transaction = connection.begin();
+              return detail::work_and_commit<Result>(
+                *transaction, work, checked
+              );
+            },
+            [then = std::move(then)](Result result) mutable {
+              return detail::respond(std::move(result), then);
+            }
+          );
         }
-        Accepted accepted{.checked = std::get<0>(std::move(checked)),
-                          .fault = exchange->take_database_fault()};
-        if (accepted.fault.delay > std::chrono::milliseconds::zero()) {
-          return accepted;
-        }
-        if (accepted.fault.result != sim::CallResult::kSuccess) {
-          return Result(http::internal_error());
-        }
-        return detail::work_and_commit<Result>(*transaction, work,
-                                               accepted.checked);
-      },
-      [group, work, then](Outcome outcome) mutable -> server::Step {
-        if (auto* result = std::get_if<Result>(&outcome)) {
-          return detail::respond(std::move(*result), then);
-        }
-        auto& accepted = std::get<Accepted>(outcome);
-        const auto delay = accepted.fault.delay;
-        return server::Wait{
-            .delay = delay,
-            .next = [group, accepted = std::move(accepted),
-                     work = std::move(work),
-                     then = std::move(then)]() mutable -> server::Step {
-              if (accepted.fault.result != sim::CallResult::kSuccess) {
-                return http::error_response(http::internal_error());
-              }
-              return server::on_worker(
-                  group,
-                  [checked = std::move(accepted.checked),
-                   work = std::move(work)](
-                      db::Connection& connection) mutable -> Result {
-                    const auto transaction = connection.begin();
-                    return detail::work_and_commit<Result>(*transaction, work,
-                                                           checked);
-                  },
-                  [then = std::move(then)](Result result) mutable {
-                    return detail::respond(std::move(result), then);
-                  });
-            }};
-      });
+      };
+    }
+  );
 }
 
 // 検査するものがない処理では、validate を省く。work には、値を渡さない。
@@ -202,19 +225,23 @@ template <typename Validate, typename Work, typename Then>
 // そのため、障害に当たったリクエストには、400 ではなく 500 を返す。
 template <typename Work, typename Then>
 [[nodiscard]] server::Offload on_authenticated_worker(
-    server::WorkerGroup group, server::ExchangePtr exchange,
-    const sim::Clock& clock, Work work, Then then) {
+  server::WorkerGroup group,
+  server::ExchangePtr exchange,
+  const sim::Clock& clock,
+  Work work,
+  Then then
+) {
   return on_authenticated_worker(
-      group, std::move(exchange), clock,
-      [](const Authenticated& /*unused*/) {
-        return std::variant<std::monostate, http::Error>();
-      },
-      [work = std::move(work)](db::Transaction& transaction,
-                               const Authenticated& caller,
-                               std::monostate /*unused*/) mutable {
-        return std::invoke(work, transaction, caller);
-      },
-      std::move(then));
+    group, std::move(exchange), clock,
+    [](const Authenticated& /*unused*/) {
+      return std::variant<std::monostate, http::Error>();
+    },
+    [work = std::move(work)](
+      db::Transaction& transaction, const Authenticated& caller,
+      std::monostate /*unused*/
+    ) mutable { return std::invoke(work, transaction, caller); },
+    std::move(then)
+  );
 }
 
 // 本来の処理の前に、別のトランザクションで済ませることがある処理で使う。
@@ -252,44 +279,60 @@ template <typename Work, typename Then>
 //       });
 template <typename Validate, typename Work, typename Then>
 [[nodiscard]] server::Offload on_authenticated_precheck(
-    server::WorkerGroup group, server::ExchangePtr exchange,
-    const sim::Clock& clock, Validate validate, Work work, Then then) {
+  server::WorkerGroup group,
+  server::ExchangePtr exchange,
+  const sim::Clock& clock,
+  Validate validate,
+  Work work,
+  Then then
+) {
   using Result = detail::ResultOf<Work, detail::ArgumentsOf<Validate>>;
   return server::on_worker(
-      group,
-      [exchange = std::move(exchange), &clock, validate = std::move(validate),
-       work = std::move(work)](db::Connection& connection) mutable -> Result {
-        const auto transaction = connection.begin();
-        auto checked = detail::check(*transaction, *exchange, clock, validate);
-        if (auto* error = std::get_if<http::Error>(&checked)) {
-          return std::move(*error);
-        }
-        return detail::work_and_commit<Result>(*transaction, work,
-                                               std::get<0>(checked));
-      },
-      [then = std::move(then)](Result result) mutable {
-        return detail::respond(std::move(result), then);
-      });
+    group,
+    [exchange = std::move(exchange), &clock, validate = std::move(validate),
+     work = std::move(work)](db::Connection& connection) mutable -> Result {
+      const auto transaction = connection.begin();
+      auto checked = detail::check(*transaction, *exchange, clock, validate);
+      if (auto* error = std::get_if<http::Error>(&checked)) {
+        return std::move(*error);
+      }
+      return detail::work_and_commit<Result>(
+        *transaction, work, std::get<0>(checked)
+      );
+    },
+    [then = std::move(then)](Result result) mutable {
+      return detail::respond(std::move(result), then);
+    }
+  );
 }
 
 // 一時オブジェクトの時計は、参照が残ったまま壊れるので受け取らない
 template <typename Validate, typename Work, typename Then>
-server::Offload on_authenticated_worker(server::WorkerGroup group,
-                                        server::ExchangePtr exchange,
-                                        const sim::Clock&& clock,
-                                        Validate validate, Work work,
-                                        Then then) = delete;
+server::Offload on_authenticated_worker(
+  server::WorkerGroup group,
+  server::ExchangePtr exchange,
+  const sim::Clock&& clock,
+  Validate validate,
+  Work work,
+  Then then
+) = delete;
 template <typename Work, typename Then>
-server::Offload on_authenticated_worker(server::WorkerGroup group,
-                                        server::ExchangePtr exchange,
-                                        const sim::Clock&& clock, Work work,
-                                        Then then) = delete;
+server::Offload on_authenticated_worker(
+  server::WorkerGroup group,
+  server::ExchangePtr exchange,
+  const sim::Clock&& clock,
+  Work work,
+  Then then
+) = delete;
 
 template <typename Validate, typename Work, typename Then>
-server::Offload on_authenticated_precheck(server::WorkerGroup group,
-                                          server::ExchangePtr exchange,
-                                          const sim::Clock&& clock,
-                                          Validate validate, Work work,
-                                          Then then) = delete;
+server::Offload on_authenticated_precheck(
+  server::WorkerGroup group,
+  server::ExchangePtr exchange,
+  const sim::Clock&& clock,
+  Validate validate,
+  Work work,
+  Then then
+) = delete;
 
 }  // namespace ghost::auth

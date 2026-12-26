@@ -37,8 +37,10 @@ class ReservationDatabaseTest : public LimitedItemDatabaseTest {
  protected:
   // 予約して確定する。
   ReserveResult reserve_item(
-      std::int64_t id, std::int64_t user_id,
-      const std::function<void()>& wait_in_lock = [] {}) {
+    std::int64_t id,
+    std::int64_t user_id,
+    const std::function<void()>& wait_in_lock = [] {}
+  ) {
     const auto transaction = connection_->begin();
     auto result = reserve(*transaction, id, user_id, clock_, wait_in_lock);
     transaction->commit();
@@ -46,20 +48,24 @@ class ReservationDatabaseTest : public LimitedItemDatabaseTest {
   }
 
   std::int32_t reserved_count(std::int64_t id) {
-    return run(*connection_,
-               "SELECT reserved_count FROM limited_item_stocks "
-               "WHERE limited_item_id = $1",
-               {id})
-        .rows.at(0)
-        .at(0)
-        .get<std::int32_t>();
+    return run(
+             *connection_,
+             "SELECT reserved_count FROM limited_item_stocks "
+             "WHERE limited_item_id = $1",
+             {id}
+    )
+      .rows.at(0)
+      .at(0)
+      .get<std::int32_t>();
   }
 
   void set_stock_total(std::int32_t stock_total) {
-    run(*connection_,
-        "UPDATE limited_item_stocks SET stock_total = $1 "
-        "WHERE limited_item_id = 1",
-        {stock_total});
+    run(
+      *connection_,
+      "UPDATE limited_item_stocks SET stock_total = $1 "
+      "WHERE limited_item_id = 1",
+      {stock_total}
+    );
   }
 
   // 1 の予約の行の数と予約数が、どちらも count か。
@@ -77,10 +83,11 @@ TEST_F(ReservationDatabaseTest, AddsReservationAndCount) {
   EXPECT_EQ(reservation.limited_item_id, 1);
   EXPECT_TRUE(reservation.reserved_at == clock_.time);
 
-  const db::Result saved =
-      run(*connection_,
-          "SELECT id, limited_item_id, user_id, reserved_at, purchased_at "
-          "FROM limited_item_reservations");
+  const db::Result saved = run(
+    *connection_,
+    "SELECT id, limited_item_id, user_id, reserved_at, purchased_at "
+    "FROM limited_item_reservations"
+  );
   ASSERT_EQ(saved.rows.size(), 1);
   const db::Row& row = saved.rows.at(0);
   EXPECT_EQ(row.at(0).get<std::int64_t>(), reservation.id);
@@ -111,10 +118,13 @@ TEST_F(ReservationDatabaseTest, RejectsWithoutChange) {
   ASSERT_EQ(code_of(reserve_item(1, 1)), "");
   EXPECT_EQ(code_of(reserve_item(1, 2)), "out_of_stock");
   EXPECT_EQ(code_of(reserve_item(1, 1)), "already_reserved");
-  run(*connection_, "UPDATE limited_item_reservations SET purchased_at = $1",
-      {kStart});
-  run(*connection_,
-      "UPDATE limited_item_stocks SET sold_count = reserved_count");
+  run(
+    *connection_, "UPDATE limited_item_reservations SET purchased_at = $1",
+    {kStart}
+  );
+  run(
+    *connection_, "UPDATE limited_item_stocks SET sold_count = reserved_count"
+  );
   EXPECT_EQ(code_of(reserve_item(1, 1)), "already_reserved");
   expect_reservations(1);
   // ほかの限定アイテムの予約とは関係しない
@@ -128,9 +138,10 @@ TEST_F(ReservationDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
     const auto transaction = other->begin();
     try {
       transaction->execute(
-          "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 1 "
-          "FOR UPDATE NOWAIT",
-          {});
+        "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = 1 "
+        "FOR UPDATE NOWAIT",
+        {}
+      );
     } catch (const db::Error& error) {
       sqlstate = error.sqlstate();
     }
@@ -150,11 +161,12 @@ TEST_F(ReservationDatabaseTest, SeesReservationCommittedWhileWaitingForLock) {
   std::string same_user;
   std::string other_user;
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) {
-        same_user = code_of(reserve(transaction, 1, 1, clock_, [] {}));
-        other_user = code_of(reserve(transaction, 1, 2, clock_, [] {}));
-      },
-      [&] { holder->commit(); }));
+    [&](db::Transaction& transaction) {
+      same_user = code_of(reserve(transaction, 1, 1, clock_, [] {}));
+      other_user = code_of(reserve(transaction, 1, 2, clock_, [] {}));
+    },
+    [&] { holder->commit(); }
+  ));
   EXPECT_EQ(same_user, "already_reserved");
   EXPECT_EQ(other_user, "out_of_stock");
   expect_reservations(1);
@@ -164,15 +176,17 @@ TEST_F(ReservationDatabaseTest, SeesReservationCommittedWhileWaitingForLock) {
 TEST_F(ReservationDatabaseTest, ReportsUniqueConflictAsAlreadyReserved) {
   const auto holder = connection_->begin();
   holder->execute(
-      "INSERT INTO limited_item_reservations "
-      "(limited_item_id, user_id, reserved_at) VALUES (1, 1, $1)",
-      {kStart});
+    "INSERT INTO limited_item_reservations "
+    "(limited_item_id, user_id, reserved_at) VALUES (1, 1, $1)",
+    {kStart}
+  );
   std::string code;
   EXPECT_TRUE(blocks_until(
-      [&](db::Transaction& transaction) {
-        code = code_of(reserve(transaction, 1, 1, clock_, [] {}));
-      },
-      [&] { holder->commit(); }));
+    [&](db::Transaction& transaction) {
+      code = code_of(reserve(transaction, 1, 1, clock_, [] {}));
+    },
+    [&] { holder->commit(); }
+  ));
   EXPECT_EQ(code, "already_reserved");
   EXPECT_EQ(count_reservations(1), 1);
   EXPECT_EQ(reserved_count(1), 0);
@@ -180,24 +194,28 @@ TEST_F(ReservationDatabaseTest, ReportsUniqueConflictAsAlreadyReserved) {
 
 TEST_F(ReservationDatabaseTest, HandlesRequest) {
   run(*connection_, "TRUNCATE users");
-  run(*connection_,
-      "INSERT INTO users (id, name, level, created_at, "
-      "access_token_expires_at, refresh_token_expires_at) "
-      "VALUES (1, 'a', 1, $1, $2, $2)",
-      {kStart, kEnd});
+  run(
+    *connection_,
+    "INSERT INTO users (id, name, level, created_at, "
+    "access_token_expires_at, refresh_token_expires_at) "
+    "VALUES (1, 'a', 1, $1, $2, $2)",
+    {kStart, kEnd}
+  );
   const auto post = [this] {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.headers = {{"Authorization", "Bearer user-1"}};
     exchange->parameters = {{"limited_item_id", "1"}};
     const server::Step first = reservation_handler(clock_)(exchange);
     const server::Step last =
-        std::get<server::Offload>(first.action).work(*connection_)();
+      std::get<server::Offload>(first.action).work(*connection_)();
     return std::get<http::Response>(last.action);
   };
   const auto created = post();
   EXPECT_EQ(created.status, 201);
-  EXPECT_EQ(nlohmann::json::parse(created.body)["reserved_at"],
-            "2026-01-01T00:00:00.001Z");
+  EXPECT_EQ(
+    nlohmann::json::parse(created.body)["reserved_at"],
+    "2026-01-01T00:00:00.001Z"
+  );
   expect_reservations(1);
   EXPECT_EQ(post().status, 409);
   expect_reservations(1);

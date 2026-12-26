@@ -17,16 +17,16 @@ using std::chrono::microseconds;
 
 // PostgreSQL の日時の起点。1970-01-01 からのマイクロ秒
 constexpr std::int64_t kPostgresEpoch =
-    std::chrono::duration_cast<microseconds>(
-        std::chrono::sys_days{std::chrono::year{2000} / 1 / 1}
-            .time_since_epoch())
-        .count();
+  std::chrono::duration_cast<microseconds>(
+    std::chrono::sys_days{std::chrono::year{2000} / 1 / 1}.time_since_epoch()
+  )
+    .count();
 
 // 最小値と最大値は、-infinity と infinity を表す
 constexpr std::int64_t kNegativeInfinity =
-    std::numeric_limits<std::int64_t>::min();
+  std::numeric_limits<std::int64_t>::min();
 constexpr std::int64_t kPositiveInfinity =
-    std::numeric_limits<std::int64_t>::max();
+  std::numeric_limits<std::int64_t>::max();
 
 template <std::signed_integral T>
 std::string encode_integer(T value) {
@@ -94,13 +94,14 @@ constexpr TypeOid type_oid() {
 
 EncodedValue encode(const Value& value) {
   return std::visit(
-      []<ValueType T>(const std::optional<T>& data) -> EncodedValue {
-        if (!data) {
-          return {.type = type_oid<T>(), .bytes = std::nullopt};
-        }
-        return encode_as(type_oid<T>(), *data);
-      },
-      value.data());
+    []<ValueType T>(const std::optional<T>& data) -> EncodedValue {
+      if (!data) {
+        return {.type = type_oid<T>(), .bytes = std::nullopt};
+      }
+      return encode_as(type_oid<T>(), *data);
+    },
+    value.data()
+  );
 }
 
 Value decode(TypeOid type, std::optional<std::string_view> bytes) {
@@ -117,8 +118,10 @@ Value decode(TypeOid type, std::optional<std::string_view> bytes) {
       return bytes ? Value(decode_timestamp(*bytes))
                    : Value(std::optional<Timestamp>());
     default:
-      throw ValueError("扱わない型の列 (OID " + std::to_string(type) +
-                       ")。SQL で int、bigint、text、timestamptz に変換する");
+      throw ValueError(
+        "扱わない型の列 (OID " + std::to_string(type) +
+        ")。SQL で int、bigint、text、timestamptz に変換する"
+      );
   }
 }
 
