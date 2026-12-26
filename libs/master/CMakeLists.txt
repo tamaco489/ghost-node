@@ -11,10 +11,16 @@ target_link_libraries(
 ghost_add_unit_test(
   master
   SOURCES
+  src/events.test.cpp
+  src/gachas.test.cpp
   src/items.test.cpp
-  src/lists.test.cpp
+  src/items_list.test.cpp
+  src/login_bonus_rewards.test.cpp
+  src/quests.test.cpp
+  src/recipes.test.cpp
+  src/version.test.cpp
   LIBS
   ghost::metrics)
 
 ghost_add_integration_test(master SOURCES src/items.integration.test.cpp
-                           src/lists.integration.test.cpp)
+                           src/master.integration.test.cpp)
