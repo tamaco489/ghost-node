@@ -4,7 +4,8 @@
 # 「<モジュール>:test」は、そのモジュール自身のテストだけにし、依存するモジュールのテストを除く。
 # 依存は、CMake が作った Ninja のビルドのグラフから求める。グラフにないモジュールを渡したときと、
 # グラフを読めないときは、すべてを動かす。
-# scripts/test-unit.sh と scripts/test-integration.sh から、ビルドの道具が入ったコンテナの中で呼ぶ。
+# justfile の test-unit と test-unit-tsan (unit)、scripts/test-db.sh (integration) から、ビルドの道具が
+# 入ったコンテナの中で呼ぶ。integration は DB が要るので、手元では just test-db を使う。
 # 使い方: scripts/test-labeled.sh <プリセット> <ラベル> ["<モジュール> ..."]
 # DOC: https://ninja-build.org/manual.html#_extra_tools
 set -euo pipefail

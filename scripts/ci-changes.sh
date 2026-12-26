@@ -17,12 +17,12 @@ cd "$(dirname "$0")/.."
 # shellcheck source=scripts/ci-lib.sh
 source scripts/ci-lib.sh
 
-# true か false。cpp: ci-cpp の lint
+# true か false。cpp: ci-cpp の lint (C++ の書式と静的解析)
 # unit、integration、tsan: ci-cpp の ASan の単体テスト、ASan の結合テスト、TSan の単体テスト
 # image: ci-cpp の containers。server_check が false なら、サーバーのイメージのビルドだけにする
 # ci: ci-cpp の selection
 # go: ci-go の lint、test、generate
-# lint: ci-lint の lint
+# lint: ci-lint の lint (シェルと workflow の静的解析)
 # api: ci-lint の api
 # yaml: ci-lint の yaml
 cpp=false
@@ -85,15 +85,9 @@ select_tests() {
     scripts/format.sh | scripts/tidy.sh | scripts/tidy-query.sh | scripts/ci-tidy.sh) return 0 ;;
     scripts/server-check.sh) return 0 ;;
     # DB につなぐテストだけが読む
-    db/schema/* | compose.yaml | scripts/test-db.sh | scripts/test-integration.sh)
+    db/schema/* | compose.yaml | scripts/test-db.sh)
       add_reason "結合テスト: \`$printable\`"
       all_integration=true
-      return 0
-      ;;
-    scripts/test-unit.sh)
-      add_reason "単体テスト: \`$printable\`"
-      all_unit=true
-      all_tsan=true
       return 0
       ;;
     libs/CMakeLists.txt)
@@ -123,15 +117,16 @@ select_tests() {
 # YAML の検査 (yaml) と、選び方の確認 (ci) を除くすべてのジョブを動かす。
 # ジョブや、ジョブが読むファイルを足したら、この一覧を見直す。case の * は / にも当たる
 select_for() {
-  select_lint "$1"
+  select_shell_lint "$1"
   select_api "$1"
   select_yaml "$1"
 
   # ci-cpp と ci-go のどのジョブも読まない
+  if is_document "$1"; then
+    return 0
+  fi
   case "$1" in
-    *.md | docs/* | .claude/* | .gitignore | .env.example) return 0 ;;
-    .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) return 0 ;;
-    .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
+    .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/install-lint-tools.sh) return 0 ;;
     scripts/api-check.sh | scripts/api-check-*.py | scripts/api-check-requirements.txt) return 0 ;;
     .yamllint.yaml | scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) return 0 ;;
@@ -167,7 +162,7 @@ select_for() {
     scripts/install-golangci-lint.sh | scripts/db-gen-check.sh) return 0 ;;
   esac
 
-  if ! lint_ignores "$1"; then
+  if ! cpp_lint_ignores "$1"; then
     cpp=true
   fi
 
@@ -191,31 +186,41 @@ select_for() {
 }
 
 # シェルと workflow の検査が読むかもしれないファイルなら、lint を true にする
-select_lint() {
+select_shell_lint() {
+  # .claude/ と docs/ のシェルも検査するので、文書より先に当てる
+  if [[ "$1" == *.sh ]]; then
+    lint=true
+    return 0
+  fi
+  if is_document "$1"; then
+    return 0
+  fi
   case "$1" in
-    *.sh) lint=true ;;
-    *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js | scripts/verify-*.cpp) ;;
     scripts/api-check-*.py | scripts/api-check-requirements.txt) ;;
     .yamllint.yaml | scripts/yaml-lint-requirements.txt) ;;
-    .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     *) lint=true ;;
   esac
 }
 
 # API の定義の検査が読むかもしれないファイルなら、api を true にする
 select_api() {
+  # 定義は docs/ にあるので、文書より先に当てる。main.cpp は、エンドポイントの登録を定義と比べる
   case "$1" in
-    docs/api/*.openapi.yaml) api=true ;;
-    # エンドポイントの登録を、定義の一覧と比べる
-    libs/app/src/main.cpp) api=true ;;
-    *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
+    docs/api/*.openapi.yaml | libs/app/src/main.cpp)
+      api=true
+      return 0
+      ;;
+  esac
+  if is_document "$1"; then
+    return 0
+  fi
+  case "$1" in
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just) ;;
-    .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     .github/actionlint.yaml | .github/workflows/claude-*.yaml) ;;
     .github/workflows/ci-cpp.yaml | .github/workflows/ci-go.yaml | .github/workflows/ci-same-seed.yaml) ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/db-*.sh | scripts/test-*.sh) ;;
@@ -301,11 +306,15 @@ set_target_modules() {
   done
 }
 
-if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+select_jobs() {
+  if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+    select_all "イベントが pull_request ではない"
+    return 0
+  fi
   select_from_diff
-else
-  select_all "イベントが pull_request ではない"
-fi
+}
+
+select_jobs
 
 set_target_modules "$all_unit" ""
 unit_modules="$target_modules"
@@ -356,6 +365,11 @@ summary_row() {
   echo "| $1 | $scope |"
 }
 
+image_scope="イメージのビルドだけ"
+if [ "$server_check" = true ]; then
+  image_scope=""
+fi
+
 {
   echo "### 動かす検査"
   echo
@@ -365,11 +379,7 @@ summary_row() {
   summary_row "単体テスト (ASan)" "$unit" "$unit_modules"
   summary_row "結合テスト (ASan)" "$integration" "$integration_modules"
   summary_row "単体テスト (TSan)" "$tsan" "$tsan_modules"
-  if [ "$server_check" = true ]; then
-    summary_row "サーバーのイメージと PostgreSQL" "$image" ""
-  else
-    summary_row "サーバーのイメージと PostgreSQL" "$image" "イメージのビルドだけ"
-  fi
+  summary_row "サーバーのイメージと PostgreSQL" "$image" "$image_scope"
   summary_row "ジョブの選び方" "$ci" ""
   summary_row "Go" "$go" ""
   summary_row "シェルと workflow の静的解析" "$lint" ""

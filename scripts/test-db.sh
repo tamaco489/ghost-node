@@ -25,12 +25,33 @@ export POSTGRES_DB=ghost_node
 # この実行だけで使い捨てる値
 POSTGRES_PASSWORD="$(openssl rand -hex 16)"
 export POSTGRES_PASSWORD
+# 結合テストは、接続先を GHOST_TEST_ で始まる環境変数で受け取る
 export GHOST_TEST_DB_HOST=db
 export GHOST_TEST_DB_USER="$POSTGRES_USER"
 export GHOST_TEST_DB_PASSWORD="$POSTGRES_PASSWORD"
 export GHOST_TEST_DB_NAME="$POSTGRES_DB"
-# db/schema/ の定義を流す DB。自分で表を作るテストとぶつからないように、DB を分ける
+# 同じサーバーの、db/schema/ の定義を流す DB。自分で表を作るテストとぶつからないように、DB を分ける
 export GHOST_TEST_SCHEMA_DB_NAME=ghost_node_schema
+
+# このテストのネットワークを、つながっているコンテナごと消す。消せなければ status を 1 にする
+remove_network() {
+  local network id
+  # ネットワークを作る途中で止まったときも消せるように、作れたかを名前で調べる
+  if ! network="$(docker network ls --quiet --filter "name=^$name\$")"; then
+    echo "片付けが要るかを確かめられない。$name という名前のコンテナとネットワークが残っているかもしれない" >&2
+    status=1
+    return 0
+  fi
+  if [ -z "$network" ]; then
+    return 0
+  fi
+  # 途中で止めたときは、テストのコンテナも残っている。このネットワークにつながって
+  # いるものだけを消す。消し残しは、ネットワークを消すときに失敗になる
+  for id in $(docker ps --all --quiet --filter "network=$name"); do
+    docker rm --force "$id" > /dev/null || true
+  done
+  docker network rm "$name" > /dev/null || status=1
+}
 
 cleanup() {
   status=$?
@@ -42,18 +63,7 @@ cleanup() {
     docker logs "$name" >&2 || true
   fi
 
-  # ネットワークを作る途中で止まったときも消せるように、作れたかを名前で調べる
-  if ! network="$(docker network ls --quiet --filter "name=^$name\$")"; then
-    echo "片付けが要るかを確かめられない。$name という名前のコンテナとネットワークが残っているかもしれない" >&2
-    status=1
-  elif [ -n "$network" ]; then
-    # 途中で止めたときは、テストのコンテナも残っている。このネットワークにつながって
-    # いるものだけを消す。消し残しは、ネットワークを消すときに失敗になる
-    for id in $(docker ps --all --quiet --filter "network=$name"); do
-      docker rm --force "$id" > /dev/null || true
-    done
-    docker network rm "$name" > /dev/null || status=1
-  fi
+  remove_network
   exit "$status"
 }
 trap cleanup EXIT
@@ -103,4 +113,4 @@ scripts/toolchain-run.sh --network "$name" \
   --env GHOST_TEST_DB_PASSWORD \
   --env GHOST_TEST_DB_NAME \
   --env GHOST_TEST_SCHEMA_DB_NAME \
-  scripts/test-integration.sh "$1" "${2:-}"
+  scripts/test-labeled.sh "$1" integration "${2:-}"

@@ -30,24 +30,38 @@ set_listed_modules() {
   while IFS= read -r line; do
     if [[ "$line" == @@* ]]; then
       in_hunk=true
-    elif [ "$in_hunk" = false ] || [[ "$line" =~ $blank ]]; then
       continue
-    elif [[ "$line" =~ $module ]]; then
-      listed_modules="${listed_modules:+$listed_modules }${BASH_REMATCH[1]}"
-    else
+    fi
+    if [ "$in_hunk" = false ] || [[ "$line" =~ $blank ]]; then
+      continue
+    fi
+    if [[ ! "$line" =~ $module ]]; then
       listed_modules=""
       return 0
     fi
+    listed_modules="${listed_modules:+$listed_modules }${BASH_REMATCH[1]}"
   done <<< "$diff"
 }
 
-# ファイル $1 を、書式と静的解析が読まないと分かっていれば 0 を返す。
-# ジョブが読むファイルを足したら見直す。case の * は / にも当たる
-lint_ignores() {
+# ファイル $1 が、C++ と Go のどのジョブも読まない、文書、ひな形、Claude の設定などなら 0 を返す。
+# この中にも、シェルの検査、API の定義の検査、YAML の検査が読むものはある (.claude/ の *.sh、
+# docs/api/ の定義など)。それらを選ぶ関数では、先に当ててから使う。case の * は / にも当たる
+is_document() {
   case "$1" in
     *.md | docs/* | .claude/* | .gitignore | .env.example) return 0 ;;
-    .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) return 0 ;;
-    .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
+    .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) return 0 ;;
+  esac
+  return 1
+}
+
+# ファイル $1 を、C++ の書式と静的解析が読まないと分かっていれば 0 を返す。
+# ジョブが読むファイルを足したら見直す。case の * は / にも当たる
+cpp_lint_ignores() {
+  if is_document "$1"; then
+    return 0
+  fi
+  case "$1" in
+    .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     .github/workflows/ci-go.yaml | .golangci.yaml | .tool-versions) return 0 ;;
     db/* | tools/* | compose.yaml | tests/scenario/compose.yaml | tests/api/* | .dockerignore | verify.just) return 0 ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp) return 0 ;;

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ビルドの道具が入ったコンテナの中で、コマンドを実行する。
 # リポジトリをマウントするので、ビルドの出力は手元の build/ に残る。
-# justfile の build、test-unit、test-unit-tsan、fmt、fmt-check、tidy と、
-# scripts/test-db.sh、scripts/test-scenario.sh、scripts/ci-tidy.sh (レシピ tidy-pr) から呼ぶ。
+# justfile の build、test-unit、test-unit-tsan、fmt、fmt-check、tidy、verify.just の verify-range-for と、
+# scripts/test-db.sh、scripts/test-scenario.sh、scripts/test-api.sh、scripts/ci-tidy.sh (レシピ tidy-pr) から呼ぶ。
 # 使い方: scripts/toolchain-run.sh [--network <ネットワーク>] [--env <環境変数の名前>]... [--image-id-file <ファイル>] <コマンド> [引数 ...]
 set -euo pipefail
 
@@ -38,14 +38,19 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 iidfile="$(mktemp)"
 trap 'rm -f "$iidfile"' EXIT
 
-# GHOST_TOOLCHAIN_PREBUILT は、CI がキャッシュからイメージを読み込んだときに
-# scripts/ci-toolchain-image.sh が立てる。イメージがなければ、ここで失敗する
-if [ -n "${GHOST_TOOLCHAIN_PREBUILT:-}" ]; then
-  image="$(docker image inspect --format '{{.Id}}' ghost-node-toolchain:local)"
-else
+# 使うイメージの ID を image に入れる。$() で受けると、中のビルドが失敗しても続くので、変数で返す
+set_image() {
+  # GHOST_TOOLCHAIN_PREBUILT は、CI がキャッシュからイメージを読み込んだときに
+  # scripts/ci-toolchain-image.sh が立てる。イメージがなければ、ここで失敗する
+  if [ -n "${GHOST_TOOLCHAIN_PREBUILT:-}" ]; then
+    image="$(docker image inspect --format '{{.Id}}' ghost-node-toolchain:local)"
+    return 0
+  fi
   docker build --target toolchain --tag ghost-node-toolchain:local --iidfile "$iidfile" "$root"
   image="$(cat "$iidfile")"
-fi
+}
+
+set_image
 if [ -n "$image_id_file" ]; then
   echo "$image" > "$image_id_file"
 fi

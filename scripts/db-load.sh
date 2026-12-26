@@ -17,23 +17,23 @@ if [ "$#" -ne 1 ]; then
   exit 1
 fi
 
-# schemas と data は流す順に並べる。other は、作り直さないが、あることを前提にする表の定義
+# schemas と data は流す順に並べる。kept_schema は、作り直さないが、あることを前提にする表の定義
 target="$1"
 case "$target" in
   master)
     schemas=(schema/master.sql schema/shared.sql)
     data=(generated/master.sql generated/shared.sql)
-    other=schema/users.sql
+    kept_schema=schema/users.sql
     ;;
   users)
     schemas=(schema/shared.sql schema/users.sql)
     data=(generated/shared.sql generated/users.sql)
-    other=schema/master.sql
+    kept_schema=schema/master.sql
     ;;
   all)
     schemas=(schema/master.sql schema/shared.sql schema/users.sql)
     data=(generated/master.sql generated/shared.sql generated/users.sql)
-    other=
+    kept_schema=
     ;;
   *)
     echo "$usage" >&2
@@ -122,7 +122,7 @@ scripts/db-gen.sh
 files=("${schemas[@]}" "${data[@]}")
 for path in db/schema/*.sql db/generated/*.sql; do
   file="${path#db/}"
-  if [[ " ${files[*]} " != *" $file "* && "${file#*/}" != "${other#*/}" ]]; then
+  if [[ " ${files[*]} " != *" $file "* && "${file#*/}" != "${kept_schema#*/}" ]]; then
     echo "$path を流す決まりがない。要るなら scripts/db-load.sh の一覧に足し、古いファイルなら消す" >&2
     exit 1
   fi
@@ -149,13 +149,13 @@ while true; do
 done
 
 # もう片方の表の名前は、定義のファイルから読む
-if [ -n "$other" ]; then
-  tables="$(sed -n 's/^CREATE TABLE \([a-z0-9_]*\) ($/\1/p' "db/$other" | paste -s -d , -)"
+if [ -n "$kept_schema" ]; then
+  tables="$(sed -n 's/^CREATE TABLE \([a-z0-9_]*\) ($/\1/p' "db/$kept_schema" | paste -s -d , -)"
   # 読めない書き方の表を、黙って抜かさない。grep は 1 つもないときに 1 で終わる
-  created="$(grep -ciE '^[[:space:]]*CREATE[[:space:]]+([A-Z]+[[:space:]]+)*TABLE([[:space:]]|$)' "db/$other")" || true
+  created="$(grep -ciE '^[[:space:]]*CREATE[[:space:]]+([A-Z]+[[:space:]]+)*TABLE([[:space:]]|$)' "db/$kept_schema")" || true
   read_count="$(tr , '\n' <<<"$tables" | wc -l | tr -d ' ')"
   if [ -z "$tables" ] || [ "$read_count" != "$created" ]; then
-    echo "db/$other から、表の名前を読み取れない。行の先頭から CREATE TABLE <名前> ( の形で書く" >&2
+    echo "db/$kept_schema から、表の名前を読み取れない。行の先頭から CREATE TABLE <名前> ( の形で書く" >&2
     exit 1
   fi
   missing="$("${psql[@]}" -At -c "SELECT t FROM unnest(string_to_array('$tables', ',')) AS t WHERE to_regclass('public.' || t) IS NULL" </dev/null)"

@@ -98,11 +98,12 @@ cover_header() {
       seen="$seen$reader "
       if [[ "$reader" != *.cpp ]]; then
         queue="${queue:+$queue$'\n'}$reader"
-      elif [[ "$reader" =~ $2 ]]; then
-        return 0
-      else
-        sources+=("$reader")
+        continue
       fi
+      if [[ "$reader" =~ $2 ]]; then
+        return 0
+      fi
+      sources+=("$reader")
     done <<< "$readers"
   done
   if [ "${#sources[@]}" -eq 0 ]; then
@@ -117,7 +118,7 @@ count=0
 while IFS= read -r -d '' path; do
   count=$((count + 1))
   set_printable "$path"
-  if lint_ignores "$path"; then
+  if cpp_lint_ignores "$path"; then
     continue
   fi
   # 書式の検査だけが読む

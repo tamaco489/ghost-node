@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CMake のプリセットを指定してビルドする。ターゲットを省くと、すべてをビルドする。
-# justfile の build と、scripts/test-labeled.sh、scripts/test-scenario.sh から、
+# justfile の build と、scripts/test-labeled.sh、scripts/test-scenario.sh、scripts/test-api.sh から、
 # ビルドの道具が入ったコンテナの中で呼ぶ。
 # 使い方: scripts/build.sh <プリセット> [ターゲット ...]
 set -euo pipefail
@@ -18,9 +18,8 @@ shift
 cmake --preset "$preset"
 # 統計はキャッシュと一緒に残るので、今回のビルドの分だけを数える
 ccache --zero-stats
-if [ "$#" -eq 0 ]; then
-  cmake --build --preset "$preset"
-else
-  cmake --build --preset "$preset" --target "$@"
+if [ "$#" -gt 0 ]; then
+  set -- --target "$@"
 fi
+cmake --build --preset "$preset" "$@"
 ccache --show-stats

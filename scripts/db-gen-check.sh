@@ -12,12 +12,17 @@ fi
 cd "$(dirname "$0")/.."
 
 first=$(mktemp -d)
-trap 'rm -f "$first/master.sql" "$first/shared.sql" "$first/users.sql"; rmdir "$first"' EXIT
+trap 'rm -f "$first"/*.sql; rmdir "$first"' EXIT
 
 scripts/db-gen.sh
-cp db/generated/master.sql db/generated/shared.sql db/generated/users.sql "$first"
+cp db/generated/*.sql "$first"
 scripts/db-gen.sh
-diff -u "$first/master.sql" db/generated/master.sql
-diff -u "$first/shared.sql" db/generated/shared.sql
-# 5 万人分あり、違いが多いと読めないので、中身は出さない
-cmp "$first/users.sql" db/generated/users.sql
+for file in db/generated/*.sql; do
+  name="${file##*/}"
+  if [ "$name" = users.sql ]; then
+    # 5 万人分あり、違いが多いと読めないので、中身は出さない
+    cmp "$first/$name" "$file"
+    continue
+  fi
+  diff -u "$first/$name" "$file"
+done
