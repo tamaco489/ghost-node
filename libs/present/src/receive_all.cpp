@@ -36,8 +36,9 @@ struct Received {
   std::int64_t received_count;
   // まだ受け取っていない件数。期限が切れたものは数えない
   std::int64_t remaining_count;
-  // 実際に加えた数を、種類とアイテムごとに合計したもの。1 つも加えなかった
-  // ものは入れない。coins、free_gems、item (item_id の昇順) の順に並べる
+  // 実際に加えた数を、種類とアイテムごとに合計したもの。
+  // 1 つも加えなかったものは入れない。
+  // coins、free_gems、item (item_id の昇順) の順に並べる
   std::vector<Reward> rewards;
 };
 
@@ -148,16 +149,18 @@ http::Response to_response(const Received& received) {
                               {"rewards", std::move(rewards)}});
 }
 
-// user_id のユーザーの受け取っていないプレゼントを、古い順 (created_at、id の
-// 昇順) に kMaxReceived 件まで受け取り、所持品と通貨に加える。期限が切れた
-// ものは受け取らない。渡されたトランザクションの中で SQL を流すだけで、確定
-// しない。
+// user_id のユーザーの、受け取っていないプレゼントを受け取る。
+// 古い順 (created_at、id の昇順) に、kMaxReceived 件まで受け取る。
+// 受け取ったものは、所持品と通貨に加える。
+// 期限が切れたものは受け取らない。
+// 渡されたトランザクションの中で SQL を流すだけで、確定しない。
 //
 // アイテムの max_stack を超える分は切り捨て、プレゼントは受け取り済みにする。
 //
-// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。ユーザーが
-// いなければ auth::unauthorized() を返す。clock は、ロックを取ったあとに 1 回
-// だけ読む。アイテムがマスターになければ std::runtime_error を投げる。
+// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。
+// ユーザーがいなければ auth::unauthorized() を返す。
+// clock は、ロックを取ったあとに 1 回だけ読む。
+// アイテムがマスターになければ std::runtime_error を投げる。
 std::variant<Received, http::Error> receive_all(db::Transaction& transaction,
                                                 const master::Items& items,
                                                 std::int64_t user_id,
@@ -214,8 +217,8 @@ server::Handler receive_all_handler(const master::Items& items,
                     },
                     [](const std::variant<Received, http::Error>& result)
                         -> server::Step {
-                      // 待つ間に、ほかのトランザクションがユーザーを消すと、
-                      // エラーになる
+                      // 待つ間に、ユーザーが消されることがある。
+                      // ほかのトランザクションが消すと、エラーになる
                       if (const auto* error =
                               std::get_if<http::Error>(&result)) {
                         return http::error_response(*error);

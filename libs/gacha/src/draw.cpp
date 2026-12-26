@@ -107,8 +107,8 @@ std::variant<Decision, http::Error> accept(db::Transaction& transaction,
     }
     attempt = std::get<idempotency::Attempt>(std::move(registration));
   }
-  // キーの登録と同じトランザクションの中で確かめる。Error を返すと登録も
-  // 取り消されるので、キーを消さなくてよい
+  // キーの登録と同じトランザクションの中で確かめる。
+  // Error を返すと登録も取り消されるので、キーを消さなくてよい
   const master::Gacha* gacha = gachas.find(request.gacha_id);
   if (gacha == nullptr || !is_open(*gacha, caller.now)) {
     return http::Error{.status = 404,
@@ -134,8 +134,8 @@ http::Response to_response(const Drawn& drawn) {
                                    {"wallet", wallet::to_json(drawn.balance)}});
 }
 
-// work を 1 つのトランザクションで行い、確定する。キーがあれば、応答も
-// 保存する。
+// work を 1 つのトランザクションで行い、確定する。
+// キーがあれば、応答も保存する。
 Outcome run(db::Connection& connection,
             const std::optional<idempotency::Attempt>& attempt,
             const idempotency::Work& work) {
