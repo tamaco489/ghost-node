@@ -16,7 +16,7 @@
 # あとに見つけたら、最後まで測るが、合格にせず、1 で終わる。
 # どう終わっても、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
 # 記録 (summary.md と生の値) は tmp/logs/verify-per-unit-latency/<日時>/ に残す。
-# 起動と投入を含めて 28 分ほどかかる。
+# 起動と投入を含めて 30 分ほどかかる。
 # Mac で動かす。SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
 # verify.just の verify-per-unit-latency から呼ぶ。
 # 使い方: scripts/verify-per-unit-latency.sh
