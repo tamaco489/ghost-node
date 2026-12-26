@@ -89,6 +89,7 @@ paths:
 - テーブル駆動テストは `map[string]struct{...}` で書き、キーを日本語のケース名にする
 - テスト用の CSV は `tools/sqlgen/testdata/master/` に、ゴールデンファイルは、比べるパッケージの `testdata/` に置く
 - 出力はゴールデンファイルと比べる。`'`、`\`、改行、`:name`、日本語、空欄を含める
+- ゴールデンファイルの更新は、`tools/sqlgen/` で `go test ./internal/master ./internal/user -update` を動かす。`./...` は、`-update` のないパッケージで失敗する
 - 引用の関数には Fuzz のテストを書く
 
 ## 検証
