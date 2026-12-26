@@ -25,7 +25,7 @@ echo 'int main() { return missing; }' > "$work/broken.cpp"
   echo '['
   separator=""
   for file in "$cases" "$work/ok.cpp" "$work/broken.cpp"; do
-    printf '%s{"directory": "%s", "command": "clang++ -std=c++20 -c %s",\n"file": "%s"}\n' \
+    printf '%s{"directory": "%s", "command": "clang++ -std=c++20 -c %s",\n"file": "%s"\n}\n' \
       "$separator" "$work" "$file" "$file"
     separator=","
   done
@@ -34,7 +34,13 @@ echo 'int main() { return missing; }' > "$work/broken.cpp"
 
 failed=0
 
-clang-query -p "$work" -f .clang-query "$cases" 2> "$work/errors" > "$work/matches"
+status=0
+clang-query -p "$work" -f .clang-query "$cases" 2> "$work/errors" > "$work/matches" || status=$?
+if [ "$status" -ne 0 ]; then
+  cat "$work/errors" "$work/matches" >&2
+  echo "NG: clang-query が終了コード $status で終わった" >&2
+  exit 1
+fi
 if grep -E '(^|: )(fatal )?error: ' "$work/errors" >&2; then
   failed=1
   echo "NG: 確かめるコードがコンパイルできない" >&2
