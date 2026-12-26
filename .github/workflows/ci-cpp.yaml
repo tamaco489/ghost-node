@@ -1,13 +1,13 @@
 name: ci-cpp
 
-# C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテスト、Release のビルドと、PostgreSQL のコンテナにデータを入れられ、サーバーのコンテナが動くことを確かめる
+# C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテスト、API の定義とサーバーの照合、Release のビルドと、PostgreSQL のコンテナにデータを入れられ、サーバーのコンテナが動くことを確かめる
 #   - コンパイラーなどの道具は、just のレシピが Dockerfile から作るコンテナの中のものを使う
 #   - 道具のイメージと ccache は、main の実行だけがキャッシュに保存し、PR は読むだけにする
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
 #   - PR では、変えたファイルを読まないジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
 #   - PR のテストは、変えたモジュールと、それに依存するモジュールのものだけにする
 #   - 選んだものと、すべてを動かす原因は、Select C++ jobs の概要に出る
-#   - シナリオテストと Release のビルドは、main だけで動かす
+#   - シナリオテスト、API の定義とサーバーの照合、Release のビルドは、main だけで動かす
 #   - 選ぶジョブが失敗したときは、PR で動かすすべてのジョブとテストを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
@@ -139,7 +139,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # シナリオテストが投入する SQL は、コンテナではなく、ランナーの Go で生成する
+      # シナリオテストと、API の定義との照合が投入する SQL は、コンテナではなく、ランナーの Go で生成する
       - name: Set up Go
         if: github.event_name == 'push'
         uses: actions/setup-go@v7.1.0
@@ -189,6 +189,11 @@ jobs:
       - name: Run scenario tests against the server
         if: github.event_name == 'push'
         run: just test-scenario
+
+      # サーバーは、シナリオテストと同じ ASan のビルドを使う
+      - name: Check the server against the API definitions
+        if: github.event_name == 'push'
+        run: just test-api
 
       - name: Save the ccache
         if: ${{ !cancelled() && github.event_name == 'push' }}
