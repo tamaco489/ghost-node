@@ -1,4 +1,5 @@
 -- ユーザーの表。
+-- ranking_initial_scores は、ユーザーの人数に合わせて作り直すので、ここに置く。
 
 DROP TABLE IF EXISTS users;
 CREATE TABLE users (
