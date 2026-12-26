@@ -45,7 +45,7 @@ paths:
   for (const auto& x : result.items()) {}
   ```
 
-- この形は、`just tidy` の `clang-query` が `.clang-query` の条件で見つける。`const auto& x = foo().at(0);` のように参照の変数で受ける形、`->` を挟む形、一時オブジェクトを引数に取って参照を返す関数、4 段以上の呼び出し、参照を返す呼び出しの結果からメンバーを取る形 (`load().value().items`、`(*load()).items`)、波かっこで作った一時オブジェクトの `operator[]`、一時オブジェクトの `std::string` や `std::vector` から作った view を切り出す形は見つからない
+- この形は、`just tidy` の `clang-query` が `.clang-query` の条件で見つける。`const auto& x = foo().at(0);` のように参照の変数で受ける形、`->` を挟む形、一時オブジェクトを引数に取って参照を返す関数、4 段以上の呼び出し、参照を返す呼び出しの結果からメンバーを取る形 (`load().value().items`、`(*load()).items`)、波かっこで作った一時オブジェクトの `operator[]`、一時オブジェクトの `std::string` や `std::vector` から作った view を通して、切り出しや要素の取り出しをする形は見つからない
 
 - 別のスレッドや、あとで動く処理に渡すラムダで、ローカル変数を参照でキャプチャしない
 
