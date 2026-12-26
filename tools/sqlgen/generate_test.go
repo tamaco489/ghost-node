@@ -8,16 +8,23 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/master"
+	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/testutil"
+	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/user"
 )
 
+// テスト用の CSV の場所
+const masterSource = "testdata/master"
+
 func TestGenerateは2回とも同じファイルを出す(t *testing.T) {
-	names := []string{masterFileName, sharedFileName, usersFileName}
+	names := []string{master.FileName, master.SharedFileName, user.FileName}
 	first, second := t.TempDir(), t.TempDir()
 	for _, dir := range []string{first, second} {
-		if err := generate(testMasterDir, dir); err != nil {
+		if err := generate(masterSource, dir); err != nil {
 			t.Fatal(err)
 		}
-		if got := fileNames(t, dir); !slices.Equal(got, names) {
+		if got := testutil.FileNames(t, dir); !slices.Equal(got, names) {
 			t.Fatalf("got %q, want %q", got, names)
 		}
 	}
@@ -43,4 +50,32 @@ func fileHash(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// 誤りを見つける場所が、CSV の読み込みでもユーザーのデータの組み立てでも、前に生成したファイルは残る。
+func TestGenerateは誤りがあればどれも書き換えない(t *testing.T) {
+	cases := map[string]testutil.Edit{
+		"CSV の誤り": {File: "quests.csv", Old: "森,1", New: "森,0"},
+		"ユーザーのデータが指す行がない": {File: "events.csv", Old: "ranking", New: "raid"},
+	}
+	names := []string{master.FileName, master.SharedFileName, user.FileName}
+	for name, e := range cases {
+		t.Run(name, func(t *testing.T) {
+			outputDir := t.TempDir()
+			for _, file := range names {
+				testutil.WriteFile(t, filepath.Join(outputDir, file), "前の内容")
+			}
+			if err := generate(testutil.CopyDir(t, masterSource, e), outputDir); err == nil {
+				t.Fatal("誤りのある CSV で成功した")
+			}
+			for _, file := range names {
+				if got := testutil.ReadFile(t, filepath.Join(outputDir, file)); got != "前の内容" {
+					t.Errorf("前に生成した %s が変わった: %q", file, got)
+				}
+			}
+			if got := testutil.FileNames(t, outputDir); !slices.Equal(got, names) {
+				t.Errorf("余分なファイルが残った: %q", got)
+			}
+		})
+	}
 }

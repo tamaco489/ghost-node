@@ -259,6 +259,7 @@ check "テーブルの定義と機能" "cpp unit=friend integration=all image se
 check "db/ のほかのファイル" "unit=all integration=all tsan=all image server_check go" "なし" db/new/a.sql
 check "Go の実装" "image server_check go" "なし" tools/sqlgen/main.go
 check "Go のテスト" "go" "なし" tools/sqlgen/main_test.go
+check "Go の internal のテストのデータ" "go" "なし" tools/sqlgen/internal/user/testdata/users.golden.sql
 check "Go の検査の設定" "go yaml" "なし" .golangci.yaml
 check "Compose" "integration=all image server_check yaml" "なし" compose.yaml
 
