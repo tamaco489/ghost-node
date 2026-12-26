@@ -17,7 +17,7 @@ C++ のサーバーとテスト、テーブルの定義、`scripts/verify-*.sh`�
 - `libs/` を直すとき: `.claude/rules/cpp/network.md` と `.claude/rules/cpp/postgresql.md`
 - `libs/`、`tests/`、`scripts/test-*.sh` を直すとき: `.claude/rules/cpp/test.md`
 - スクリプトと `justfile` を直すとき: `.claude/rules/code/justfile.md`
-- `tests/scenario/compose.yaml` を直すとき: `.claude/rules/container/docker.md`
+- `tests/*/compose.yaml` を直すとき: `.claude/rules/container/docker.md`
 - `db/schema/` を直すとき: `.claude/rules/db/schema.md` と `.claude/rules/db/load.md`
 
 そのあと、渡された目的と完了の条件、差分の全体、変わったコードの呼び出し元と呼び出し先を読む。

@@ -15,6 +15,14 @@ The following recipes need `jq` on the Mac to read the output of the client (k6 
 - `just verify-expected-values`
 - `just verify-contention`
 
+The following recipes need Go on the Mac, at the version in [.tool-versions](../../.tool-versions), to generate the SQL that is loaded into a disposable PostgreSQL.
+
+- `just verify-fault-rate`
+- `just verify-db-load`
+- `just verify-user-data`
+- `just verify-per-unit-latency`
+- `just verify-same-seed`
+
 | Recipe                         | What it checks                                                                 | Duration         | Local DB and server                                                                                                                                                                                                                                        | Details                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------ | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `just verify-latency`          | Range and distribution of the injected latency                                 | 5 to 8 minutes   | DB unchanged. The server is recreated if the sources or other inputs changed. Clock, random, and latency settings are reset                                                                                                                                | [Checking the delays](#checking-the-delays)                                   |
@@ -29,6 +37,7 @@ The following recipes need `jq` on the Mac to read the output of the client (k6 
 | `just verify-expected-values`  | Values measured by a load testing tool against calculated ones                 | 7 to 9 minutes   | DB unchanged. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are reset. Containers that were not running before it started are removed when it ends                                            | [Comparing with the expected values](#comparing-with-the-expected-values)     |
 | `just verify-contention`       | Queueing delay when requests compete for one row                               | About 13 minutes | Limited item reservations, purchase records, stock, prices, and sale periods, ranking scores, and raid HP and records are reset. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are also reset | [Checking the queueing delay](#checking-the-queueing-delay)                   |
 | `just verify-same-seed`        | Same draw results with a fixed seed and clock                                  | About 3 minutes  | Both unchanged (starts disposable ones)                                                                                                                                                                                                                    | [Checking that draws are reproducible](#checking-that-draws-are-reproducible) |
+| `just verify-default-latency`  | Ranges of the default latency of 12 endpoints                                  | About 14 minutes | Both unchanged (starts disposable ones)                                                                                                                                                                                                                    | [Checking the default delays](#checking-the-default-delays)                   |
 
 ### Sending from the Mac
 
@@ -82,7 +91,7 @@ just verify-latency
 
 It first builds the server from the current source and starts it. If the source or other inputs have changed, the running server is recreated, so open connections are dropped and settings changed through `/admin/`, such as faults, return to their initial state. When it ends, even if you stop it partway, the clock, random number, and latency settings return to their initial state. The data does not change.
 
-The check takes 5 to 8 minutes. During the check, do not run other heavy work or send requests to the server from elsewhere. The results are kept in `tmp/logs/verify-latency/`.
+The check takes 5 to 8 minutes. During the check, do not run other heavy work or send requests to the server from elsewhere. The results are kept in `tmp/logs/verify-latency/`. The check can fail because timers are late, even when the server is correct.
 
 In containers on the Mac used for development (Apple M5, OrbStack), delays of 50 milliseconds or more can be 0 to about 10 milliseconds longer than configured. Take this into account when you read the results of a load testing tool.
 
@@ -90,6 +99,33 @@ In containers on the Mac used for development (Apple M5, OrbStack), delays of 50
 - Confirmed separately on the Mac itself: a timer outside a container is also up to about 10 milliseconds late. When set to avoid timer coalescing, where the OS groups timers together, it is less than 0.1 milliseconds late (100 milliseconds, 150 times each with a normal timer and with that setting)
 - Assumed: the lateness in containers is affected by the same behavior
 - Unknown: why a response is occasionally more than 12.5 milliseconds late
+
+## Checking the default delays
+
+This checks that the default delays of 12 endpoints on the load port, with the settings left unchanged, are within the ranges given in [Load API](../api/load.md) and [Admin API](../api/admin.md). Run it on macOS. It also uses the local Go to generate the SQL.
+
+```sh
+just verify-default-latency
+```
+
+Before measuring, it uses the admin API to check that the default values are the same as the specified values. Then, for each endpoint, it sends requests one at a time in turn to compare the following three. It sends 40 requests of each for endpoints whose default is a range, and 100 of each for endpoints whose default is a single value. The state before each request is recreated every time.
+
+- The default, unchanged. Only the error and timeout rates of the payment gateway and the store are set to 0
+- The delay set to 0
+- A control: a fixed delay as long as the specified maximum
+
+The exit code is 1 if any of the following does not hold.
+
+- **Default values**: the default values checked with the admin API before measuring are the same as the specified values
+- **Settings**: for each endpoint, the settings before and after measuring are the default, with only the error and timeout rates set to 0
+- **Minimum**: no response with the default is earlier than the specified minimum, and no response of the control is earlier than the configured length
+- **Upper limit**: no response is later than "the specified maximum + the median with the delay set to 0 + the timer lateness". The timer lateness is calculated for each endpoint: the maximum of the control minus the configured length and the median with the delay set to 0, plus a margin of 5 milliseconds. If it is more than 15 milliseconds, 15 milliseconds is used. This width also covers the variation in processing time. For an endpoint whose default is a range, an extra delay larger than 15 milliseconds can also go unnoticed, by as much as the chosen delays fall short of the specified maximum
+- **Median**: for endpoints whose default is a single value, the medians of the default and the control differ by no more than ±5 milliseconds. For every endpoint, the median of the control minus the median with the delay set to 0 is at most the configured length + 15 milliseconds
+- **Response**: the status and the body are as expected
+
+If only the upper limit is exceeded, that endpoint is measured again once, and it counts as a mismatch if the limit is exceeded both times. If anything else does not match, such as an early response, it is not measured again. The values of both runs are kept. The random seed is the initial value, so the same delays are chosen every time unless an endpoint is measured again. Endpoints for which an end of the range is known not to have been chosen are listed in the results, without changing the exit code.
+
+It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The check is expected to take about 14 minutes. During the check, do not run other heavy work or let the Mac sleep. If other heavy work is running or the Mac sleeps, the exit code is 1. The results are kept in `tmp/logs/verify-default-latency/`.
 
 ## Checking how connections behave
 

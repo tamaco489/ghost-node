@@ -41,7 +41,7 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 
 ## Usage
 
-You need Docker, [just](https://just.systems/), and Go at the version in [.tool-versions](../.tool-versions). Go is used to load the data before running the server, and by the scenario tests (`just test-scenario`). First, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
+You need Docker, [just](https://just.systems/), and Go at the version in [.tool-versions](../.tool-versions). Go generates the SQL that is loaded into PostgreSQL. It is used to load the data before running the server, by the scenario tests (`just test-scenario`), by the check against the API definitions (`just test-api`), and by [some of the verification recipes](./usage/running.md#verification-recipes). First, copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
 
 ```sh
 just build        # build
