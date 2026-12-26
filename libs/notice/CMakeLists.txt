@@ -8,4 +8,5 @@ target_link_libraries(
 
 ghost_add_unit_test(notice SOURCES src/notices.test.cpp LIBS ghost::http)
 
-ghost_add_integration_test(notice SOURCES src/notices.integration.test.cpp)
+ghost_add_integration_test(notice SOURCES src/notices.integration.test.cpp LIBS
+                           ghost::test_support)

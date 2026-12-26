@@ -12,12 +12,18 @@
 #include <variant>
 
 #include "ghost/db/error.hpp"
+#include "ghost/test_support/code_of.hpp"
+#include "ghost/test_support/database.hpp"
 #include "test_database.hpp"
 
 namespace ghost::limited_item {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::blocks_until;
+using test_support::code_of;
+using test_support::connect;
+using test_support::run;
 using ReserveResult = std::variant<Reservation, http::Error>;
 
 class AdjustedClock final : public sim::Clock {
@@ -26,12 +32,6 @@ class AdjustedClock final : public sim::Clock {
 
   TimePoint time = kStart + 1ms;
 };
-
-// Error の code。予約できていれば空。
-std::string code_of(const ReserveResult& result) {
-  const auto* error = std::get_if<http::Error>(&result);
-  return error == nullptr ? "" : error->code;
-}
 
 class ReservationDatabaseTest : public LimitedItemDatabaseTest {
  protected:
@@ -46,7 +46,8 @@ class ReservationDatabaseTest : public LimitedItemDatabaseTest {
   }
 
   std::int32_t reserved_count(std::int64_t id) {
-    return run("SELECT reserved_count FROM limited_item_stocks "
+    return run(*connection_,
+               "SELECT reserved_count FROM limited_item_stocks "
                "WHERE limited_item_id = $1",
                {id})
         .rows.at(0)
@@ -55,7 +56,8 @@ class ReservationDatabaseTest : public LimitedItemDatabaseTest {
   }
 
   void set_stock_total(std::int32_t stock_total) {
-    run("UPDATE limited_item_stocks SET stock_total = $1 "
+    run(*connection_,
+        "UPDATE limited_item_stocks SET stock_total = $1 "
         "WHERE limited_item_id = 1",
         {stock_total});
   }
@@ -76,9 +78,9 @@ TEST_F(ReservationDatabaseTest, AddsReservationAndCount) {
   EXPECT_TRUE(reservation.reserved_at == clock_.time);
 
   const db::Result saved =
-      run("SELECT id, limited_item_id, user_id, reserved_at, purchased_at "
-          "FROM limited_item_reservations",
-          {});
+      run(*connection_,
+          "SELECT id, limited_item_id, user_id, reserved_at, purchased_at "
+          "FROM limited_item_reservations");
   ASSERT_EQ(saved.rows.size(), 1);
   const db::Row& row = saved.rows.at(0);
   EXPECT_EQ(row.at(0).get<std::int64_t>(), reservation.id);
@@ -109,8 +111,10 @@ TEST_F(ReservationDatabaseTest, RejectsWithoutChange) {
   ASSERT_EQ(code_of(reserve_item(1, 1)), "");
   EXPECT_EQ(code_of(reserve_item(1, 2)), "out_of_stock");
   EXPECT_EQ(code_of(reserve_item(1, 1)), "already_reserved");
-  run("UPDATE limited_item_reservations SET purchased_at = $1", {kStart});
-  run("UPDATE limited_item_stocks SET sold_count = reserved_count", {});
+  run(*connection_, "UPDATE limited_item_reservations SET purchased_at = $1",
+      {kStart});
+  run(*connection_,
+      "UPDATE limited_item_stocks SET sold_count = reserved_count");
   EXPECT_EQ(code_of(reserve_item(1, 1)), "already_reserved");
   expect_reservations(1);
   // ほかの限定アイテムの予約とは関係しない
@@ -175,8 +179,9 @@ TEST_F(ReservationDatabaseTest, ReportsUniqueConflictAsAlreadyReserved) {
 }
 
 TEST_F(ReservationDatabaseTest, HandlesRequest) {
-  run("TRUNCATE users", {});
-  run("INSERT INTO users (id, name, level, created_at, "
+  run(*connection_, "TRUNCATE users");
+  run(*connection_,
+      "INSERT INTO users (id, name, level, created_at, "
       "access_token_expires_at, refresh_token_expires_at) "
       "VALUES (1, 'a', 1, $1, $2, $2)",
       {kStart, kEnd});

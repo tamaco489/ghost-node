@@ -5,7 +5,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <latch>
@@ -13,7 +12,6 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -25,11 +23,19 @@
 #include "ghost/server/endpoint_injection.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/code_of.hpp"
+#include "ghost/test_support/database.hpp"
+#include "ghost/test_support/steps.hpp"
 
 namespace ghost::room {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::code_of;
+using test_support::connect;
+using test_support::run;
+using test_support::run_steps;
 
 constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
@@ -41,50 +47,17 @@ constexpr std::int64_t kJoiners = 40;
 
 const std::string kAddress = "game-01.example.internal:7777";
 
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kStart + 1ms; }
-};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-std::string code_of(const std::variant<Room, http::Error>& result) {
-  const auto* error = std::get_if<http::Error>(&result);
-  return error == nullptr ? "" : error->code;
-}
-
 class RoomDatabaseTest : public ::testing::Test {
  protected:
   // ユーザーは 1 から kUsers まで。名前は "user-<番号>"
   void SetUp() override {
-    run("TRUNCATE users, rooms, room_members", {});
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_, "TRUNCATE users, rooms, room_members");
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "SELECT i, 'user-' || i, 1, $1, $2, $2 FROM generate_series(1, $3) "
         "AS i",
         {kStart, kEnd, kUsers});
-  }
-
-  db::Result run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    db::Result result = transaction->execute(sql, params);
-    transaction->commit();
-    return result;
   }
 
   // 成功したときだけ確定する
@@ -130,7 +103,7 @@ class RoomDatabaseTest : public ::testing::Test {
   // int の列と count() 以外の結果は、bigint に変えてから渡す
   std::int64_t integer(const std::string& sql,
                        const std::vector<db::Value>& params) {
-    return run(sql, params).rows.at(0).at(0).get<std::int64_t>();
+    return run(*connection_, sql, params).rows.at(0).at(0).get<std::int64_t>();
   }
 
   std::int64_t member_rows(std::int64_t id) {
@@ -146,7 +119,7 @@ class RoomDatabaseTest : public ::testing::Test {
   std::int64_t rooms() { return integer("SELECT count(*) FROM rooms", {}); }
 
   std::unique_ptr<db::Connection> connection_ = connect();
-  FixedClock clock_;
+  test_support::FixedClock clock_{kStart + 1ms};
 };
 
 TEST_F(RoomDatabaseTest, CreatesJoinsAndReadsState) {
@@ -183,7 +156,8 @@ TEST_F(RoomDatabaseTest, CreatesJoinsAndReadsState) {
 TEST_F(RoomDatabaseTest, ListsMembersByJoinedAtThenUserId) {
   const std::int64_t id = create_id(1, 8);
   // user_id が大きいほど早く参加したことにする
-  run("INSERT INTO room_members (user_id, room_id, joined_at) "
+  run(*connection_,
+      "INSERT INTO room_members (user_id, room_id, joined_at) "
       "SELECT i, $1, $2::timestamptz - make_interval(secs => i) "
       "FROM generate_series(2, 5) AS i",
       {id, kStart});
@@ -334,20 +308,6 @@ TEST_F(RoomDatabaseTest, ClearsRooms) {
   EXPECT_EQ(rooms(), 0);
   EXPECT_EQ(integer("SELECT count(*) FROM room_members", {}), 0);
   EXPECT_EQ(code_of(create(1, 4)), "");
-}
-
-// 処理を応答まで進める。ループのタイマーで待つ所は、待たずに続ける。
-http::Response run_steps(server::Step step, db::Connection& connection) {
-  while (true) {
-    if (auto* response = std::get_if<http::Response>(&step.action)) {
-      return std::move(*response);
-    }
-    if (auto* wait = std::get_if<server::Wait>(&step.action)) {
-      step = wait->next();
-      continue;
-    }
-    step = std::get<server::Offload>(step.action).work(connection)();
-  }
 }
 
 TEST_F(RoomDatabaseTest, HandlesRequests) {

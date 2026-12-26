@@ -4,11 +4,9 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <variant>
@@ -19,12 +17,16 @@
 #include "ghost/shop/products.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::shop {
 namespace {
 
 using namespace std::chrono_literals;
 using std::chrono::milliseconds;
+using test_support::connect;
+using test_support::run;
 
 constexpr sim::Clock::TimePoint kNow =
     std::chrono::sys_days{2026y / 1 / 1} + 1ms;
@@ -32,28 +34,6 @@ constexpr sim::Clock::TimePoint kNow =
 const std::string kEndpoint = "POST /v1/shop/paid-currency/purchases";
 
 constexpr auto kBody = R"({"product_id":"gems_120"})";
-
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kNow; }
-};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
 
 // 応答と、そこまでの待ち。
 struct Outcome {
@@ -71,34 +51,30 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
  protected:
   // 商品と、有償ジェムを 5 個持つユーザー 1 と 2 を入れる。
   void SetUp() override {
-    run("TRUNCATE users, wallets, products, paid_currency_purchases, "
+    run(*connection_,
+        "TRUNCATE users, wallets, products, paid_currency_purchases, "
         "histories, idempotency_keys");
-    run("INSERT INTO products (id, paid_gems) VALUES ('gems_120', 120)");
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_,
+        "INSERT INTO products (id, paid_gems) VALUES ('gems_120', 120)");
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "SELECT id, 'a', 1, $1, $2, $2 FROM generate_series(1, 2) AS id",
         {kNow, kNow + 24h});
-    run("INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+    run(*connection_,
+        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
         "SELECT id, 5, 6, 7 FROM generate_series(1, 2) AS id");
     products_ = std::make_unique<Products>(*connection_);
     handler_ = paid_currency_handler(*products_, clock_);
   }
 
-  // 1 つの SQL だけのトランザクションを確定し、結果を返す。
-  db::Result run(const std::string& sql,
-                 const std::vector<db::Value>& params = {}) {
-    const auto transaction = connection_->begin();
-    db::Result result = transaction->execute(sql, params);
-    transaction->commit();
-    return result;
-  }
-
   std::int64_t integer(const std::string& sql) {
-    return run(sql).rows.at(0).at(0).get<std::int64_t>();
+    return run(*connection_, sql).rows.at(0).at(0).get<std::int64_t>();
   }
 
   std::int64_t paid_gems(std::int64_t user_id = 1) {
-    return run("SELECT paid_gems FROM wallets WHERE user_id = $1", {user_id})
+    return run(*connection_, "SELECT paid_gems FROM wallets WHERE user_id = $1",
+               {user_id})
         .rows.at(0)
         .at(0)
         .get<std::int64_t>();
@@ -165,7 +141,7 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
               sim::ChangeResult::kChanged);
   }
 
-  const FixedClock clock_;
+  const test_support::FixedClock clock_{kNow};
   sim::Random random_{1};
   sim::Injection injection_{
       random_,
@@ -197,7 +173,8 @@ TEST_F(PaidCurrencyDatabaseTest, WaitsForPaymentAndGrantsWithRecords) {
   EXPECT_EQ(outcome.waits, (std::vector{milliseconds{430}, milliseconds{0}}));
 
   const db::Result purchases =
-      run("SELECT id, user_id, product_id, granted_paid_gems, purchased_at "
+      run(*connection_,
+          "SELECT id, user_id, product_id, granted_paid_gems, purchased_at "
           "FROM paid_currency_purchases");
   ASSERT_EQ(purchases.rows.size(), 1U);
   const db::Row& purchase = purchases.rows.at(0);
@@ -213,8 +190,8 @@ TEST_F(PaidCurrencyDatabaseTest, WaitsForPaymentAndGrantsWithRecords) {
            {"granted_paid_gems", 120},
            {"wallet", {{"paid_gems", 125}, {"free_gems", 6}, {"coins", 7}}}}));
 
-  const db::Result histories =
-      run("SELECT user_id, type, summary, created_at FROM histories");
+  const db::Result histories = run(
+      *connection_, "SELECT user_id, type, summary, created_at FROM histories");
   ASSERT_EQ(histories.rows.size(), 1U);
   const db::Row& history = histories.rows.at(0);
   EXPECT_EQ(history.at(0).get<std::int64_t>(), 1);
@@ -229,7 +206,7 @@ TEST_F(PaidCurrencyDatabaseTest, WaitsForPaymentAndGrantsWithRecords) {
 TEST_F(PaidCurrencyDatabaseTest, RollsBackWhenGrantFailsHalfway) {
   // 購入を記録したあと、残高の行がなくて失敗する
   const auto remove_wallet = [this] {
-    run("DELETE FROM wallets WHERE user_id = 1");
+    run(*connection_, "DELETE FROM wallets WHERE user_id = 1");
   };
   EXPECT_THROW(static_cast<void>(send(make_request("a"), remove_wallet)),
                std::exception);

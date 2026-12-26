@@ -64,4 +64,4 @@ ghost_add_unit_test(
   ghost::db)
 
 ghost_add_integration_test(admin SOURCES src/state_handlers.integration.test.cpp
-                           LIBS ghost::db)
+                           LIBS ghost::db ghost::test_support)

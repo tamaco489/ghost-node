@@ -32,4 +32,6 @@ ghost_add_integration_test(
   src/reservation.integration.test.cpp
   src/status.integration.test.cpp
   src/stock.integration.test.cpp
-  src/user_status.integration.test.cpp)
+  src/user_status.integration.test.cpp
+  LIBS
+  ghost::test_support)
