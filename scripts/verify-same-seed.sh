@@ -7,8 +7,11 @@
 #   1. 同じシードの 2 回と、サーバーを起動し直したあとで、一致すること
 #   2. シードを変えると、ガチャ、クエストの完了、合成のどれも変わること
 #   3. 抽選を使わない API を挟んでも、遅延の幅を変えても、1 回目と一致すること
+# 待つ時間を減らすため、遅延を 0〜20 ミリ秒に縮めて 5 回送り、最後の 1 回だけを既定の遅延で送って
+# 1 回目と比べる。既定の遅延のまま 2 回送ったときの一致は、直接は比べない。
 # 失敗ばかりで抽選が行われないまま一致しても合格にならないように、毎回、すべてが 200 で、接続が
-# 1 本で、API ごとの抽選の数が足りることも確かめる。足りなければ、続きを送らずに 1 で終わる。
+# 1 本で、API ごとの抽選の数が足りることも確かめる。遅延の指定が効いているかも、設定の値と、測った
+# 待ち時間の両方で確かめる。どれかが外れたら、続きを送らずに 1 で終わる。
 # どう終わっても、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
 # 記録 (summary.md、送ったもの、応答) は tmp/logs/verify-same-seed/<日時>/ に残す。
 # すべて合格したときだけ、そこに result.tsv を書く。環境で変わる値を入れないので、arm64 と x64 の
@@ -37,6 +40,16 @@ readonly min_synthesis_each=50
 readonly min_gacha_kinds=5
 # シードを変えたときに、API ごとに、応答が変わる件数の下限 (%)
 readonly min_changed_percent=10
+# 縮めた遅延の幅 (ミリ秒)。まとめて合成だけは、1 回ごとの遅延も縮める
+readonly short_min_ms=0
+readonly short_max_ms=20
+readonly short_per_unit_ms=1
+# 既定の遅延の最小 (ミリ秒)。既定ならどの応答もこれより早く返らず、縮めれば早く返るものがある
+# libs/app/src/endpoints.cpp の値に合わせる。まとめて合成は、3 回分
+readonly default_min_gacha_ms=30
+readonly default_min_finish_ms=10
+readonly default_min_single_ms=50
+readonly default_min_bulk_ms=90
 
 # 比べた値を記録する。$1: 項目、$2: 期待した値、$3: 実際の値、$4: 合えば true
 record() {
@@ -135,35 +148,47 @@ make_curl_config() {
         gsub(/"/, "\\\"", body)
         print "data = \"" body "\""
       }
-      print "write-out = \"\\n%{http_code} %{num_connects}\\n\""
+      print "write-out = \"\\n%{http_code} %{num_connects} %{time_pretransfer} %{time_starttransfer}\\n\""
     }' "$1"
 }
 
-# 送る前の状態にそろえる。$1: シード、$2: 遅延の幅を変えるなら changed、変えないなら default、
-# $3: そろえたあとの設定を残すファイルの名前
+# エンドポイント $1 の遅延を縮め、/admin/state にそのとおりに出るはずの設定を、expected に足す。
+# $2: 1 回ごとの遅延。指定できないエンドポイントでは null
+shorten_delay() {
+  local range="\"endpoint\":\"$1\",\"min_ms\":$short_min_ms,\"max_ms\":$short_max_ms"
+  if [ "$2" != null ]; then
+    range="$range,\"per_unit_ms\":$2"
+  fi
+  admin PUT /admin/latency "{$range}" 200
+  expected="$expected\"endpoint\":\"$1\",\"max_ms\":$short_max_ms,\"min_ms\":$short_min_ms,\"per_unit_ms\":$2"$'\n'
+}
+
+# 送る前の状態にそろえ、シードと遅延が期待どおりかを /admin/state で確かめる。
+# $1: シード、$2: 遅延を縮めるなら short、既定のままなら default、$3: 設定を残すファイルの名前
 prepare() {
-  local endpoint_name latencies
+  local expected="" actual
   admin POST /admin/reset '' 204
   admin PUT /admin/clock "{\"mode\":\"fixed\",\"now\":\"$fixed_now\"}" 200
   admin PUT /admin/random "{\"seed\":$1}" 204
-  if [ "$2" = changed ]; then
-    for endpoint_name in 'gacha/{gacha_id}/draws' 'quests/{quest_id}/start' 'quests/{quest_id}/finish' synthesis; do
-      admin PUT /admin/latency "{\"endpoint\":\"POST /v1/$endpoint_name\",\"min_ms\":0,\"max_ms\":20}" 200
-    done
-    admin PUT /admin/latency '{"endpoint":"POST /v1/synthesis/bulk","min_ms":0,"max_ms":20,"per_unit_ms":1}' 200
+  if [ "$2" = short ]; then
+    # /admin/state と同じ、エンドポイントの昇順に並べる
+    shorten_delay 'POST /v1/gacha/{gacha_id}/draws' null
+    shorten_delay 'POST /v1/quests/{quest_id}/finish' null
+    shorten_delay 'POST /v1/quests/{quest_id}/start' null
+    shorten_delay 'POST /v1/synthesis' null
+    shorten_delay 'POST /v1/synthesis/bulk' "$short_per_unit_ms"
   fi
   admin PUT "/admin/users/$user_id" "$user_state" 200
   admin GET /admin/state '' 200
-  latencies=default
-  if ! grep --quiet '"latencies":\[\]' "$dir/admin-response.txt"; then
-    latencies=changed
-  fi
-  if [ "$latencies" != "$2" ] || ! grep --quiet "\"seed\":$1[,}]" "$dir/admin-response.txt"; then
-    echo "シードか遅延の設定が、期待 (シード $1、遅延 $2) と違う:" >&2
-    cat "$dir/admin-response.txt" >&2
+  cp "$dir/admin-response.txt" "$dir/$3.state.json"
+  # 既定から変えたエンドポイントだけが出る。1 つもなければ、grep は 1 で終わる
+  actual="$(grep -oE '"endpoint":"[^"]*"(,"(max_ms|min_ms|per_unit_ms)":[a-z0-9]+)*' "$dir/$3.state.json")" || true
+  if [ "$actual" != "${expected%$'\n'}" ] || ! grep --quiet '"latencies":\[' "$dir/$3.state.json" ||
+    ! grep --quiet "\"seed\":$1[,}]" "$dir/$3.state.json"; then
+    echo "$3: シードか遅延の設定が、期待 (シード $1、遅延 $2) と違う: $dir/$3.state.json" >&2
+    cat "$dir/$3.state.json" >&2
     exit 1
   fi
-  cp "$dir/admin-response.txt" "$dir/$3.state.json"
 }
 
 # 応答の本文から、比べない値を * に変える。ここにない値と、形の違う値は、そのまま残して比べる
@@ -215,6 +240,32 @@ count_of() {
   awk -v name="$1" '$1 == name { print $2 }' "$dir/$run.counts.txt"
 }
 
+# 直前に送った回の、パス $1 (正規表現) の応答のうち、最も早く返ったものの時間 (ミリ秒) を出す。
+# $2: 送ったもの。リクエストを送る直前から、応答の最初のバイトまでを測る
+fastest_ms() {
+  awk -v pattern="$1" '
+    FNR == NR { split($0, field, "\t"); path[FNR] = field[5]; next }
+    FNR % 2 == 0 && path[FNR / 2] ~ pattern {
+      ms = ($4 - $3) * 1000
+      if (!count++ || ms < fastest) fastest = ms
+    }
+    END { if (!count) exit 1; printf "%.3f", fastest }' "$2" "$dir/$run.raw.txt"
+}
+
+# 直前に送った回の遅延が、指定どおりに効いていたかを確かめる。$1: short か default、$2: 送ったもの、
+# $3: 名前、$4: パス (正規表現)、$5: 既定の遅延の最小
+# クエストの開始は、既定の遅延がなく、この方法で見分けられないので、/admin/state の値だけで確かめる
+check_delay() {
+  local fastest matched expectation="$5ms 以上"
+  fastest="$(fastest_ms "$4" "$2")"
+  if [ "$1" = short ]; then
+    expectation="$5ms 未満"
+  fi
+  matched="$(awk -v mode="$1" -v limit="$5" -v value="$fastest" \
+    'BEGIN { print ((mode == "short") == (value + 0 < limit + 0) ? "true" : "false") }')"
+  record "$run: $3で最も早い応答 (遅延は $1)" "$expectation" "${fastest}ms" "$matched"
+}
+
 # 1 回分を送り、応答を $1.tsv に、番号、種類、ステータス、比べない値を除いた本文で残す。
 # $2: 送るもの、$3: シード、$4: 遅延 (prepare を参照)、$5: 抽選を使わない API の件数
 send_all() {
@@ -231,11 +282,11 @@ send_all() {
     cat "$dir/$run.curl-error.txt" >&2
     exit "$status"
   fi
-  # 1 件が、本文と、ステータスと接続の数の、2 行になる
+  # 1 件が、本文と、ステータス、接続の数、2 つの時刻の、2 行になる
   awk '
     FNR == NR { split($0, field, "\t"); label[FNR] = field[1] "\t" field[2]; total = FNR; next }
     FNR % 2 == 1 { body = $0; next }
-    $0 !~ /^[0-9][0-9][0-9] [0-9]+$/ || FNR / 2 > total { exit }
+    $0 !~ /^[0-9][0-9][0-9] [0-9]+ [0-9.]+ [0-9.]+$/ || FNR / 2 > total { exit }
     { printf "%s\t%s\t%s\n", label[++received], $1, body }
     END { if (received != total || FNR != total * 2) exit 1 }' "$plan" "$dir/$run.raw.txt" > "$dir/$run.all.tsv" || {
     echo "$run: 応答の数か形が、送ったものと合わない: $dir/$run.raw.txt" >&2
@@ -257,9 +308,13 @@ send_all() {
   check_at_least "$run: 素材が出たクエストの完了" "$min_finish_with_drops" "$(count_of drops)"
   check_at_least "$run: 合成の成功" "$min_synthesis_each" "$(count_of success)"
   check_at_least "$run: 合成の失敗" "$min_synthesis_each" "$(count_of failure)"
+  check_delay "$4" "$plan" ガチャ '^/v1/gacha/' "$default_min_gacha_ms"
+  check_delay "$4" "$plan" クエストの完了 '/finish$' "$default_min_finish_ms"
+  check_delay "$4" "$plan" "1 回ずつの合成" '^/v1/synthesis$' "$default_min_single_ms"
+  check_delay "$4" "$plan" まとめて合成 '^/v1/synthesis/bulk$' "$default_min_bulk_ms"
   echo "| $run | $3 | $4 | $5 | $((SECONDS - started)) |" >> "$dir/runs.txt"
   if [ -s "$dir/failures.txt" ]; then
-    echo "$run: 抽選を比べられる状態ではないので、続きを送らない。200 でない応答 (先頭の 5 件):" >&2
+    echo "$run: 抽選か遅延が期待どおりではないので、続きを送らない。200 でない応答 (先頭の 5 件):" >&2
     awk -F '\t' '$3 != 200 && n++ < 5' "$dir/$run.all.tsv" >&2
     exit 1
   fi
@@ -416,7 +471,7 @@ write_report() {
   printf '\n## 並び\n\n'
   write_order
   printf '\n## 送った回\n\n'
-  echo "遅延の changed は、抽選を使う API とクエストの開始を 0〜20 ミリ秒にし、まとめて合成だけは 1 回ごとに 1 ミリ秒を足した。default は既定のまま。"
+  echo "遅延の short は、抽選を使う API とクエストの開始を ${short_min_ms}〜$short_max_ms ミリ秒に縮め、まとめて合成だけは 1 回ごとに $short_per_unit_ms ミリ秒を足した。default は既定のまま。"
   printf '\n| 回 | シード | 遅延 | 挟んだ件数 | かかった秒数 |\n| --- | --- | --- | --- | --- |\n'
   cat "$dir/runs.txt"
   printf '\n## 比べた値\n\n'
@@ -425,6 +480,7 @@ write_report() {
   cat "$dir/checks.txt"
   printf '\n## 確かめていないこと\n\n'
   echo "- ほかの CPU の結果との一致。\`result.tsv\` を \`cmp\` で比べる"
+  echo "- 既定の遅延のまま 2 回送ったときの一致。既定の遅延で送るのは 1 回だけで、遅延を縮めた 1 回目と比べた"
   echo "- 複数の接続から同時に送ったとき"
   echo "- 断ったリクエストや、注入した障害を挟んだとき"
 }
@@ -569,19 +625,19 @@ YAML
   trap 'exit 143' TERM
 
   start_project
-  send_all "$first" "$dir/plan.tsv" "$seed" default 0
-  send_all same-b "$dir/plan.tsv" "$seed" default 0
+  send_all "$first" "$dir/plan.tsv" "$seed" short 0
+  send_all same-b "$dir/plan.tsv" "$seed" short 0
   restart_server
-  send_all restarted "$dir/plan.tsv" "$seed" default 0
-  send_all other-seed "$dir/plan.tsv" "$other_seed" default 0
-  send_all extras "$dir/plan-extras.tsv" "$seed" default 500
-  send_all latency "$dir/plan.tsv" "$seed" changed 0
+  send_all restarted "$dir/plan.tsv" "$seed" short 0
+  send_all other-seed "$dir/plan.tsv" "$other_seed" short 0
+  send_all extras "$dir/plan-extras.tsv" "$seed" short 500
+  send_all default-latency "$dir/plan.tsv" "$seed" default 0
 
   check_same same-b "同じシードの 2 回目"
   check_same restarted "サーバーを起動し直したあと"
   check_changed other-seed
   check_same extras "抽選を使わない API を挟む"
-  check_same latency "遅延の幅を変える"
+  check_same default-latency "遅延の幅を変える (既定に戻す)"
 
   if [ ! -s "$dir/failures.txt" ]; then
     # 書きかけのファイルを、合格の結果として残さない

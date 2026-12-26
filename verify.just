@@ -46,6 +46,6 @@ verify-connections:
 _verify-connections: _server-up
     scripts/verify-connections.sh
 
-# 使い捨ての PostgreSQL とサーバーを起動し、シードと時刻を固定して同じ順に送ると、抽選の結果が同じになるかを確かめる (手元の Go も使う)
+# 使い捨ての PostgreSQL とサーバーを起動し、シードと時刻を固定して同じ順に送ると、抽選の結果が同じになるかを確かめる (手元の Go も使う。既定の遅延で送るのは 6 回のうち 1 回だけで、残りは短い遅延にする)
 verify-same-seed:
     scripts/heavy.sh scripts/verify-same-seed.sh
