@@ -1,4 +1,5 @@
-# nlohmann/json の取得。使うモジュールは nlohmann_json::nlohmann_json をリンクする。
+# nlohmann/json の取得。
+# 使うモジュールは nlohmann_json::nlohmann_json をリンクする。
 
 include(FetchContent)
 

@@ -1,4 +1,5 @@
-# GoogleTest の取得と、モジュールの単体テスト、結合テスト、シナリオテストを登録する関数。
+# GoogleTest の取得と、テストを登録する関数。
+# 登録するのは、モジュールの単体テスト、結合テスト、シナリオテスト。
 
 if(BUILD_TESTING)
   include(FetchContent)
@@ -6,7 +7,8 @@ if(BUILD_TESTING)
 
   set(INSTALL_GTEST OFF)
 
-  # 登録したテストの一覧。1 行が「<ラベル> <ターゲット>」で、scripts/test-labeled.sh が読む
+  # 登録したテストの一覧。1 行が「<ラベル> <ターゲット>」になる。
+  # scripts/test-labeled.sh が読む
   set(ghost_test_list "${PROJECT_BINARY_DIR}/ghost_tests.txt")
   file(WRITE "${ghost_test_list}" "")
 
@@ -28,7 +30,8 @@ if(BUILD_TESTING)
   endforeach()
 endif()
 
-# ghost_add_unit_test と ghost_add_integration_test の共通の処理。直接は呼ばない。
+# ghost_add_unit_test と ghost_add_integration_test の共通の処理。
+# 直接は呼ばない。
 # 名前が pattern に合わないソースは、登録する関数を間違えているので失敗にする。
 function(ghost_add_labeled_test module target label pattern)
   cmake_parse_arguments(PARSE_ARGV 4 arg "" "" "SOURCES;LIBS")
@@ -52,15 +55,16 @@ function(ghost_add_labeled_test module target label pattern)
   endif()
 
   add_executable(${target} ${arg_SOURCES})
-  # モジュールの実装と同じように、src/ を起点に非公開のヘッダーを読めるようにする
+  # モジュールの実装と同じく、src/ を起点に非公開のヘッダーを読めるようにする
   target_include_directories(${target} PRIVATE src)
   target_link_libraries(
     ${target} PRIVATE ghost::${module} ghost::build_options GTest::gtest_main
                       ${arg_LIBS})
   # TIMEOUT: 終わらない待ちを早く見つける。既定は 1500 秒
-  # --gtest_fail_if_no_test_linked: ビルドの最後にテストの一覧を取るとき、0 件なら失敗させる
-  # LABELS: ターゲットの名前も付け、実行ファイルごとに選べるようにする。gtest_discover_tests が
-  # リストを 1 回展開するので、; を \ で守る
+  # --gtest_fail_if_no_test_linked: テストが 0 件なら失敗させる。
+  # ビルドの最後に、テストの一覧を取るときに確かめる
+  # LABELS: ターゲットの名前も付け、実行ファイルごとに選べるようにする。
+  # gtest_discover_tests がリストを 1 回展開するので、; を \ で守る
   file(APPEND "${ghost_test_list}" "${label} ${target}\n")
   gtest_discover_tests(
     ${target}
@@ -68,30 +72,36 @@ function(ghost_add_labeled_test module target label pattern)
     PROPERTIES LABELS "${label}\\;${target}" TIMEOUT 120)
 endfunction()
 
-# モジュールの単体テストの実行ファイル ghost_<モジュール>_test を作り、
+# モジュールの単体テストの実行ファイル ghost_<モジュール>_test を作る。
 # CTest のラベル unit で登録する。モジュールごとに 1 回だけ呼ぶ。
 # TEST が 1 件もなければ、ビルドが失敗する。
 # 使い方:
 #   ghost_add_unit_test(<モジュール> SOURCES <ソース>... [LIBS <ターゲット>...])
-# テストだけが使う依存は LIBS に書く。モジュールの target_link_libraries には足さない。
-#   例: ghost_add_unit_test(foo SOURCES src/foo.test.cpp LIBS ghost::bar GTest::gmock)
+# テストだけが使う依存は LIBS に書く。
+# モジュールの target_link_libraries には足さない。
+# 例:
+#   ghost_add_unit_test(foo SOURCES src/foo.test.cpp
+#                       LIBS ghost::bar GTest::gmock)
 function(ghost_add_unit_test module)
   ghost_add_labeled_test(
     ${module} ghost_${module}_test unit
     "(^|/)[^./]+\\.test\\.cpp$" ${ARGN})
 endfunction()
 
-# DB が要る結合テストの実行ファイル ghost_<モジュール>_integration_test を作り、
-# CTest のラベル integration で登録する。決まりと使い方は ghost_add_unit_test と同じ。
-# ソースの名前は <名前>.integration.test.cpp にする。scripts/test-db.sh が動かす。
+# DB が要る結合テストの実行ファイル ghost_<モジュール>_integration_test を作る。
+# CTest のラベル integration で登録する。
+# 決まりと使い方は ghost_add_unit_test と同じ。
+# ソースの名前は <名前>.integration.test.cpp にする。
+# 実行ファイルは、scripts/test-db.sh が動かす。
 function(ghost_add_integration_test module)
   ghost_add_labeled_test(
     ${module} ghost_${module}_integration_test integration
     "\\.integration\\.test\\.cpp$" ${ARGN})
 endfunction()
 
-# 動いているサーバーに HTTP で送るテストの実行ファイル ghost_scenario_test を作り、
+# シナリオテストの実行ファイル ghost_scenario_test を作る。
 # CTest のラベル scenario で登録する。tests/scenario/ から 1 回だけ呼ぶ。
+# このテストは、動いているサーバーに HTTP でリクエストを送る。
 # SOURCES には、main と共通の部品も書く。scripts/test-scenario.sh が動かす。
 # 使い方:
 #   ghost_add_scenario_test(SOURCES <ソース>... [LIBS <ターゲット>...])
@@ -112,7 +122,8 @@ function(ghost_add_scenario_test)
   target_include_directories(ghost_scenario_test PRIVATE .)
   target_link_libraries(ghost_scenario_test PRIVATE ghost::build_options
                                                     GTest::gtest ${arg_LIBS})
-  # RESOURCE_LOCK: 時刻や障害の設定がサーバー全体に効くので、並列に動かしても 1 本ずつにする
+  # RESOURCE_LOCK: 並列に動かしても 1 本ずつにする。
+  # 時刻や障害の設定が、サーバー全体に効くため
   # DOC: https://cmake.org/cmake/help/v3.31/prop_test/RESOURCE_LOCK.html
   gtest_discover_tests(
     ghost_scenario_test
