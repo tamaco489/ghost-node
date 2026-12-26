@@ -3,11 +3,11 @@ target_link_libraries(
   ghost_login_bonus
   PUBLIC ghost::db
          ghost::master
-         ghost::present
          ghost::server
          ghost::sim
   PRIVATE ghost::auth
-          ghost::http)
+          ghost::http
+          ghost::present)
 
 ghost_add_unit_test(login_bonus SOURCES src/state.test.cpp)
 
@@ -17,4 +17,5 @@ ghost_add_integration_test(
   src/receive.integration.test.cpp
   LIBS
   ghost::auth
-  ghost::http)
+  ghost::http
+  ghost::present)

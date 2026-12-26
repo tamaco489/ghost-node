@@ -1,14 +1,10 @@
 #pragma once
 
-#include "ghost/db/connection.hpp"
-#include "ghost/http/error.hpp"
-#include "ghost/inventory/slots.hpp"
 #include "ghost/master/gachas.hpp"
 #include "ghost/master/items.hpp"
 #include "ghost/server/handler.hpp"
 #include "ghost/sim/clock.hpp"
 #include "ghost/sim/random.hpp"
-#include "ghost/wallet/balance.hpp"
 
 namespace ghost::gacha {
 
