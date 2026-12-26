@@ -1,5 +1,7 @@
 #include "support/http_client.hpp"
 
+#include <sys/socket.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -23,6 +25,20 @@ void set_option(CURL* handle, CURLoption option, Value value) {
     throw std::runtime_error(std::string("curl_easy_setopt: ") +
                              curl_easy_strerror(code));
   }
+}
+
+// 閉じるときに RST を送り、こちら側に TIME_WAIT を残さない。
+// 接続はテストの側から閉じるので、残すと、並べ替えて 1 つのプロセスで動かす間に、
+// 送信元のポートが足りなくなる。
+// DOC: https://curl.se/libcurl/c/CURLOPT_SOCKOPTFUNCTION.html
+// DOC: https://man7.org/linux/man-pages/man7/socket.7.html
+int abort_on_close(void* /*data*/, curl_socket_t socket,
+                   curlsocktype /*purpose*/) {
+  const linger option{.l_onoff = 1, .l_linger = 0};
+  if (setsockopt(socket, SOL_SOCKET, SO_LINGER, &option, sizeof(option)) != 0) {
+    return CURL_SOCKOPT_ERROR;
+  }
+  return CURL_SOCKOPT_OK;
 }
 
 class HeaderList {
@@ -104,6 +120,7 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
   curl_easy_reset(handle);
   set_option(handle, CURLOPT_ERRORBUFFER, error.data());
   set_option(handle, CURLOPT_NOSIGNAL, 1L);
+  set_option(handle, CURLOPT_SOCKOPTFUNCTION, &abort_on_close);
   set_option(handle, CURLOPT_TIMEOUT_MS,
              static_cast<long>(request.timeout.count()));
   // 空の文字列は、環境変数のプロキシも使わない指定になる

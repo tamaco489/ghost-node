@@ -193,11 +193,10 @@ TEST_F(FriendRequestScenario, KeepsLimitWhenResetDuringLoad) {
   const auto friends = friends_of(database_, kTarget);
   auto requests = requests_to(kTarget);
   requests.resize(kSenders);
-  KeptConnections connections;
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_EQ(clear_friend_requests(admin_).status, 204);
-    ConcurrentRequests pending(requests, connections);
+    ConcurrentRequests pending(requests);
     // 申請が 10 件以上たまるたびに消す
     int resets = 0;
     while (!pending.done()) {

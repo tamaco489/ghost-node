@@ -293,13 +293,12 @@ TEST_F(RaidScenario, WaitsInLockWhenDefeated) {
 TEST_F(RaidScenario, SumsDamageToHpLostWhenAttackedConcurrently) {
   ASSERT_EQ(put_latency(1, 2), 200);
   constexpr std::int64_t kHp = 1'000'000;
-  KeptConnections connections;
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
     ASSERT_EQ(put_hp(kHp, kHp).status, 200);
     const auto results =
-        send_together(attack_requests(concurrent_users(500), 100), connections);
+        send_together(attack_requests(concurrent_users(500), 100));
     ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", 500}}));
     const std::int64_t dealt = damage_dealt(results);
     EXPECT_EQ(dealt, 500 * 100);
@@ -312,13 +311,12 @@ TEST_F(RaidScenario, DefeatsExactlyOnceWhenHpRunsOut) {
   ASSERT_EQ(put_latency(1, 2), 200);
   // 500 人が 100 ずつ与えると、200 人目で 0 になり、残りの 300 人は断られる
   constexpr std::int64_t kHp = 20'000;
-  KeptConnections connections;
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
     ASSERT_EQ(put_hp(kHp, kHp).status, 200);
     const auto results =
-        send_together(attack_requests(concurrent_users(500), 100), connections);
+        send_together(attack_requests(concurrent_users(500), 100));
     EXPECT_EQ(count_outcomes(results),
               OutcomeCounts({{"200", 200}, {"409 raid_defeated", 300}}));
     int defeated = 0;
@@ -338,13 +336,11 @@ TEST_F(RaidScenario, DefeatsExactlyOnceWhenHpRunsOut) {
 TEST_F(RaidScenario, KeepsDamageEqualWhenHpSetDuringAttacks) {
   ASSERT_EQ(put_latency(1, 2), 200);
   constexpr std::int64_t kHp = 1'000'000;
-  KeptConnections connections;
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
     ASSERT_EQ(put_hp(kHp, kHp).status, 200);
-    ConcurrentRequests attacks(attack_requests(concurrent_users(500), 100),
-                               connections);
+    ConcurrentRequests attacks(attack_requests(concurrent_users(500), 100));
     int sets = 0;
     EXPECT_TRUE(wait_until([&] {
       if (total_damage() >= 1000 && sets < 5) {

@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <latch>
 #include <map>
-#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -31,9 +30,8 @@ struct PortRequest {
   HttpRequest request;
 };
 
-// 1 件の結果。
-// 応答を受け取れなければ、response の status は 0 で、failure に理由が入る。
-// 使い回した接続がつなぎ直したときは、応答があっても failure が入る。
+// 1 件の結果。応答を受け取れなければ、response の status は 0 で、failure に
+// 理由が入る。
 struct SendResult {
   HttpResponse response;
   std::string failure;
@@ -49,24 +47,7 @@ using OutcomeCounts = std::map<std::string, int>;
 [[nodiscard]] OutcomeCounts count_outcomes(
     const std::vector<SendResult>& results);
 
-// 同時に送るのを繰り返すテストで、回をまたいで接続を使い回す。
-// 毎回開くと、閉じた接続が TIME_WAIT で残り、送信元のポートを使い切る。
-// 負荷用のポートにだけ使える。ConcurrentRequests より先に作り、あとに壊す。
-// 同時に 2 つの ConcurrentRequests に渡さない。
-//
-// 使い回した接続が切れて libcurl がつなぎ直すと、その件は失敗にする。
-// libcurl は同じリクエストを送り直すので、切断と二重の処理が見えなくなるため。
-// 次の回までに、サーバーが接続を閉じるテストでは使わない。
-// Connection: close の応答、期限切れ、再起動が当たる。
-class KeptConnections {
- private:
-  friend class ConcurrentRequests;
-  // 送る順の番号ごとに 1 本。まだ開いていなければ空
-  std::vector<std::optional<HttpClient>> clients_;
-};
-
 // requests のそれぞれを、1 件に 1 つのスレッドと接続で、同時に送り始める。
-// KeptConnections を渡さなければ、毎回新しい接続を開く。
 // HttpRequest の列は、すべて負荷用のポートに送る。
 // 送っている間に別の操作をするテストで使う。待つだけなら send_together を使う。
 //
@@ -77,8 +58,6 @@ class ConcurrentRequests {
   // kMaxConcurrentRequests を超える件数を渡すと、送らずに例外を投げる。
   explicit ConcurrentRequests(std::vector<HttpRequest> requests);
   explicit ConcurrentRequests(std::vector<PortRequest> requests);
-  ConcurrentRequests(std::vector<HttpRequest> requests,
-                     KeptConnections& connections);
 
   // 応答を受け取り終えた件数。受け取れなかったものも数える。
   [[nodiscard]] std::size_t completed() const { return completed_; }
@@ -89,10 +68,6 @@ class ConcurrentRequests {
   const std::vector<SendResult>& wait() &;
 
  private:
-  // connections が nullptr なら、接続を使い回さない
-  ConcurrentRequests(std::vector<PortRequest> requests,
-                     KeptConnections* connections);
-
   std::vector<PortRequest> requests_;
   std::vector<SendResult> results_;
   std::latch ready_;
@@ -106,7 +81,5 @@ class ConcurrentRequests {
     std::vector<HttpRequest> requests);
 [[nodiscard]] std::vector<SendResult> send_together(
     std::vector<PortRequest> requests);
-[[nodiscard]] std::vector<SendResult> send_together(
-    std::vector<HttpRequest> requests, KeptConnections& connections);
 
 }  // namespace ghost::scenario

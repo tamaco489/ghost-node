@@ -195,11 +195,10 @@ TEST_F(ReservationScenario, NeverOversellsToConcurrentUsers) {
   ASSERT_EQ(put_latency(1, 2), 200);
   const auto users = all_concurrent_users();
   ASSERT_EQ(users.size(), 500);
-  KeptConnections connections;
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_EQ(put_item(R"({"stock_total":100,"clear_records":true})"), 200);
-    EXPECT_EQ(count_outcomes(send_together(requests_from(users), connections)),
+    EXPECT_EQ(count_outcomes(send_together(requests_from(users))),
               OutcomeCounts({{"201", 100}, {"409 out_of_stock", 400}}));
     EXPECT_EQ(reservations(), 100);
     EXPECT_EQ(reserved_count(), 100);
@@ -294,12 +293,10 @@ TEST_F(ReservationScenario, DoesNotBlockReadingItem) {
 
 TEST_F(ReservationScenario, KeepsCountsEqualWhenResetDuringLoad) {
   ASSERT_EQ(put_latency(1, 2), 200);
-  KeptConnections connections;
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"limited_items"}));
-    ConcurrentRequests pending(requests_from(all_concurrent_users()),
-                               connections);
+    ConcurrentRequests pending(requests_from(all_concurrent_users()));
     int resets = 0;
     EXPECT_TRUE(wait_until([&] {
       if (reserved_count() >= 10) {
