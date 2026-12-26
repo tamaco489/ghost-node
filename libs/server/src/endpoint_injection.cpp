@@ -61,20 +61,4 @@ sim::EndpointDecision EndpointInjection::decide(std::int64_t units) {
   return decision;
 }
 
-std::chrono::milliseconds Exchange::take_delay(std::int64_t units) const {
-  return injection ? injection->take_delay(units)
-                   : std::chrono::milliseconds::zero();
-}
-
-sim::CallDecision Exchange::take_database_fault() const {
-  return take_call(kDatabaseTarget);
-}
-
-sim::CallDecision Exchange::take_call(std::string_view target) const {
-  return injection
-             ? injection->take_call(target)
-             : sim::CallDecision{.result = sim::CallResult::kSuccess,
-                                 .delay = std::chrono::milliseconds::zero()};
-}
-
 }  // namespace ghost::server
