@@ -203,7 +203,8 @@ class LoopThread {
     changed.wait(lock, [&] { return done; });
   }
 
-  // ループが 1 回りするのを待つために、何もしない処理を動かす。
+  // ループに何もしない処理を渡し、動くまで待つ。
+  // 先に届いた通知を処理させるために使う。
   void wait_turn() {
     run([] {});
   }
