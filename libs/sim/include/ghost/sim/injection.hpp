@@ -113,8 +113,8 @@ struct CallDecision {
 // 途中で設定が変わっても、新旧が混ざらない。
 //
 // fail_next の残りの回数だけは塊に入れず、すべてのリクエストで共有する。
-// 変更のあとに決める N 回が対象のため。
-// 変更の前の塊を持つリクエストも、新しい回数を減らして失敗する。
+// 変更のあとに決める N 回が対象になる。
+// そのため、変更の前の塊を持つリクエストも、新しい回数を減らして失敗する。
 class Injection {
  public:
   using EndpointSpecs = std::map<std::string, EndpointSpec, std::less<>>;

@@ -112,8 +112,9 @@ class Server {
   // 負荷用のポートの接続の数。どのスレッドからも読める。
   [[nodiscard]] metrics::ConnectionCounts load_connections() const;
 
-  // request_stop のあと、呼んだスレッドで動く。
-  // 処理中のリクエストがすべて終わるか、stop_timeout がたつまで戻らない。
+  // 呼んだスレッドで動く。
+  // request_stop のあと、処理中のリクエストがすべて終わるか、
+  // stop_timeout がたつと戻る。
   // 1 回だけ呼べる。
   // 戻るとき (例外で抜けるときも)、まだ始まっていないワーカーの処理は捨てる。
   void run();

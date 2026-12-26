@@ -9,7 +9,7 @@ Clock::TimePoint AdjustableClock::now() const { return read().now; }
 AdjustableClock::Reading AdjustableClock::read() const {
   // 実時間もロックの中で読む。
   // 外で読むと、切り替えの前に読んだ古い実時間に新しい offset_ を足してしまう。
-  // 動き始めた時刻より前を返すことがある
+  // その結果、動き始めた時刻より前を返すことがある
   const std::scoped_lock lock(mutex_);
   if (fixed_) {
     return {.mode = mode_, .now = *fixed_};
