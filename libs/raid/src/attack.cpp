@@ -70,7 +70,7 @@ std::variant<AttackResult, http::Error> attack(
   // ロックを取る文では、その行だけを読む
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result locked = transaction.execute(
-      "SELECT current_hp FROM raids WHERE id = $1 /* FOR UPDATE */", {id});
+      "SELECT current_hp FROM raids WHERE id = $1 FOR UPDATE", {id});
   if (locked.rows.empty()) {
     return not_found(id);
   }
