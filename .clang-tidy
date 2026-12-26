@@ -1,4 +1,6 @@
 # clang-analyzer-* は、全体の時間が 3 倍以上になるので足さない
+# bugprone-random-generator-seed は、あとで種を入れる engine と、テストの固定の種を指摘するので外す
+# bugprone-throwing-static-initialization は、テストのファイル直下の定数を指摘するが、実害がないので外す
 Checks: >-
   -*,
   bugprone-*,
@@ -8,12 +10,14 @@ Checks: >-
   cppcoreguidelines-owning-memory,
   cppcoreguidelines-special-member-functions,
   modernize-make-shared,
-  modernize-make-unique
+  modernize-make-unique,
+  -bugprone-random-generator-seed,
+  -bugprone-throwing-static-initialization
 WarningsAsErrors: "*"
 HeaderFilterRegex: "/(libs|tests)/"
 CheckOptions:
   # 使わない関数。「関数の名前の正規表現,代わりに使うもの,理由」を ; で区切る。名前には template の引数も付く
-  # DOC: https://releases.llvm.org/21.1.0/tools/clang/tools/extra/docs/clang-tidy/checks/bugprone/unsafe-functions.html
+  # DOC: https://releases.llvm.org/22.1.0/tools/clang/tools/extra/docs/clang-tidy/checks/bugprone/unsafe-functions.html
   bugprone-unsafe-functions.CustomFunctions: >-
     ^::std::j?thread::detach$,std::jthread のデストラクター,止めて待てなくなる;
     ^::std::chrono::(_V2::)?system_clock::now$,引数で受け取る時刻,時刻を固定できなくなる;
