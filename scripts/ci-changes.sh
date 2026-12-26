@@ -24,6 +24,7 @@ source scripts/ci-lib.sh
 # go: ci-go の lint、test、generate
 # lint: ci-lint の lint
 # api: ci-lint の api
+# yaml: ci-lint の yaml
 cpp=false
 unit=false
 integration=false
@@ -34,6 +35,7 @@ ci=false
 go=false
 lint=false
 api=false
+yaml=false
 
 # 変えたモジュール (空白区切り)。tested_modules は、テストだけを変えたもの
 modules=""
@@ -60,6 +62,7 @@ select_all() {
   go=true
   lint=true
   api=true
+  yaml=true
 }
 
 select_all_tests() {
@@ -116,11 +119,13 @@ select_tests() {
 }
 
 # 変えたファイル $1 を読むかもしれないジョブを true にする。
-# 並べるのは、ジョブが読まないと分かっているファイル。どこにもないファイルは、すべてのジョブを動かす。
+# 並べるのは、ジョブが読まないと分かっているファイル。どこにもないファイルは、
+# YAML の検査 (yaml) と、選び方の確認 (ci) を除くすべてのジョブを動かす。
 # ジョブや、ジョブが読むファイルを足したら、この一覧を見直す。case の * は / にも当たる
 select_for() {
   select_lint "$1"
   select_api "$1"
+  select_yaml "$1"
 
   # ci-cpp と ci-go のどのジョブも読まない
   case "$1" in
@@ -129,6 +134,7 @@ select_for() {
     .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/install-lint-tools.sh) return 0 ;;
     scripts/api-check.sh | scripts/api-check-*.py | scripts/api-check-requirements.txt) return 0 ;;
+    .yamllint.yaml | scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) return 0 ;;
   esac
 
   # 選び方と、justfile を読めるかの確認
@@ -190,6 +196,7 @@ select_lint() {
     .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js | scripts/verify-*.cpp) ;;
     scripts/api-check-*.py | scripts/api-check-requirements.txt) ;;
+    .yamllint.yaml | scripts/yaml-lint-requirements.txt) ;;
     .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     *) lint=true ;;
   esac
@@ -213,7 +220,19 @@ select_api() {
     scripts/tidy-query.sh | scripts/heavy.sh | scripts/server-check.sh) ;;
     scripts/ci-changes-test.sh | scripts/ci-replay.sh | scripts/ci-tidy.sh) ;;
     scripts/ci-toolchain-image.sh | scripts/install-golangci-lint.sh | scripts/install-lint-tools.sh) ;;
+    .yamllint.yaml | scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) ;;
     *) api=true ;;
+  esac
+}
+
+# YAML の検査が読むファイルなら、yaml を true にする。対象は名前で決まり、ほかに読むものも増えないので、
+# この関数だけは、読むファイルを並べる。scripts/yaml-lint.sh が読むものを足したら、ここにも足す
+select_yaml() {
+  case "$1" in
+    # .yamllint.yaml と workflow も当たる
+    *.yaml | *.yml | *.clang-format | *.clang-tidy) yaml=true ;;
+    scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) yaml=true ;;
+    scripts/ci-changes.sh | scripts/ci-lib.sh | scripts/install-just.sh | justfile) yaml=true ;;
   esac
 }
 
@@ -319,7 +338,8 @@ server_check=$server_check
 ci=$ci
 go=$go
 lint=$lint
-api=$api"
+api=$api
+yaml=$yaml"
 echo "結果:"
 echo "$result"
 echo "$result" >> "$GITHUB_OUTPUT"
@@ -351,6 +371,7 @@ summary_row() {
   summary_row "Go" "$go" ""
   summary_row "シェルと workflow の静的解析" "$lint" ""
   summary_row "API の定義の形式と一覧" "$api" ""
+  summary_row "YAML の静的解析" "$yaml" ""
   if [ -n "$reasons" ]; then
     echo
     echo "テストを絞らずに、すべて動かす原因:"

@@ -1,7 +1,7 @@
 name: ci-lint
 
-# シェルのファイルと workflow の静的解析と、API の定義の形式、キーの重複、サーバーの登録との一致の検査をする
-#   - 道具のバージョンとハッシュは、scripts/install-lint-tools.sh に書く。API の定義の検査のものは scripts/api-check.sh と scripts/api-check-requirements.txt に書く
+# シェルのファイル、workflow、YAML の静的解析と、API の定義の形式、キーの重複、サーバーの登録との一致の検査をする
+#   - 道具のバージョンとハッシュは、scripts/install-lint-tools.sh に書く。API の定義の検査のものは scripts/api-check.sh と scripts/api-check-requirements.txt に、yamllint は scripts/yaml-lint.sh と scripts/yaml-lint-requirements.txt に書く
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
 #   - PR では、変えたファイルを読まない検査のジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
 #   - 選ぶジョブが失敗したときは、検査のジョブを動かす
@@ -32,6 +32,7 @@ jobs:
     outputs:
       lint: ${{ steps.select.outputs.lint }}
       api: ${{ steps.select.outputs.api }}
+      yaml: ${{ steps.select.outputs.yaml }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -95,3 +96,21 @@ jobs:
 
       - name: Check the OpenAPI definitions
         run: just api-check
+
+  yaml:
+    name: YAML static analysis
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.yaml != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      - name: Run yamllint
+        run: just yaml-lint

@@ -25,19 +25,19 @@
 
 ## 使う技術
 
-| 項目       | 内容                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------ |
-| 言語       | C++20 (データを SQL に変換するツールは Go、API の定義の検査は Python)                |
-| ビルド     | CMake、Ninja、Clang、ccache                                                          |
-| ライブラリ | nlohmann/json、libpq                                                                 |
-| 通信       | HTTP/1.1 の REST と JSON                                                             |
-| DB         | PostgreSQL 18                                                                        |
-| 動かす環境 | Linux のコンテナ (macOS でも、Docker Compose で動かします)                           |
-| テスト     | GoogleTest、libcurl                                                                  |
-| 検査       | clang-format、clang-tidy、clang-query、golangci-lint、shellcheck、actionlint、zizmor |
-| 負荷の測定 | oha、k6                                                                              |
-| API の定義 | OpenAPI、openapi-spec-validator、Schemathesis、Swagger UI                            |
-| CI         | GitHub Actions                                                                       |
+| 項目       | 内容                                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| 言語       | C++20 (データを SQL に変換するツールは Go、API の定義の検査は Python)                          |
+| ビルド     | CMake、Ninja、Clang、ccache                                                                    |
+| ライブラリ | nlohmann/json、libpq                                                                           |
+| 通信       | HTTP/1.1 の REST と JSON                                                                       |
+| DB         | PostgreSQL 18                                                                                  |
+| 動かす環境 | Linux のコンテナ (macOS でも、Docker Compose で動かします)                                     |
+| テスト     | GoogleTest、libcurl                                                                            |
+| 検査       | clang-format、clang-tidy、clang-query、golangci-lint、shellcheck、actionlint、zizmor、yamllint |
+| 負荷の測定 | oha、k6                                                                                        |
+| API の定義 | OpenAPI、openapi-spec-validator、Schemathesis、Swagger UI                                      |
+| CI         | GitHub Actions                                                                                 |
 
 ## 使い方
 
