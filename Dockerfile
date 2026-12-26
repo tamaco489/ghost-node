@@ -46,7 +46,7 @@ COPY CMakeLists.txt CMakePresets.json ./
 COPY cmake ./cmake
 COPY libs ./libs
 # テストは作らないので、GoogleTest も取得しない
-RUN cmake --preset release -DBUILD_TESTING=OFF \
+RUN cmake --preset release -D BUILD_TESTING=OFF \
   && cmake --build --preset release --target ghost_app
 
 FROM base AS runtime

@@ -4,51 +4,30 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
-#include <exception>
-#include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
-#include <stdexcept>
 #include <string>
-#include <thread>
 #include <variant>
-#include <vector>
 
 #include "ghost/auth/token_refresh_handler.hpp"
 #include "ghost/db/connection.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::auth {
 namespace {
 
 using namespace std::chrono_literals;
-using SteadyClock = std::chrono::steady_clock;
-using TimePoint = sim::Clock::TimePoint;
+using test_support::blocks_until;
+using test_support::connect;
+using test_support::run;
 
-// 待ちが終わらないときに、テストを失敗させるまでの時間
-constexpr auto kGuard = 20s;
+using TimePoint = sim::Clock::TimePoint;
 
 constexpr TimePoint kNow =
     std::chrono::sys_days{2026y / 1 / 2} + 3h + 4min + 5s + 678ms;
 constexpr TimePoint kFar = std::chrono::sys_days{2099y / 12 / 31};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
 
 struct Expirations {
   db::Timestamp access;
@@ -73,19 +52,12 @@ std::string error_code(const std::variant<T, http::Error>& result) {
 
 class AuthDatabaseTest : public ::testing::Test {
  protected:
-  void SetUp() override { run("TRUNCATE users", {}); }
-
-  // 1 つの SQL だけのトランザクションを確定し、結果を返す。
-  db::Result run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    db::Result result = transaction->execute(sql, params);
-    transaction->commit();
-    return result;
-  }
+  void SetUp() override { run(*connection_, "TRUNCATE users"); }
 
   void insert_user(std::int64_t id, db::Timestamp access,
                    db::Timestamp refresh) {
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "VALUES ($1, 'test', 1, $2, $3, $4)",
         {id, kNow, access, refresh});
@@ -93,7 +65,8 @@ class AuthDatabaseTest : public ::testing::Test {
 
   Expirations expirations(std::int64_t id) {
     const db::Result result =
-        run("SELECT access_token_expires_at, refresh_token_expires_at "
+        run(*connection_,
+            "SELECT access_token_expires_at, refresh_token_expires_at "
             "FROM users WHERE id = $1",
             {id});
     const db::Row& row = result.rows.at(0);
@@ -115,51 +88,7 @@ class AuthDatabaseTest : public ::testing::Test {
     return result;
   }
 
-  // 別の接続のスレッドで action を動かす。
-  // ロックを待ち始めたら release を呼び、action を確定するまで待つ。
-  // 待ち始めたかを返す。
-  bool blocks_until(const std::function<void(db::Transaction&)>& action,
-                    const std::function<void()>& release) {
-    const auto waiting = connect();
-    const auto transaction = waiting->begin();
-    const auto pid = transaction->execute("SELECT pg_backend_pid()", {})
-                         .rows.at(0)
-                         .at(0)
-                         .get<std::int32_t>();
-    std::string failure;
-    std::jthread thread([&] {
-      try {
-        action(*transaction);
-        transaction->commit();
-      } catch (const std::exception& error) {
-        failure = error.what();
-      }
-    });
-    const bool blocked = wait_until_blocked(pid);
-    release();
-    thread.join();
-    EXPECT_EQ(failure, "");
-    return blocked;
-  }
-
   std::unique_ptr<db::Connection> connection_ = connect();
-
- private:
-  // pid の接続が、ロックを待ち始めるまで待つ。
-  static bool wait_until_blocked(std::int32_t pid) {
-    const auto observer = connect();
-    const auto deadline = SteadyClock::now() + kGuard;
-    while (SteadyClock::now() < deadline) {
-      const auto transaction = observer->begin();
-      const db::Result result = transaction->execute(
-          "SELECT cardinality(pg_blocking_pids($1))", {pid});
-      if (result.rows.at(0).at(0).get<std::int32_t>() > 0) {
-        return true;
-      }
-      std::this_thread::sleep_for(10ms);
-    }
-    return false;
-  }
 };
 
 TEST_F(AuthDatabaseTest, AuthenticatesValidToken) {
@@ -210,7 +139,7 @@ TEST_F(AuthDatabaseTest, RefreshedTokenExpiresAfterExactly24Hours) {
   // 今の期限が切れていても、24 時間より先でも、同じ期限になる
   for (const TimePoint before : {TimePoint{kNow - 1h}, kFar}) {
     SCOPED_TRACE(before.time_since_epoch().count());
-    run("TRUNCATE users", {});
+    run(*connection_, "TRUNCATE users");
     insert_user(1, before, kFar);
     insert_user(2, before, kFar);
 
@@ -237,12 +166,8 @@ TEST_F(AuthDatabaseTest, RefreshedTokenExpiresAfterExactly24Hours) {
 
 // 処理を最後まで進め、応答の期限が、確定した期限と同じかを確かめる
 TEST_F(AuthDatabaseTest, HandlerReturnsCommittedExpiration) {
-  class FixedClock final : public sim::Clock {
-   public:
-    [[nodiscard]] TimePoint now() const override { return kNow; }
-  };
   insert_user(1, kNow, kFar);
-  const FixedClock clock;
+  const test_support::FixedClock clock{kNow};
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.body = R"({"refresh_token":"refresh-1"})";
 

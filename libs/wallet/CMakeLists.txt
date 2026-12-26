@@ -8,4 +8,4 @@ target_link_libraries(
           ghost::http)
 
 ghost_add_integration_test(wallet SOURCES src/balance.integration.test.cpp LIBS
-                           ghost::http)
+                           ghost::http ghost::test_support)
