@@ -3,7 +3,8 @@
 # 投入の前に、PostgreSQL も起動する。サーバーは起動しない。
 # どちらかが失敗しても、もう片方が終わるまで待ち、両方の結果を出す。
 # 途中で止めたときは、両方を止める。
-# ビルドのログは、投入のログと混ざらないように、最後にまとめて出す。
+# どちらの出力もその場で流し、ビルドの行の頭には [build] を付ける。
+# 後でまとめて出すと、強制終了されたときに、どこで止まったかが残らない。
 # justfile の ci-server-image から呼ぶ。
 # .github/workflows/ci-cpp.yaml が使う。
 # 手元では使わない。DB の表を作り直すため。
@@ -18,20 +19,32 @@ fi
 
 cd "$(dirname "$0")/.."
 
-build_log="$(mktemp)"
-results="$(mktemp)"
-
 # 名前 $1 を付けて、残りの引数のコマンドを動かす。
-# 結果と秒数を results に足し、コマンドの終了コードを返す
+# 結果と秒数を出し、コマンドの終了コードを返す
 run_timed() {
   local name="$1" started="$SECONDS" status=0
   shift
   "$@" || status=$?
   if [ "$status" -ne 0 ]; then
-    echo "::error::${name}に失敗した (終了コード ${status}、$((SECONDS - started)) 秒)" >> "$results"
+    echo "::error::${name}に失敗した (終了コード ${status}、$((SECONDS - started)) 秒)"
     return "$status"
   fi
-  echo "$name: 成功 ($((SECONDS - started)) 秒)" >> "$results"
+  echo "$name: 成功 ($((SECONDS - started)) 秒)"
+}
+
+# 読んだ行の頭に [build] を付けて、1 行ずつ出す。
+# sed や awk は、出力をためこむことがあるので使わない
+mark_build() {
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '[build] %s\n' "$line"
+  done
+}
+
+# run_timed が || の左で呼ぶので、set -e は効かない。
+# 1 つのパイプだけにし、ビルドの終了コードは pipefail で返す
+build_image() {
+  docker compose build server 2>&1 | mark_build
 }
 
 load_data() {
@@ -39,7 +52,7 @@ load_data() {
   run_timed "データの投入" scripts/db-load.sh all
 }
 
-# 残っている処理を止め、ビルドのログと結果を出す。
+# 残っている処理を止める。
 # どの終わり方でも、最後に動く
 finish() {
   local status=$? pid
@@ -49,13 +62,6 @@ finish() {
     kill -TERM -- "-$pid" 2> /dev/null || true
   done
   wait || true
-
-  echo "::endgroup::"
-  echo "::group::イメージのビルドのログ"
-  cat "$build_log"
-  echo "::endgroup::"
-  cat "$results"
-  rm -f "$build_log" "$results"
   exit "$status"
 }
 trap finish EXIT
@@ -63,10 +69,9 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-echo "::group::PostgreSQL の起動とデータの投入のログ"
 # 処理ごとにプロセスグループを分け、子や孫もまとめて止められるようにする
 set -m
-run_timed "イメージのビルド" docker compose build server < /dev/null > "$build_log" 2>&1 &
+run_timed "イメージのビルド" build_image < /dev/null &
 build_pid=$!
 load_data < /dev/null &
 load_pid=$!
