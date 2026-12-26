@@ -1,7 +1,6 @@
 #include "ghost/history/history_entry.hpp"
 
 #include <stdexcept>
-#include <string>
 
 namespace ghost::history {
 
