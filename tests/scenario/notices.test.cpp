@@ -18,14 +18,6 @@ const std::string kPublished = "2099-01-01T00:00:00Z";
 
 class Notices : public ScenarioTest {
  protected:
-  static void set_clock(const std::string& now) {
-    HttpClient admin = admin_client();
-    const HttpResponse response =
-        put(admin, "/admin/clock",
-            nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump());
-    ASSERT_EQ(response.status, 200) << response.body;
-  }
-
   HttpResponse get_if_none_match(const std::string& etag) {
     return client_.send(
         {.path = "/v1/notices", .headers = {{"If-None-Match", etag}}});
@@ -78,13 +70,10 @@ TEST_F(Notices, ReturnsNotModifiedWhenEtagMatches) {
   EXPECT_EQ(response.header("etag"), etag);
 }
 
-TEST_F(Notices, DelaysBodyAndNotModified) {
+TEST_F(Notices, WaitsForInjectedDelayOnBodyAndNotModified) {
   constexpr std::chrono::milliseconds kDelay{200};
-  HttpClient admin = admin_client();
-  ASSERT_EQ(put(admin, "/admin/latency",
-                R"({"endpoint":"GET /v1/notices","min_ms":200,"max_ms":200})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(
+      set_latency("GET /v1/notices", std::chrono::milliseconds{200}));
   const auto expect_delayed = [&](const std::string& condition, int status) {
     SCOPED_TRACE(status);
     const auto start = std::chrono::steady_clock::now();

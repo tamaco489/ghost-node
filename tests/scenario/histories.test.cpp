@@ -9,6 +9,7 @@
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -28,9 +29,7 @@ class Histories : public ScenarioTest {
   HttpResponse send(const std::string& query,
                     std::int64_t user_id = kManyHistoriesUser) {
     return load_.send(
-        {.path = "/v1/users/me/histories" + query,
-         .headers = {
-             {"Authorization", "Bearer user-" + std::to_string(user_id)}}});
+        authorized_request(user_id, "GET", "/v1/users/me/histories" + query));
   }
 
   // 全ページを順に読み、行を返った順に並べる。
@@ -65,7 +64,7 @@ class Histories : public ScenarioTest {
     return steady_clock::now() - start;
   }
 
-  nlohmann::json set_latency(const nlohmann::json& settings) {
+  nlohmann::json change_latency(const nlohmann::json& settings) {
     nlohmann::json body = settings;
     body["endpoint"] = kEndpoint;
     const HttpResponse response = put(admin_, "/admin/latency", body.dump());
@@ -74,7 +73,6 @@ class Histories : public ScenarioTest {
   }
 
   HttpClient load_ = load_client();
-  HttpClient admin_ = admin_client();
 };
 
 TEST_F(Histories, ReadsEveryRowOnceAcrossPages) {
@@ -100,10 +98,11 @@ TEST_F(Histories, RejectsUnauthenticatedRequestFirst) {
       is_error(send("?type=other", kExpiredUser), 401, "token_expired"));
 }
 
-TEST_F(Histories, DelaysInProportionToPageNumber) {
-  EXPECT_EQ(set_latency({{"min_ms", 50}, {"max_ms", 50}, {"per_unit_ms", 100}})
-                .at("per_unit_ms"),
-            100);
+TEST_F(Histories, WaitsForInjectedDelayInProportionToPageNumber) {
+  EXPECT_EQ(
+      change_latency({{"min_ms", 50}, {"max_ms", 50}, {"per_unit_ms", 100}})
+          .at("per_unit_ms"),
+      100);
   EXPECT_GE(elapsed(1), milliseconds{150});
   EXPECT_GE(elapsed(4), milliseconds{450});
   // 比例する分は 500 ミリ秒で止まる。
@@ -111,9 +110,9 @@ TEST_F(Histories, DelaysInProportionToPageNumber) {
   EXPECT_GE(elapsed(1'000'000), milliseconds{550});
 }
 
-TEST_F(Histories, DelaysOnlySuccess) {
+TEST_F(Histories, WaitsOnlyForSuccess) {
   constexpr milliseconds kDelay{2000};
-  set_latency({{"min_ms", 2000}, {"max_ms", 2000}});
+  change_latency({{"min_ms", 2000}, {"max_ms", 2000}});
   const auto start = steady_clock::now();
   EXPECT_EQ(send("?type=other").status, 400);
   EXPECT_EQ(send("", kExpiredUser).status, 401);
@@ -121,15 +120,15 @@ TEST_F(Histories, DelaysOnlySuccess) {
   EXPECT_GE(elapsed(1), kDelay);
 }
 
-TEST_F(Histories, SlowsDownLaterPagesByDefault) {
-  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
-            204);
+TEST_F(Histories, WaitsByDefaultInProportionToPageNumber) {
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   // 5 ミリ秒に、ページ番号 × 2 ミリ秒を足す
   EXPECT_GE(elapsed(1), milliseconds{7});
   EXPECT_GE(elapsed(100), milliseconds{205});
   EXPECT_GE(elapsed(1000), milliseconds{505});
   // 省いた per_unit_ms は、今の値が返る
-  EXPECT_EQ(set_latency({{"min_ms", 5}, {"max_ms", 5}}).at("per_unit_ms"), 2);
+  EXPECT_EQ(change_latency({{"min_ms", 5}, {"max_ms", 5}}).at("per_unit_ms"),
+            2);
 }
 
 }  // namespace
