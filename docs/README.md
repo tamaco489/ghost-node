@@ -58,11 +58,13 @@ On macOS, heavy commands such as builds, tests, and data loading run one at a ti
 
 ## Documentation
 
-| Document                                 | Contents                                                                                             |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [Running the server](./usage/running.md) | Startup details, environment variables, loading the data, recipes that measure and verify the server |
-| [Load API](./api/load.md)                | Load endpoints and example requests                                                                  |
-| [Administration API](./api/admin.md)     | Administration endpoints, settings, example requests                                                 |
+| Document                                                  | Contents                                                                                             |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [Running the server](./usage/running.md)                  | Startup details, environment variables, loading the data, recipes that measure and verify the server |
+| [Load API](./api/load.md)                                 | Load endpoints and example requests                                                                  |
+| [Load API definition](./api/load.openapi.yaml)            | Paths, fields, and status codes of the load API (OpenAPI, descriptions in Japanese)                  |
+| [Administration API](./api/admin.md)                      | Administration endpoints, settings, example requests                                                 |
+| [Administration API definition](./api/admin.openapi.yaml) | Paths, fields, and status codes of the administration API (OpenAPI, descriptions in Japanese)        |
 
 ## Asking Claude
 
