@@ -11,6 +11,7 @@ paths:
 ## 対象
 
 - GoogleTest のテスト。HTTP のクライアントは libcurl を使う
+- API の定義とサーバーの照合 (`tests/api/`)。Schemathesis をコンテナで動かす
 - 言語の決まりは `.claude/rules/cpp/common.md` も読む
 
 ## 守ること
@@ -50,6 +51,14 @@ paths:
 - DB には、サーバーの起動の前に、負荷のときと同じ 5 万人のデータが入る。テスト用の小さいデータは作らない。SQL の生成に、手元の Go が要る
 - サーバーの再起動や DB の停止が要る確認は、テストのコードではなく `scripts/test-scenario.sh` の、ctest のあとに足す
 
+### API の定義との照合
+
+- `scripts/test-api.sh` が、起動したサーバーに Schemathesis で送り、応答が `docs/api/*.openapi.yaml` と合うかを確かめる。値の正しさ、競合、遅延は、ほかのテストで確かめる
+- 送るものは、定義にある制約の境目と、制約ごとの違反で決まり、毎回同じになる。乱数の値は送らない。サーバーの状態は `tests/api/hooks.py` が送る前に戻し、前に送ったもので合否が変わらないようにする
+- エンドポイントを足したら、成功の応答が返る準備を `tests/api/hooks.py` に足す。成功を 1 回も見ていないエンドポイントがあると失敗する
+- 不合格は、サーバーか定義を直してなくす。定義の型で表せないときだけ、条件を定義の説明に書き、`tests/api/hooks.py` に、その条件に当たるリクエストだけを外す式を足す。検査やエンドポイントを丸ごと外さない
+- 不合格を再現するときは、`just test-api "POST /v1/rooms"` のように 1 つに絞って流す。記録は `tmp/logs/test-api/` に残る
+
 ### 時刻
 
 - 単体テストで `sleep` しない。差し替えた時刻と、`std::latch` や条件変数で待つ
@@ -78,15 +87,16 @@ paths:
 
 ## 検証
 
-どれもコンテナの中で動く。シナリオテストの SQL の生成だけは、手元の Go で動く。
+どれもコンテナの中で動く。シナリオテストと、API の定義との照合の SQL の生成だけは、手元の Go で動く。
 
-| 確認すること                   | コマンド                  | ファイルの変更              |
-| ------------------------------ | ------------------------- | --------------------------- |
-| 単体テスト (ASan と UBSan)     | `just test-unit`          | `build/` だけ               |
-| 単体テスト (TSan)              | `just test-unit-tsan`     | `build/` だけ               |
-| 結合テスト (ASan と UBSan)     | `just test-db`            | `build/` だけ               |
-| シナリオテスト (ASan と UBSan) | `just test-scenario`      | `build/` と `db/generated/` |
-| シナリオテスト (TSan)          | `just test-scenario-tsan` | `build/` と `db/generated/` |
+| 確認すること                   | コマンド                  | ファイルの変更                                  |
+| ------------------------------ | ------------------------- | ----------------------------------------------- |
+| 単体テスト (ASan と UBSan)     | `just test-unit`          | `build/` だけ                                   |
+| 単体テスト (TSan)              | `just test-unit-tsan`     | `build/` だけ                                   |
+| 結合テスト (ASan と UBSan)     | `just test-db`            | `build/` だけ                                   |
+| シナリオテスト (ASan と UBSan) | `just test-scenario`      | `build/` と `db/generated/`                     |
+| シナリオテスト (TSan)          | `just test-scenario-tsan` | `build/` と `db/generated/`                     |
+| API の定義との照合 (ASan)      | `just test-api`           | `build/`、`db/generated/`、`tmp/logs/test-api/` |
 
 - `just test-unit "auth friend"` のようにモジュールを渡すと、それをリンクするテストだけをビルドして動かす。`auth:test` と書くと、`auth` 自身のテストだけにする。`test-unit-tsan` と `test-db` も同じ。省くと、すべてを動かす
 - ビルドしていないテストは、ラベルのない `<ターゲット>_NOT_BUILT` になり、`ctest -L` では失敗せずに外れる。一部だけをビルドするときは、`scripts/test-labeled.sh` を使う
@@ -95,6 +105,7 @@ paths:
 
 ## 公式ドキュメント
 
+- [Schemathesis の設定](https://schemathesis.readthedocs.io/en/stable/reference/configuration/) と [フック](https://schemathesis.readthedocs.io/en/stable/reference/hooks/): API の定義との照合を変えるとき
 - [GoogleTest FAQ](https://google.github.io/googletest/faq.html): 名前の付け方と、`ASSERT_*` の制限
 - [Advanced GoogleTest Topics](https://google.github.io/googletest/advanced.html): 補助の関数、スレッド、繰り返しの実行
 - [libcurl thread safety](https://curl.se/libcurl/c/threadsafe.html): 複数のスレッドから送るとき

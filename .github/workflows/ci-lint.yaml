@@ -1,6 +1,6 @@
 name: ci-lint
 
-# シェルのファイルと workflow の静的解析と、API の定義の形式とキーの重複の検査をする
+# シェルのファイルと workflow の静的解析と、API の定義の形式、キーの重複、サーバーの登録との一致の検査をする
 #   - 道具のバージョンとハッシュは、scripts/install-lint-tools.sh に書く。API の定義の検査のものは scripts/api-check.sh と scripts/api-check-requirements.txt に書く
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
 #   - PR では、変えたファイルを読まない検査のジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる

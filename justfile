@@ -35,6 +35,10 @@ test-scenario:
 test-scenario-tsan:
     scripts/heavy.sh scripts/test-scenario.sh tsan
 
+# 使い捨ての PostgreSQL とサーバーを起動し、応答が API の定義と合うかを Schemathesis で確かめる。引数で 1 つに絞れる (例: just test-api "POST /v1/rooms"。手元の Go も使う)
+test-api endpoint="":
+    scripts/heavy.sh scripts/test-api.sh {{ quote(endpoint) }}
+
 # CI のジョブとテストの選び方を、期待の表と比べる
 ci-changes-test:
     scripts/ci-changes-test.sh
@@ -68,9 +72,17 @@ go-test:
 go-mod-check:
     go -C tools/sqlgen mod tidy -diff
 
-# API の定義 (docs/api/*.openapi.yaml) の形式と、キーの重複を検査する
+# API の定義 (docs/api/*.openapi.yaml) の形式、キーの重複、サーバーの登録との一致を検査する
 api-check:
     scripts/api-check.sh
+
+# API の定義を読む Swagger UI を起動する (http://127.0.0.1:18081)
+api-docs-up:
+    docker compose --file docs/api/compose.yaml up --wait
+
+# Swagger UI を止めて、コンテナを消す
+api-docs-down:
+    docker compose --file docs/api/compose.yaml down
 
 # シェルのファイルを shellcheck で検査する (まだコミットしていないファイルも含む)
 shell-lint:
