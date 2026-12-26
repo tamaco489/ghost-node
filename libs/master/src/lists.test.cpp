@@ -20,6 +20,7 @@
 #include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
 #include "ghost/sim/clock.hpp"
+#include "ghost/sim/rfc3339.hpp"
 
 namespace ghost::master {
 namespace {
