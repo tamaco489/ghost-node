@@ -29,18 +29,17 @@ std::chrono::microseconds thread_cpu_time() {
 }
 
 TEST(TcpServerTest, WritesLargeResponseToSlowReader) {
-  constexpr std::size_t kSize = std::size_t{12} * 1024 * 1024;
-  constexpr int kSmallBuffer = 4096;
-  const std::string response = make_pattern(kSize);
+  const std::string response = make_pattern(kLargeSize);
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
   handler.react = [&](ConnectionId id, std::string_view data) {
     // 2 回に分けても、順番どおりに届く
     const std::string_view all = response;
-    EXPECT_EQ(server.write(id, all.substr(0, kSize / 2)),
+    EXPECT_EQ(server.write(id, all.substr(0, kLargeSize / 2)),
               WriteResult::kAccepted);
-    EXPECT_EQ(server.write(id, all.substr(kSize / 2)), WriteResult::kAccepted);
+    EXPECT_EQ(server.write(id, all.substr(kLargeSize / 2)),
+              WriteResult::kAccepted);
     return used(data.size());
   };
   const LoopThread thread(loop);
@@ -49,7 +48,7 @@ TEST(TcpServerTest, WritesLargeResponseToSlowReader) {
   ASSERT_TRUE(client.send("a"));
 
   std::string actual;
-  while (actual.size() < kSize) {
+  while (actual.size() < kLargeSize) {
     const std::string part =
         client.receive_some(std::size_t{16} * 1024).value_or("");
     ASSERT_FALSE(part.empty());
@@ -83,7 +82,7 @@ TEST(TcpServerTest, RefusesWriteOverSendBufferLimit) {
 
 TEST(TcpServerTest, DoesNotSpinAfterLargeResponse) {
   constexpr auto kPeriod = milliseconds{200};
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  const std::string response = make_pattern(kLargeSize);
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
@@ -115,7 +114,7 @@ TEST(TcpServerTest, DoesNotSpinAfterLargeResponse) {
 TEST(TcpServerTest, LimitsAmountWrittenAtOnce) {
   // 上限の 2 倍。届いた分を二重に数えることがあるため
   constexpr int kLimit = 2 * 256 * 1024;
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  const std::string response = make_pattern(kLargeSize);
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
@@ -134,7 +133,7 @@ TEST(TcpServerTest, LimitsAmountWrittenAtOnce) {
   ASSERT_TRUE(client.send("a"));
   // 書いた量を数え終わるまで、読まない
   ASSERT_TRUE(handler.wait_received(1));
-  thread.run([] {});
+  thread.wait_turn();
 
   EXPECT_TRUE(client.receive_exactly(response.size()) == response);
   thread.stop();
@@ -264,8 +263,7 @@ TEST(TcpServerSentTest, NotifiesWriteFromNotification) {
 }
 
 TEST(TcpServerSentTest, WaitsUntilSlowReaderTakesEverything) {
-  constexpr int kSmallBuffer = 4096;
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  const std::string response = make_pattern(kLargeSize);
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
@@ -283,7 +281,7 @@ TEST(TcpServerSentTest, WaitsUntilSlowReaderTakesEverything) {
     ASSERT_TRUE(client.connect(server));
     ASSERT_TRUE(client.send(request));
     ASSERT_TRUE(handler.wait_received(++count));
-    thread.run([] {});
+    thread.wait_turn();
     EXPECT_EQ(handler.sent_count(), count - 1);
 
     const auto reading = Clock::now();
@@ -300,8 +298,7 @@ TEST(TcpServerSentTest, WaitsUntilSlowReaderTakesEverything) {
 }
 
 TEST(TcpServerSentTest, DoesNotNotifyWhenPeerDoesNotTakeResponse) {
-  constexpr int kSmallBuffer = 4096;
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  const std::string response = make_pattern(kLargeSize);
   EventLoop loop;
   RecordingHandler handler;
   TcpServerOptions options = make_options();

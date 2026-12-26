@@ -672,9 +672,12 @@ TEST(RequestParserTest, IgnoresExpectWithoutBodyOrWithUnknownValue) {
 }
 
 TEST(RequestParserTest, RejectsTooLargeBodyInsteadOfContinue) {
-  expect_error(
-      with_headers("Expect: 100-continue\r\nContent-Length: 1048577\r\n"), 413,
-      "body_too_large");
+  // 上限の 1 MiB より 1 大きい。
+  // 上限が変わったら失敗するように、kMaxBodySize から作らない
+  const std::string too_large = "1048577";
+  expect_error(with_headers("Expect: 100-continue\r\nContent-Length: " +
+                            too_large + "\r\n"),
+               413, "body_too_large");
 }
 
 }  // namespace

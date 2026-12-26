@@ -158,9 +158,13 @@ TEST_F(ServerDatabase, OpensAllConnectionsAtStartAndClosesThem) {
   auto options = make_options();
   options.general_workers = defaults.general_workers;
   options.contention_workers = defaults.contention_workers;
+  // 一般と競合のワーカーが 16 本ずつと、管理用のワーカーが 1 本
+  constexpr std::int64_t kServerConnections = 33;
+  constexpr std::int64_t kLockerConnections = 1;
   {
     const RunningServer server({}, {}, options, connect);
-    EXPECT_EQ(read_number(run(*connection_, count)), 33 + 1);
+    EXPECT_EQ(read_number(run(*connection_, count)),
+              kServerConnections + kLockerConnections);
   }
   EXPECT_TRUE(wait_for(count, 1));
 }

@@ -123,8 +123,7 @@ TEST(TcpServerTest, ClosesConnectionThatDoesNotFinishSendingData) {
 
 TEST(TcpServerTest, ClosesConnectionThatDoesNotReadResponse) {
   constexpr auto kTimeout = milliseconds{50};
-  constexpr int kSmallBuffer = 4096;
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  const std::string response = make_pattern(kLargeSize);
   EventLoop loop;
   RecordingHandler handler;
   TcpServerOptions options = make_options();
@@ -205,8 +204,7 @@ TEST(TcpServerTest, RestartsReceiveTimeoutForNextData) {
 TEST(TcpServerTest, DoesNotExtendReceiveTimeoutBySendingInTheMiddle) {
   // 応答を読み終えるのにかかる時間より、十分に長くする
   constexpr auto kTimeout = seconds{3};
-  constexpr int kSmallBuffer = 4096;
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  const std::string response = make_pattern(kLargeSize);
   EventLoop loop;
   RecordingHandler handler;
   TcpServerOptions options = make_options();
