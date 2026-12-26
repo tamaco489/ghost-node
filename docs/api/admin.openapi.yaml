@@ -1,0 +1,852 @@
+openapi: 3.1.2
+info:
+  title: ghost-node 管理用の API
+  version: 1.0.0
+  description: |
+    負荷テストの標的にする HTTP サーバーの、管理用のポート (19090) で受けるエンドポイントです。認証は要りません。
+    遅延と障害の掛かり方、既定値、初期化の範囲、どのエンドポイントにも共通のエラーは、admin.ja.md と load.ja.md にあります。
+
+    設定を変えるエンドポイントは、JSON のオブジェクトを受け取ります。値の誤り、知らない項目、`mode` に合わない項目があれば、
+    何も変えずに 400 を返します。時刻、乱数、遅延、障害の設定は、サーバーを起動し直すまで全体に効きます。
+    限定アイテム、レイド、ユーザーの変更は PostgreSQL に書くので、起動し直しても残ります。
+
+    エラーの応答の本文は、すべて `Error` の形です。
+
+    **リクエストの読み方**
+
+    - 日時は、時差を付けた RFC 3339 の 1970〜8999 年の値を受け取り、UTC のミリ秒までで返します。
+    - 本文は、`Content-Type` を見ずに JSON として読みます。`Content-Type` がなくても、違う値でも断りません。
+    - 本文の整数は、JSON の整数の書き方だけを受け取ります。`1.0` や `1e3` は、この定義の `integer` には合いますが、400 を返します。
+    - パスの ID は、先頭に `0` を付けると 400 を返します。`page` と `page_size` は、`01` のように付けても受け取ります。
+    - 知らないクエリは無視します。同じ名前のクエリを 2 回書くか、クエリの `%` の形が壊れていると、クエリを読むエンドポイントでは 400 (`invalid_parameter`) を返します。
+    - 400 の `bad_request` は、リクエストの形か、パスの `%` の形の誤りです。値の誤りは `invalid_parameter` です。
+
+    **500**
+
+    PostgreSQL の失敗のほかに、まだ始まっていない処理の待ち行列がいっぱいのときも、500 (`internal_error`) を返します。
+servers:
+  - url: http://127.0.0.1:19090
+security: []
+paths:
+  /metrics:
+    get:
+      summary: メトリクス
+      description: |
+        負荷用のポートのリクエストの件数と時間、接続の数、注入した障害の件数を返します。
+        `method` ラベルは `GET`、`POST`、`PUT`、`DELETE` のどれかです。ほかのメソッド (`HEAD` を含む) と、
+        解析できなかったリクエスト (パスの壊れた `%` を含む) は `other` です。
+      responses:
+        "200":
+          description: Prometheus のテキスト形式
+          content:
+            text/plain; version=0.0.4:
+              schema: { type: string }
+  /admin/clock:
+    put:
+      summary: 現在時刻の変更
+      description: |
+        `fixed` は `now` で止めます。`offset` は `advance_seconds` だけ進めて動かし続け、繰り返すと足し合わせます。
+        `real` は実時間に戻します。進めたあとの時刻が 8999 年を超えるときも 400 を返します。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [mode, now]
+                  properties:
+                    mode: { const: fixed }
+                    now: { $ref: "#/components/schemas/DateTime" }
+                - type: object
+                  additionalProperties: false
+                  required: [mode, advance_seconds]
+                  properties:
+                    mode: { const: offset }
+                    advance_seconds:
+                      { type: integer, minimum: 0, maximum: 315360000 }
+                - type: object
+                  additionalProperties: false
+                  required: [mode]
+                  properties:
+                    mode: { const: real }
+            example: { mode: fixed, now: "2026-12-24T12:00:00+09:00" }
+      responses:
+        "200":
+          description: 変えたあとの時刻
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Clock" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+  /admin/random:
+    put:
+      summary: 乱数の初期化
+      description: 乱数を `seed` の初めからにします。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [seed]
+              properties:
+                seed: { type: integer, minimum: 0, maximum: 9007199254740991 }
+            example: { seed: 42 }
+      responses:
+        "204": { description: 変えた }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+  /admin/latency:
+    put:
+      summary: 遅延と切断の変更
+      description: |
+        負荷用のエンドポイント 1 つの、遅延と、応答せずに接続を切る率を変えます。
+        `min_ms` は `max_ms` 以下にします。行をロックしたまま待つエンドポイント
+        (限定アイテムの予約と購入、ギルドの加入と寄付、レイドの攻撃、スコアの送信、ルームの参加) の `max_ms` は 200 以下です。
+        `per_unit_ms` と `reset_rate` は、省くと今の値を変えません。
+        `per_unit_ms` を指定できるのは、`GET /v1/users/me/histories`、`POST /v1/presents/receive-all`、`POST /v1/synthesis/bulk` だけです。
+        ほかのエンドポイントに指定すると 400 を返します。遅延がどの応答に掛かるかは admin.ja.md にあります。
+        `reset_rate` はそのエンドポイントへのすべてのリクエストに掛かります。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [endpoint, min_ms, max_ms]
+              properties:
+                endpoint: { $ref: "#/components/schemas/LoadEndpoint" }
+                min_ms: { type: integer, minimum: 0, maximum: 60000 }
+                max_ms: { type: integer, minimum: 0, maximum: 60000 }
+                per_unit_ms: { type: integer, minimum: 0, maximum: 1000 }
+                reset_rate: { type: number, minimum: 0, maximum: 1 }
+            example: { endpoint: GET /v1/health, min_ms: 1, max_ms: 2 }
+      responses:
+        "200":
+          description: 変えたあとの設定
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Latency" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "404":
+          description: 負荷用のポートにないエンドポイント
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [endpoint_not_found] }
+  /admin/faults:
+    put:
+      summary: 呼び出し先の障害の変更
+      description: |
+        呼び出し先 1 つの、遅延、失敗の率、タイムアウトの率、必ず失敗させる次の回数を変えます。省いた項目は変えません。
+        `latency_ms` は `min` と `max` の両方を書き、`min` は `max` 以下にします。`error_rate` と `timeout_rate` の合計は
+        1 以下です。片方を省いたときは、今の値で補って確かめます。`timeout_rate` を書けるのは `payment` だけで、ほかの対象では 0 でも 400 を返します。`fail_next` は、残っている間は率より優先します。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target]
+              properties:
+                target: { $ref: "#/components/schemas/FaultTarget" }
+                latency_ms:
+                  type: object
+                  additionalProperties: false
+                  required: [min, max]
+                  properties:
+                    min: { type: integer, minimum: 0, maximum: 60000 }
+                    max: { type: integer, minimum: 0, maximum: 60000 }
+                error_rate: { type: number, minimum: 0, maximum: 1 }
+                timeout_rate: { type: number, minimum: 0, maximum: 1 }
+                fail_next: { type: integer, minimum: 0, maximum: 1000000000 }
+            example: { target: database, error_rate: 0.1 }
+      responses:
+        "200":
+          description: 変えたあとの設定。`fail_next` は残りの回数
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Fault" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+  /admin/limited-items/{limited_item_id}:
+    put:
+      summary: 限定アイテムの変更
+      description: |
+        省いた項目は変えません。`clear_records` が `true` なら、予約と購入の記録も消します。
+        販売期間は、省いた項目を今の値で補って確かめます。
+        販売の開始が終了と同じか後になる変更は 400、在庫が予約数より少なくなる変更は 409 です。
+      parameters:
+        - name: limited_item_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Id" }
+          example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                stock_total: { type: integer, minimum: 0, maximum: 1000000000 }
+                price_paid_gems:
+                  { type: integer, minimum: 0, maximum: 1000000000000000 }
+                sale_starts_at: { $ref: "#/components/schemas/DateTime" }
+                sale_ends_at: { $ref: "#/components/schemas/DateTime" }
+                clear_records: { type: boolean }
+            example: { stock_total: 50, clear_records: true }
+      responses:
+        "200":
+          description: 変えたあとの値。`my_status` は `none`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LimitedItem" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "404":
+          description: 限定アイテムがない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [limited_item_not_found] }
+        "409":
+          description: 在庫が予約数より少なくなる
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [stock_below_reserved] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /admin/raids/{raid_id}:
+    put:
+      summary: レイドの HP の設定
+      description: |
+        攻撃の記録も消します。`current_hp` は `max_hp` 以下にします。残り HP が 1 以上なら討伐の記録のない `active`、
+        0 なら、サーバーの現在時刻で、討伐者なしの `defeated` にします。
+      parameters:
+        - name: raid_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Id" }
+          example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [max_hp, current_hp]
+              properties:
+                max_hp: { type: integer, minimum: 1, maximum: 1000000000000000 }
+                current_hp:
+                  { type: integer, minimum: 0, maximum: 1000000000000000 }
+            example: { max_hp: 1000, current_hp: 1000 }
+      responses:
+        "200":
+          description: 変えたあとの状態
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Raid" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "404":
+          description: レイドがない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [raid_not_found] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /admin/users/{user_id}:
+    put:
+      summary: ユーザーの変更
+      description: |
+        省いた項目は変えません。`wallet` の中で省いた項目も変えません。どの誤りでも、何も変えません。
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Id" }
+          example: 125
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                access_token_expires_at:
+                  { $ref: "#/components/schemas/DateTime" }
+                refresh_token_expires_at:
+                  { $ref: "#/components/schemas/DateTime" }
+                wallet:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    paid_gems:
+                      { type: integer, minimum: 0, maximum: 1000000000000000 }
+                    free_gems:
+                      { type: integer, minimum: 0, maximum: 1000000000000000 }
+                    coins:
+                      { type: integer, minimum: 0, maximum: 1000000000000000 }
+                stamina:
+                  type: object
+                  additionalProperties: false
+                  required: [current, updated_at]
+                  properties:
+                    current: { type: integer, minimum: 0, maximum: 1000000000 }
+                    updated_at:
+                      $ref: "#/components/schemas/DateTime"
+                      description: 回復の計算の起点
+                inventory:
+                  type: array
+                  description: |
+                    ユーザーの所持品をすべて消し、書いたものだけにする。`[]` で空になる。
+                    `max_stack` が 2 以上のアイテムは 1 回だけ書ける
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [item_id, quantity]
+                    properties:
+                      item_id: { $ref: "#/components/schemas/Id" }
+                      quantity:
+                        type: integer
+                        minimum: 1
+                        maximum: 2147483647
+                        description: アイテムの `max_stack` まで
+                presents:
+                  type: array
+                  description: |
+                    ユーザーのプレゼントを、受け取ったものも含めてすべて置き換える。`[]` で空になる
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [reward]
+                    properties:
+                      reward:
+                        type: object
+                        additionalProperties: false
+                        required: [type, item_id, quantity]
+                        properties:
+                          type: { enum: [item, free_gems, coins] }
+                          item_id:
+                            type: [integer, "null"]
+                            minimum: 1
+                            maximum: 9223372036854775807
+                            description: "`type` が `item` なら必ず整数、ほかは必ず `null`"
+                          quantity:
+                            type: integer
+                            minimum: 1
+                            maximum: 1000000000
+                            description: "`max_stack` が 1 のアイテムは 100 まで"
+                      message:
+                        type: string
+                        default: テスト用のプレゼント
+                        description: NUL 文字 (U+0000) を含むと 400
+                      created_at:
+                        $ref: "#/components/schemas/DateTime"
+                        description: 省くと、サーバーの現在時刻
+                      expires_at:
+                        $ref: "#/components/schemas/NullableDateTime"
+                        description: 省くか `null` なら、期限なし
+                last_login_bonus_date:
+                  $ref: "#/components/schemas/NullableDate"
+                  description: |
+                    最後に受け取った日。日本時間の日付で、1970〜8999 年。
+                    これだけを書くと、`login_bonus_consecutive_days` は 1 (`null` なら 0) になる
+                login_bonus_consecutive_days:
+                  type: integer
+                  minimum: 0
+                  maximum: 1000000000
+                  description: 日付があるのに 0 になる変更は 400
+                quest_in_progress:
+                  description: 進行中のクエストを置き換える。`null` なら消す。スタミナは変えない
+                  oneOf:
+                    - $ref: "#/components/schemas/QuestProgress"
+                    - type: "null"
+                limited_items:
+                  type: array
+                  description: |
+                    書いた限定アイテムだけの、予約と購入の状態を変える。同じ `limited_item_id` を 2 回書くと 400。
+                    通貨と所持品は変えず、販売期間も確かめない
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [limited_item_id, status]
+                    properties:
+                      limited_item_id: { $ref: "#/components/schemas/Id" }
+                      status: { enum: [none, reserved, purchased] }
+            example:
+              {
+                wallet: { paid_gems: 3000 },
+                stamina:
+                  { current: 10, updated_at: "2026-12-24T12:00:00+09:00" },
+              }
+      responses:
+        "200":
+          description: 変えたあとの状態
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  [
+                    user_id,
+                    access_token_expires_at,
+                    refresh_token_expires_at,
+                    wallet,
+                    stamina,
+                    inventory,
+                    presents,
+                    last_login_bonus_date,
+                    login_bonus_consecutive_days,
+                    quest_in_progress,
+                    limited_items,
+                  ]
+                properties:
+                  user_id: { $ref: "#/components/schemas/Id" }
+                  access_token_expires_at:
+                    { $ref: "#/components/schemas/DateTime" }
+                  refresh_token_expires_at:
+                    { $ref: "#/components/schemas/DateTime" }
+                  wallet:
+                    type: object
+                    additionalProperties: false
+                    required: [paid_gems, free_gems, coins]
+                    properties:
+                      paid_gems: { type: integer, minimum: 0 }
+                      free_gems: { type: integer, minimum: 0 }
+                      coins: { type: integer, minimum: 0 }
+                  stamina:
+                    type: object
+                    description: |
+                      保存した値で、回復は計算しない。今までの回復を計算した値は、負荷用の `GET /v1/users/me/stamina` で見られる
+                    additionalProperties: false
+                    required: [current, updated_at]
+                    properties:
+                      current: { type: integer, minimum: 0 }
+                      updated_at: { $ref: "#/components/schemas/DateTime" }
+                  inventory:
+                    type: array
+                    description: "`item_id`、`item_uid` の昇順"
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [item_uid, item_id, quantity, acquired_at]
+                      properties:
+                        item_uid: { $ref: "#/components/schemas/Id" }
+                        item_id: { $ref: "#/components/schemas/Id" }
+                        quantity: { type: integer, minimum: 1 }
+                        acquired_at: { $ref: "#/components/schemas/DateTime" }
+                  presents:
+                    type: array
+                    description: |
+                      まだ受け取っていないもの。期限が切れたものも含む。新しい順 (同じ時刻なら ID の降順)
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [reward, message, created_at, expires_at]
+                      properties:
+                        reward:
+                          type: object
+                          additionalProperties: false
+                          required: [type, item_id, quantity]
+                          properties:
+                            type: { enum: [item, free_gems, coins] }
+                            item_id:
+                              type: [integer, "null"]
+                              minimum: 1
+                              description: "`type` が `item` のほかは `null`"
+                            quantity: { type: integer, minimum: 1 }
+                        message: { type: string }
+                        created_at: { $ref: "#/components/schemas/DateTime" }
+                        expires_at:
+                          { $ref: "#/components/schemas/NullableDateTime" }
+                  last_login_bonus_date:
+                    { $ref: "#/components/schemas/NullableDate" }
+                  login_bonus_consecutive_days: { type: integer, minimum: 0 }
+                  quest_in_progress:
+                    oneOf:
+                      - $ref: "#/components/schemas/QuestProgress"
+                      - type: "null"
+                  limited_items:
+                    type: array
+                    description: 予約済みか購入済みのものだけ。`limited_item_id` の昇順
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [limited_item_id, status]
+                      properties:
+                        limited_item_id: { $ref: "#/components/schemas/Id" }
+                        status: { enum: [reserved, purchased] }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "404":
+          description: ユーザーがいない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [user_not_found] }
+        "409":
+          description: 限定アイテムの予約数が在庫を超える
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [out_of_stock] }
+        "422":
+          description: マスターにないアイテムかクエスト、または、ない限定アイテムを書いた
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [unknown_reference] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /admin/tokens:
+    get:
+      summary: トークンの一覧
+      description: |
+        `user_id` の昇順に返します。アクセストークンの期限が、サーバーの現在時刻以前なら期限切れ (`expired`)、そうでなければ有効 (`valid`) です。
+        時刻は、リクエストごとに 1 回だけ読みます。
+        最後のページを超えると、空の `data` で 200 を返します。知らない `status`、範囲外の値、同じ引数の重複には 400 を返します。
+      parameters:
+        - name: status
+          in: query
+          schema: { enum: [valid, expired, all], default: all }
+        - name: page
+          in: query
+          schema:
+            {
+              type: integer,
+              minimum: 1,
+              maximum: 9223372036854775807,
+              default: 1,
+            }
+          description: 先頭に `0` を付けても受け取る
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 1000 }
+          description: 先頭に `0` を付けても受け取る
+      responses:
+        "200":
+          description: 1 ページ
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 10000
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                        [
+                          user_id,
+                          access_token,
+                          access_token_expires_at,
+                          refresh_token,
+                          refresh_token_expires_at,
+                        ]
+                      properties:
+                        user_id: { $ref: "#/components/schemas/Id" }
+                        access_token:
+                          { type: string, pattern: "^user-[1-9][0-9]*$" }
+                        access_token_expires_at:
+                          { $ref: "#/components/schemas/DateTime" }
+                        refresh_token:
+                          { type: string, pattern: "^refresh-[1-9][0-9]*$" }
+                        refresh_token_expires_at:
+                          { $ref: "#/components/schemas/DateTime" }
+                  pagination:
+                    type: object
+                    additionalProperties: false
+                    required: [page, page_size, total_count]
+                    properties:
+                      page: { type: integer, minimum: 1 }
+                      page_size: { type: integer, minimum: 1 }
+                      total_count:
+                        {
+                          type: integer,
+                          minimum: 0,
+                          description: 絞り込んだあとの件数,
+                        }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /admin/reset:
+    post:
+      summary: 状態の初期化
+      description: |
+        `targets` に書いたものを初期状態に戻します。`targets` か本文を省くと、すべてを戻します。空の本文は `{}` と同じです。
+        `{"targets":[]}` は、何も戻さずに 204 を返します。対象ごとに何を戻すかは admin.ja.md にあります。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                targets:
+                  type: array
+                  items:
+                    enum:
+                      [
+                        limited_items,
+                        guilds,
+                        friend_requests,
+                        raids,
+                        rankings,
+                        rooms,
+                        receipts,
+                        idempotency,
+                        clock,
+                        random,
+                        latency,
+                        faults,
+                      ]
+            example: { targets: [latency, faults] }
+      responses:
+        "204": { description: 戻した }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /admin/state:
+    get:
+      summary: 今の設定
+      description: |
+        何も変えずに返します。`faults` は `target` の昇順、`latencies` は `endpoint` の昇順で、
+        `latencies` は既定から変えたエンドポイントだけで、なければ空です。
+        読んでも `fail_next` の残りの回数は減らず、乱数の列も進まないので、同じシードの結果は変わりません。
+      responses:
+        "200":
+          description: 今の設定
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [clock, seed, faults, latencies]
+                properties:
+                  clock: { $ref: "#/components/schemas/Clock" }
+                  seed:
+                    type: integer
+                    minimum: 0
+                    description: 最後に設定したシード。既定は 42
+                  faults:
+                    type: array
+                    description: すべての呼び出し先
+                    items: { $ref: "#/components/schemas/Fault" }
+                  latencies:
+                    type: array
+                    items: { $ref: "#/components/schemas/Latency" }
+components:
+  responses:
+    InvalidParameter:
+      description: パス、引数、本文の値が正しくない
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [invalid_parameter, bad_request] }
+    InternalError:
+      description: サーバーの中の失敗。処理の待ち行列がいっぱいのときも、これを返す
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [internal_error] }
+  schemas:
+    Id:
+      type: integer
+      minimum: 1
+      maximum: 9223372036854775807
+    DateTime:
+      type: string
+      format: date-time
+    NullableDateTime:
+      type: [string, "null"]
+      format: date-time
+    NullableDate:
+      type: [string, "null"]
+      format: date
+    QuestProgress:
+      type: object
+      additionalProperties: false
+      required: [quest_id, started_at]
+      properties:
+        quest_id: { $ref: "#/components/schemas/Id" }
+        started_at: { $ref: "#/components/schemas/DateTime" }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    Clock:
+      type: object
+      additionalProperties: false
+      required: [mode, now]
+      properties:
+        mode: { enum: [real, fixed, offset] }
+        now: { $ref: "#/components/schemas/DateTime" }
+    FaultTarget:
+      description: |
+        `database` は PostgreSQL、`payment` は有償ジェムの購入の決済、`room_allocator` はルームの作成の割り当て、
+        `store` はレシートの検証のストア
+      enum: [database, payment, room_allocator, store]
+    Fault:
+      type: object
+      additionalProperties: false
+      required: [target, latency_ms, error_rate, timeout_rate, fail_next]
+      properties:
+        target: { $ref: "#/components/schemas/FaultTarget" }
+        latency_ms:
+          type: object
+          additionalProperties: false
+          required: [min, max]
+          properties:
+            min: { type: integer, minimum: 0 }
+            max: { type: integer, minimum: 0 }
+        error_rate: { type: number, minimum: 0, maximum: 1 }
+        timeout_rate: { type: number, minimum: 0, maximum: 1 }
+        fail_next: { type: integer, minimum: 0, description: 残りの回数 }
+    LoadEndpoint:
+      description: 負荷用の API の定義にある、メソッドとパス
+      enum:
+        - GET /v1/health
+        - GET /v1/master/version
+        - GET /v1/master/items
+        - GET /v1/master/items/{item_id}
+        - GET /v1/master/quests
+        - GET /v1/notices
+        - GET /v1/events
+        - GET /v1/users/me
+        - GET /v1/users/me/histories
+        - GET /v1/users/me/inventory
+        - DELETE /v1/users/me/inventory/{item_uid}
+        - POST /v1/items/{item_uid}/use
+        - GET /v1/users/me/presents
+        - POST /v1/presents/receive-all
+        - POST /v1/synthesis
+        - POST /v1/synthesis/bulk
+        - POST /v1/gacha/{gacha_id}/draws
+        - POST /v1/login-bonus
+        - GET /v1/users/me/quests
+        - POST /v1/quests/{quest_id}/start
+        - POST /v1/quests/{quest_id}/finish
+        - GET /v1/users/me/wallet
+        - GET /v1/users/me/stamina
+        - POST /v1/auth/token/refresh
+        - GET /v1/limited-items/{limited_item_id}
+        - POST /v1/limited-items/{limited_item_id}/reservations
+        - POST /v1/limited-items/{limited_item_id}/purchases
+        - GET /v1/guilds/{guild_id}
+        - POST /v1/guilds/{guild_id}/join
+        - POST /v1/guilds/{guild_id}/donations
+        - POST /v1/friends/requests
+        - GET /v1/raids/{raid_id}
+        - POST /v1/raids/{raid_id}/attacks
+        - POST /v1/rankings/{event_id}/scores
+        - GET /v1/rankings/{event_id}
+        - GET /v1/rankings/{event_id}/me
+        - POST /v1/rooms
+        - GET /v1/rooms/{room_id}
+        - POST /v1/rooms/{room_id}/join
+        - POST /v1/shop/paid-currency/purchases
+        - POST /v1/shop/receipts/verify
+    Latency:
+      type: object
+      additionalProperties: false
+      required: [endpoint, min_ms, max_ms, per_unit_ms, reset_rate]
+      properties:
+        endpoint: { $ref: "#/components/schemas/LoadEndpoint" }
+        min_ms: { type: integer, minimum: 0 }
+        max_ms: { type: integer, minimum: 0 }
+        per_unit_ms:
+          type: [integer, "null"]
+          minimum: 0
+          description: 指定できないエンドポイントでは `null`
+        reset_rate: { type: number, minimum: 0, maximum: 1 }
+    LimitedItem:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          item_id,
+          price_paid_gems,
+          stock_total,
+          reserved_count,
+          sold_count,
+          remaining,
+          sale_starts_at,
+          sale_ends_at,
+          my_status,
+        ]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        item_id: { $ref: "#/components/schemas/Id" }
+        price_paid_gems: { type: integer, minimum: 0 }
+        stock_total: { type: integer, minimum: 0 }
+        reserved_count: { type: integer, minimum: 0 }
+        sold_count: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0 }
+        sale_starts_at: { $ref: "#/components/schemas/DateTime" }
+        sale_ends_at: { $ref: "#/components/schemas/DateTime" }
+        my_status: { const: none }
+    Raid:
+      type: object
+      additionalProperties: false
+      required:
+        [id, name, max_hp, current_hp, status, defeated_at, defeated_by_user_id]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        max_hp: { type: integer, minimum: 1 }
+        current_hp: { type: integer, minimum: 0 }
+        status: { enum: [active, defeated] }
+        defeated_at: { $ref: "#/components/schemas/NullableDateTime" }
+        defeated_by_user_id: { type: [integer, "null"], minimum: 1 }
