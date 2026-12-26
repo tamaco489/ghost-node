@@ -92,7 +92,7 @@ The exit code is 1 if any of the following does not hold.
 - **Default values**: the default values checked with the admin API before measuring are the same as the specified values
 - **Settings**: for each endpoint, the settings before and after measuring are the default, with only the error and timeout rates set to 0
 - **Minimum**: no response with the default is earlier than the specified minimum, and no response of the control is earlier than the configured length
-- **Upper limit**: no response is later than "the specified maximum + the maximum with the delay set to 0 + the timer lateness". If the maximum with the delay set to 0 is more than its median + 15 milliseconds, the median + 15 milliseconds is used, and the endpoint and the value are written in the results. The timer lateness is calculated for each endpoint: the maximum of the control minus the configured length and the median with the delay set to 0, plus a margin of 5 milliseconds. If it is more than 15 milliseconds, 15 milliseconds is used
+- **Upper limit**: no response is later than "the specified maximum + the median with the delay set to 0 + the timer lateness". The timer lateness is calculated for each endpoint: the maximum of the control minus the configured length and the median with the delay set to 0, plus a margin of 5 milliseconds. If it is more than 15 milliseconds, 15 milliseconds is used
 - **Median**: for endpoints whose default is a single value, the medians of the default and the control differ by no more than ±5 milliseconds. For every endpoint, the median of the control minus the median with the delay set to 0 is at most the configured length + 15 milliseconds
 - **Response**: the status and the body are as expected
 

@@ -51,7 +51,7 @@ readonly pair_tolerance_ms=5
 # 対照で測ったタイマーの遅れに足す余裕。既定と対照は同じ回数なので、設定どおりでも、既定の最大が、
 # 対照の最大を少し超えることがある
 readonly timer_margin_ms=5
-# タイマーの遅れ (余裕を含む) と、注入 0 のばらつきとして認める最大。コンテナの中では、タイマーを動かすだけでも、
+# タイマーの遅れ (余裕を含む) として認める最大。コンテナの中では、タイマーを動かすだけでも、
 # 最大で約 10ms 遅れるので、余裕の 5ms を足した。測った値がこれより大きくても、上限は広げない
 readonly max_lateness_ms=15
 readonly newline=$'\n'
@@ -466,14 +466,13 @@ judge_not_early() {
 }
 
 # 測定 $1 の、既定の値の上限を upper に、上限より遅い応答を late に入れる (なければ、なし)
-#   上限 = 仕様の最大 + 注入 0 の最大 (中央値 + 15ms で頭打ち) + タイマーの遅れ
+#   上限 = 仕様の最大 + 注入 0 の中央値 + タイマーの遅れ
 #   タイマーの遅れ = 対照の最大 − 設定した長さ − 注入 0 の中央値 + 余裕の 5ms (15ms で頭打ち)
-# 応答の時間は、選ばれた遅延、処理の時間、タイマーの遅れの和で、それぞれの最大を足せば上限になる。
+# 注入 0 の最大は使わない。処理の時間のばらつきは、対照の最大にも入っているので、足すと二重になり、
+# 外れ値 1 件で上限が広がる
 # タイマーの遅れは、長さによって違うので、ほかの API の値を使わない
-# 注入 0 の外れ値は、DB や OS の都合でも出るので、不合格にはしない。そのまま使うと上限が広がり、遅れを
-# 見落とすので、頭打ちにし、その API と値を記録に残す
 find_late() {
-  local control_high lateness timer zero_high
+  local control_high lateness timer
   load_spec "$1"
   read_stats "$1" control
   control_high="$high"
@@ -481,15 +480,9 @@ find_late() {
   lateness="$(awk -v high="$control_high" -v set="$max_ms" -v base="$median" 'BEGIN { printf "%.3f", high - set - base }')"
   timer="$(awk -v raw="$lateness" -v margin="$timer_margin_ms" -v limit="$max_lateness_ms" \
     'BEGIN { sum = raw + margin; printf "%.3f", (sum > limit + 0 ? limit : sum) }')"
-  zero_high="$(awk -v high="$high" -v median="$median" -v limit="$max_lateness_ms" \
-    'BEGIN { printf "%.3f", (high - median > limit + 0 ? median + limit : high) }')"
-  if [ "$zero_high" != "$high" ]; then
-    echo "$1: 注入 0 の最大 ${high}ms は、中央値 ${median}ms から離れすぎているので、${zero_high}ms とみなした" |
-      tee -a "$dir/outliers.txt"
-  fi
-  upper="$(awk -v set="$max_ms" -v base="$zero_high" -v timer="$timer" 'BEGIN { printf "%.3f", set + base + timer }')"
+  upper="$(awk -v set="$max_ms" -v base="$median" -v timer="$timer" 'BEGIN { printf "%.3f", set + base + timer }')"
   late="$(list_outside "$1" default late "$upper")"
-  echo "| $1 | $max_ms | $control_high | $median | $lateness | $timer | $high | $zero_high | $upper |" >> "$dir/limits.txt"
+  echo "| $1 | $max_ms | $control_high | $median | $lateness | $timer | $upper |" >> "$dir/limits.txt"
 }
 
 # 測定 $1 の既定の最小と最大を記録し、範囲の端の値が選ばれていないと分かれば、その API を記録する
@@ -671,10 +664,6 @@ write_report() {
     printf '\n範囲の端が確かめられていない API (合否には使わない)。\n\n'
     sed 's/^/- /' "$dir/unseen.txt"
   fi
-  if [ -s "$dir/outliers.txt" ]; then
-    printf '\n注入 0 に外れ値があった API (合否には使わない)。\n\n'
-    sed 's/^/- /' "$dir/outliers.txt"
-  fi
   printf '\n## 条件\n\n'
   write_conditions
   echo "| DB | 使い捨ての PostgreSQL に、\`scripts/db-load.sh all\` で入れたデータ |"
@@ -691,9 +680,9 @@ write_report() {
   printf '\n| 測定 | 仕様 | 測った最小 | 測った最大 | 最小の値 | 最大の値 |\n| --- | --- | --- | --- | --- | --- |\n'
   cat "$dir/ranges.txt"
   printf '\n## 上限の計算 (ms)\n\n'
-  echo "上限は、設定した長さ (仕様の最大) + 注入 0 の最大 + タイマーの遅れ。タイマーの遅れは、対照の最大 − 設定した長さ − 注入 0 の中央値に、余裕の ${timer_margin_ms}ms を足し、${max_lateness_ms}ms で頭打ちにした値。注入 0 の最大は、中央値 + ${max_lateness_ms}ms で頭打ちにする。"
-  printf '\n| 測定 | 設定した長さ | 対照の最大 | 注入 0 の中央値 | 測った遅れ | タイマーの遅れ | 注入 0 の最大 | 上限に使った最大 | 上限 |\n'
-  echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+  echo "上限は、設定した長さ (仕様の最大) + 注入 0 の中央値 + タイマーの遅れ。タイマーの遅れは、対照の最大 − 設定した長さ − 注入 0 の中央値に、余裕の ${timer_margin_ms}ms を足し、${max_lateness_ms}ms で頭打ちにした値。"
+  printf '\n| 測定 | 設定した長さ | 対照の最大 | 注入 0 の中央値 | 測った遅れ | タイマーの遅れ | 上限 |\n'
+  echo "| --- | --- | --- | --- | --- | --- | --- |"
   cat "$dir/limits.txt"
   printf '\n## 測った値 (ms)\n\n'
   echo "値は \`time_starttransfer - time_pretransfer\`。default は既定のまま、zero は注入 0、control は仕様の最大と同じ長さの固定の遅延。"
@@ -814,7 +803,7 @@ main() {
   mkdir -p "$dir"
   # 1 行も書かないことがあるので、先に作る
   touch "$dir/failures.txt" "$dir/load.txt" "$dir/points.txt" "$dir/ranges.txt" "$dir/limits.txt" \
-    "$dir/unseen.txt" "$dir/outliers.txt" "$dir/checks.txt"
+    "$dir/unseen.txt" "$dir/checks.txt"
   finished=false
   busy_when=""
   # 測り直した API の名前
