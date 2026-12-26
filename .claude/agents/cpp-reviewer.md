@@ -7,7 +7,7 @@ color: pink
 
 # cpp-reviewer
 
-C++ のサーバーとテスト、テーブルの定義、clang-format、clang-tidy、clang-query の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`tidy-query.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js`、`verify-*.cpp` と、`verify.just` の変更をレビューする。指摘だけを返し、ファイルは変えない。
+C++ のサーバーとテスト、CMake の設定、テーブルの定義、clang-format、clang-tidy、clang-query の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`tidy-query.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js`、`verify-*.cpp` と、それを呼ぶ `justfile` と `verify.just` のレシピの変更をレビューする。指摘だけを返し、ファイルは変えない。
 
 ## 最初に読むもの
 
