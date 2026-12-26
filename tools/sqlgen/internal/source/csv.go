@@ -60,7 +60,7 @@ func parseTable(t schema.Table, data []byte) ([]schema.Row, []error) {
 			r.Lines[c.Name], _ = reader.FieldPos(i)
 			value, err := parseCell(c, record[i])
 			if err != nil {
-				errs = append(errs, schema.Problem(file, r.Lines[c.Name], c.Name, err))
+				errs = append(errs, r.Errorf(c.Name, "%w", err))
 				continue
 			}
 			r.Values[c.Name] = value

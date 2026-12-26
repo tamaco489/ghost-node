@@ -58,14 +58,13 @@ func TestGenerateUsersのレベル(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
+			inRange := map[int64]int{}
 			total := 0
-			mean := c.total / int(c.high-c.low+1)
 			for level := c.low; level <= c.high; level++ {
+				inRange[level] = counts[level]
 				total += counts[level]
-				if counts[level] < mean*3/4 || counts[level] > mean*5/4 {
-					t.Errorf("レベル %d が一様ではない: %d 人 (平均 %d 人)", level, counts[level], mean)
-				}
 			}
+			assertUniform(t, inRange, c.low, c.high)
 			if total != c.total {
 				t.Errorf("got %d 人, want %d 人", total, c.total)
 			}
@@ -76,8 +75,7 @@ func TestGenerateUsersのレベル(t *testing.T) {
 func TestGenerateUsersの作成の日時(t *testing.T) {
 	days := map[string]int{}
 	for _, r := range generateUsers() {
-		createdAt, _ := r.Values[schema.ColCreatedAt].(time.Time)
-		days[createdAt.UTC().Format(time.DateOnly)]++
+		days[r.Time(schema.ColCreatedAt).UTC().Format(time.DateOnly)]++
 	}
 	n := 0
 	for day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC); day.Before(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)); day = day.AddDate(0, 0, 1) {
@@ -99,8 +97,8 @@ func TestGenerateUsersのトークンの期限(t *testing.T) {
 	bands := map[int64]int{} // 5000 人ごとの、期限切れの人数
 	for _, r := range generateUsers() {
 		id := r.Integer(schema.ColID)
-		access, _ := r.Values[schema.ColAccessTokenExpiresAt].(time.Time)
-		refresh, _ := r.Values[schema.ColRefreshTokenExpiresAt].(time.Time)
+		access := r.Time(schema.ColAccessTokenExpiresAt)
+		refresh := r.Time(schema.ColRefreshTokenExpiresAt)
 		for _, at := range []time.Time{access, refresh} {
 			if !at.Equal(past) && at.Year() != 2099 {
 				t.Fatalf("ユーザー %d の期限が、過去でも 2099 年でもない: %v", id, at)

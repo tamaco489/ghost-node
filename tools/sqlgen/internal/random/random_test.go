@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-func TestRandomBetweenは両端を含む範囲から選ぶ(t *testing.T) {
-	r := New(StreamUserLevel)
+func TestBetweenは両端を含む範囲から選ぶ(t *testing.T) {
+	r := New(Stream(1))
 	counts := map[int64]int{}
 	for range 6000 {
 		counts[Between(r, -1, 4)]++
@@ -22,8 +22,8 @@ func TestRandomBetweenは両端を含む範囲から選ぶ(t *testing.T) {
 	}
 }
 
-func TestRandomSampleは重複なしで選ぶ(t *testing.T) {
-	got := Sample(New(StreamUserExpired), 11, 20, 10)
+func TestSampleは重複なしで選ぶ(t *testing.T) {
+	got := Sample(New(Stream(2)), 11, 20, 10)
 	if slices.IsSorted(got) {
 		t.Errorf("順番が混ざっていない: %v", got)
 	}
@@ -31,7 +31,7 @@ func TestRandomSampleは重複なしで選ぶ(t *testing.T) {
 	if want := []int64{11, 12, 13, 14, 15, 16, 17, 18, 19, 20}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
-	if got := Sample(New(StreamUserExpired), 11, 20, 3); len(got) != 3 {
+	if got := Sample(New(Stream(2)), 11, 20, 3); len(got) != 3 {
 		t.Errorf("3 個ではない: %v", got)
 	}
 }

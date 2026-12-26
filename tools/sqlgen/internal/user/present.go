@@ -11,6 +11,10 @@ const (
 	maxPresentCount       = 20
 	expiredPresentPercent = 5
 	maxPresentItems       = 10
+	minPresentFreeGems    = 10
+	maxPresentFreeGems    = 500
+	minPresentCoins       = 100
+	maxPresentCoins       = 10000
 )
 
 // 一括受け取りの上限の 100 件を試すための人と、その件数。期限切れを除いても 100 件を超えるようにする。
@@ -33,13 +37,13 @@ func presentsTable(c catalog) userTable {
 		},
 		identity: schema.ColID,
 		rows: func(yield func(schema.Row) bool) {
-			counts := random.New(random.StreamPresentCount)
-			rewards := random.New(random.StreamPresentReward)
-			items := random.New(random.StreamPresentItem)
-			quantities := random.New(random.StreamPresentQuantity)
-			messages := random.New(random.StreamPresentMessage)
-			createdAts := random.New(random.StreamPresentCreatedAt)
-			expiresAts := random.New(random.StreamPresentExpiresAt)
+			counts := random.New(streamPresentCount)
+			rewards := random.New(streamPresentReward)
+			items := random.New(streamPresentItem)
+			quantities := random.New(streamPresentQuantity)
+			messages := random.New(streamPresentMessage)
+			createdAts := random.New(streamPresentCreatedAt)
+			expiresAts := random.New(streamPresentExpiresAt)
 			presentID := int64(0)
 			for id := int64(1); id <= userCount; id++ {
 				count := randomCount(counts, id, 0, maxPresentCount, fixedPresentCounts)
@@ -61,9 +65,9 @@ func presentsTable(c catalog) userTable {
 						r.Values[schema.ColItemID] = item.id
 						r.Values[schema.ColQuantity] = random.Between(quantities, 1, min(maxPresentItems, item.maxStack))
 					case schema.RewardFreeGems:
-						r.Values[schema.ColQuantity] = random.Between(quantities, 10, 500)
+						r.Values[schema.ColQuantity] = random.Between(quantities, minPresentFreeGems, maxPresentFreeGems)
 					case schema.RewardCoins:
-						r.Values[schema.ColQuantity] = random.Between(quantities, 100, 10000)
+						r.Values[schema.ColQuantity] = random.Between(quantities, minPresentCoins, maxPresentCoins)
 					}
 					if !yield(r) {
 						return

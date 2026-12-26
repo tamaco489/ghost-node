@@ -1,3 +1,4 @@
+// Package master は、CSV の行から、マスターと共有の表の SQL を作る。
 package master
 
 import (
@@ -13,8 +14,8 @@ import (
 const FileName = "master.sql"
 
 // Output は、マスターの SQL のファイルを返す。version は、CSV の中身から作ったバージョン。
-func Output(data schema.Dataset, version, outputDir string) sqlfile.Output {
-	return sqlfile.Output{
+func Output(data schema.Dataset, version, outputDir string) sqlfile.File {
+	return sqlfile.File{
 		Path:  filepath.Join(outputDir, FileName),
 		Write: func(w io.Writer) error { return writeMaster(w, data, version) },
 	}

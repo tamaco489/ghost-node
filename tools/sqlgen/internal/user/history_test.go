@@ -11,13 +11,7 @@ func TestHistoriesの件数(t *testing.T) {
 	u := historiesTable(testCatalog(t))
 	counts := countByUser(t, u)
 	assertFixedCounts(t, counts, 21, 23, 2000)
-	distribution := map[int64]int{}
-	for id, n := range counts[1:] {
-		if id+1 < 21 || id+1 > 23 {
-			distribution[int64(n)]++
-		}
-	}
-	assertUniform(t, distribution, 0, 50)
+	assertUniform(t, countDistribution(counts, 21, 23), 0, 50)
 	assertPastTimes(t, u, schema.ColCreatedAt)
 }
 

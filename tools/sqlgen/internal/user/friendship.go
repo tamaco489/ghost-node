@@ -42,24 +42,40 @@ func friendshipsTable() userTable {
 
 // generateFriendships は、フレンドの関係を、両方向そろえて、主キーの順に返す。
 //
-// 1 人ずつ人数を決め、その数だけ札を配って、混ぜた札を 2 枚ずつ組にする。
-// 自分どうしと、同じ相手との 2 組目は捨てるので、人数は決めた数より少なくなることがあるが、多くはならない。
+// 1 人ずつ人数を決め、フレンドの数を決めた人の相手を先に選び、残りの人数を組にする。
 func generateFriendships() []friendship {
-	counts := random.New(random.StreamFriendCount)
+	remaining := randomFriendCounts()
+	friendships := fullUserFriendships(remaining)
+	friendships = append(friendships, pairedFriendships(remaining)...)
+
+	slices.SortFunc(friendships, func(a, b friendship) int {
+		return cmp.Or(cmp.Compare(a.userID, b.userID), cmp.Compare(a.friendUserID, b.friendUserID))
+	})
+	return slices.Compact(friendships)
+}
+
+// randomFriendCounts は、1 人ずつのフレンドの人数を、番号で引けるように返す。0 番は使わない。
+func randomFriendCounts() []int64 {
+	counts := random.New(streamFriendCount)
 	remaining := make([]int64, userCount+1)
 	for id := int64(1); id <= userCount; id++ {
 		remaining[id] = random.Between(counts, 0, maxFriendCount)
 	}
+	return remaining
+}
 
-	var friendships []friendship
-	add := func(a, b int64) {
-		friendships = append(friendships, friendship{a, b}, friendship{b, a})
-	}
+// bothDirections は、a と b の関係を、両方向の 2 行にする。
+func bothDirections(a, b int64) []friendship {
+	return []friendship{{a, b}, {b, a}}
+}
 
+// fullUserFriendships は、フレンドが上限の数いる人の関係を返し、使った分を remaining から引く。
+func fullUserFriendships(remaining []int64) []friendship {
 	// 相手の札を 1 枚ずつ先に使う。相手をテストに使う人から選ぶと、その人からの申請が「すでにフレンド」になる
 	remaining[fullFriendUserID] = 0
+	var friendships []friendship
 	friendCount := 0
-	for _, id := range random.Sample(random.New(random.StreamFriendFixed), lastReservedUserID+1, userCount, userCount-lastReservedUserID) {
+	for _, id := range random.Sample(random.New(streamFriendFixed), lastReservedUserID+1, userCount, userCount-lastReservedUserID) {
 		if friendCount == fullFriendCount {
 			break
 		}
@@ -68,15 +84,21 @@ func generateFriendships() []friendship {
 		}
 		remaining[id]--
 		friendCount++
-		add(fullFriendUserID, id)
+		friendships = append(friendships, bothDirections(fullFriendUserID, id)...)
 	}
+	return friendships
+}
 
+// pairedFriendships は、残りの人数の分の札を配り、混ぜた札を 2 枚ずつ組にする。
+// 自分どうしの組は捨てる。同じ相手との 2 組目は呼び出し側で消すので、人数は決めた数より少なくなることがあるが、多くはならない。
+func pairedFriendships(remaining []int64) []friendship {
 	var cards []int64
 	for id, count := range remaining {
 		cards = append(cards, slices.Repeat([]int64{int64(id)}, int(count))...)
 	}
+	var friendships []friendship
 	last := int64(len(cards)) - 1
-	for pair := range slices.Chunk(random.Sample(random.New(random.StreamFriendPair), 0, last, last+1), 2) {
+	for pair := range slices.Chunk(random.Sample(random.New(streamFriendPair), 0, last, last+1), 2) {
 		if len(pair) < 2 {
 			break
 		}
@@ -85,11 +107,7 @@ func generateFriendships() []friendship {
 		if a == b || (a <= lastReservedUserID && b <= lastReservedUserID) {
 			continue
 		}
-		add(a, b)
+		friendships = append(friendships, bothDirections(a, b)...)
 	}
-
-	slices.SortFunc(friendships, func(a, b friendship) int {
-		return cmp.Or(cmp.Compare(a.userID, b.userID), cmp.Compare(a.friendUserID, b.friendUserID))
-	})
-	return slices.Compact(friendships)
+	return friendships
 }

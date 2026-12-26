@@ -4,30 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
-)
-
-// 列に入る値の種類と、値の範囲。
-const (
-	categoryWeapon     = "weapon"
-	categoryArmor      = "armor"
-	categoryMaterial   = "material"
-	categoryConsumable = "consumable"
-
-	RewardItem     = "item"
-	RewardFreeGems = "free_gems"
-	RewardCoins    = "coins"
-
-	EventRanking     = "ranking"
-	eventRaid        = "raid"
-	eventLimitedSale = "limited_sale"
-
-	// 確率は万分率で持つ
-	ProbabilityTotal = 10000
-
-	// ログインボーナスは、この範囲の日で一巡する
-	LoginBonusFirstDay = 1
-	LoginBonusLastDay  = 7
 )
 
 // check は、1 行で分かる条件。型に直せなかった列か、NULL が needs にあれば確かめない。
@@ -108,9 +84,7 @@ func after(column, start string) check {
 		column: column,
 		needs:  []string{column, start},
 		ok: func(r Row) bool {
-			startsAt, _ := r.Values[start].(time.Time)
-			endsAt, _ := r.Values[column].(time.Time)
-			return startsAt.Before(endsAt)
+			return r.Time(start).Before(r.Time(column))
 		},
 		message: start + " より後ではない",
 	}

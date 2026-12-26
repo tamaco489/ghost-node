@@ -23,23 +23,23 @@ func TestCSVと表が対応しない(t *testing.T) {
 
 func TestMasterVersion(t *testing.T) {
 	// 値は printf 'abc' | shasum -a 256 と同じ
-	got := masterVersion([]source{{name: "1.csv", data: []byte("ab")}, {name: "2.csv", data: []byte("c")}})
+	got := masterVersion([]csvFile{{name: "1.csv", data: []byte("ab")}, {name: "2.csv", data: []byte("c")}})
 	if want := "ba7816bf8f01"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
-func TestReadSourcesはファイル名の順に返す(t *testing.T) {
-	sources, errs := readSources(testutil.MasterDir)
+func TestReadFilesはファイル名の順に返す(t *testing.T) {
+	files, errs := readFiles(testutil.MasterDir)
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
-	if len(sources) != len(schema.SourceTables) {
-		t.Fatalf("got %d 個, want %d 個", len(sources), len(schema.SourceTables))
+	if len(files) != len(schema.SourceTables) {
+		t.Fatalf("got %d 個, want %d 個", len(files), len(schema.SourceTables))
 	}
-	for i := 1; i < len(sources); i++ {
-		if sources[i-1].name >= sources[i].name {
-			t.Errorf("%s が %s より前にある", sources[i-1].name, sources[i].name)
+	for i := 1; i < len(files); i++ {
+		if files[i-1].name >= files[i].name {
+			t.Errorf("%s が %s より前にある", files[i-1].name, files[i].name)
 		}
 	}
 }
