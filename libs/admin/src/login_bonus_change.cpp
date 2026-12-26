@@ -36,11 +36,11 @@ to_login_bonus_change(const LoginBonusInput& input) {
     }
     change.last_date = std::get<std::chrono::sys_days>(date);
   }
+  // 日数を書かなければ、日付があるかで決める
+  change.consecutive_days = change.last_date ? 1 : 0;
   if (input.consecutive_days) {
     change.consecutive_days =
         static_cast<std::int32_t>(*input.consecutive_days);
-  } else {
-    change.consecutive_days = change.last_date ? 1 : 0;
   }
   return std::optional(change);
 }
