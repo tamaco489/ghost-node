@@ -54,6 +54,7 @@ class EventLoop {
   void cancel_timer(TimerId id);
 
  private:
+  friend class Listener;
   friend class TcpServer;
   class Impl;
 

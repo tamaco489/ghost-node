@@ -82,14 +82,11 @@ function(ghost_check_level target)
   endforeach()
 endfunction()
 
-# libs/ と tests/ の次の誤りを、configure の失敗にする。すべての add_subdirectory のあとに呼ぶ。
+# libs/ と tests/ のターゲットに、次のものがあれば失敗にする。
 # - ghost::build_options をリンクしていないターゲット (警告もサニタイザーも効かない)
 # - 段が自分より小さくないモジュールへの依存 (循環、段の逆向き、同じ段どうし)
 # - 段のないライブラリ
-# - テストを登録する関数に渡していない *.test.cpp (実行されない)
-# - 製品のコードから、テスト用のヘッダー (src/ の test_ で始まるパス) を読むこと。CI は、テスト用のヘッダー
-#   だけの変更では、依存するモジュールのテストを動かさない
-function(ghost_check_modules)
+function(ghost_check_targets)
   # build/ の下の GoogleTest は対象にしない
   set(directories "")
   get_property(children DIRECTORY "${PROJECT_SOURCE_DIR}" PROPERTY SUBDIRECTORIES)
@@ -116,7 +113,10 @@ function(ghost_check_modules)
       ghost_check_level(${target})
     endforeach()
   endwhile()
+endfunction()
 
+# テストを登録する関数に渡していない *.test.cpp があれば失敗にする。渡さないと実行されない。
+function(ghost_check_test_sources)
   # CONFIGURE_DEPENDS: ファイルを足したあとのビルドでも、configure からやり直して検査する
   set(test_patterns "${PROJECT_SOURCE_DIR}/libs/*.test.cpp")
   if(BUILD_TESTING)
@@ -130,7 +130,11 @@ function(ghost_check_modules)
     message(SEND_ERROR "${source} が登録されていない。cmake/GhostUnitTest.cmake の"
                        "ghost_add_unit_test などに渡す")
   endforeach()
+endfunction()
 
+# 製品のコードから、テスト用のヘッダー (src/ の test_ で始まるパス) を読んでいれば失敗にする。
+# CI は、テスト用のヘッダーだけの変更では、依存するモジュールのテストを動かさない。
+function(ghost_check_test_headers)
   file(GLOB_RECURSE product_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/libs/*.cpp"
        "${PROJECT_SOURCE_DIR}/libs/*.hpp")
   list(FILTER product_sources EXCLUDE REGEX "(\\.test\\.cpp|/src/test_.*\\.hpp)$")
@@ -143,4 +147,11 @@ function(ghost_check_modules)
       message(SEND_ERROR "${source} が、テスト用のヘッダーを読んでいる: ${test_headers}")
     endif()
   endforeach()
+endfunction()
+
+# 上の検査をすべて行い、誤りを configure の失敗にする。すべての add_subdirectory のあとに呼ぶ。
+function(ghost_check_modules)
+  ghost_check_targets()
+  ghost_check_test_sources()
+  ghost_check_test_headers()
 endfunction()

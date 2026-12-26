@@ -58,6 +58,11 @@ class Metrics {
     std::chrono::nanoseconds sum{0};
   };
 
+  // to_text の一部。呼ぶ順番が、出力の順番になる。
+  void append_request_counts(std::string& text) const;
+  void append_request_durations(std::string& text) const;
+  void append_faults(std::string& text) const;
+
   // std::less<> にして、std::string を作らずに std::string_view で探す
 
   // method、endpoint、status の組
