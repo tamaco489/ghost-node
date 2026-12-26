@@ -100,10 +100,11 @@ paths:
 | 書式         | `just fmt-check` | なし           |
 | 静的解析     | `just tidy`      | `build/` だけ  |
 
-- 書式は clang-format、静的解析は clang-tidy に任せる。どちらも設定ファイルを直下に置き、バージョンは Dockerfile で決める
+- 書式は clang-format、静的解析は clang-tidy と clang-query (範囲 for の寿命) に任せる。どれも設定ファイルを直下に置き、バージョンは Dockerfile で決める
 - 警告は `-Wall -Wextra` に、少なくとも `-Wshadow`、`-Wconversion`、`-Wsign-conversion`、`-Wnon-virtual-dtor` を足す
 - clang-tidy の検査と、使わない関数の一覧は `.clang-tidy` に書く。足すときは、全体の時間を前後で比べる。`clang-analyzer-*` は、時間が 3 倍以上になるので足さない
-- 指摘を抑えるときは `NOLINTNEXTLINE(<チェック名>)` のように名前を書き、理由を付ける
+- `.clang-query` を変えたら、`just verify-range-for` で、誤りの形だけを見つけることを確かめる
+- clang-tidy の指摘を抑えるときは `NOLINTNEXTLINE(<チェック名>)` のように名前を書き、理由を付ける
 - `libs/`、`tests/`、CMake の設定を変えたら、`.claude/rules/cpp/test.md` の「検証」も実行する。サニタイザーの決まりもそこにある
 
 ## 公式ドキュメント

@@ -18,7 +18,7 @@ paths:
 
 - サーバーは、手元でも CI でもコンテナの中で動かす。C++ のビルドとテストも、同じ Dockerfile から作るコンテナの中で行う
 - 手元は arm64、CI は x64 になる。どちらでもビルドできるようにする
-- コンパイラー、clang-format、clang-tidy のバージョンは、Dockerfile だけで決める
+- コンパイラー、clang-format、clang-tidy、clang-query のバージョンは、Dockerfile だけで決める
 
 ## 守ること
 

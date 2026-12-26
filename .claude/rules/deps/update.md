@@ -38,27 +38,27 @@ paths:
 
 最初に `git grep -nF '<前のバージョン>'` で、全体を探す。
 
-| 上げるもの                                      | そろえる場所                                                                                                                                                          |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Go                                              | `tools/sqlgen/go.mod`、`.tool-versions`                                                                                                                               |
-| PostgreSQL                                      | `compose.yaml` のタグとダイジェスト、`CLAUDE.md` の前提の表、規約の検証と URL。メジャーを上げるときは、`docs/README.md` と `docs/README.ja.md`、コードの出典の URL も |
-| コンパイラー、clang-format、clang-tidy          | `Dockerfile`、`.clang-tidy` と `.clang-query` の出典の URL、clang を上げたら `just verify-range-for`                                                                  |
-| 土台のイメージ                                  | `Dockerfile` の先頭の `FROM` のタグとダイジェスト                                                                                                                     |
-| GoogleTest                                      | `cmake/GhostUnitTest.cmake` の URL とハッシュ、出典の URL                                                                                                             |
-| nlohmann/json                                   | `cmake/GhostJson.cmake` の URL とハッシュ、出典の URL                                                                                                                 |
-| action                                          | workflow の `uses:` と出典の URL、`.github/workflows/actions.lock`                                                                                                    |
-| CI の `just`                                    | `scripts/install-just.sh` のバージョン、ハッシュ、出典の URL                                                                                                          |
-| golangci-lint                                   | `.tool-versions` のバージョン、`scripts/install-golangci-lint.sh` のハッシュ                                                                                          |
-| shellcheck、actionlint、zizmor、gh actions-lock | `scripts/install-lint-tools.sh` のバージョン、ハッシュ、出典の URL。actionlint は `.github/actionlint.yaml` と `.github/workflows/claude-implement.yaml` のコメントも |
-| gh-flow                                         | `.github/workflows/claude-implement.yaml` の `PLUGINS_SHA`                                                                                                            |
-| oha、k6                                         | 使っている `scripts/verify-*.sh` のタグとダイジェスト、出典の URL。複数の台本で使うときは、すべて同じバージョンとダイジェストにする。`CLAUDE.md` の前提の表も         |
-| OpenAPI                                         | `docs/api/*.openapi.yaml` の `openapi`、`scripts/api-check.sh` の `--schema`、`CLAUDE.md` の前提の表                                                                  |
-| openapi-spec-validator                          | `scripts/api-check-requirements.txt` のバージョンとハッシュ (依存するものも。PyYAML は `scripts/api-check-*.py` も使う)、`CLAUDE.md` の前提の表                       |
-| yamllint                                        | `scripts/yaml-lint-requirements.txt` のバージョンとハッシュ (依存するものも)、`scripts/yaml-lint.sh` と `.yamllint.yaml` の出典の URL。足されたルールを使うかも決める |
-| Python                                          | `scripts/api-check.sh` と `scripts/yaml-lint.sh` のタグとダイジェスト (同じ値にする)、`CLAUDE.md` の前提の表                                                          |
-| Schemathesis                                    | `tests/api/compose.yaml` のタグとダイジェスト、`CLAUDE.md` の前提の表。`tests/api/hooks.py` が読むクラスと、設定の名前が変わっていないかも確かめる                    |
-| Swagger UI                                      | `docs/api/compose.yaml` のタグとダイジェスト、出典の URL、`CLAUDE.md` の前提の表                                                                                      |
-| CI のランナー                                   | すべての workflow の `runs-on`、`.github/actionlint.yaml`、`CLAUDE.md` の前提の表、GitHub Actions の規約                                                              |
+| 上げるもの                                          | そろえる場所                                                                                                                                                          |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Go                                                  | `tools/sqlgen/go.mod`、`.tool-versions`                                                                                                                               |
+| PostgreSQL                                          | `compose.yaml` のタグとダイジェスト、`CLAUDE.md` の前提の表、規約の検証と URL。メジャーを上げるときは、`docs/README.md` と `docs/README.ja.md`、コードの出典の URL も |
+| コンパイラー、clang-format、clang-tidy、clang-query | `Dockerfile`、`.clang-tidy` と `.clang-query` の出典の URL、clang を上げたら `just verify-range-for`                                                                  |
+| 土台のイメージ                                      | `Dockerfile` の先頭の `FROM` のタグとダイジェスト                                                                                                                     |
+| GoogleTest                                          | `cmake/GhostUnitTest.cmake` の URL とハッシュ、出典の URL                                                                                                             |
+| nlohmann/json                                       | `cmake/GhostJson.cmake` の URL とハッシュ、出典の URL                                                                                                                 |
+| action                                              | workflow の `uses:` と出典の URL、`.github/workflows/actions.lock`                                                                                                    |
+| CI の `just`                                        | `scripts/install-just.sh` のバージョン、ハッシュ、出典の URL                                                                                                          |
+| golangci-lint                                       | `.tool-versions` のバージョン、`scripts/install-golangci-lint.sh` のハッシュ                                                                                          |
+| shellcheck、actionlint、zizmor、gh actions-lock     | `scripts/install-lint-tools.sh` のバージョン、ハッシュ、出典の URL。actionlint は `.github/actionlint.yaml` と `.github/workflows/claude-implement.yaml` のコメントも |
+| gh-flow                                             | `.github/workflows/claude-implement.yaml` の `PLUGINS_SHA`                                                                                                            |
+| oha、k6                                             | 使っている `scripts/verify-*.sh` のタグとダイジェスト、出典の URL。複数の台本で使うときは、すべて同じバージョンとダイジェストにする。`CLAUDE.md` の前提の表も         |
+| OpenAPI                                             | `docs/api/*.openapi.yaml` の `openapi`、`scripts/api-check.sh` の `--schema`、`CLAUDE.md` の前提の表                                                                  |
+| openapi-spec-validator                              | `scripts/api-check-requirements.txt` のバージョンとハッシュ (依存するものも。PyYAML は `scripts/api-check-*.py` も使う)、`CLAUDE.md` の前提の表                       |
+| yamllint                                            | `scripts/yaml-lint-requirements.txt` のバージョンとハッシュ (依存するものも)、`scripts/yaml-lint.sh` と `.yamllint.yaml` の出典の URL。足されたルールを使うかも決める |
+| Python                                              | `scripts/api-check.sh` と `scripts/yaml-lint.sh` のタグとダイジェスト (同じ値にする)、`CLAUDE.md` の前提の表                                                          |
+| Schemathesis                                        | `tests/api/compose.yaml` のタグとダイジェスト、`CLAUDE.md` の前提の表。`tests/api/hooks.py` が読むクラスと、設定の名前が変わっていないかも確かめる                    |
+| Swagger UI                                          | `docs/api/compose.yaml` のタグとダイジェスト、出典の URL、`CLAUDE.md` の前提の表                                                                                      |
+| CI のランナー                                       | すべての workflow の `runs-on`、`.github/actionlint.yaml`、`CLAUDE.md` の前提の表、GitHub Actions の規約                                                              |
 
 ### 上げ方
 

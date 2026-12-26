@@ -27,7 +27,7 @@ export GITHUB_OUTPUT="$work/output" GITHUB_STEP_SUMMARY="$work/summary"
 git init --quiet
 mkdir -p scripts tests/scenario/support
 cp "$source_dir"/scripts/ci-{changes,tidy,lib}.sh scripts/
-# clang-tidy は動かさず、渡されたファイルだけを見る
+# clang-tidy と clang-query は動かさず、渡されたファイルだけを見る
 # shellcheck disable=SC2016 # $@ は、書き出したスクリプトが展開する
 printf '#!/usr/bin/env bash\nshift\necho "tidy: ${*:-すべて}"\n' > scripts/toolchain-run.sh
 chmod +x scripts/toolchain-run.sh
@@ -112,7 +112,7 @@ read_jobs() {
 }
 
 # 今の HEAD で 2 つのスクリプトを動かし、期待と比べる。$1: 名前、$2: 動くジョブとテスト、
-# $3: clang-tidy が検査するファイル
+# $3: clang-tidy と clang-query が検査するファイル
 compare() {
   local tidy status=0
   : > "$GITHUB_OUTPUT"
@@ -179,7 +179,7 @@ every="cpp unit=all integration=all tsan=all image server_check ci go lint api y
 every_but_yaml="${every% yaml}"
 scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/support/client.cpp"
 
-# 期待の表。名前、動くジョブとテスト、clang-tidy が検査するファイル、変えるファイルの順に書く
+# 期待の表。名前、動くジョブとテスト、clang-tidy と clang-query が検査するファイル、変えるファイルの順に書く
 
 # 機能の PR
 check "新しいモジュールを足す機能" \

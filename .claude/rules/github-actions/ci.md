@@ -15,7 +15,7 @@ paths:
 
 ### ビルドの環境
 
-- C++ は、手元と同じ Dockerfile のイメージを CI でも使い (キャッシュがなければビルドする)、そのコンテナの中でビルドとテストをする。コンパイラー、clang-format、clang-tidy のバージョンは Dockerfile だけに書く
+- C++ は、手元と同じ Dockerfile のイメージを CI でも使い (キャッシュがなければビルドする)、そのコンテナの中でビルドとテストをする。コンパイラー、clang-format、clang-tidy、clang-query のバージョンは Dockerfile だけに書く
 - macOS のランナーと、OS の matrix は使わない
 - コンテナの中か外かは `just` のレシピに閉じ込め、workflow に `docker` のコマンドを並べない
 
@@ -38,7 +38,7 @@ paths:
 | 検査                          | PR                                                        | `main` への push |
 | ----------------------------- | --------------------------------------------------------- | ---------------- |
 | 書式                          | 動かす                                                    | 動かす           |
-| clang-tidy                    | 変えた `.cpp` と、変えたヘッダーのモジュールの `.cpp`     | すべて           |
+| clang-tidy と clang-query     | 変えた `.cpp` と、変えたヘッダーのモジュールの `.cpp`     | すべて           |
 | 単体テストと結合テスト (ASan) | 変えたモジュールと、それに依存するモジュール              | すべて           |
 | 単体テスト (TSan)             | `server`、`sim`、`db` のモジュールを変えたときだけ、同上  | すべて           |
 | シナリオテスト (ASan、TSan)   | 動かさない                                                | 動かす           |
@@ -70,7 +70,7 @@ paths:
 - テストと、`src/` の `test_` で始まるヘッダーだけを変えたモジュールは `<モジュール>:test` と書き、依存するモジュールのテストを動かさない。名前の決まりは `.claude/rules/cpp/test.md` にある
 - 依存するモジュールを手で並べない。`scripts/test-labeled.sh` が、CMake の作ったビルドのグラフから、変えたモジュールのコードをリンクするテストを `ninja -t multi-inputs` で選ぶ
 - `libs/<モジュール>/` の外のファイルは、読まないと分かっているものを除いて、すべてのテストを動かす
-- PR の clang-tidy は、変えた `.cpp` と、変えたヘッダーや `CMakeLists.txt` と同じモジュールの `.cpp` を検査する (`scripts/ci-tidy.sh`)。同じモジュールの `.cpp` が読まないヘッダーなら、実際に読む `.cpp` も検査する。`.clang-tidy`、直下の `CMakeLists.txt`、`cmake/`、`Dockerfile` などを変えた PR と、差分が分からないときは、すべてを検査する
+- PR の clang-tidy と clang-query は、変えた `.cpp` と、変えたヘッダーや `CMakeLists.txt` と同じモジュールの `.cpp` を検査する (`scripts/ci-tidy.sh`)。同じモジュールの `.cpp` が読まないヘッダーなら、実際に読む `.cpp` も検査する。`.clang-tidy`、`.clang-query`、直下の `CMakeLists.txt`、`cmake/`、`Dockerfile` などを変えた PR と、差分が分からないときは、すべてを検査する
 
 ### テスト
 

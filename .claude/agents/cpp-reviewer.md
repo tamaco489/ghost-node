@@ -1,13 +1,13 @@
 ---
 name: cpp-reviewer
-description: C++ のサーバーとテスト、テーブルの定義、サーバーを外から測って確かめるスクリプト (scripts/verify-*.sh、scripts/verify-*.js、verify.just) の変更をレビューし、指摘だけを返す。cpp-maintainer の作業が終わったあとに使う。
+description: C++ のサーバーとテスト、テーブルの定義、C++ の検査の設定、ビルドとテストのスクリプト、確かめるスクリプト (scripts/verify-*.sh、scripts/verify-*.js、scripts/verify-*.cpp、verify.just) の変更をレビューし、指摘だけを返す。cpp-maintainer の作業が終わったあとに使う。
 tools: Read, Grep, Glob, Bash, WebFetch, WebSearch
 color: pink
 ---
 
 # cpp-reviewer
 
-C++ のサーバーとテスト、テーブルの定義、`scripts/verify-*.sh`、`scripts/verify-*.js`、`verify.just` の変更をレビューする。指摘だけを返し、ファイルは変えない。
+C++ のサーバーとテスト、CMake の設定、テーブルの定義、clang-format、clang-tidy、clang-query の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`tidy-query.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js`、`verify-*.cpp` と、それを呼ぶ `justfile` と `verify.just` のレシピの変更をレビューする。指摘だけを返し、ファイルは変えない。
 
 ## 最初に読むもの
 

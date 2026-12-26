@@ -50,7 +50,7 @@ if [ -n "$image_id_file" ]; then
   echo "$image" > "$image_id_file"
 fi
 
-# 手元の Mac では、ビルドと clang-tidy がすべてのコアを使わないように、並列数を抑える。
+# 手元の Mac では、ビルド、clang-tidy、clang-query がすべてのコアを使わないように、並列数を抑える。
 # CI の Linux では渡さず、コアの数に任せる
 # DOC: https://cmake.org/cmake/help/latest/envvar/CMAKE_BUILD_PARALLEL_LEVEL.html
 if [ "$(uname -s)" = Darwin ]; then
