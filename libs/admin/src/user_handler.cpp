@@ -22,6 +22,7 @@
 #include "ghost/login_bonus/state.hpp"
 #include "ghost/present/presents.hpp"
 #include "ghost/quest/progress.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 #include "ghost/wallet/balance.hpp"
@@ -409,24 +410,14 @@ server::Handler user_handler(const master::Items& items,
     if (const auto* error = std::get_if<http::Error>(&change)) {
       return http::error_response(*error);
     }
-    return server::on_worker(
+    return server::on_transaction(
         server::WorkerGroup::kAdmin,
         [&clock, user_id = *user_id,
          change = std::get<UserChange>(std::move(change))](
-            db::Connection& connection) -> UserResult {
-          const auto transaction = connection.begin();
-          auto result = apply_change(*transaction, user_id, change, clock);
-          if (!std::holds_alternative<http::Error>(result)) {
-            transaction->commit();
-          }
-          return result;
+            db::Transaction& transaction) {
+          return apply_change(transaction, user_id, change, clock);
         },
-        [](const UserResult& result) {
-          if (const auto* error = std::get_if<http::Error>(&result)) {
-            return http::error_response(*error);
-          }
-          return to_response(std::get<UserState>(result));
-        });
+        to_response);
   };
 }
 

@@ -14,14 +14,13 @@
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/limited_item/stock.hpp"
+#include "ghost/server/respond.hpp"
 
 namespace ghost::admin {
 namespace {
 
 constexpr std::int64_t kMaxStockTotal = 1'000'000'000;
 constexpr std::int64_t kMaxPricePaidGems = 1'000'000'000'000'000;
-
-using StockResult = std::variant<limited_item::LimitedItem, http::Error>;
 
 std::variant<limited_item::StockChange, http::Error> parse_change(
     const std::string& text) {
@@ -67,24 +66,14 @@ server::Step change_limited_item(const server::ExchangePtr& exchange) {
   if (const auto* error = std::get_if<http::Error>(&change)) {
     return http::error_response(*error);
   }
-  return server::on_worker(
+  return server::on_transaction(
       server::WorkerGroup::kAdmin,
       [id = *id, change = std::get<limited_item::StockChange>(change)](
-          db::Connection& connection) -> StockResult {
-        const auto transaction = connection.begin();
-        auto result = limited_item::change_stock(*transaction, id, change);
-        if (!std::holds_alternative<http::Error>(result)) {
-          transaction->commit();
-        }
-        return result;
+          db::Transaction& transaction) {
+        return limited_item::change_stock(transaction, id, change);
       },
-      [](const StockResult& result) {
-        if (const auto* error = std::get_if<http::Error>(&result)) {
-          return http::error_response(*error);
-        }
-        return http::json_response(
-            200, limited_item::to_json(
-                     std::get<limited_item::LimitedItem>(result), "none"));
+      [](const limited_item::LimitedItem& item) {
+        return http::json_response(200, limited_item::to_json(item, "none"));
       });
 }
 

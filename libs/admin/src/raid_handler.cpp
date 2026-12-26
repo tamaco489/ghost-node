@@ -12,11 +12,10 @@
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/raid/raid.hpp"
+#include "ghost/server/respond.hpp"
 
 namespace ghost::admin {
 namespace {
-
-using RaidResult = std::variant<raid::Raid, http::Error>;
 
 std::variant<raid::HpChange, http::Error> parse_change(
     const std::string& text) {
@@ -45,23 +44,14 @@ server::Handler change_raid(const sim::Clock& clock) {
     if (const auto* error = std::get_if<http::Error>(&change)) {
       return http::error_response(*error);
     }
-    return server::on_worker(
+    return server::on_transaction(
         server::WorkerGroup::kAdmin,
         [id = *id, change = std::get<raid::HpChange>(change),
-         &clock](db::Connection& connection) -> RaidResult {
-          const auto transaction = connection.begin();
-          auto result = raid::change_hp(*transaction, id, change, clock.now());
-          if (!std::holds_alternative<http::Error>(result)) {
-            transaction->commit();
-          }
-          return result;
+         &clock](db::Transaction& transaction) {
+          return raid::change_hp(transaction, id, change, clock.now());
         },
-        [](const RaidResult& result) {
-          if (const auto* error = std::get_if<http::Error>(&result)) {
-            return http::error_response(*error);
-          }
-          return http::json_response(
-              200, raid::to_json(std::get<raid::Raid>(result)));
+        [](const raid::Raid& changed) {
+          return http::json_response(200, raid::to_json(changed));
         });
   };
 }
