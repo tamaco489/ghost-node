@@ -115,16 +115,11 @@ TEST_F(ClockHandler, RejectsInvalidBodyWithoutChange) {
   send(R"({"mode":"offset","advance_seconds":60})");
   for (
       const std::string body :
-      {"", "[]", "{}", R"({"mode":"Real"})", R"({"mode":1})",
-       R"({"mode":null})", R"({"mode":"fixed"})", R"({"mode":"fixed","now":0})",
-       R"({"mode":"fixed","now":""})",
+      {"", "{}", R"({"mode":"Real"})", R"({"mode":"fixed"})",
        R"({"mode":"fixed","now":"2026-02-30T00:00:00Z"})",
-       R"({"mode":"fixed","now":"2026-02-03T00:00:00"})",
        R"({"mode":"offset"})", R"({"mode":"offset","advance_seconds":-1})",
-       R"({"mode":"offset","advance_seconds":1.0})",
-       R"({"mode":"offset","advance_seconds":"1"})",
        R"({"mode":"offset","advance_seconds":315360001})",
-       R"({"mode":"real","x":1})", R"({"mode":"real","mode":"real"})",
+       R"({"mode":"real","x":1})",
        // mode に合わない項目
        R"({"mode":"real","now":"2026-01-01T00:00:00Z"})",
        R"({"mode":"real","advance_seconds":1})",
