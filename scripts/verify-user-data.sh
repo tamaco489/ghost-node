@@ -73,7 +73,7 @@ query() {
 # SQL $3 の結果を query と同じ形で出す。$1: 列の定義、$2: 読む列。
 # JSON を、道具を足さずに読むために使う。行はタブ区切り。
 # JSON では制御文字が \u で書かれる。
-# 本文の中に、タブと引用符の代わりの文字は出ない
+# そのため、本文の中に、タブと引用符の代わりの文字は出ない
 query_input() {
   docker compose exec -T db psql --no-psqlrc --quiet -v ON_ERROR_STOP=1 \
     -h 127.0.0.1 -U ghost_node -d ghost_node -At -F $'\t' \

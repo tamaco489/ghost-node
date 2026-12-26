@@ -28,6 +28,8 @@
 #   verify-default-latency.sh、verify-fault-rate.sh、verify-payment-timeout.sh、
 #   verify-per-unit-latency.sh、verify-ranking-latency.sh、verify-same-seed.sh
 # main と decide_verdict は、6 本のそれぞれが、自分のものに置き換える。
+# verify-ranking-latency.sh は、reset_settings と write_summary も置き換える。
+# このファイルの cleanup も、置き換えたほうの reset_settings を呼ぶ。
 # readonly の名前は、読んだ側の local でも使えない。
 # bash 3.2 では、代入で失敗する。一般的な名前を付けない。
 set -euo pipefail
