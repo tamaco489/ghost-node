@@ -26,8 +26,8 @@ bool is_valid(const EndpointSettings& settings, const EndpointSpec& spec) {
 }
 
 bool is_valid(const TargetSettings& settings, const TargetSpec& spec) {
-  // 合計に誤差の余裕は要らない。0.9 と 0.1 のように、10 進で足して 1 になる
-  // 2 つの率は、double の足し算でもちょうど 1 に丸まる
+  // 合計に誤差の余裕は要らない。0.9 と 0.1 のように、
+  // 10 進で足して 1 になる 2 つの率は、double の足し算でもちょうど 1 に丸まる
   return is_within(settings.max_delay, kMaxDelay) &&
          is_within(settings.min_delay, settings.max_delay) &&
          is_rate(settings.error_rate) && is_rate(settings.timeout_rate) &&

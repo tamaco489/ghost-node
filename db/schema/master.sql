@@ -206,7 +206,8 @@ CREATE TABLE master_meta (
   loaded_at timestamptz NOT NULL,
   CONSTRAINT chk_master_meta_version CHECK (char_length(version) = 12)
 );
--- どの行でも同じ値の一意の索引で、2 行目を入れられないようにする。UNIQUE の制約には式を書けない
+-- どの行でも同じ値の一意の索引で、2 行目を入れられないようにする。
+-- UNIQUE の制約には式を書けない
 CREATE UNIQUE INDEX uq_master_meta_single_row ON master_meta ((true));
 COMMENT ON TABLE master_meta IS '投入したマスターの情報。1 行だけを持つ';
 COMMENT ON COLUMN master_meta.version IS 'マスターのバージョン (12 文字)';

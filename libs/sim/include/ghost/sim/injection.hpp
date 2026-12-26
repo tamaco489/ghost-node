@@ -15,8 +15,8 @@
 
 namespace ghost::sim {
 
-// 1 回に選ぶ遅延の上限。エンドポイントの遅延は、件数の分を足した合計もここで
-// 止める
+// 1 回に選ぶ遅延の上限。
+// エンドポイントの遅延は、件数の分を足した合計もここで止める
 inline constexpr std::chrono::milliseconds kMaxDelay{60000};
 // 1 件あたりの遅延の上限
 inline constexpr std::chrono::milliseconds kMaxDelayPerUnit{1000};
@@ -56,8 +56,8 @@ struct EndpointSpec {
 // 呼び出し先の既定値と、タイムアウトの時間。
 struct TargetSpec {
   TargetSettings defaults{};
-  // 0 より長くする。値がなければ、タイムアウトは起きず、timeout_rate を
-  // 指定できない
+  // 0 より長くする。
+  // 値がなければ、タイムアウトは起きず、timeout_rate を指定できない
   std::optional<std::chrono::milliseconds> timeout = std::nullopt;
 };
 
@@ -104,15 +104,17 @@ struct CallDecision {
   std::chrono::milliseconds delay;
 };
 
-// 注入する遅延、失敗、切断を決める。待つこと、接続を閉じること、数えることは
-// 呼ぶ側が行う。どの関数も、複数のスレッドから同時に呼べる。
+// 注入する遅延、失敗、切断を決める。
+// 待つこと、接続を閉じること、数えることは呼ぶ側が行う。
+// どの関数も、複数のスレッドから同時に呼べる。
 //
-// リクエストの始めに settings() を 1 回呼び、そのリクエストの decide_* には、
-// 受け取った塊を最後まで渡す。途中で設定が変わっても、新旧が混ざらない。
+// リクエストの始めに settings() を 1 回呼ぶ。
+// そのリクエストの decide_* には、受け取った塊を最後まで渡す。
+// 途中で設定が変わっても、新旧が混ざらない。
 //
-// fail_next の残りの回数だけは塊に入れず、すべてのリクエストで共有する。変更の
-// あとに決める N 回が対象なので、変更の前の塊を持つリクエストも、新しい回数を
-// 減らして失敗する。
+// fail_next の残りの回数だけは塊に入れず、すべてのリクエストで共有する。
+// 変更のあとに決める N 回が対象になる。
+// そのため、変更の前の塊を持つリクエストも、新しい回数を減らして失敗する。
 class Injection {
  public:
   using EndpointSpecs = std::map<std::string, EndpointSpec, std::less<>>;
@@ -174,8 +176,9 @@ class Injection {
   // 2 つの map は、作ったあとに要素を増減させないので、ロックなしで探せる
   const EndpointSpecs endpoints_;
   std::map<std::string, Target, std::less<>> targets_;
-  // settings_ の差し替えと、fail_next の置き換えを守る。新しい塊を受け取った
-  // リクエストから、古い fail_next が見えないようにする。減らすときは取らない
+  // settings_ の差し替えと、fail_next の置き換えを守る。
+  // 新しい塊を受け取ったリクエストから、古い fail_next が見えないようにする。
+  // 減らすときは取らない
   mutable std::mutex mutex_;
   std::shared_ptr<const InjectionSettings> settings_;
 };

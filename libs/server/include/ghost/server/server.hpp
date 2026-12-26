@@ -49,8 +49,9 @@ inline constexpr std::size_t kAdminWorkers = 1;
 struct WorkerGroupOptions {
   // DB の接続も、同じ数だけ開く
   std::size_t threads;
-  // まだ始まっていない処理の数の上限。リクエストの最初の処理だけを断り、500 に
-  // する。続きの処理は受け取るので、処理中のリクエストの数まで超えることがある。
+  // まだ始まっていない処理の数の上限。
+  // リクエストの最初の処理だけを断り、500 にする。
+  // 続きの処理は受け取るので、処理中のリクエストの数まで超えることがある。
   // 相手が切ったリクエストも残るので、どちらの数も、接続の数では決まらない
   std::size_t max_queue;
 };
@@ -73,26 +74,30 @@ class Server {
   // DB の接続を 1 本開く。開けなければ例外を投げる。
   using Connect = std::function<std::unique_ptr<db::Connection>()>;
 
-  // ワーカーの数だけ connect を呼び、すべて開けてから、待ち受けとワーカーを
-  // 始める。設定の誤りは std::invalid_argument、待ち受けの失敗は
-  // std::system_error を投げ、connect の例外はそのまま伝える。どの失敗でも、
-  // 開いた接続とスレッドは残らない。
+  // ワーカーの数だけ connect を呼び、
+  // すべて開けてから、待ち受けとワーカーを始める。
+  // 設定の誤りは std::invalid_argument、
+  // 待ち受けの失敗は std::system_error を投げる。
+  // connect の例外はそのまま伝える。
+  // どの失敗でも、開いた接続とスレッドは残らない。
   //
   // 負荷用のポートのリクエストだけを、run を呼んだスレッドで metrics に数える。
   // metrics は、Server より長く生きている必要がある。
   // 止める期限までに応答を書き終えなかったリクエストは、数えない。
   //
   // 負荷用のルートに合ったリクエストだけに、injection の遅延と切断を掛ける。
-  // エンドポイントの名前は `GET /items/{id}` のように、メソッドと、登録した
-  // パスの形をつなげたもの。injection の一覧に、負荷用のルートのどれかか、
-  // 呼び出し先の kDatabaseTarget がなければ、connect を呼ぶ前に
-  // std::invalid_argument を投げる。
+  // エンドポイントの名前は `GET /items/{id}` のように、
+  // メソッドと、登録したパスの形をつなげたもの。
+  // injection の一覧には、すべての負荷用のルートと、
+  // 呼び出し先の kDatabaseTarget が要る。
+  // 足りなければ、connect を呼ぶ前に std::invalid_argument を投げる。
   // injection も、Server より長く生きている必要がある。
   Server(const ServerOptions& options, Router load, Router admin,
          metrics::Metrics& metrics, sim::Injection& injection,
          const Connect& connect);
-  // 動いているワーカーの処理が終わるまで待つ。待たずにプロセスを終えたい
-  // ときは、has_running_work を確かめ、壊さずに終わる。
+  // 動いているワーカーの処理が終わるまで待つ。
+  // 待たずにプロセスを終えたいときは、
+  // has_running_work を確かめ、壊さずに終わる。
   ~Server();
 
   Server(const Server&) = delete;
@@ -107,8 +112,10 @@ class Server {
   // 負荷用のポートの接続の数。どのスレッドからも読める。
   [[nodiscard]] metrics::ConnectionCounts load_connections() const;
 
-  // request_stop のあと、処理中のリクエストがすべて終わるか、stop_timeout が
-  // たつまで、呼んだスレッドで動く。1 回だけ呼べる。
+  // 呼んだスレッドで動く。
+  // request_stop のあと、処理中のリクエストがすべて終わるか、
+  // stop_timeout がたつと戻る。
+  // 1 回だけ呼べる。
   // 戻るとき (例外で抜けるときも)、まだ始まっていないワーカーの処理は捨てる。
   void run();
 

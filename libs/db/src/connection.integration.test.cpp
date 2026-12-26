@@ -174,8 +174,8 @@ TEST_F(DatabaseTest, RejectsNulCharacterInsteadOfTruncating) {
 }
 
 TEST_F(DatabaseTest, KeepsTimestampToMicrosecond) {
-  // 書いた値と読んだ値を同じだけ間違えても分かるように、サーバーが読んだ値を
-  // 文字列でも確かめる
+  // 書いた値と読んだ値を同じだけ間違えても分かるように、
+  // サーバーが読んだ値を文字列でも確かめる
   struct Case {
     Timestamp time;
     std::string text;

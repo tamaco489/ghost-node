@@ -22,8 +22,8 @@ class AdjustableClock final : public Clock {
   };
 
   // base はもとになる実時間。参照を持ち続けるので、この Clock より長く生かす。
-  // ロックを持ったまま base.now() を呼ぶので、base はすぐに返り、
-  // この Clock を呼ばないものにする。
+  // ロックを持ったまま base.now() を呼ぶ。
+  // base はすぐに返り、この Clock を呼ばないものにする。
   explicit AdjustableClock(const Clock& base);
   // 一時オブジェクトは、参照が残ったまま壊れるので受け取らない
   explicit AdjustableClock(const Clock&& base) = delete;
@@ -41,8 +41,9 @@ class AdjustableClock final : public Clock {
 
   // 今のこの Clock の時刻に seconds を足し、そこから実時間と同じ速さで進める。
   // 止まっていたときは、止まっていた時刻から動き始める。
-  // あふれは確かめない。seconds は 0〜315360000 (10 年) とし、範囲は呼ぶ側で
-  // 確かめる。TimePoint の端に近い時刻で止めているときは使えない。
+  // あふれは確かめない。
+  // seconds は 0〜315360000 (10 年) とし、範囲は呼ぶ側で確かめる。
+  // TimePoint の端に近い時刻で止めているときは使えない。
   void advance(std::chrono::seconds seconds);
 
  private:

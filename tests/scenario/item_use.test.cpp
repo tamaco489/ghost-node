@@ -122,8 +122,8 @@ TEST_F(ItemUse, UsesItemUntilSlotDisappears) {
       is_error(load_.send(use_request(item_uid, 1)), 404, "item_not_found"));
 }
 
-// 使ったあとに上限を超えると、超えてからは回復しない。使う前に回復を計算しないと、
-// 1 少なくなる。
+// 使ったあとに上限を超えると、超えてからは回復しない。
+// 使う前に回復を計算しないと、1 少なくなる。
 TEST_F(ItemUse, AddsToStaminaRecoveredUntilUse) {
   const nlohmann::json stamina_change = {
       {"stamina", {{"current", 95}, {"updated_at", "2030-01-01T00:00:00Z"}}}};

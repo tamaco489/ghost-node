@@ -201,8 +201,8 @@ struct HandlerResult {
 };
 
 // 処理を応答まで進める。
-// ループのタイマーで待つ所は wait:<ミリ秒>、
-// ワーカーに渡す所は worker:<組> として記録する。
+// ループのタイマーで待つ所は、wait:<ミリ秒> と記録する。
+// ワーカーに渡す所は、worker:<組> と記録する。
 http::Response run_steps(server::Step step, db::Connection& connection,
                          Events& events) {
   while (true) {

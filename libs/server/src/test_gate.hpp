@@ -65,8 +65,9 @@ class Gate {
   std::atomic<bool> open_ = false;
 };
 
-// 壊れるときに門を開く。ワーカーを持つものより後に宣言すると、テストが途中で
-// 抜けても、ワーカーの join で止まらない。
+// 壊れるときに門を開く。
+// ワーカーを持つものより後に宣言する。
+// そうすると、テストが途中で抜けても、ワーカーの join で止まらない。
 class GateOpener {
  public:
   explicit GateOpener(Gate& gate) : gate_(gate) {}

@@ -11,8 +11,8 @@ namespace ghost::idempotency {
 [[nodiscard]] bool is_valid_key(std::string_view key);
 
 // 同じリクエストかを比べるための、メソッド、パス、本文の SHA-256。
-// 受け取ったバイト列のまま計算するので、JSON のキーの順や空白が違えば、違う
-// 値になる。
+// 受け取ったバイト列のまま計算する。
+// そのため、JSON のキーの順や空白が違えば、違う値になる。
 [[nodiscard]] std::string request_hash(const http::Request& request);
 
 }  // namespace ghost::idempotency

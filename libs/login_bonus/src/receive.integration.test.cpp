@@ -53,8 +53,8 @@ std::unique_ptr<db::Connection> connect() {
                       .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
 }
 
-// ロックを待っている接続が count 本になるまで待つ。期限までにならなければ
-// false を返す。
+// ロックを待っている接続が count 本になるまで待つ。
+// 期限までにならなければ false を返す。
 bool wait_for_blocked(db::Connection& connection, std::int64_t count) {
   const auto deadline = std::chrono::steady_clock::now() + 10s;
   while (std::chrono::steady_clock::now() < deadline) {

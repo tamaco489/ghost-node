@@ -35,8 +35,8 @@ constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
 
 constexpr std::int64_t kUsers = 100;
-// 同時に参加するスレッドの数。1 本ずつ接続するので、PostgreSQL の既定の
-// max_connections (100) より十分に少なくする
+// 同時に参加するスレッドの数。1 本ずつ接続するので、
+// PostgreSQL の既定の max_connections (100) より十分に少なくする
 constexpr std::int64_t kJoiners = 40;
 
 const std::string kAddress = "game-01.example.internal:7777";
@@ -126,8 +126,8 @@ class RoomDatabaseTest : public ::testing::Test {
     return join_room(*connection_, id, user_id);
   }
 
-  // 1 行目の bigint の列を読む。int の列と count() 以外の結果は、
-  // bigint に変えてから渡す
+  // 1 行目の bigint の列を読む。
+  // int の列と count() 以外の結果は、bigint に変えてから渡す
   std::int64_t integer(const std::string& sql,
                        const std::vector<db::Value>& params) {
     return run(sql, params).rows.at(0).at(0).get<std::int64_t>();

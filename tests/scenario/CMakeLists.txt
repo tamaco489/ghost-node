@@ -1,5 +1,5 @@
-# テストのクライアントは、ghost:: のモジュールを使わない。HTTP の解析などをサーバーと共有すると、
-# 同じ誤り方をして、誤りを見逃す
+# テストのクライアントは、ghost:: のモジュールを使わない。
+# HTTP の解析などをサーバーと共有すると、同じ誤り方をして、誤りを見逃す
 find_package(CURL REQUIRED)
 # 応答だけでなく、DB の値も確かめる
 find_package(PostgreSQL REQUIRED)

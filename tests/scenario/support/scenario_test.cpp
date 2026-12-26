@@ -58,8 +58,8 @@ constexpr auto kLoadEndpoints = {
     "POST /v1/shop/receipts/verify",
 };
 
-// 遅延が件数に比例するもの。ほかのエンドポイントに per_unit_ms を送ると、400 に
-// なる
+// 遅延が件数に比例するもの。
+// ほかのエンドポイントに per_unit_ms を送ると、400 になる
 constexpr auto kProportionalEndpoints = {
     "GET /v1/users/me/histories",
     "POST /v1/presents/receive-all",

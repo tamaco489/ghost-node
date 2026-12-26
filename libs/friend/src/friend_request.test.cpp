@@ -104,8 +104,8 @@ struct HandlerResult {
   Events events;
 };
 
-// user-1 から body を送り、処理を最後まで進める。injection を渡すと、DB の
-// 障害を掛ける。
+// user-1 から body を送り、処理を最後まで進める。
+// injection を渡すと、DB の障害を掛ける。
 HandlerResult run_handler(const State& state, const std::string& body,
                           sim::Injection* injection = nullptr) {
   const FixedClock clock;
@@ -149,8 +149,8 @@ TEST(FriendRequestHandler, WaitsAfterCommitAndResponds) {
                     "count", "insert", "commit"}));
 }
 
-// 後ろの条件も満たす状態で、先に確かめるほうのエラーを返すか。404 では待たず、
-// 409 と 422 では、ロックを放したあとに待つか
+// 後ろの条件も満たす状態で、先に確かめるほうのエラーを返すか。
+// 404 では待たず、409 と 422 では、ロックを放したあとに待つか
 TEST(FriendRequestHandler, ChecksInOrderAndWaitsExceptForMissingTarget) {
   struct Case {
     State state;

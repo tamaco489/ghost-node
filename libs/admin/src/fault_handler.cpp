@@ -78,8 +78,8 @@ http::Response change_faults(sim::Injection& injection,
     return http::error_response(
         http::invalid_parameter("timeout_rate is not supported for " + name));
   }
-  // ほかの誤りは、ここまでに断っている。省いた率は今の値と足すので、変えて
-  // みるまで分からない
+  // ほかの誤りは、ここまでに断っている。
+  // 省いた率は今の値と足すので、変えてみるまで分からない
   if (injection.change_target(name, change) != sim::ChangeResult::kChanged) {
     return http::error_response(http::invalid_parameter(
         "the sum of error_rate and timeout_rate must be at most 1"));
