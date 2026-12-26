@@ -14,6 +14,14 @@
 namespace ghost::room {
 namespace {
 
+// 作成の本文の capacity の範囲と既定値。
+constexpr std::int32_t kMinCapacity = 2;
+constexpr std::int32_t kMaxCapacity = 8;
+constexpr std::int32_t kDefaultCapacity = 4;
+
+// 割り当てるゲームサーバーの数。server_address の番号は 1 からこの数まで。
+constexpr std::int64_t kGameServers = 16;
+
 // 割り当てるゲームサーバーの番号を引く乱数の列
 constexpr std::string_view kServerStream = "room_allocator:server";
 
@@ -44,7 +52,7 @@ struct Creation {
 
 // ルームを足した結果。409 も遅延を待ってから返すので、待たずに返す 500 と
 // 分けて、値として渡す
-struct Outcome {
+struct DelayedResult {
   std::variant<Room, http::Error> result;
 };
 
@@ -56,7 +64,8 @@ server::Step insert_room(const server::ExchangePtr& exchange,
   return server::on_worker(
       server::WorkerGroup::kGeneral,
       [&clock, creation, address, fault](
-          db::Connection& connection) -> std::variant<Outcome, http::Error> {
+          db::Connection& connection)
+          -> std::variant<DelayedResult, http::Error> {
         const auto transaction = connection.begin();
         if (fault.result != sim::CallResult::kSuccess) {
           return http::internal_error();
@@ -66,14 +75,14 @@ server::Step insert_room(const server::ExchangePtr& exchange,
         if (std::holds_alternative<Room>(result)) {
           transaction->commit();
         }
-        return Outcome{std::move(result)};
+        return DelayedResult{std::move(result)};
       },
-      [exchange](
-          const std::variant<Outcome, http::Error>& outcome) -> server::Step {
-        if (const auto* error = std::get_if<http::Error>(&outcome)) {
+      [exchange](const std::variant<DelayedResult, http::Error>& delayed)
+          -> server::Step {
+        if (const auto* error = std::get_if<http::Error>(&delayed)) {
           return http::error_response(*error);
         }
-        const auto& result = std::get<Outcome>(outcome).result;
+        const auto& result = std::get<DelayedResult>(delayed).result;
         if (const auto* error = std::get_if<http::Error>(&result)) {
           return respond_after_delay(exchange, http::error_response(*error));
         }
