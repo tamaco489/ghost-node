@@ -185,6 +185,8 @@ select_for() {
   # サーバーのイメージと PostgreSQL の確認が読まない
   case "$1" in
     tests/* | *.test.cpp | libs/*/src/test_*.hpp | .clang-format | .clang-tidy | .clang-query) ;;
+    # BUILD_TESTING が OFF なら、libs/CMakeLists.txt が読み込まない
+    libs/test_support/*) ;;
     scripts/format.sh | scripts/tidy.sh | scripts/tidy-query.sh | scripts/build.sh) ;;
     scripts/toolchain-run.sh) ;;
     scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh | scripts/test-*.sh) ;;
