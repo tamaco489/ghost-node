@@ -7,6 +7,7 @@
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -16,8 +17,6 @@ namespace {
 constexpr std::int64_t kUser = 141;
 static_assert(kAdminTokensUsers.first <= kUser &&
               kUser <= kAdminTokensUsers.last);
-
-const std::string kUserPath = "/admin/users/" + std::to_string(kUser);
 
 class AdminTokens : public ScenarioTest {
  protected:
@@ -57,27 +56,12 @@ class AdminTokens : public ScenarioTest {
   }
 
   void set_access_expiry(const std::string& time) {
-    ASSERT_EQ(put(admin_, kUserPath,
-                  R"({"access_token_expires_at":")" + time + R"("})")
-                  .status,
-              200);
-  }
-
-  void set_clock(const std::string& time) {
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  R"({"mode":"fixed","now":")" + time + R"("})")
-                  .status,
-              200);
+    change_user(kUser, {{"access_token_expires_at", time}});
   }
 
   HttpResponse profile() {
-    return load_client().send(
-        {.path = "/v1/users/me",
-         .headers = {
-             {"Authorization", "Bearer user-" + std::to_string(kUser)}}});
+    return load_client().send(authorized_request(kUser, "GET", "/v1/users/me"));
   }
-
-  HttpClient admin_ = admin_client();
 };
 
 TEST_F(AdminTokens, ReturnsTokensInOrder) {

@@ -7,6 +7,7 @@
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -19,9 +20,7 @@ constexpr std::int64_t kUser = kLimitedItemUsers.first;
 constexpr std::int64_t kOtherUser = kUser + 1;
 
 HttpRequest request(std::int64_t user_id, const std::string& item_id = "1") {
-  return {
-      .path = "/v1/limited-items/" + item_id,
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
+  return authorized_request(user_id, "GET", "/v1/limited-items/" + item_id);
 }
 
 class LimitedItem : public ScenarioTest {
@@ -35,7 +34,6 @@ class LimitedItem : public ScenarioTest {
   }
 
   HttpClient load_ = load_client();
-  HttpClient admin_ = admin_client();
 };
 
 TEST_F(LimitedItem, ShowsReservationOnlyToItsUser) {
@@ -68,9 +66,8 @@ TEST_F(LimitedItem, ReturnsItemsOutsideSalePeriod) {
 }
 
 TEST_F(LimitedItem, RejectsInvalidRequest) {
-  HttpRequest without_token = request(kUser, "0");
-  without_token.headers.clear();
-  const HttpResponse unauthorized = load_.send(without_token);
+  const HttpRequest anonymous = without_token(request(kUser, "0"));
+  const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
   EXPECT_TRUE(
@@ -79,12 +76,9 @@ TEST_F(LimitedItem, RejectsInvalidRequest) {
                        "limited_item_not_found"));
 }
 
-TEST_F(LimitedItem, WaitsInjectedDelay) {
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"GET /v1/limited-items/{limited_item_id}",)"
-                R"("min_ms":200,"max_ms":200})")
-                .status,
-            200);
+TEST_F(LimitedItem, WaitsForInjectedDelay) {
+  ASSERT_NO_FATAL_FAILURE(
+      set_latency("GET /v1/limited-items/{limited_item_id}", 200ms));
   const auto start = std::chrono::steady_clock::now();
   read(kUser);
   EXPECT_GE(std::chrono::steady_clock::now() - start, 200ms);
