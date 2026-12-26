@@ -21,6 +21,7 @@ The following recipes need Go on the Mac, at the version in [.tool-versions](../
 - `just verify-db-load`
 - `just verify-user-data`
 - `just verify-per-unit-latency`
+- `just verify-default-latency`
 - `just verify-same-seed`
 
 | Recipe                         | What it checks                                                                 | Duration         | Local DB and server                                                                                                                                                                                                                                        | Details                                                                       |

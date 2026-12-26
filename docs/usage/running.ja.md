@@ -21,6 +21,7 @@
 - `just verify-db-load`
 - `just verify-user-data`
 - `just verify-per-unit-latency`
+- `just verify-default-latency`
 - `just verify-same-seed`
 
 | レシピ                         | 確かめること                                         | 時間      | 手元の DB とサーバー                                                                                                                                                                                       | 説明                                                 |
