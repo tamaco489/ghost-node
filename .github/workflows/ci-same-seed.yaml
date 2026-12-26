@@ -1,0 +1,52 @@
+name: ci-same-seed
+
+# シードと時刻を固定すると、抽選の結果が x64 でも毎回同じになるかを確かめる
+#   - 時間がかかるので、手動でだけ動かす。PR と main への push では動かさない
+#   - 合格したら、artifact の result.tsv を、arm64 の手元で動かした result.tsv と cmp で比べる。この workflow は比べない
+# DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  same-seed:
+    name: Same draws with the same seed (x64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # 投入する SQL は、コンテナではなく、ランナーの Go で生成する
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: tools/sqlgen/go.mod
+          cache-dependency-path: tools/sqlgen/go.mod
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      - name: Verify the draws
+        id: verify
+        run: just verify-same-seed
+
+      # 不合格のときは result.tsv がないので、理由を書いた summary.md だけを残す
+      # DOC: https://github.com/actions/upload-artifact/tree/v7.0.2
+      - name: Upload the results
+        if: ${{ !cancelled() && steps.verify.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: same-seed-${{ runner.arch }}
+          path: |
+            tmp/logs/verify-same-seed/*/result.tsv
+            tmp/logs/verify-same-seed/*/summary.md
+          if-no-files-found: error

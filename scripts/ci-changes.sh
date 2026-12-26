@@ -139,8 +139,10 @@ select_for() {
 
   # 選び方と、justfile を読めるかの確認
   case "$1" in
-    # verify.just には、CI が呼ばないレシピだけを置く
-    scripts/ci-changes-test.sh | scripts/ci-replay.sh | verify.just | .github/workflows/ci-lint.yaml)
+    # verify.just には、PR と main への push で動く CI が呼ばないレシピだけを置く。
+    # ci-same-seed.yaml は、手動でだけ動く
+    scripts/ci-changes-test.sh | scripts/ci-replay.sh | verify.just | \
+      .github/workflows/ci-lint.yaml | .github/workflows/ci-same-seed.yaml)
       ci=true
       return 0
       ;;
@@ -214,7 +216,7 @@ select_api() {
     Dockerfile | .dockerignore | compose.yaml | verify.just) ;;
     .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     .github/actionlint.yaml | .github/workflows/claude-*.yaml) ;;
-    .github/workflows/ci-cpp.yaml | .github/workflows/ci-go.yaml) ;;
+    .github/workflows/ci-cpp.yaml | .github/workflows/ci-go.yaml | .github/workflows/ci-same-seed.yaml) ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/db-*.sh | scripts/test-*.sh) ;;
     scripts/build.sh | scripts/format.sh | scripts/tidy.sh | scripts/toolchain-run.sh) ;;
     scripts/tidy-query.sh | scripts/heavy.sh | scripts/server-check.sh) ;;

@@ -18,7 +18,7 @@
 # すべて合格したときだけ、そこに result.tsv を書く。環境で変わる値を入れないので、arm64 と x64 の
 # それぞれで動かし、cmp <一方の result.tsv> <もう一方の result.tsv> が 0 で終われば、一致している。
 # Mac と Linux で動く。SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
-# verify.just の verify-same-seed から呼ぶ。
+# verify.just の verify-same-seed から呼ぶ。.github/workflows/ci-same-seed.yaml が、x64 で使う。
 # 使い方: scripts/verify-same-seed.sh
 set -euo pipefail
 

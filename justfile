@@ -1,4 +1,4 @@
-# CI が呼ばない、検証用のレシピ
+# PR と main への push で動く CI が呼ばない、検証用のレシピ
 import 'verify.just'
 
 # レシピの一覧を表示する

@@ -172,4 +172,9 @@ Run `just verify-same-seed` to check that the draw results are the same every ti
 
 To reduce the waiting time, only the run with a different latency range uses the default latency; the other 5 runs set it to 0 to 20 milliseconds (starting a quest has no latency by default). Bulk synthesis alone adds 1 millisecond per synthesis. The recipe also checks, from both the settings and the measured waiting times, that the short latency is in effect. It does not directly compare two runs that both use the default latency. The restart, the seed change, and the calls in between are also checked only with the short latency.
 
-It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The results are saved in `tmp/logs/verify-same-seed/`, and the exit code is not 0 if any value does not match. The recipe alone does not show whether the results match on another CPU. Run it on each and compare the `result.tsv` files with `cmp`. The recipe is written to work on Linux too, but it has been run and checked only on an arm64 Mac.
+It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The results are saved in `tmp/logs/verify-same-seed/`, and the exit code is not 0 if any value does not match. The recipe alone does not show whether the results match on another CPU. Run it on each and compare the `result.tsv` files with `cmp`. For x64, run the `ci-same-seed` workflow on GitHub Actions manually and get `result.tsv` from its `same-seed-X64` artifact. So far the recipe has been run and checked only on an arm64 Mac.
+
+```sh
+gh workflow run ci-same-seed.yaml
+gh run download <run ID> --name same-seed-X64 --dir tmp/same-seed-x64
+```
