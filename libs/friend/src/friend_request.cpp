@@ -9,6 +9,7 @@
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
 
 namespace ghost::friends {
 namespace {
@@ -124,11 +125,8 @@ server::Handler friend_request_handler(const sim::Clock& clock) {
           }
           return DelayedResult{std::move(result)};
         },
-        [exchange](DelayedResult delayed) {
-          return server::Wait{.delay = exchange->take_delay(),
-                              .next = [delayed = std::move(delayed)] {
-                                return to_response(delayed);
-                              }};
+        [exchange](const DelayedResult& delayed) {
+          return server::respond_after_delay(exchange, to_response(delayed));
         });
   };
 }
