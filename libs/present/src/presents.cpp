@@ -4,6 +4,8 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
+#include "present_row.hpp"
+
 namespace ghost::present {
 namespace {
 
@@ -38,6 +40,19 @@ Present to_present(const db::Row& row) {
           .created_at = to_milliseconds(row.at(5).get<db::Timestamp>()),
           .expires_at = expires_at ? std::optional(to_milliseconds(*expires_at))
                                    : std::nullopt};
+}
+
+std::int64_t count_unexpired(db::Transaction& transaction, std::int64_t user_id,
+                             sim::Clock::TimePoint now) {
+  return transaction
+      .execute(
+          "SELECT count(*) FROM presents WHERE user_id = $1 "
+          "AND received_at IS NULL "
+          "AND (expires_at IS NULL OR expires_at > $2)",
+          {user_id, now})
+      .rows.at(0)
+      .at(0)
+      .get<std::int64_t>();
 }
 
 std::vector<Present> read_unreceived(db::Transaction& transaction,
