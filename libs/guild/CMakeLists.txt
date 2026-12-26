@@ -9,4 +9,5 @@ target_link_libraries(
 
 ghost_add_unit_test(guild SOURCES src/guild.test.cpp)
 
-ghost_add_integration_test(guild SOURCES src/guild.integration.test.cpp)
+ghost_add_integration_test(guild SOURCES src/guild.integration.test.cpp LIBS
+                           ghost::test_support)

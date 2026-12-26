@@ -4,7 +4,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -12,16 +11,18 @@
 #include <string>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "ghost/db/connection.hpp"
 #include "ghost/http/response_writer.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::gacha {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::connect;
+using test_support::run;
 
 constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 2};
@@ -31,23 +32,6 @@ constexpr std::int64_t kUser = 9'000'000'000;
 
 const std::string kOne = R"({"count":1})";
 const std::string kTen = R"({"count":10})";
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
 
 struct Sending {
   std::string body = kOne;
@@ -75,22 +59,18 @@ class DrawDatabaseTest : public ::testing::Test {
  protected:
   // kUser に、有償 5000、無償 1000 のジェムを入れる
   void SetUp() override {
-    run("TRUNCATE users, wallets, inventories, histories, idempotency_keys",
-        {});
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_,
+        "TRUNCATE users, wallets, inventories, histories, idempotency_keys");
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "VALUES ($1, 'test', 1, $2, $3, $3)",
         {kUser, kStart, kFar});
-    run("INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+    run(*connection_,
+        "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
         "VALUES ($1, 5000, 1000, 7)",
         {kUser});
     clock_.set_fixed(kNow);
-  }
-
-  void run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    transaction->execute(sql, params);
-    transaction->commit();
   }
 
   std::int64_t integer(const std::string& sql) {
@@ -155,24 +135,25 @@ class DrawDatabaseTest : public ::testing::Test {
 
  private:
   master::Items make_items() {
-    run("TRUNCATE items", {});
-    run("INSERT INTO items "
+    run(*connection_, "TRUNCATE items");
+    run(*connection_,
+        "INSERT INTO items "
         "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
         "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
-        "(1002, '炎の剣', 'weapon', 5, 1, NULL)",
-        {});
+        "(1002, '炎の剣', 'weapon', 5, 1, NULL)");
     return master::Items(*connection_);
   }
 
   // ガチャ 2 からは、マスターにないアイテムが出る
   master::Gachas make_gachas() {
-    run("TRUNCATE gachas, gacha_items", {});
-    run("INSERT INTO gachas (id, starts_at, ends_at, price_single, price_ten) "
+    run(*connection_, "TRUNCATE gachas, gacha_items");
+    run(*connection_,
+        "INSERT INTO gachas (id, starts_at, ends_at, price_single, price_ten) "
         "VALUES (1, $1, $2, 300, 3000), (2, $1, $2, 300, 3000)",
         {kStart, kEnd});
-    run("INSERT INTO gacha_items (gacha_id, item_id, probability) VALUES "
-        "(1, 1002, 3000), (1, 1001, 7000), (2, 9999, 10000)",
-        {});
+    run(*connection_,
+        "INSERT INTO gacha_items (gacha_id, item_id, probability) VALUES "
+        "(1, 1002, 3000), (1, 1001, 7000), (2, 9999, 10000)");
     return master::Gachas(*connection_);
   }
 };
@@ -286,7 +267,7 @@ TEST_F(DrawDatabaseTest, ChecksPeriodBeforeDelayAndRecordsTimeAfterLock) {
 }
 
 TEST_F(DrawDatabaseTest, ShortageWaitsAndChangesNothing) {
-  run("UPDATE wallets SET paid_gems = 1999", {});
+  run(*connection_, "UPDATE wallets SET paid_gems = 1999");
   const Result result = send({.body = kTen, .key = "k"});
   EXPECT_EQ(result.response.status, 422);
   EXPECT_EQ(code_of(result), "insufficient_gems");
@@ -297,7 +278,7 @@ TEST_F(DrawDatabaseTest, ShortageWaitsAndChangesNothing) {
   EXPECT_EQ(integer("SELECT count(*) FROM histories"), 0);
 
   // キーが消えるので、足してから同じキーで引ける。乱数の列も進んでいない
-  run("UPDATE wallets SET paid_gems = 2000", {});
+  run(*connection_, "UPDATE wallets SET paid_gems = 2000");
   const Result retried = send({.body = kTen, .key = "k"});
   ASSERT_EQ(retried.response.status, 200) << retried.response.body;
   EXPECT_EQ(paid_gems(), 0);
@@ -356,7 +337,7 @@ TEST_F(DrawDatabaseTest, FailureKeepsGemsAndReleasesKey) {
 
 TEST_F(DrawDatabaseTest, UserDeletedWhileWaitingIsUnauthorized) {
   const server::Step waiting = start({.key = "k"});
-  run("DELETE FROM users", {});
+  run(*connection_, "DELETE FROM users");
   const Result result = finish(waiting);
   EXPECT_EQ(result.response.status, 401);
   EXPECT_EQ(code_of(result), "unauthorized");
