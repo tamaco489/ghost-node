@@ -19,14 +19,14 @@ std::vector<LimitedItemInput> read_limited_items(http::JsonBody& body) {
   return inputs;
 }
 
-std::variant<std::vector<limited_item::UserItem>, http::Error> to_user_items(
+std::variant<std::vector<limited_item::UserStatus>, http::Error> to_user_items(
     const std::vector<LimitedItemInput>& inputs) {
-  std::vector<limited_item::UserItem> items;
+  std::vector<limited_item::UserStatus> items;
   items.reserve(inputs.size());
   std::set<std::int64_t> ids;
   for (std::size_t i = 0; i < inputs.size(); ++i) {
     const LimitedItemInput& input = inputs.at(i);
-    const auto status = limited_item::parse_user_item_status(input.status);
+    const auto status = limited_item::parse_reservation_status(input.status);
     if (!status) {
       return http::invalid_parameter(
           "limited_items[" + std::to_string(i) +

@@ -3,12 +3,12 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
 #include "ranking_event.hpp"
 
 namespace ghost::ranking {
@@ -23,7 +23,7 @@ struct ScoreRequest {
 
 std::variant<ScoreRequest, http::Error> parse_score(
     const server::Exchange& exchange, const master::Events& events) {
-  const auto id = parse_event_id(exchange);
+  const auto id = server::parse_path_id(exchange, "event_id");
   if (const auto* error = std::get_if<http::Error>(&id)) {
     return *error;
   }
@@ -42,7 +42,7 @@ std::variant<ScoreRequest, http::Error> parse_score(
 
 std::variant<const master::Event*, http::Error> parse_event(
     const server::Exchange& exchange, const master::Events& events) {
-  const auto id = parse_event_id(exchange);
+  const auto id = server::parse_path_id(exchange, "event_id");
   if (const auto* error = std::get_if<http::Error>(&id)) {
     return *error;
   }
@@ -169,13 +169,9 @@ server::Handler score_handler(const master::Events& events,
             [exchange, &clock](db::Transaction& transaction,
                                const auth::Authenticated& caller,
                                const ScoreRequest& request) {
-              return submit_score(
-                  transaction, *request.event, caller.user_id, request.score,
-                  clock, [&exchange] {
-                    // 1 つの行の取り合いを再現するため、
-                    // トランザクションを開いたまま、ワーカーのスレッドで待つ
-                    std::this_thread::sleep_for(exchange->take_delay());
-                  });
+              return submit_score(transaction, *request.event, caller.user_id,
+                                  request.score, clock,
+                                  server::wait_in_row_lock(exchange));
             },
             [](const ScoreSubmission& submission) {
               return to_response(submission);
@@ -197,8 +193,7 @@ server::Handler my_rank_handler(const master::Events& events,
           return read_my_rank(transaction, event->id, caller.user_id);
         },
         [exchange](const MyRank& rank) {
-          return server::Wait{.delay = exchange->take_delay(),
-                              .next = [rank] { return to_response(rank); }};
+          return server::respond_after_delay(exchange, to_response(rank));
         });
   };
 }
