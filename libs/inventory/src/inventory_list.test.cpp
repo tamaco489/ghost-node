@@ -99,7 +99,7 @@ server::Step step_after_work(FakeConnection& connection,
   exchange->request.query = query;
   exchange->request.headers = {{"Authorization", authorization}};
   const server::Step first =
-      inventory_list_handler(clock, make_items())(exchange);
+      inventory_list_handler(make_items(), clock)(exchange);
   const auto& offload = std::get<server::Offload>(first.action);
   EXPECT_EQ(offload.group, server::WorkerGroup::kGeneral);
   return offload.work(connection)();

@@ -1,4 +1,4 @@
-#include "token.hpp"
+#include "ghost/auth/token.hpp"
 
 #include <algorithm>
 
@@ -45,6 +45,10 @@ std::optional<std::int64_t> parse_refresh_token(std::string_view token) {
 
 std::string make_access_token(std::int64_t user_id) {
   return std::string(kAccessPrefix) + std::to_string(user_id);
+}
+
+std::string make_refresh_token(std::int64_t user_id) {
+  return std::string(kRefreshPrefix) + std::to_string(user_id);
 }
 
 }  // namespace ghost::auth

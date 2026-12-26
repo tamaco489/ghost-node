@@ -21,6 +21,7 @@
 #include "ghost/present/presents.hpp"
 #include "ghost/present/reward.hpp"
 #include "ghost/server/handler.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/sim/clock.hpp"
 #include "ghost/wallet/balance.hpp"
 #include "present_row.hpp"
@@ -204,27 +205,14 @@ server::Handler receive_all_handler(const master::Items& items,
               .delay = exchange->take_delay(waiting.count),
               .next = [&items, &clock,
                        user_id = waiting.user_id]() -> server::Step {
-                return server::on_worker(
+                // 待つ間に、ユーザーが消されることがある。
+                // ほかのトランザクションが消すと、エラーになる
+                return server::on_transaction(
                     server::WorkerGroup::kGeneral,
-                    [&items, &clock, user_id](db::Connection& connection) {
-                      const auto transaction = connection.begin();
-                      auto result =
-                          receive_all(*transaction, items, user_id, clock);
-                      if (std::holds_alternative<Received>(result)) {
-                        transaction->commit();
-                      }
-                      return result;
+                    [&items, &clock, user_id](db::Transaction& transaction) {
+                      return receive_all(transaction, items, user_id, clock);
                     },
-                    [](const std::variant<Received, http::Error>& result)
-                        -> server::Step {
-                      // 待つ間に、ユーザーが消されることがある。
-                      // ほかのトランザクションが消すと、エラーになる
-                      if (const auto* error =
-                              std::get_if<http::Error>(&result)) {
-                        return http::error_response(*error);
-                      }
-                      return to_response(std::get<Received>(result));
-                    });
+                    to_response);
               }};
         });
   };

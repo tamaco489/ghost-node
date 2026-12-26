@@ -17,6 +17,7 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/wallet/balance.hpp"
 #include "rules.hpp"
 
@@ -202,28 +203,17 @@ server::Handler make_handler(const master::Recipes& recipes,
                            : exchange->take_delay(),
               .next = [&items, &clock, &random, kind,
                        accepted]() -> server::Step {
-                return server::on_worker(
+                return server::on_transaction(
                     server::WorkerGroup::kGeneral,
                     [&items, &clock, &random,
-                     accepted](db::Connection& connection) {
+                     accepted](db::Transaction& transaction) {
                       const auto& [user_id, order] = accepted;
-                      const auto transaction = connection.begin();
-                      auto result =
-                          synthesize(*transaction, items, user_id,
-                                     *order.recipe, order.count, clock, random);
-                      if (std::holds_alternative<Synthesized>(result)) {
-                        transaction->commit();
-                      }
-                      return result;
+                      return synthesize(transaction, items, user_id,
+                                        *order.recipe, order.count, clock,
+                                        random);
                     },
                     [order = accepted.order,
-                     kind](const std::variant<Synthesized, http::Error>& result)
-                        -> server::Step {
-                      if (const auto* error =
-                              std::get_if<http::Error>(&result)) {
-                        return http::error_response(*error);
-                      }
-                      const auto& synthesized = std::get<Synthesized>(result);
+                     kind](const Synthesized& synthesized) {
                       if (kind == Kind::kSingle) {
                         return to_single_response(synthesized, order);
                       }

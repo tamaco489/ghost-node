@@ -1,10 +1,14 @@
-// 購入を 1 件ずつか同時に送るか、2 つの GET を交互に送り、1 件ごとの時間とステータスを残す。
-// scripts/verify-payment-timeout.sh が、k6 のコンテナに標準入力で渡し、条件を引数で渡す。
-// 1 件ごとに、応答の時間、ステータス、エラーのコードを ghost_request に残す。判定は、呼ぶ側が行う。
-// MODE は次のどれか。serial と probe は 1 本の接続で、応答を待ってから次を送る。
+// 購入を 1 件ずつか同時に送るか、2 つの GET を交互に送る。
+// 送った 1 件ごとに、時間とステータスを残す。
+// scripts/verify-payment-timeout.sh が、k6 のコンテナに標準入力で渡す。
+// 条件は、引数で渡す。
+// 1 件ごとに、応答の時間、ステータス、エラーのコードを ghost_request に残す。
+// 判定は、呼ぶ側が行う。
+// MODE は次のどれか。
 //   serial: 購入を COUNT 件、順に送る
 //   burst: 購入を COUNT 件、1 件ごとに新しくつないで同時に送る
 //   probe: GET /v1/health と GET /v1/users/me を、交互に COUNT 件ずつ送る
+// serial と probe は 1 本の接続で、応答を待ってから次を送る。
 // DOC: https://grafana.com/docs/k6/latest/javascript-api/k6-http/params/
 // DOC: https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/per-vu-iterations/
 import http from "k6/http";
@@ -44,7 +48,8 @@ function errorCode(response) {
   }
 }
 
-// 応答を 1 件残す。duration は、接続ができて送る直前から、応答を受け取り終わるまで
+// 応答を 1 件残す。
+// duration は、接続ができて送る直前から、応答を受け取り終わるまで。
 // 送れないか、応答を最後まで受け取れないと、ステータスは 0 になる
 // DOC: https://grafana.com/docs/k6/latest/javascript-api/k6-http/response/
 function record(label, response, tags) {

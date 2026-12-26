@@ -10,9 +10,9 @@
 namespace ghost::scenario {
 namespace {
 
-using MasterVersionScenario = ScenarioTest;
-using MasterItemsScenario = ScenarioTest;
-using MasterQuestsScenario = ScenarioTest;
+using MasterVersion = ScenarioTest;
+using MasterItems = ScenarioTest;
+using MasterQuests = ScenarioTest;
 
 constexpr std::size_t kVersionLength = 12;
 
@@ -26,7 +26,7 @@ HttpRequest items_request(const std::string& if_none_match) {
           .headers = {{"If-None-Match", if_none_match}}};
 }
 
-TEST_F(MasterVersionScenario, ReturnsVersionAndUpdatedAt) {
+TEST_F(MasterVersion, ReturnsVersionAndUpdatedAt) {
   const HttpResponse response = load_client().get("/v1/master/version");
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");
@@ -39,7 +39,7 @@ TEST_F(MasterVersionScenario, ReturnsVersionAndUpdatedAt) {
   EXPECT_EQ(updated_at[10], 'T');
 }
 
-TEST_F(MasterItemsScenario, ReturnsAllItemsInAscendingIdOrder) {
+TEST_F(MasterItems, ReturnsAllItemsInAscendingIdOrder) {
   HttpClient client = load_client();
   const HttpResponse response = client.get("/v1/master/items");
   EXPECT_EQ(response.status, 200);
@@ -64,7 +64,7 @@ TEST_F(MasterItemsScenario, ReturnsAllItemsInAscendingIdOrder) {
   }
 }
 
-TEST_F(MasterItemsScenario, ReturnsNotModifiedWhenEtagMatches) {
+TEST_F(MasterItems, ReturnsNotModifiedWhenEtagMatches) {
   HttpClient client = load_client();
   const std::string etag = current_etag(client);
   const HttpResponse response = client.send(items_request(etag));
@@ -73,7 +73,7 @@ TEST_F(MasterItemsScenario, ReturnsNotModifiedWhenEtagMatches) {
   EXPECT_EQ(response.header("etag"), etag);
 }
 
-TEST_F(MasterItemsScenario, ReturnsBodyWhenEtagDiffers) {
+TEST_F(MasterItems, ReturnsBodyWhenEtagDiffers) {
   HttpClient client = load_client();
   const HttpResponse response = client.send(items_request("\"other\""));
   EXPECT_EQ(response.status, 200);
@@ -81,7 +81,7 @@ TEST_F(MasterItemsScenario, ReturnsBodyWhenEtagDiffers) {
   EXPECT_EQ(response.header("etag"), current_etag(client));
 }
 
-TEST_F(MasterQuestsScenario, ReturnsQuestsWithDrops) {
+TEST_F(MasterQuests, ReturnsQuestsWithDrops) {
   const HttpResponse response = load_client().get("/v1/master/quests");
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.header("content-type"), "application/json");

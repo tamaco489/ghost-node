@@ -18,6 +18,10 @@ namespace ghost::auth {
 [[nodiscard]] std::optional<std::int64_t> parse_refresh_token(
     std::string_view token);
 
+// `user-{user_id}` を作る。
 [[nodiscard]] std::string make_access_token(std::int64_t user_id);
+
+// `refresh-{user_id}` を作る。
+[[nodiscard]] std::string make_refresh_token(std::int64_t user_id);
 
 }  // namespace ghost::auth
