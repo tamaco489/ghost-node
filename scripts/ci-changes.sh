@@ -60,6 +60,19 @@ all_tsan=false
 # すべてのテストを動かす原因。1 行に 1 つ
 reasons=""
 
+# 変えた、CI の動かし方のファイル (is_ci_runner)。概要に出す形で、1 行に 1 つ
+runners=""
+# シナリオテストのコードを変えたら true
+scenario_changed=false
+# true なら、小さいモジュールで、動くことだけを確かめる
+smoke=false
+# そのモジュールと、テストがあることを確かめるファイル。
+# テストがないと、scripts/test-labeled.sh は何も動かさずに成功する
+smoke_unit="metrics:test"
+smoke_unit_source=libs/metrics/src/metrics.test.cpp
+smoke_integration="db:test"
+smoke_integration_source=libs/db/src/connection.integration.test.cpp
+
 add_reason() {
   reasons="$reasons- $1"$'\n'
 }
@@ -89,7 +102,11 @@ select_tests() {
   local module
   case "$1" in
     # シナリオテストだけが読む。main だけで動く
-    tests/scenario/* | tools/* | db/master/*) return 0 ;;
+    tests/scenario/compose.yaml | tools/* | db/master/*) return 0 ;;
+    tests/scenario/*)
+      scenario_changed=true
+      return 0
+      ;;
     scripts/test-scenario.sh | scripts/db-*.sh) return 0 ;;
     # 定義とサーバーの照合だけが読む。main だけで動く
     tests/api/* | scripts/test-api.sh) return 0 ;;
@@ -113,6 +130,11 @@ select_tests() {
       ;;
   esac
 
+  if is_ci_runner "$1"; then
+    runners="$runners- すべてのテスト: \`$printable\`"$'\n'
+    return 0
+  fi
+
   if [[ ! "$1" =~ ^libs/([a-z0-9_]+)/ ]]; then
     add_reason "すべてのテスト: \`$printable\`"
     select_all_tests
@@ -124,6 +146,24 @@ select_tests() {
     *.test.cpp | libs/*/src/test_*.hpp) tested_modules="$tested_modules $module" ;;
     *) modules="$modules $module" ;;
   esac
+}
+
+# CI の動かし方のファイルを変えたときの、テストの範囲を決める。
+# ほかに、テストの結果を変えうるファイルがなければ、小さいモジュールにする。
+# あれば、すべてのテストを動かす。
+# すべての変更を select_tests に渡したあとに呼ぶ
+settle_runners() {
+  if [ -z "$runners" ]; then
+    return 0
+  fi
+  if [ -z "$modules$tested_modules" ] && [ "$scenario_changed" = false ] &&
+    [ "$all_unit$all_integration$all_tsan" = falsefalsefalse ] &&
+    [ -f "$smoke_unit_source" ] && [ -f "$smoke_integration_source" ]; then
+    smoke=true
+    return 0
+  fi
+  reasons="$reasons$runners"
+  select_all_tests
 }
 
 # 変えたファイル $1 を読むかもしれないジョブを true にする。
@@ -391,6 +431,7 @@ select_jobs() {
 }
 
 select_jobs
+settle_runners
 
 set_target_modules "$all_unit" ""
 unit_modules="$target_modules"
@@ -407,6 +448,14 @@ set_target_modules "$all_tsan" "server sim db"
 tsan_modules="$target_modules"
 if [ "$all_tsan" = true ] || [ -n "$tsan_modules" ]; then
   tsan=true
+fi
+if [ "$smoke" = true ]; then
+  unit=true
+  unit_modules="$smoke_unit"
+  integration=true
+  integration_modules="$smoke_integration"
+  tsan=true
+  tsan_modules="$smoke_unit"
 fi
 asan=false
 if [ "$unit" = true ] || [ "$integration" = true ]; then
@@ -461,6 +510,10 @@ fi
   summary_row "シェルと workflow の静的解析、フックの試験" "$lint" ""
   summary_row "API の定義の形式と一覧" "$api" ""
   summary_row "YAML の静的解析" "$yaml" ""
+  if [ "$smoke" = true ]; then
+    echo
+    echo "C++ のコードとビルドの設定を変えていないので、小さいモジュールで、動くことだけを確かめる。"
+  fi
   if [ -n "$reasons" ]; then
     echo
     echo "テストを絞らずに、すべて動かす原因:"

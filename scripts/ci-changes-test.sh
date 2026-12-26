@@ -36,13 +36,14 @@ cp "$source_dir"/scripts/ci-{changes,tidy,lib}.sh scripts/
 # shellcheck disable=SC2016 # $@ は、書き出したスクリプトが展開する
 printf '#!/usr/bin/env bash\nshift\necho "tidy: ${*:-すべて}"\n' > scripts/toolchain-run.sh
 chmod +x scripts/toolchain-run.sh
-for module in admin app auth db friend server sim; do
+for module in admin app auth db friend metrics server sim; do
   mkdir -p "libs/$module/src" "libs/$module/include/ghost/$module"
   # ファイルごとに中身を変え、移動を見分けられるようにする
   echo "// $module" > "libs/$module/src/$module.cpp"
   echo "// $module のテスト" > "libs/$module/src/$module.test.cpp"
   echo "add_subdirectory($module)" >> libs/CMakeLists.txt
 done
+echo "// db の結合テスト" > libs/db/src/connection.integration.test.cpp
 # モジュールの間で共有する、テストの補助
 mkdir -p libs/test_support/src libs/test_support/include/ghost/test_support
 echo "// test_support" > libs/test_support/src/database.cpp
@@ -213,6 +214,9 @@ export GITHUB_EVENT_NAME=pull_request
 every="cpp unit=all integration=all tsan=all image server_check ci go lint api yaml"
 # YAML の検査は、読むファイルだけで動く
 every_but_yaml="${every% yaml}"
+# CI の動かし方だけを変えたときに、動くことだけを確かめるテストと .cpp
+smoke="unit=metrics:test integration=db:test tsan=metrics:test"
+smoke_tidy="libs/metrics/src/metrics.cpp"
 scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/support/client.cpp"
 
 # 期待の表。次の順に書く。
@@ -237,11 +241,12 @@ check "ヘッダーだけ" "cpp unit=auth integration=auth image" \
 check "ほかのヘッダーを経由して読むヘッダー" "cpp unit=auth integration=auth image" \
   "libs/auth/src/auth.cpp libs/auth/src/auth.test.cpp" libs/auth/include/ghost/auth/detail.hpp
 check "ほかのモジュールだけが読むヘッダー" "cpp unit=db integration=db tsan=db image" \
-  "libs/admin/src/admin.cpp libs/db/src/db.cpp libs/db/src/db.test.cpp libs/friend/src/friend.cpp" \
+  "libs/admin/src/admin.cpp libs/db/src/connection.integration.test.cpp libs/db/src/db.cpp libs/db/src/db.test.cpp libs/friend/src/friend.cpp" \
   libs/db/include/ghost/db/ids.hpp
 check "どこからも読まれないヘッダー" "cpp unit=db integration=db tsan=db image" "すべて" \
   libs/db/include/ghost/db/unused.hpp
-check "ヘッダーを消す" "cpp unit=db integration=db tsan=db image" "libs/db/src/db.cpp libs/db/src/db.test.cpp" \
+check "ヘッダーを消す" "cpp unit=db integration=db tsan=db image" \
+  "libs/db/src/connection.integration.test.cpp libs/db/src/db.cpp libs/db/src/db.test.cpp" \
   -libs/db/include/ghost/db/unused.hpp
 check "2 つのモジュールと文書" "cpp unit=auth,friend integration=auth,friend image" \
   "libs/auth/src/auth.cpp libs/auth/src/auth.test.cpp libs/friend/src/friend.cpp" \
@@ -333,24 +338,24 @@ check "検証用のレシピ" "ci" "なし" verify.just
 check "PR の CI が呼ばないレシピ" "ci" "なし" local.just
 check "PR の CI が呼ばないレシピと機能" "cpp unit=friend integration=friend image ci" "libs/friend/src/friend.cpp" \
   local.just libs/friend/src/friend.cpp
-check "レシピを justfile から移す" "$every" "すべて" justfile local.just
+check "レシピを justfile から移す" "cpp $smoke image server_check ci go lint api yaml" "$smoke_tidy" justfile local.just
 check "k6 の台本 (決済のタイムアウト)" "" "なし" scripts/verify-payment-timeout.js
 check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
 check "k6 の台本 (競合)" "" "なし" scripts/verify-contention.js
 check "範囲 for の寿命の検査を確かめるコード" "cpp" "なし" scripts/verify-range-for.cpp
 check "範囲 for の寿命の検査を確かめるスクリプト" "cpp lint" "なし" scripts/verify-range-for.sh
-check "justfile" "$every" "すべて" justfile
+check "justfile" "cpp $smoke image server_check ci go lint api yaml" "$smoke_tidy" justfile
 
 check "ジョブを選ぶスクリプト" "ci lint" "なし" scripts/ci-changes.sh
-check "共通の関数" "cpp ci lint" "すべて" scripts/ci-lib.sh
+check "共通の関数" "cpp ci lint" "$smoke_tidy" scripts/ci-lib.sh
 check "期待の表" "ci lint" "なし" scripts/ci-changes-test.sh
 check "当てはめのスクリプト" "ci lint" "なし" scripts/ci-replay.sh
-check "PR の静的解析" "cpp ci lint" "すべて" scripts/ci-tidy.sh
-check "道具のイメージの保存" "cpp unit=all integration=all tsan=all ci lint" "すべて" scripts/ci-toolchain-image.sh
+check "PR の静的解析" "cpp ci lint" "$smoke_tidy" scripts/ci-tidy.sh
+check "道具のイメージの保存" "cpp $smoke ci lint" "$smoke_tidy" scripts/ci-toolchain-image.sh
 
-check "道具のコンテナ" "cpp unit=all integration=all tsan=all lint" "すべて" scripts/toolchain-run.sh
-check "ビルド" "unit=all integration=all tsan=all lint" "なし" scripts/build.sh
-check "重い処理のロック" "cpp unit=all integration=all tsan=all image server_check go lint" "すべて" scripts/heavy.sh
+check "道具のコンテナ" "cpp $smoke lint" "$smoke_tidy" scripts/toolchain-run.sh
+check "ビルド" "$smoke lint" "なし" scripts/build.sh
+check "重い処理のロック" "cpp $smoke image server_check go lint" "$smoke_tidy" scripts/heavy.sh
 check "静的解析" "cpp lint" "すべて" scripts/tidy.sh
 check "静的解析の組の分け方" "cpp lint" "すべて" scripts/tidy-run.sh
 check "clang-tidy の引数" "cpp lint" "すべて" scripts/tidy-clang.sh
@@ -361,13 +366,48 @@ check "結合テストの起動" "integration=all lint" "なし" scripts/test-db
 check "シナリオテストの起動" "lint" "なし" scripts/test-scenario.sh
 check "定義とサーバーの照合の起動" "lint" "なし" scripts/test-api.sh
 
+# CI の動かし方のファイルのほかも変えた PR。
+# C++ のコードかビルドの設定が混ざれば、すべてを動かす
+check "ビルドと道具のコンテナと文書" "cpp $smoke lint" "$smoke_tidy" \
+  scripts/build.sh scripts/toolchain-run.sh docs/README.md .claude/rules/cpp/test.md
+check "ビルドと、ジョブを選ぶスクリプト" "$smoke ci lint" "なし" scripts/build.sh scripts/ci-changes.sh
+check "道具のコンテナと Go" "cpp $smoke image server_check go lint" "$smoke_tidy" \
+  scripts/toolchain-run.sh tools/sqlgen/main.go
+check "道具のコンテナと書式の設定" "cpp $smoke lint yaml" "$smoke_tidy" scripts/toolchain-run.sh .clang-format
+check "道具のコンテナと静的解析の設定" "cpp $smoke lint yaml" "すべて" scripts/toolchain-run.sh .clang-tidy
+check "道具のコンテナと機能" "cpp unit=all integration=all tsan=all image lint" "すべて" \
+  scripts/toolchain-run.sh libs/friend/src/friend.cpp
+check "ビルドとモジュールのテスト" "cpp unit=all integration=all tsan=all lint" "libs/auth/src/auth.test.cpp" \
+  scripts/build.sh libs/auth/src/auth.test.cpp
+check "道具のコンテナと、消した .cpp" "cpp unit=all integration=all tsan=all image lint" "すべて" \
+  scripts/toolchain-run.sh -libs/friend/src/friend.cpp
+check "道具のコンテナとシナリオテスト" "cpp unit=all integration=all tsan=all lint" "すべて" \
+  scripts/toolchain-run.sh tests/scenario/health.test.cpp
+check "道具のコンテナと、シナリオテストの Compose" "cpp $smoke lint yaml" "$smoke_tidy" \
+  scripts/toolchain-run.sh tests/scenario/compose.yaml
+check "道具のコンテナと cmake/" "cpp unit=all integration=all tsan=all image lint" "すべて" \
+  scripts/toolchain-run.sh cmake/a.cmake
+check "道具のコンテナと CMakePresets.json" "cpp unit=all integration=all tsan=all image lint" "すべて" \
+  scripts/toolchain-run.sh CMakePresets.json
+check "道具のコンテナと Dockerfile" "cpp unit=all integration=all tsan=all image server_check lint" "すべて" \
+  scripts/toolchain-run.sh Dockerfile
+check "道具のコンテナと、テーブルの定義" "cpp unit=all integration=all tsan=all image server_check go lint" "$smoke_tidy" \
+  scripts/toolchain-run.sh db/schema/01_users.sql
+check "道具のコンテナと、テストの選び方" "cpp unit=all integration=all tsan=all lint" "$smoke_tidy" \
+  scripts/toolchain-run.sh scripts/test-labeled.sh
+check "道具のコンテナと、結合テストの起動" "cpp unit=all integration=all tsan=all lint" "$smoke_tidy" \
+  scripts/toolchain-run.sh scripts/test-db.sh
+check "道具のコンテナと静的解析" "cpp $smoke lint" "すべて" scripts/toolchain-run.sh scripts/tidy.sh
+check "action の固定と ci-cpp" "cpp unit=all integration=all tsan=all image server_check ci go lint api yaml" "すべて" \
+  .github/workflows/actions.lock .github/workflows/ci-cpp.yaml
+
 check "サーバーの確認" "image server_check lint" "なし" scripts/server-check.sh
 check "PostgreSQL の起動" "image server_check lint" "なし" scripts/db-up.sh
 check "データの投入" "image server_check lint" "なし" scripts/db-load.sh
 check "SQL の生成" "image server_check go lint" "なし" scripts/db-gen.sh
 check "SQL の生成の確認" "go lint" "なし" scripts/db-gen-check.sh
 
-check "just を入れる" "$every" "すべて" scripts/install-just.sh
+check "just を入れる" "cpp $smoke image server_check ci go lint api yaml" "$smoke_tidy" scripts/install-just.sh
 check "golangci-lint を入れる" "go lint" "なし" scripts/install-golangci-lint.sh
 check "API の定義の検査" "lint api" "なし" scripts/api-check.sh
 check "API の定義のキーの重複の検査" "api" "なし" scripts/api-check-keys.py
@@ -384,7 +424,7 @@ check "ci-cpp" "cpp unit=all integration=all tsan=all image server_check ci lint
 check "ci-lint" "ci lint api yaml" "なし" .github/workflows/ci-lint.yaml
 check "ci-go" "ci go lint yaml" "なし" .github/workflows/ci-go.yaml
 check "同じシードの確認の workflow" "ci lint yaml" "なし" .github/workflows/ci-same-seed.yaml
-check "action の固定" "$every_but_yaml" "すべて" .github/workflows/actions.lock
+check "action の固定" "cpp $smoke image server_check ci go lint api" "$smoke_tidy" .github/workflows/actions.lock
 check "Claude の実装" "lint yaml" "なし" .github/workflows/claude-implement.yaml
 check "Claude の返答" "lint yaml" "なし" .github/workflows/claude-mention.yaml
 check "検査の workflow と機能" "cpp unit=friend integration=friend image ci lint api yaml" "libs/friend/src/friend.cpp" \
@@ -450,6 +490,27 @@ if ! grep --quiet --line-regexp --fixed-strings -- '- すべてのテスト: `a?
   echo "NG: 概要に、原因のファイルが安全な形で出ない" >&2
   cat "$GITHUB_STEP_SUMMARY" >&2
 fi
+
+# 動くことだけを確かめるテストか .cpp がなければ、すべてを動かす。
+# ないまま選ぶと、何も動かさずに成功する。
+# $1: base から消すファイル、$2: 動くジョブとテスト、$3: clang-tidy が検査するファイル
+check_without_smoke_target() {
+  local original="$base"
+  rm -f "$1"
+  git add --all
+  base="$(git commit-tree -m base "$(git write-tree)")"
+  echo "# x" >> scripts/toolchain-run.sh
+  commit_pull_request
+  compare "$1 がない" "$2" "$3"
+  base="$original"
+  git update-ref --no-deref HEAD "$base"
+  git read-tree --reset -u "$base"
+}
+check_without_smoke_target libs/metrics/src/metrics.test.cpp \
+  "cpp unit=all integration=all tsan=all lint" "$smoke_tidy"
+check_without_smoke_target libs/db/src/connection.integration.test.cpp \
+  "cpp unit=all integration=all tsan=all lint" "$smoke_tidy"
+check_without_smoke_target libs/metrics/src/metrics.cpp "cpp $smoke lint" "すべて"
 
 # 組を渡しても、選び方は変わらず、組だけが scripts/tidy.sh に渡る。
 # $1: 名前、$2: scripts/tidy.sh に渡る引数

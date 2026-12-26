@@ -6,6 +6,9 @@
 # 次のときは、すべてを検査する。
 #   モジュールに割り当てられないファイルを変えたとき
 #   PR の差分が分からないとき
+# CI の動かし方のファイルは、C++ のコードも変えたときだけ、すべてを検査する。
+# それだけを変えたときは、smoke_source の 1 つで、動くことだけを確かめる。
+# どのファイルかは、scripts/ci-lib.sh の is_ci_runner が決める。
 # ヘッダーを読む、ほかのモジュールの .cpp は、main で検査する。
 # ただし、同じモジュールの .cpp が読まないヘッダーは、検査から漏れる。
 # そのときは、実際に読む .cpp を検査する。
@@ -141,6 +144,10 @@ cover_header() {
 # 消したファイルは当たらない
 patterns=()
 count=0
+# 動くことだけを確かめるときに検査する .cpp
+smoke_source=libs/metrics/src/metrics.cpp
+# 変えた、CI の動かし方のファイル
+runner=""
 while IFS= read -r -d '' path; do
   count=$((count + 1))
   set_printable "$path"
@@ -152,6 +159,10 @@ while IFS= read -r -d '' path; do
   case "$path" in
     .clang-format | scripts/format.sh) continue ;;
   esac
+  if is_ci_runner "$path"; then
+    runner="$printable"
+    continue
+  fi
   # 正規表現やコマンドで意味を持つ文字を含む名前は、個別に指定しない
   if [ "$path" != "$printable" ]; then
     check_all "名前に使えない文字がある: \`$printable\`"
@@ -191,6 +202,14 @@ done < "$changed_file"
 
 if [ "$count" -eq 0 ]; then
   check_all "変えたファイルが 0 件"
+fi
+
+# C++ のファイルを変えていれば、patterns は空ではない
+if [ -n "$runner" ]; then
+  if [ "${#patterns[@]}" -gt 0 ] || [ ! -f "$smoke_source" ]; then
+    check_all "ほかのファイルの結果が変わりうる: \`$runner\`"
+  fi
+  patterns=("$smoke_source")
 fi
 
 files=()
