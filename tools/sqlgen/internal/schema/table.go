@@ -1,4 +1,5 @@
-// Package schema は、表と列の定義、1 行分の型、値の変換、1 つの表の中の検査を持つ。
+// Package schema は、表と列の定義、1 行分の型、値の変換を持つ。
+// 1 つの表の中の検査も持つ。
 package schema
 
 import (

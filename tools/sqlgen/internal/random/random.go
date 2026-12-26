@@ -32,7 +32,8 @@ func Between(r *rand.Rand, low, high int64) int64 {
 	return low + int64(offset)
 }
 
-// Sample は、first 以上 last 以下の番号から、ちょうど count 個を重複なしで選ぶ。
+// Sample は、first 以上 last 以下の番号から選ぶ。
+// 重複なしで、ちょうど count 個を選ぶ。
 // 選んだ順に返す。
 func Sample(r *rand.Rand, first, last, count int64) []int64 {
 	ids := make([]int64, 0, last-first+1)
