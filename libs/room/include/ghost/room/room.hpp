@@ -47,8 +47,8 @@ struct Room {
 // owner_user_id のユーザーが作ったルームを足し、そのユーザーを参加させる。
 // clock を 1 回だけ読み、作成と参加の日時にする。users の行はロックしない。
 //
-// すでにどこかのルームにいれば、409 の already_in_room を返す。足したルームは、
-// 呼ぶ側が取り消す。
+// すでにどこかのルームにいれば、409 の already_in_room を返す。
+// 足したルームは、呼ぶ側が取り消す。
 [[nodiscard]] std::variant<Room, http::Error> create_room(
     db::Transaction& transaction, std::int64_t owner_user_id,
     std::int32_t capacity, const std::string& server_address,
@@ -56,8 +56,9 @@ struct Room {
 
 // user_id のユーザーを、ルームに参加させる。
 //
-// ルームの行をロックし、トランザクションが終わるまで持つ。ロックを取った直後に
-// wait_in_lock を 1 回だけ呼び、戻ってから clock を 1 回だけ読む。
+// ルームの行をロックし、トランザクションが終わるまで持つ。
+// ロックを取った直後に wait_in_lock を 1 回だけ呼ぶ。
+// 戻ってから、clock を 1 回だけ読む。
 // users の行はロックしない。
 //
 // 次のときは、何も変えずに Error を返す。上から順に確かめる。
@@ -78,19 +79,19 @@ void restore_rooms(db::Transaction& transaction);
 // トークンのユーザーが、本文の capacity のルームを作る処理を作る。
 //
 // 次の順に進む。
-// 1. 認証と本文の検査。すでにルームにいれば、ここで 409 を返し、割り当てを
-//    呼ばない
-// 2. ルームの割り当て (kAllocatorTarget) の遅延を、ワーカーも接続も持たずに
-//    ループのタイマーで待つ。失敗なら、503 の room_server_unavailable を、5 の
-//    遅延を待ってから返す
+// 1. 認証と本文の検査。
+//    すでにルームにいれば、ここで 409 を返し、割り当てを呼ばない
+// 2. ルームの割り当て (kAllocatorTarget) の遅延を、
+//    ワーカーも接続も持たずにループのタイマーで待つ。
+//    失敗なら、503 の room_server_unavailable を、5 の遅延を待ってから返す
 // 3. DB の障害を引き、遅延をループのタイマーで待つ。失敗なら 500 を返す
-// 4. 一般用のワーカーで、ルームを足して確定する。割り当てを待つ間にほかの
-//    ルームに入っていれば、取り消して 409 にする
-// 5. 注入したエンドポイントの遅延を、ループのタイマーで待ってから、201 か 4 の
-//    409 を返す
+// 4. 一般用のワーカーで、ルームを足して確定する。
+//    割り当てを待つ間にほかのルームに入っていれば、取り消して 409 にする
+// 5. 注入したエンドポイントの遅延を、ループのタイマーで待ってから、
+//    201 か 4 の 409 を返す
 //
-// clock と random は参照を持ち続けるので、処理を登録した Server
-// より長く生かす。
+// clock と random は参照を持ち続けるので、
+// 処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler create_handler(const sim::Clock& clock,
                                              sim::Random& random);
 server::Handler create_handler(const sim::Clock&& clock,
