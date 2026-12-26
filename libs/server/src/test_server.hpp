@@ -216,8 +216,8 @@ inline sim::Injection::EndpointSpecs make_endpoint_specs(
 // DB のほかに、注入の一覧に入れておく外部の呼び出し先。タイムアウトも起こせる
 inline constexpr std::string_view kExternalTarget = "external";
 
-// シードを固定した乱数と、それを使う注入。同じ一覧で 2 つ作ると、もう片方で、
-// 選ばれるはずの値を調べられる。
+// シードを固定した乱数と、それを使う注入。
+// 同じ一覧で 2 つ作ると、もう片方で、選ばれるはずの値を調べられる。
 struct TestInjection {
   explicit TestInjection(const sim::Injection::EndpointSpecs& specs = {})
       : injection(random, specs,
@@ -279,8 +279,8 @@ class RunningServer {
     injection_.change_target(target, change);
   }
 
-  // サーバーを止め、数えた値を返す。残っているリクエストが終わるまで待つので、
-  // 数え終わっていないものはない。
+  // サーバーを止め、数えた値を返す。
+  // 残っているリクエストが終わるまで待つので、数え終わっていないものはない。
   std::string stop_and_read_metrics() {
     stop();
     return metrics_.to_text(server_.load_connections());

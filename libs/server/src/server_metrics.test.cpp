@@ -232,8 +232,8 @@ TEST(ServerMetrics, Counts499WhenFinArrivesWithRequest) {
   TestInjection none(make_endpoint_specs(load));
   Server server(make_options(), std::move(load), {}, metrics, none.injection,
                 fake_connect);
-  // リクエストと FIN が届いてから、サーバーを動かす。送信側だけを閉じて応答を
-  // 待つ相手には対応しないので、2 件目からは処理しない
+  // リクエストと FIN が届いてから、サーバーを動かす。
+  // 送信側だけを閉じて応答を待つ相手には対応しないので、2 件目からは処理しない
   Client client(server.load_port());
   client.send(request("GET", "/") + request("GET", "/") + request("GET", "/"));
   ASSERT_TRUE(client.shutdown_write());
@@ -331,8 +331,8 @@ TEST(ServerMetrics, MeasuresFromFirstByteToLastByte) {
   const auto unread = pass_time();
   EXPECT_EQ(slow_reader.receive().body.size(), kLargeBody);
 
-  // 100 Continue が届けば、ヘッダーは読まれている。書き終えた 100 Continue を、
-  // 応答と取り違えない
+  // 100 Continue が届けば、ヘッダーは読まれている。
+  // 書き終えた 100 Continue を、応答と取り違えない
   Client slow_sender(server->load_port());
   slow_sender.send(request("POST", "/body",
                            "Content-Length: 4\r\nExpect: 100-continue\r\n"));
