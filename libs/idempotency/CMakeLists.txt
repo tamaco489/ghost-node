@@ -1,5 +1,11 @@
-ghost_add_library(idempotency LEVEL 4 SOURCES src/idempotency.cpp
-                                              src/request_identity.cpp)
+ghost_add_library(
+  idempotency
+  LEVEL
+  4
+  SOURCES
+  src/idempotency.cpp
+  src/request_identity.cpp
+  src/run_registered_on_worker.cpp)
 target_link_libraries(
   ghost_idempotency
   PUBLIC ghost::db
@@ -8,8 +14,12 @@ target_link_libraries(
          ghost::sim
   PRIVATE ghost::master)
 
-ghost_add_unit_test(idempotency SOURCES src/idempotency.test.cpp
-                                        src/request_identity.test.cpp)
+ghost_add_unit_test(
+  idempotency
+  SOURCES
+  src/idempotency.test.cpp
+  src/request_identity.test.cpp
+  src/run_registered_on_worker.test.cpp)
 
 ghost_add_integration_test(
   idempotency SOURCES src/idempotency.integration.test.cpp LIBS ghost::auth)
