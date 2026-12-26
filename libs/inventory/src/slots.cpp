@@ -1,13 +1,13 @@
 #include "ghost/inventory/slots.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "ghost/db/id_array.hpp"
+#include "ghost/sim/truncate.hpp"
 #include "slot_row.hpp"
 
 namespace ghost::inventory {
@@ -86,8 +86,8 @@ Slot to_slot(const db::Row& row) {
   return {.item_uid = row.at(0).get<std::int64_t>(),
           .item_id = row.at(1).get<std::int64_t>(),
           .quantity = row.at(2).get<std::int32_t>(),
-          .acquired_at = std::chrono::floor<std::chrono::milliseconds>(
-              row.at(3).get<db::Timestamp>())};
+          .acquired_at =
+              sim::floor_to_milliseconds(row.at(3).get<db::Timestamp>())};
 }
 
 std::vector<Slot> read_slots(db::Transaction& transaction,

@@ -7,6 +7,7 @@
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/server/respond.hpp"
 #include "ghost/user/stamina.hpp"
 #include "ghost/user/stamina_store.hpp"
 
@@ -21,10 +22,8 @@ server::Handler stamina_handler(const sim::Clock& clock) {
                             caller.now);
         },
         [exchange](const Stamina& stamina) {
-          return server::Wait{
-              .delay = exchange->take_delay(), .next = [stamina] {
-                return http::json_response(200, to_json(stamina));
-              }};
+          return server::respond_after_delay(
+              exchange, http::json_response(200, to_json(stamina)));
         });
   };
 }

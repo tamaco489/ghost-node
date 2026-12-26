@@ -34,6 +34,12 @@ struct Owned {
   std::int64_t coins;
 };
 
+// 消費した素材の、全回分の合計。
+struct Consumed {
+  std::int64_t item_id;
+  std::int64_t quantity;
+};
+
 // count 回分の素材とコインがあるかを確かめる。
 // 足りなければ、422 の insufficient_materials か insufficient_coins を返す。
 // 両方足りなければ、素材のほうを返す。
