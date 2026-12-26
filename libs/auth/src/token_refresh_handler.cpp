@@ -6,11 +6,11 @@
 #include <variant>
 
 #include "ghost/auth/auth.hpp"
+#include "ghost/auth/token.hpp"
 #include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
-#include "token.hpp"
 
 namespace ghost::auth {
 namespace {
