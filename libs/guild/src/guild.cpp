@@ -90,12 +90,10 @@ std::variant<Guild, http::Error> read_guild(db::Transaction& transaction,
     return not_found(id);
   }
   const db::Row& first = result.rows.at(0);
-  const db::Result counted = transaction.execute(
-      "SELECT member_count FROM guilds WHERE id = $1", {id});
   Guild guild{.id = id,
               .name = first.at(0).get<std::string>(),
               .capacity = first.at(1).get<std::int32_t>(),
-              .member_count = counted.rows.at(0).at(0).get<std::int32_t>(),
+              .member_count = first.at(2).get<std::int32_t>(),
               .shared_coins = first.at(3).get<std::int64_t>(),
               .members = {}};
   for (const db::Row& row : result.rows) {
@@ -118,8 +116,7 @@ std::variant<Membership, http::Error> join(
   // ほかの表を一緒に読むと、待ったあとに、その表だけ古い値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result guilds = transaction.execute(
-      "SELECT capacity, member_count FROM guilds WHERE id = $1 "
-      "/* FOR UPDATE */",
+      "SELECT capacity, member_count FROM guilds WHERE id = $1 FOR UPDATE",
       {id});
   if (guilds.rows.empty()) {
     return not_found(id);
@@ -163,7 +160,7 @@ std::variant<Donation, http::Error> donate(
   // ロックを取る文では、その行だけを読む
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
   const db::Result guilds = transaction.execute(
-      "SELECT shared_coins FROM guilds WHERE id = $1 /* FOR UPDATE */", {id});
+      "SELECT shared_coins FROM guilds WHERE id = $1 FOR UPDATE", {id});
   if (guilds.rows.empty()) {
     return not_found(id);
   }
@@ -197,8 +194,8 @@ std::variant<Donation, http::Error> donate(
       "UPDATE wallets SET coins = coins - $1 WHERE user_id = $2",
       {coins, user_id});
   transaction.execute(
-      "UPDATE guilds SET shared_coins = $1 WHERE id = $2",
-      {guilds.rows.at(0).at(0).get<std::int64_t>() + coins, id});
+      "UPDATE guilds SET shared_coins = shared_coins + $1 WHERE id = $2",
+      {coins, id});
   return Donation{
       .guild_id = id,
       .donated_coins = coins,
