@@ -54,6 +54,10 @@ _verify-connections: _server-up
 verify-metrics:
     scripts/heavy.sh scripts/verify-metrics.sh
 
+# サーバーをビルドして起動し、oha で測った百分位と待ち時間の数え落としが、設定した遅延と /metrics の平均の時間から計算した期待値と合うかを確かめる (先に just db-load all でデータを入れておく。起動のあと 6 分半ほど、測り直すと最大で 9 分ほどかかり、測る間はほかの重い処理を動かさない)
+verify-expected-values:
+    scripts/heavy.sh scripts/verify-expected-values.sh
+
 # 範囲 for の寿命の検査が、誤りの形だけを見つけ、失敗にすべき場合に失敗するかを確かめる (.clang-query か clang のバージョンを変えたときに動かす)
 verify-range-for:
     scripts/heavy.sh scripts/toolchain-run.sh scripts/verify-range-for.sh
