@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "support/concurrent_requests.hpp"
@@ -12,8 +11,10 @@
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
 #include "support/metrics.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
+#include "support/wait_until.hpp"
 
 namespace ghost::scenario {
 namespace {
@@ -29,19 +30,19 @@ constexpr auto kPaymentTimeouts =
     R"(ghost_node_fault_injections_total{target="payment",kind="timeout"})";
 
 HttpRequest get_request(const std::string& path) {
-  return {
-      .path = path,
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(kUser)}}};
+  return authorized_request(kUser, "GET", path);
 }
 
-HttpRequest purchase_request(const std::string& key,
-                             const std::string& product_id = "gems_1200") {
-  return {.method = "POST",
-          .path = "/v1/shop/paid-currency/purchases",
-          .headers = {{"Authorization", "Bearer user-" + std::to_string(kUser)},
-                      {"Idempotency-Key", key},
-                      {"Content-Type", "application/json"}},
-          .body = nlohmann::json({{"product_id", product_id}}).dump()};
+std::string product_body(const std::string& product_id) {
+  return nlohmann::json({{"product_id", product_id}}).dump();
+}
+
+HttpRequest purchase_request(const std::string& key) {
+  HttpRequest request =
+      authorized_json_request(kUser, "POST", "/v1/shop/paid-currency/purchases",
+                              product_body("gems_1200"));
+  request.headers.emplace("Idempotency-Key", key);
+  return request;
 }
 
 class PaidCurrency : public ScenarioTest {
@@ -52,17 +53,8 @@ class PaidCurrency : public ScenarioTest {
   }
 
   void reset_wallet() {
-    const HttpResponse response =
-        put(admin_, "/admin/users/" + std::to_string(kUser),
-            R"({"wallet":{"paid_gems":5,"free_gems":6,"coins":7}})");
-    ASSERT_EQ(response.status, 200) << response.body;
-  }
-
-  void set_clock(const std::string& now) {
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
-                  .status,
-              200);
+    change_user(kUser, {{"wallet",
+                         {{"paid_gems", 5}, {"free_gems", 6}, {"coins", 7}}}});
   }
 
   void change_target(const std::string& target, nlohmann::json fields) {
@@ -86,29 +78,22 @@ class PaidCurrency : public ScenarioTest {
 
   // 応答を捨てられた購入が、最後まで進んだか。
   bool wait_until_completed(const std::string& key) {
-    const auto deadline = SteadyClock::now() + 20s;
-    while (SteadyClock::now() < deadline) {
-      if (database_.integer("SELECT count(*) FROM idempotency_keys "
-                            "WHERE status = 'completed' AND key = '" +
-                            key + "' AND user_id = " + std::to_string(kUser)) ==
-          1) {
-        return true;
-      }
-      std::this_thread::sleep_for(10ms);
-    }
-    return false;
+    return wait_until(
+        [this, &key] {
+          return database_.integer(
+                     "SELECT count(*) FROM idempotency_keys "
+                     "WHERE status = 'completed' AND key = '" +
+                     key + "' AND user_id = " + std::to_string(kUser)) == 1;
+        },
+        10ms);
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
 };
 
 TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   const HttpResponse response = load_.send(purchase_request("a"));
   ASSERT_EQ(response.status, 200) << response.body;
   EXPECT_EQ(response.header("content-type"), "application/json");
@@ -138,8 +123,10 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
   const HttpResponse replayed = load_.send(purchase_request("a"));
   EXPECT_EQ(replayed.status, 200);
   EXPECT_EQ(replayed.body, response.body);
-  EXPECT_TRUE(is_error(load_.send(purchase_request("a", "gems_120")), 422,
-                       "idempotency_key_mismatch"));
+  HttpRequest other_product = purchase_request("a");
+  other_product.body = product_body("gems_120");
+  EXPECT_TRUE(
+      is_error(load_.send(other_product), 422, "idempotency_key_mismatch"));
   EXPECT_EQ(paid_gems(), 1205);
 
   EXPECT_EQ(load_.send(purchase_request("b")).status, 200);
@@ -147,9 +134,8 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
 }
 
 TEST_F(PaidCurrency, RejectsInvalidRequest) {
-  HttpRequest without_token = purchase_request("a");
-  without_token.headers.erase("Authorization");
-  const HttpResponse unauthorized = load_.send(without_token);
+  const HttpRequest anonymous = without_token(purchase_request("a"));
+  const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
 
@@ -161,8 +147,9 @@ TEST_F(PaidCurrency, RejectsInvalidRequest) {
        {without_key, without_product, purchase_request("a b")}) {
     EXPECT_TRUE(is_error(load_.send(request), 400, "invalid_parameter"));
   }
-  EXPECT_TRUE(is_error(load_.send(purchase_request("a", "gems_1")), 404,
-                       "product_not_found"));
+  HttpRequest unknown_product = purchase_request("a");
+  unknown_product.body = product_body("gems_1");
+  EXPECT_TRUE(is_error(load_.send(unknown_product), 404, "product_not_found"));
   EXPECT_EQ(paid_gems(), 5);
   // 失敗したリクエストは、キーを残さない
   EXPECT_EQ(load_.send(purchase_request("a")).status, 200);
@@ -251,14 +238,8 @@ TEST_F(PaidCurrency, GrantsOnceWhenSentTogether) {
   }
 }
 
-TEST_F(PaidCurrency, WaitsForPaymentByDefault) {
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["faults"]})"})
-                .status,
-            204);
+TEST_F(PaidCurrency, WaitsByDefaultForPayment) {
+  ASSERT_NO_FATAL_FAILURE(reset_state({"faults"}));
   // 既定では、失敗とタイムアウトも起きる。どの結果でも 200 ミリ秒は待つ
   const auto start = SteadyClock::now();
   const int status = load_.send(purchase_request("a")).status;

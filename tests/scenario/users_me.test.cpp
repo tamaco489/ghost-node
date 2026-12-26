@@ -6,6 +6,7 @@
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -28,7 +29,7 @@ HttpRequest request_with(const std::string& authorization) {
 }
 
 HttpRequest request_of(std::int64_t user_id) {
-  return request_with("Bearer user-" + std::to_string(user_id));
+  return authorized_request(user_id, "GET", "/v1/users/me");
 }
 
 TEST_F(UsersMe, ReturnsProfileOfTokenUser) {

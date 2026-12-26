@@ -12,6 +12,7 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -27,10 +28,7 @@ constexpr std::int64_t kUser = kPresentUsers.first;
 constexpr std::int64_t kPotion = 4001;
 
 HttpRequest receive_request() {
-  return {
-      .method = "POST",
-      .path = "/v1/presents/receive-all",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(kUser)}}};
+  return authorized_request(kUser, "POST", "/v1/presents/receive-all");
 }
 
 nlohmann::json coins(std::int64_t quantity) {
@@ -54,33 +52,18 @@ class Presents : public ScenarioTest {
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
     ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
-    change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"}});
+    change_user(kUser, {{"access_token_expires_at", "2099-12-31T23:59:59Z"}});
     set_presents(nlohmann::json::array());
   }
 
-  void set_clock(const std::string& now) {
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
-                  .status,
-              200);
-  }
-
-  void change_user(const nlohmann::json& change) {
-    const HttpResponse response =
-        put(admin_, "/admin/users/" + std::to_string(kUser), change.dump());
-    ASSERT_EQ(response.status, 200) << response.body;
-  }
-
   void set_presents(const nlohmann::json& presents) {
-    change_user({{"wallet", {{"free_gems", 0}, {"coins", 0}}},
-                 {"inventory", nlohmann::json::array()},
-                 {"presents", presents}});
+    change_user(kUser, {{"wallet", {{"free_gems", 0}, {"coins", 0}}},
+                        {"inventory", nlohmann::json::array()},
+                        {"presents", presents}});
   }
 
   HttpResponse get(const std::string& path) {
-    return load_.send({.path = path,
-                       .headers = {{"Authorization",
-                                    "Bearer user-" + std::to_string(kUser)}}});
+    return load_.send(authorized_request(kUser, "GET", path));
   }
 
   std::int64_t owned_coins() {
@@ -93,7 +76,6 @@ class Presents : public ScenarioTest {
     return response.json();
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
 };
@@ -261,7 +243,7 @@ TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {
   }
 }
 
-TEST_F(Presents, WaitsInProportionToCount) {
+TEST_F(Presents, WaitsForInjectedDelayInProportionToCount) {
   ASSERT_EQ(put(admin_, "/admin/latency",
                 R"({"endpoint":"POST /v1/presents/receive-all",)"
                 R"("min_ms":0,"max_ms":0,"per_unit_ms":20})")
@@ -290,14 +272,8 @@ TEST_F(Presents, WaitsInProportionToCount) {
   EXPECT_LT(many, 3000ms);
 }
 
-TEST_F(Presents, UsesDefaultDelayPerPresent) {
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["latency"]})"})
-                .status,
-            204);
+TEST_F(Presents, WaitsByDefaultPerPresent) {
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   ASSERT_NO_FATAL_FAILURE(set_presents(repeat(coins(1), 100)));
   const auto start = SteadyClock::now();
   EXPECT_EQ(receive().at("received_count"), 100);
@@ -307,14 +283,10 @@ TEST_F(Presents, UsesDefaultDelayPerPresent) {
 TEST_F(Presents, DatabaseFaultChangesNothing) {
   ASSERT_NO_FATAL_FAILURE(set_presents(repeat(coins(10), 3)));
   for (const HttpRequest& request :
-       {HttpRequest{.path = "/v1/users/me/presents",
-                    .headers = receive_request().headers},
+       {authorized_request(kUser, "GET", "/v1/users/me/presents"),
         receive_request()}) {
     SCOPED_TRACE(request.path);
-    ASSERT_EQ(
-        put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
-            .status,
-        200);
+    ASSERT_NO_FATAL_FAILURE(fail_next_database());
     EXPECT_TRUE(is_error(load_.send(request), 500, "internal_error"));
     EXPECT_EQ(owned_coins(), 0);
   }
