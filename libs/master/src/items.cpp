@@ -3,10 +3,9 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
 
-#include "ghost/db/error.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/id.hpp"
 #include "ghost/http/if_none_match.hpp"
@@ -16,26 +15,17 @@
 namespace ghost::master {
 namespace {
 
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
-
 db::Result read_items(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    // db::Value は smallint を扱わないので、rarity を int に変える。
-    // 一覧の並びを決めるため、ID の昇順で読む
-    db::Result result = transaction->execute(
-        "SELECT id, name, category, rarity::int, max_stack, stamina_recovery "
-        "FROM items ORDER BY id",
-        {});
-    transaction->commit();
-    return result;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      throw_no_data("アイテムのマスターの表 (items) がない");
-    }
-    throw;
-  }
+  // db::Value は smallint を扱わないので、rarity を int に変える。
+  // 一覧の並びを決めるため、ID の昇順で読む
+  db::Result result = db::execute_on_loaded_table(
+      *transaction,
+      "SELECT id, name, category, rarity::int, max_stack, stamina_recovery "
+      "FROM items ORDER BY id",
+      "アイテムのマスターの表 (items) がない");
+  transaction->commit();
+  return result;
 }
 
 nlohmann::json make_json(const db::Row& row) {
@@ -81,6 +71,14 @@ Items::Items(db::Connection& connection) {
 const Item* Items::find(std::int64_t id) const {
   const auto found = items_.find(id);
   return found == items_.end() ? nullptr : &found->second;
+}
+
+const Item& Items::get(std::int64_t id, std::string_view missing) const {
+  const Item* item = find(id);
+  if (item == nullptr) {
+    throw std::runtime_error(std::string(missing));
+  }
+  return *item;
 }
 
 const http::Response* Items::find_response(std::int64_t id) const {

@@ -1,16 +1,11 @@
 #include "ghost/master/gachas.hpp"
 
-#include <chrono>
-#include <string_view>
-
-#include "ghost/db/error.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "ghost/master/no_data.hpp"
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::master {
 namespace {
-
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
 
 struct Rows {
   db::Result gachas;
@@ -20,29 +15,19 @@ struct Rows {
 // 2 つの表を同じトランザクションで読む。
 Rows read_rows(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    // 同じ乱数から同じアイテムが出るように、中身の順を決める
-    Rows rows{.gachas = transaction->execute(
-                  "SELECT id, starts_at, ends_at, price_single, price_ten "
-                  "FROM gachas",
-                  {}),
-              .items = transaction->execute(
-                  "SELECT gacha_id, item_id, probability FROM gacha_items "
-                  "ORDER BY gacha_id, item_id",
-                  {})};
-    transaction->commit();
-    return rows;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      throw_no_data("ガチャのマスターの表 (gachas、gacha_items) がない");
-    }
-    throw;
-  }
-}
-
-sim::Clock::TimePoint read_time(const db::Value& value) {
-  return std::chrono::floor<sim::Clock::TimePoint::duration>(
-      value.get<db::Timestamp>());
+  // 同じ乱数から同じアイテムが出るように、中身の順を決める
+  Rows rows{.gachas = db::execute_on_loaded_table(
+                *transaction,
+                "SELECT id, starts_at, ends_at, price_single, price_ten "
+                "FROM gachas",
+                "ガチャのマスターの表 (gachas、gacha_items) がない"),
+            .items = db::execute_on_loaded_table(
+                *transaction,
+                "SELECT gacha_id, item_id, probability FROM gacha_items "
+                "ORDER BY gacha_id, item_id",
+                "ガチャのマスターの表 (gachas、gacha_items) がない")};
+  transaction->commit();
+  return rows;
 }
 
 }  // namespace
@@ -56,8 +41,10 @@ Gachas::Gachas(db::Connection& connection) {
   for (const db::Row& row : rows.gachas.rows) {
     const auto id = row.at(0).get<std::int64_t>();
     gachas_.emplace(id, Gacha{.id = id,
-                              .starts_at = read_time(row.at(1)),
-                              .ends_at = read_time(row.at(2)),
+                              .starts_at = sim::floor_to_milliseconds(
+                                  row.at(1).get<db::Timestamp>()),
+                              .ends_at = sim::floor_to_milliseconds(
+                                  row.at(2).get<db::Timestamp>()),
                               .price_single = row.at(3).get<std::int64_t>(),
                               .price_ten = row.at(4).get<std::int64_t>(),
                               .items = {}});

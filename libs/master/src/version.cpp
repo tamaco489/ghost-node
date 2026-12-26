@@ -1,35 +1,25 @@
 #include "ghost/master/version.hpp"
 
-#include <chrono>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <string_view>
 #include <utility>
 
-#include "ghost/db/error.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/master/no_data.hpp"
 #include "ghost/sim/clock.hpp"
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::master {
 namespace {
 
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
-
 db::Result read_meta(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    db::Result result =
-        transaction->execute("SELECT version, loaded_at FROM master_meta", {});
-    transaction->commit();
-    return result;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      throw_no_data("マスターの情報の表 (master_meta) がない");
-    }
-    throw;
-  }
+  db::Result result = db::execute_on_loaded_table(
+      *transaction, "SELECT version, loaded_at FROM master_meta",
+      "マスターの情報の表 (master_meta) がない");
+  transaction->commit();
+  return result;
 }
 
 }  // namespace
@@ -41,8 +31,8 @@ Version::Version(db::Connection& connection) {
   }
   const db::Row& row = result.rows.at(0);
   version_ = row.at(0).get<std::string>();
-  const auto updated_at = std::chrono::floor<std::chrono::milliseconds>(
-      row.at(1).get<db::Timestamp>());
+  const auto updated_at =
+      sim::floor_to_milliseconds(row.at(1).get<db::Timestamp>());
   response_ = http::json_response(
       200,
       {{"version", version_}, {"updated_at", sim::to_utc_text(updated_at)}});

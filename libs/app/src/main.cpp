@@ -242,8 +242,8 @@ ghost::server::Server::Router admin_routes(
   admin.add("PUT", "/admin/latency", ghost::admin::latency_handler(injection));
   admin.add("PUT", "/admin/faults", ghost::admin::fault_handler(injection));
   admin.add("PUT", "/admin/limited-items/{limited_item_id}",
-            ghost::admin::change_limited_item);
-  admin.add("PUT", "/admin/raids/{raid_id}", ghost::admin::change_raid(clock));
+            ghost::admin::limited_item_handler());
+  admin.add("PUT", "/admin/raids/{raid_id}", ghost::admin::raid_handler(clock));
   admin.add("PUT", "/admin/users/{user_id}",
             ghost::admin::user_handler(master.items, master.quests, clock));
   admin.add("GET", "/admin/tokens", ghost::admin::token_list_handler(clock));

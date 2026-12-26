@@ -6,12 +6,12 @@
 #include <utility>
 
 #include "ghost/http/json_body.hpp"
+#include "ghost/master/basis_points.hpp"
 
 namespace ghost::synthesis {
 namespace {
 
 constexpr std::int64_t kMaxCount = 20;
-constexpr std::int64_t kBasisPoints = 10'000;
 
 }  // namespace
 
@@ -56,7 +56,7 @@ std::optional<http::Error> find_shortage(const master::Recipe& recipe,
 }
 
 bool draw_success(const master::Recipe& recipe, sim::Random& random) {
-  return random.uniform(sim::kDrawStream, 0, kBasisPoints - 1) <
+  return random.uniform(sim::kDrawStream, 0, master::kBasisPoints - 1) <
          recipe.success_rate_basis_points;
 }
 

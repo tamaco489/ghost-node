@@ -153,16 +153,14 @@ std::variant<Purchase, http::Error> purchase(
                        .message = "the user does not have enough paid gems"};
   }
   const auto item_id = reservation.at(1).get<std::int64_t>();
-  const master::Item* item = items.find(item_id);
-  if (item == nullptr) {
-    throw std::runtime_error("限定アイテムのアイテムが items のマスターにない");
-  }
+  const master::Item& item =
+      items.get(item_id, "限定アイテムのアイテムが items のマスターにない");
 
   balance.paid_gems -= price;
   wallet::change_balance(transaction, user_id,
                          {.paid_gems = balance.paid_gems});
   const inventory::Granted granted =
-      inventory::grant_item(transaction, user_id, item_id, *item, 1, now);
+      inventory::grant_item(transaction, user_id, item_id, item, 1, now);
   transaction.execute(
       "UPDATE limited_item_reservations SET purchased_at = $3 "
       "WHERE limited_item_id = $1 AND user_id = $2",
@@ -174,7 +172,7 @@ std::variant<Purchase, http::Error> purchase(
   history::add_entry(
       transaction,
       {.user_id = user_id,
-       .type = "limited_item_purchase",
+       .type = history::EntryType::kLimitedItemPurchase,
        .summary = "限定アイテム " + std::to_string(id) + " を購入した",
        .created_at = now});
   return Purchase{

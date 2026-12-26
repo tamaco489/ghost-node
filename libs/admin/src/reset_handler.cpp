@@ -71,7 +71,7 @@ constexpr std::array kTableResets = {
     TableReset{&Targets::limited_items, limited_item::restore_stocks},
     TableReset{&Targets::raids, raid::restore_raids},
     TableReset{&Targets::guilds, guild::restore_guilds},
-    TableReset{&Targets::rooms, room::restore_rooms},
+    TableReset{&Targets::rooms, room::clear_rooms},
     TableReset{&Targets::rankings, ranking::restore_scores},
     TableReset{&Targets::friend_requests, friends::clear_friend_requests},
     TableReset{&Targets::receipts, shop::clear_receipts},

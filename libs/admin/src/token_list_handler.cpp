@@ -1,6 +1,5 @@
 #include "ghost/admin/token_list_handler.hpp"
 
-#include <chrono>
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -14,6 +13,7 @@
 #include "ghost/http/json_response.hpp"
 #include "ghost/http/pagination.hpp"
 #include "ghost/http/query.hpp"
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::admin {
 namespace {
@@ -94,7 +94,7 @@ TokenPage read_tokens(db::Connection& connection, const TokenQuery& query,
 }
 
 std::string to_text(db::Timestamp time) {
-  return sim::to_utc_text(std::chrono::floor<std::chrono::milliseconds>(time));
+  return sim::to_utc_text(sim::floor_to_milliseconds(time));
 }
 
 nlohmann::json to_json(const Token& token) {

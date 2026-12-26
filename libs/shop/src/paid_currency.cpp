@@ -40,7 +40,7 @@ std::variant<GrantedPurchase, http::Error> grant_purchase(
                          {.paid_gems = balance.paid_gems});
   history::add_entry(transaction,
                      {.user_id = purchase.user_id,
-                      .type = "paid_currency_purchase",
+                      .type = history::EntryType::kPaidCurrencyPurchase,
                       .summary = "商品 " + purchase.product_id + " を購入した",
                       .created_at = now});
   return GrantedPurchase{

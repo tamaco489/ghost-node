@@ -97,12 +97,10 @@ http::Response to_response(const DelayedResult& delayed) {
   Finished finished{.quest_id = quest.id, .drops = {}};
   finished.drops.reserve(drawn.size());
   for (const auto& [item_id, quantity] : drawn) {
-    const master::Item* item = items.find(item_id);
-    if (item == nullptr) {
-      throw std::runtime_error("クエストの素材が items のマスターにない");
-    }
+    const master::Item& item =
+        items.get(item_id, "クエストの素材が items のマスターにない");
     const auto added = inventory::grant_item(transaction, user_id, item_id,
-                                             *item, quantity, now)
+                                             item, quantity, now)
                            .added;
     if (added > 0) {
       finished.drops.push_back({.item_id = item_id, .quantity = added});

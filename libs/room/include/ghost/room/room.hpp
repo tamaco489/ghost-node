@@ -70,7 +70,7 @@ struct Room {
     const sim::Clock& clock, const std::function<void()>& wait_in_lock);
 
 // すべてのルームと参加者を消す。ルームの行は、番号の昇順にロックする。
-void restore_rooms(db::Transaction& transaction);
+void clear_rooms(db::Transaction& transaction);
 
 // 割り当てたゲームサーバーの接続先 (例: game-07.example.internal:7777)。
 // number は 1 から 16 まで。
