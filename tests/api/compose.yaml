@@ -1,6 +1,6 @@
 # 定義とサーバーの照合で使う Schemathesis。
 # DB とサーバーは tests/scenario/compose.yaml のものを使う。
-# そのファイルに重ねて、scripts/test-api.sh が読む。
+# そのため、scripts/test-api.sh が、このファイルをそれに重ねて読む。
 # パスは、先に読む tests/scenario/ から数える
 services:
   schemathesis:
