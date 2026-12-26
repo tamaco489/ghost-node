@@ -55,6 +55,7 @@ ghost_add_unit_test(
   src/raid_handler.test.cpp
   src/random_handler.test.cpp
   src/reset_handler.test.cpp
+  src/reset_handler_targets.test.cpp
   src/settings_handler.test.cpp
   src/token_list_handler.test.cpp
   src/user_handler.test.cpp
