@@ -63,8 +63,7 @@ server::Step insert_room(const server::ExchangePtr& exchange,
                          const sim::CallDecision& fault) {
   return server::on_worker(
       server::WorkerGroup::kGeneral,
-      [&clock, creation, address, fault](
-          db::Connection& connection)
+      [&clock, creation, address, fault](db::Connection& connection)
           -> std::variant<DelayedResult, http::Error> {
         const auto transaction = connection.begin();
         if (fault.result != sim::CallResult::kSuccess) {
