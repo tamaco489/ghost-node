@@ -52,13 +52,13 @@ paths:
 
 ## 検証
 
-| 確認すること                                                       | コマンド             | ファイルの変更              |
-| ------------------------------------------------------------------ | -------------------- | --------------------------- |
-| シェルの検査                                                       | `just shell-lint`    | なし                        |
-| 投入とサーバーの起動                                               | `just test-scenario` | `build/` と `db/generated/` |
-| SQL の生成の再現性 (`db-gen.sh` か `db-gen-check.sh` を変えたとき) | `just db-gen-check`  | `db/generated/`             |
-| DB の起動 (`db-up.sh` を変えたとき)                                | `just server-check`  | なし                        |
+| 確認すること                                                       | コマンド            | ファイルの変更  |
+| ------------------------------------------------------------------ | ------------------- | --------------- |
+| シェルの検査                                                       | `just shell-lint`   | なし            |
+| SQL の生成の再現性 (`db-gen.sh` か `db-gen-check.sh` を変えたとき) | `just db-gen-check` | `db/generated/` |
+| DB の起動 (`db-up.sh` を変えたとき)                                | `just server-check` | なし            |
 
+- 投入とサーバーの起動は、CI で確かめる。PR では `Server image and PostgreSQL` のジョブで確かめ、`main` ではシナリオテストでも確かめる (`.claude/rules/github-actions/ci.md`)
 - `just server-check` は、先に `just db-up` と `just db-load all` でデータを入れ、`just db-down` で止めてから流す。`just db-load` は手元の DB を作り直すので、残したいデータがないかを確かめる
 - 投入の処理を変えたら、わざと壊した SQL で、終了コードが 0 以外になり、データが変わらないことを確かめる
 

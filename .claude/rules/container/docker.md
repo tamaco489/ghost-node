@@ -75,7 +75,7 @@ paths:
 | Swagger UI の Compose  | `docker compose --file docs/api/compose.yaml config --quiet` | なし           |
 | 起動、応答、終了コード | `just server-check`                                          | なし           |
 
-- `compose.yaml` の `db` か `tests/scenario/compose.yaml` を変えたら、`just test-scenario` と `just test-api` も実行する。後者は前者の `db` を引き継ぎ、どちらのレシピも使う
+- `compose.yaml` の `db` か `tests/scenario/compose.yaml` を変えたら、`just test-api` も実行する。このレシピが使う `tests/scenario/compose.yaml` は、`compose.yaml` の `db` を引き継ぐ。シナリオテストは `main` の CI で確かめる (`.claude/rules/github-actions/ci.md`)
 - `tests/api/compose.yaml` を変えたら、`just test-api` も実行する
 - `--quiet` を外すと、`.env` の値を展開して表示する。ログに残る場所では必ず付ける
 - `trivy` が `No version is set` で動かないときは、`asdf list trivy` でバージョンを調べ、`"$(asdf where trivy <バージョン>)/bin/trivy"` で実行する
