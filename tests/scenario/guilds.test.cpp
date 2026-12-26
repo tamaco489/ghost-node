@@ -159,6 +159,23 @@ TEST_F(GuildScenario, RejectsSecondJoinAndFullGuild) {
   EXPECT_EQ(member_count(2), 1);
 }
 
+TEST_F(GuildScenario, ReturnsInternalErrorWhenDatabaseFails) {
+  HttpClient client = load_client();
+  for (const bool join : {false, true}) {
+    SCOPED_TRACE(join);
+    const HttpRequest target =
+        join ? join_request(kUser) : state_request(kUser);
+    ASSERT_EQ(
+        put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
+            .status,
+        200);
+    EXPECT_TRUE(is_error(client.send(target), 500, "internal_error"));
+    EXPECT_EQ(member_rows(1), 0);
+    EXPECT_EQ(member_count(1), 0);
+    EXPECT_EQ(client.send(target).status, 200);
+  }
+}
+
 TEST_F(GuildScenario, LimitsDelay) {
   EXPECT_EQ(put_latency(0, 201), 400);
   EXPECT_EQ(put_latency(0, 200), 200);
