@@ -1,16 +1,12 @@
 #include "ghost/master/gachas.hpp"
 
 #include <chrono>
-#include <string_view>
 
-#include "ghost/db/error.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
-
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
 
 struct Rows {
   db::Result gachas;
@@ -20,24 +16,19 @@ struct Rows {
 // 2 つの表を同じトランザクションで読む。
 Rows read_rows(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    // 同じ乱数から同じアイテムが出るように、中身の順を決める
-    Rows rows{.gachas = transaction->execute(
-                  "SELECT id, starts_at, ends_at, price_single, price_ten "
-                  "FROM gachas",
-                  {}),
-              .items = transaction->execute(
-                  "SELECT gacha_id, item_id, probability FROM gacha_items "
-                  "ORDER BY gacha_id, item_id",
-                  {})};
-    transaction->commit();
-    return rows;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      throw_no_data("ガチャのマスターの表 (gachas、gacha_items) がない");
-    }
-    throw;
-  }
+  // 同じ乱数から同じアイテムが出るように、中身の順を決める
+  Rows rows{.gachas = db::execute_on_loaded_table(
+                *transaction,
+                "SELECT id, starts_at, ends_at, price_single, price_ten "
+                "FROM gachas",
+                "ガチャのマスターの表 (gachas、gacha_items) がない"),
+            .items = db::execute_on_loaded_table(
+                *transaction,
+                "SELECT gacha_id, item_id, probability FROM gacha_items "
+                "ORDER BY gacha_id, item_id",
+                "ガチャのマスターの表 (gachas、gacha_items) がない")};
+  transaction->commit();
+  return rows;
 }
 
 sim::Clock::TimePoint read_time(const db::Value& value) {

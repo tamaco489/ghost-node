@@ -7,8 +7,7 @@
 #include <string_view>
 #include <utility>
 
-#include "ghost/db/error.hpp"
-#include "ghost/master/no_data.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "request_identity.hpp"
 
 namespace ghost::idempotency {
@@ -18,9 +17,6 @@ constexpr std::chrono::hours kLifetime{24};
 
 // http::json_response の Content-Type
 constexpr std::string_view kContentType = "application/json";
-
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
 
 // 登録できなかったキーの記録から、返すものを決める。
 // 呼ぶのは 1 か所で、取り違えると、どの記録とも合わずにテストが失敗する
@@ -154,15 +150,9 @@ void release(db::Connection& connection, const Attempt& attempt) {
 
 void discard_unfinished(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    transaction->execute(
-        "DELETE FROM idempotency_keys WHERE status = 'processing'", {});
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      master::throw_no_data("冪等性キーの表 (idempotency_keys) がない");
-    }
-    throw;
-  }
+  static_cast<void>(db::execute_on_loaded_table(
+      *transaction, "DELETE FROM idempotency_keys WHERE status = 'processing'",
+      "冪等性キーの表 (idempotency_keys) がない"));
   transaction->commit();
 }
 

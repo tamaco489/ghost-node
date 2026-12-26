@@ -3,32 +3,22 @@
 #include <algorithm>
 #include <chrono>
 #include <nlohmann/json.hpp>
-#include <string_view>
 #include <utility>
 
-#include "ghost/db/error.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
 
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
-
 db::Result read_events(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    db::Result result = transaction->execute(
-        "SELECT id, name, type, starts_at, ends_at FROM events", {});
-    transaction->commit();
-    return result;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      throw_no_data("イベントのマスターの表 (events) がない");
-    }
-    throw;
-  }
+  db::Result result = db::execute_on_loaded_table(
+      *transaction, "SELECT id, name, type, starts_at, ends_at FROM events",
+      "イベントのマスターの表 (events) がない");
+  transaction->commit();
+  return result;
 }
 
 sim::Clock::TimePoint read_time(const db::Value& value) {

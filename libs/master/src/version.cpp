@@ -3,10 +3,9 @@
 #include <chrono>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <string_view>
 #include <utility>
 
-#include "ghost/db/error.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/master/no_data.hpp"
 #include "ghost/sim/clock.hpp"
@@ -14,22 +13,13 @@
 namespace ghost::master {
 namespace {
 
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
-
 db::Result read_meta(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    db::Result result =
-        transaction->execute("SELECT version, loaded_at FROM master_meta", {});
-    transaction->commit();
-    return result;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      throw_no_data("マスターの情報の表 (master_meta) がない");
-    }
-    throw;
-  }
+  db::Result result = db::execute_on_loaded_table(
+      *transaction, "SELECT version, loaded_at FROM master_meta",
+      "マスターの情報の表 (master_meta) がない");
+  transaction->commit();
+  return result;
 }
 
 }  // namespace

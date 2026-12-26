@@ -5,19 +5,15 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 #include <utility>
 
-#include "ghost/db/error.hpp"
+#include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
-
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
 
 constexpr double kBasisPointsPerUnit = 10000.0;
 
@@ -29,21 +25,17 @@ struct Rows {
 // 2 つの表を同じトランザクションで読み、途中の入れ直しを見ないようにする。
 Rows read_rows(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    Rows rows{.quests = transaction->execute(
-                  "SELECT id, name, stamina_cost FROM quests ORDER BY id", {}),
-              .drops = transaction->execute(
-                  "SELECT quest_id, item_id, probability, min_quantity, "
-                  "max_quantity FROM quest_drops ORDER BY quest_id, item_id",
-                  {})};
-    transaction->commit();
-    return rows;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      throw_no_data("クエストのマスターの表 (quests、quest_drops) がない");
-    }
-    throw;
-  }
+  Rows rows{
+      .quests = db::execute_on_loaded_table(
+          *transaction, "SELECT id, name, stamina_cost FROM quests ORDER BY id",
+          "クエストのマスターの表 (quests、quest_drops) がない"),
+      .drops = db::execute_on_loaded_table(
+          *transaction,
+          "SELECT quest_id, item_id, probability, min_quantity, "
+          "max_quantity FROM quest_drops ORDER BY quest_id, item_id",
+          "クエストのマスターの表 (quests、quest_drops) がない")};
+  transaction->commit();
+  return rows;
 }
 
 nlohmann::json to_json(const Quest& quest) {
