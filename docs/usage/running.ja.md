@@ -6,7 +6,7 @@
 
 ## 確かめるレシピの一覧
 
-どれも macOS で動かします。時間は目安です。「手元の DB とサーバー」は、`just db-load` で入れたデータと、`just server-up` で動かすサーバーのことです。
+どれも macOS で動かします。`just verify-same-seed` は、Linux でも動きます。時間は目安です。「手元の DB とサーバー」は、`just db-load` で入れたデータと、`just server-up` で動かすサーバーのことです。
 
 次のレシピは、送る道具 (k6 か oha) の出力を読むのに、Mac に `jq` が要ります。k6 と oha はコンテナで動くので、入れる必要はありません。
 

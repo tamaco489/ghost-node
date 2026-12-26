@@ -6,7 +6,7 @@ How the server starts up, how to load the data, and how to use the recipes that 
 
 ## Verification recipes
 
-All of them run on macOS. The durations are rough. "Local DB and server" means the data loaded with `just db-load` and the server started with `just server-up`.
+All of them run on macOS. `just verify-same-seed` also runs on Linux. The durations are rough. "Local DB and server" means the data loaded with `just db-load` and the server started with `just server-up`.
 
 The following recipes need `jq` on the Mac to read the output of the client (k6 or oha). k6 and oha run in containers, so you do not need to install them.
 
