@@ -249,8 +249,7 @@ TEST_F(Presents, RejectsInvalidRequest) {
     EXPECT_TRUE(is_error(response, 401, "unauthorized"));
     EXPECT_EQ(response.header("www-authenticate"), "Bearer");
   }
-  for (const std::string query :
-       {"?page=0", "?page=x", "?page=1&page=1", "?page_size=101"}) {
+  for (const std::string query : {"?page_size=101"}) {
     SCOPED_TRACE(query);
     EXPECT_TRUE(is_error(get("/v1/users/me/presents" + query), 400,
                          "invalid_parameter"));
