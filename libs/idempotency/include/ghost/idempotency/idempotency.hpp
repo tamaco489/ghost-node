@@ -18,11 +18,11 @@ namespace ghost::idempotency {
 // 1. register_key でキーを登録し、確定する。
 //    前回の応答とエラーは、遅延を待たず、DB の障害も引かずに、すぐ返す
 // 2. 登録できたら、DB の障害を 1 回引き、トランザクションの外で遅延を待つ
-// 3. run_registered で本来の処理を行う。
-//    引いた障害が失敗なら、その最初で Error を返す。
+// 3. run_registered_on_worker に、引いた障害と本来の処理を渡す。
+//    障害が失敗なら、本来の処理を呼ばずに 500 を返す。
 //    キーが消えるので、同じキーで再送できる
 //
-// 登録したら、必ず run_registered か release を呼ぶ。
+// 登録したら、必ず run_registered_on_worker か release を呼ぶ。
 // 2 で外部の呼び出しに失敗したときなど、本来の処理をしないことがある。
 // そのときは、release でキーを消してからエラーを返す。
 // どちらも呼ばないと、処理中のまま残る。
@@ -31,6 +31,7 @@ namespace ghost::idempotency {
 // - 1 の確定の結果が分からず、実際には確定していた
 // - 2 の続きの処理が例外を投げた
 //
+// run_registered_on_worker は、run_registered_on_worker.hpp にある。
 // validate は、リクエストの中身を検査し、Idempotency-Key の値を返す。
 //
 //   return auth::on_authenticated_precheck(
@@ -54,26 +55,11 @@ namespace ghost::idempotency {
 //             .delay = delay,
 //             .next = [fault, attempt = std::get<idempotency::Attempt>(
 //                                 registration)]() -> server::Step {
-//               return server::on_worker(
-//                   server::WorkerGroup::kGeneral,
-//                   [fault, attempt](db::Connection& connection) {
-//                     return idempotency::run_registered(
-//                         connection, attempt,
-//                         [fault](db::Transaction& transaction)
-//                             -> std::variant<http::Response, http::Error> {
-//                           if (fault.result != sim::CallResult::kSuccess) {
-//                             return http::internal_error();
-//                           }
-//                           return buy_item(transaction);
-//                         });
-//                   },
-//                   [](const std::variant<http::Response, http::Error>&
-//                          result) -> server::Step {
-//                     if (const auto* error =
-//                             std::get_if<http::Error>(&result)) {
-//                       return http::error_response(*error);
-//                     }
-//                     return std::get<http::Response>(result);
+//               return idempotency::run_registered_on_worker(
+//                   server::WorkerGroup::kGeneral, attempt, fault,
+//                   [user_id = attempt.user_id](db::Transaction& transaction)
+//                       -> std::variant<http::Response, http::Error> {
+//                     return buy_item(transaction, user_id);
 //                   });
 //             }};
 //       });
