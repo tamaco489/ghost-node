@@ -1,4 +1,4 @@
-#include "login_bonus_change.hpp"
+#include "user_login_bonus_change.hpp"
 
 #include <utility>
 
@@ -6,8 +6,6 @@
 
 namespace ghost::admin {
 namespace {
-
-constexpr std::int64_t kMaxConsecutiveDays = 1'000'000'000;
 
 constexpr auto kDateName = "last_login_bonus_date";
 constexpr auto kDaysName = "login_bonus_consecutive_days";
@@ -17,8 +15,8 @@ constexpr auto kDaysName = "login_bonus_consecutive_days";
 LoginBonusInput read_login_bonus(http::JsonBody& body) {
   return {.has_date = body.contains(kDateName),
           .date = body.optional_nullable_string(kDateName),
-          .consecutive_days =
-              body.optional_integer(kDaysName, 0, kMaxConsecutiveDays)};
+          .consecutive_days = body.optional_integer(
+              kDaysName, 0, login_bonus::kMaxConsecutiveDays)};
 }
 
 std::variant<std::optional<LoginBonusChange>, http::Error>
@@ -36,11 +34,11 @@ to_login_bonus_change(const LoginBonusInput& input) {
     }
     change.last_date = std::get<std::chrono::sys_days>(date);
   }
+  // 日数を書かなければ、日付があるかで決める
+  change.consecutive_days = change.last_date ? 1 : 0;
   if (input.consecutive_days) {
     change.consecutive_days =
         static_cast<std::int32_t>(*input.consecutive_days);
-  } else {
-    change.consecutive_days = change.last_date ? 1 : 0;
   }
   return std::optional(change);
 }
