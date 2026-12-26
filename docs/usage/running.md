@@ -90,9 +90,11 @@ Before measuring, it uses the admin API to check that the default values are the
 The exit code is 1 if any of the following does not hold.
 
 - **Minimum**: no response is earlier than the specified minimum
-- **Upper limit**: no response is later than "the specified maximum + the maximum with the delay set to 0 + the timer lateness". The timer lateness is the maximum of the control minus the configured length and the median with the delay set to 0; the largest among the 12 endpoints is used. If it is more than 15 milliseconds, 15 milliseconds is used
+- **Upper limit**: no response is later than "the specified maximum + the maximum with the delay set to 0 + the timer lateness". The timer lateness is calculated for each endpoint: the maximum of the control minus the configured length and the median with the delay set to 0, plus a margin of 5 milliseconds. If it is more than 15 milliseconds, 15 milliseconds is used
 - **Median**: for endpoints whose default is a single value, the medians of the default and the control differ by no more than ±5 milliseconds. For every endpoint, the median of the control minus the median with the delay set to 0 is at most the configured length + 15 milliseconds
 - **Response**: the status and the body are as expected
+
+If only the upper limit is exceeded, that endpoint is measured again once, and it counts as a mismatch if the limit is exceeded both times. If anything else does not match, such as an early response, it is not measured again. The values of both runs are kept. The random seed is the initial value, so the same delays are chosen every time. Endpoints for which an end of the range is known not to have been chosen are listed in the results, without changing the exit code.
 
 It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The check is expected to take about 12 minutes. During the check, do not run other heavy work or let the Mac sleep. If other heavy work is running or the Mac sleeps, the exit code is 1. The results are kept in `tmp/logs/verify-default-latency/`.
 

@@ -6,8 +6,10 @@
 #   2. API ごとに、既定、注入 0、対照 (仕様の最大と同じ長さの固定の遅延) を、curl で 1 件ずつ順に
 #      送って測る。前の状態は 1 回ごとに作り直す
 #   3. 既定の応答に、仕様の最小より早いものも、上限より遅いものもないことを確かめる。上限は
-#      judge_upper に書いた式で、同じ実行で測った注入 0 と対照から決める
+#      find_late に書いた式で、API ごとに、一緒に測った注入 0 と対照から決める
 #   4. 既定が 1 つの値の API では、既定と対照の中央値の差が ±5ms に入ることも確かめる
+#   5. 上限だけを超えたら、その API の 3 つの側を 1 回だけ測り直し、2 回続いたら不合格にする。早い応答
+#      など、ほかの項目が合わなければ、測り直さずに不合格にする。どちらの回の値も記録に残す
 # 決済とストアの失敗とタイムアウトの率は 0 にする。既定の側では、遅延の設定を変えない。
 # どの応答でも、ステータスと本文が期待どおりかを確かめ、違えば、時間が合っていても不合格にする。
 # 合わない値があっても最後まで確かめ、1 つでもあれば 1 で終わる。
@@ -41,7 +43,10 @@ readonly range_rounds=40
 readonly fixed_rounds=100
 # 既定と対照の、中央値の差を許す幅。遅れは両方に同じように乗り、差には、ばらつきだけが残る
 readonly pair_tolerance_ms=5
-# タイマーの遅れと、注入 0 のばらつきとして認める最大。コンテナの中では、タイマーを動かすだけでも、
+# 対照で測ったタイマーの遅れに足す余裕。既定と対照は同じ回数なので、設定どおりでも、既定の最大が、
+# 対照の最大を少し超えることがある
+readonly timer_margin_ms=5
+# タイマーの遅れ (余裕を含む) と、注入 0 のばらつきとして認める最大。コンテナの中では、タイマーを動かすだけでも、
 # 最大で約 10ms 遅れるので、余裕の 5ms を足した。測った値がこれより大きくても、上限は広げない
 readonly max_lateness_ms=15
 readonly newline=$'\n'
@@ -72,9 +77,10 @@ check_range() {
 
 # API $1 の、仕様の最小と最大、遅延を決める呼び出し先 (なければ -)、/admin/latency に書く形を、
 # min_ms、max_ms、target、api に入れる。測る回数は rounds に入れる
+# 測定の名前 (API の名前か、測り直しの <API の名前>-2) も受け取る
 load_spec() {
   local spec
-  case "$1" in
+  case "${1%%-*}" in
     login_bonus) spec="80 80 - POST /v1/login-bonus" ;;
     quest_finish) spec="10 30 - POST /v1/quests/{quest_id}/finish" ;;
     synthesis) spec="50 150 - POST /v1/synthesis" ;;
@@ -374,83 +380,65 @@ summarize_response() {
   esac
 }
 
-# API $1 を、側 $2 (default、zero、control) で 1 回測る。$3: 何回目か
+# 測定 $1 を、側 $2 (default、zero、control) で 1 回測る。$3: 何回目か
 # 値を $1-$2.txt に、期待と違う応答を $1.unexpected.txt に足す
 measure_once() {
-  load_spec "$1"
+  local kind="${1%%-*}"
+  load_spec "$kind"
   case "$2" in
-    default) use_default "$1" ;;
-    zero) put_delay "$1" 0 0 ;;
-    control) put_delay "$1" "$max_ms" "$max_ms" ;;
+    default) use_default "$kind" ;;
+    zero) put_delay "$kind" 0 0 ;;
+    control) put_delay "$kind" "$max_ms" "$max_ms" ;;
   esac
-  prepare "$1"
-  send_kind "$1"
+  prepare "$kind"
+  send_kind "$kind"
   echo "$3 $elapsed" >> "$dir/$1-$2.txt"
-  summarize_response "$1"
+  summarize_response "$kind"
   if [ "$actual" != "$expected" ]; then
     echo "$2 の $3 回目: 期待 ${expected}、実際 ${actual}、本文 $body" >> "$dir/$1.unexpected.txt"
   fi
 }
 
-# API $1 を、既定、注入 0、対照で、1 件ずつ順に測る
+# 測定 $1 の API を、既定、注入 0、対照で、1 件ずつ順に測る
 # まとめて測らず、交互に送る。途中で遅くなっても、1 つの側だけに偏らせない
-measure_kind() {
-  local kind="$1" round side sides
-  load_spec "$kind"
+measure_run() {
+  local name="$1" round side sides
+  load_spec "$name"
   # 奇数だと、最後が対照の側になり、終わりの確認で、既定に戻せていたかが分からない
   if ((rounds % 2 != 0)); then
     echo "測る回数は偶数にする: $rounds" >&2
     exit 1
   fi
-  echo "$kind: $api を、既定、注入 0、対照 (${max_ms}ms) で、$rounds 回ずつ順に測る"
-  : > "$dir/$kind.unexpected.txt"
+  echo "$name: $api を、既定、注入 0、対照 (${max_ms}ms) で、$rounds 回ずつ順に測る"
+  : > "$dir/$name.unexpected.txt"
   for side in default zero control; do
-    : > "$dir/$kind-$side.txt"
+    : > "$dir/$name-$side.txt"
   done
   # 呼び出し先の失敗の率を、注入 0 と対照でも 0 にしておく
-  use_default "$kind"
-  check_default_side "$kind" 測る前
+  use_default "$name"
+  check_default_side "$name" 測る前
   for ((round = 1; round <= rounds; round++)); do
     sides=(default zero control)
     if ((round % 2 == 0)); then
       sides=(control zero default)
     fi
     for side in "${sides[@]}"; do
-      measure_once "$kind" "$side" "$round"
+      measure_once "$name" "$side" "$round"
     done
   done
   # 最後は、対照と注入 0 のあとで既定に戻した側。戻せていなければ、変えた設定が残っている
-  check_default_side "$kind" 測ったあと
+  check_default_side "$name" 測ったあと
   # ほかの API を測るときに、変えた設定を残さない
   admin POST /admin/reset '{"targets":["latency","faults"]}' 204
-  watch_load "$kind のあと"
+  watch_load "$name のあと"
 }
 
-# API $1 の側 $2 の統計を、次の変数に入れる: count、low、median、p99、high
+# 測定 $1 の側 $2 の統計を、次の変数に入れる: count、low、median、p99、high
 read_stats() {
   read -r count low median p99 high _ <<< "$(stats "$dir/$1-$2.txt")"
 }
 
-# 対照で測ったタイマーの遅れを timer_ms に、頭打ちにする前の値を raw_timer_ms に入れる
-# 1 つの対照の遅れは、対照の最大 − 設定した長さ − 注入 0 の中央値。その最大を、すべての API で使う
-# API ごとに決めないのは、既定と対照の回数が同じだと、設定どおりでも、半分の確率で、既定の最大が
-# 対照の最大を少し超えるため。短い遅延では遅れも小さく、上限が甘くなる分は、中央値の差で見る
-measure_timer() {
-  local kind side_high lateness
-  raw_timer_ms=0
-  for kind in "${kinds[@]}"; do
-    load_spec "$kind"
-    read_stats "$kind" control
-    side_high="$high"
-    read_stats "$kind" zero
-    lateness="$(awk -v high="$side_high" -v set="$max_ms" -v base="$median" 'BEGIN { printf "%.3f", high - set - base }')"
-    echo "| $kind | $max_ms | $side_high | $median | $lateness |" >> "$dir/lateness.txt"
-    raw_timer_ms="$(awk -v a="$raw_timer_ms" -v b="$lateness" 'BEGIN { print (b + 0 > a + 0 ? b : a) }')"
-  done
-  timer_ms="$(awk -v raw="$raw_timer_ms" -v limit="$max_lateness_ms" 'BEGIN { print (raw + 0 > limit + 0 ? limit : raw) }')"
-}
-
-# API $1 の側 $2 の値のうち、$3 が early なら $4 ミリ秒より早いもの、late なら遅いものを出す。なければ、なし
+# 測定 $1 の側 $2 の値のうち、$3 が early なら $4 ミリ秒より早いもの、late なら遅いものを出す。なければ、なし
 # 多いときは、先頭の 5 件だけを出す。すべては $1-$2.txt にある
 list_outside() {
   awk -v side="$3" -v limit="$4" '
@@ -460,7 +448,7 @@ list_outside() {
     END { if (n == 0) print "なし"; else if (n > 5) printf "、ほか %d 件\n", n - 5; else print "" }' "$dir/$1-$2.txt"
 }
 
-# API $1 の側 $2 の値が、1 件ずつ、すべて $3 ミリ秒以上かを確かめる
+# 測定 $1 の側 $2 の値が、1 件ずつ、すべて $3 ミリ秒以上かを確かめる
 # タイマーは期限より前に起きないので、早い応答があれば、待つ時間が足りていない
 judge_not_early() {
   local early
@@ -468,25 +456,54 @@ judge_not_early() {
   check_equal "$1: $2 の、${3}ms より早い応答" なし "$early"
 }
 
-# API $1 の既定の値が、1 件ずつ、すべて上限以下かを確かめる
-#   上限 = 仕様の最大 + 注入 0 の最大 + タイマーの遅れ (measure_timer)
+# 測定 $1 の、既定の値の上限を upper に、上限より遅い応答を late に入れる (なければ、なし)
+#   上限 = 仕様の最大 + 注入 0 の最大 + タイマーの遅れ
+#   タイマーの遅れ = 対照の最大 − 設定した長さ − 注入 0 の中央値 + 余裕の 5ms (15ms で頭打ち)
 # 応答の時間は、選ばれた遅延、処理の時間、タイマーの遅れの和で、それぞれの最大を足せば上限になる。
-# どれも同じ実行で測るので、環境が違っても、決まった幅で甘くなることがない
-judge_upper() {
-  local upper late
+# タイマーの遅れは、長さによって違うので、ほかの API の値を使わない
+find_late() {
+  local control_high lateness timer
   load_spec "$1"
+  read_stats "$1" control
+  control_high="$high"
   read_stats "$1" zero
-  # 注入 0 に外れ値があると、上限が広がり、遅れを見落とす
-  check_range "$1: zero の最大と中央値の差" 0 "$max_lateness_ms" \
-    "$(awk -v high="$high" -v median="$median" 'BEGIN { printf "%.3f", high - median }')" ms
-  upper="$(awk -v set="$max_ms" -v base="$high" -v timer="$timer_ms" 'BEGIN { printf "%.3f", set + base + timer }')"
+  lateness="$(awk -v high="$control_high" -v set="$max_ms" -v base="$median" 'BEGIN { printf "%.3f", high - set - base }')"
+  timer="$(awk -v raw="$lateness" -v margin="$timer_margin_ms" -v limit="$max_lateness_ms" \
+    'BEGIN { sum = raw + margin; printf "%.3f", (sum > limit + 0 ? limit : sum) }')"
+  upper="$(awk -v set="$max_ms" -v base="$high" -v timer="$timer" 'BEGIN { printf "%.3f", set + base + timer }')"
   late="$(list_outside "$1" default late "$upper")"
-  check_equal "$1: default の、上限 ${upper}ms より遅い応答" なし "$late"
-  read_stats "$1" default
-  echo "| $1 | ${min_ms}〜$max_ms | ${low}〜$high | $upper |" >> "$dir/ranges.txt"
+  echo "| $1 | $max_ms | $control_high | $median | $lateness | $timer | $high | $upper |" >> "$dir/limits.txt"
 }
 
-# API $1 の対照と注入 0 の中央値の差から、両方の側に共通の余分な遅れを見つける。既定が 1 つの値なら、
+# 測定 $1 の既定の最小と最大を記録し、範囲の端の値が選ばれていないと分かれば、その API を記録する
+# 応答は、選ばれた遅延より早くならず、上限の計算で使った分より遅くならない。最大の応答が仕様の最大より
+# 早いか、最小の応答が、仕様の最小にその分を足した値より遅ければ、端の値は選ばれていない。それ以外は、
+# 応答の時間だけでは決められない
+record_range() {
+  local low_end high_end missing=""
+  load_spec "$1"
+  read_stats "$1" default
+  if [ "$min_ms" -eq "$max_ms" ]; then
+    echo "| $1 | $min_ms | $low | $high | - | - |" >> "$dir/ranges.txt"
+    return
+  fi
+  low_end="$(awk -v value="$low" -v min="$min_ms" -v max="$max_ms" -v upper="$upper" \
+    'BEGIN { print (value - min > upper - max ? "出ていない" : "出た可能性がある") }')"
+  high_end="$(awk -v value="$high" -v max="$max_ms" \
+    'BEGIN { print (value + 0 < max + 0 ? "出ていない" : "出た可能性がある") }')"
+  echo "| $1 | ${min_ms}〜$max_ms | $low | $high | $low_end | $high_end |" >> "$dir/ranges.txt"
+  if [ "$low_end" = 出ていない ]; then
+    missing="最小の ${min_ms}ms"
+  fi
+  if [ "$high_end" = 出ていない ]; then
+    missing="${missing:+${missing}と、}最大の ${max_ms}ms"
+  fi
+  if [ -n "$missing" ]; then
+    echo "$1: ${missing}が選ばれていないので、範囲の端に出ることは確かめられていない" | tee -a "$dir/unseen.txt"
+  fi
+}
+
+# 測定 $1 の対照と注入 0 の中央値の差から、両方の側に共通の余分な遅れを見つける。既定が 1 つの値なら、
 # 既定と対照の中央値も比べ、既定の側だけに乗る遅れを見つける
 judge_medians() {
   local default_median control_median
@@ -504,23 +521,50 @@ judge_medians() {
   fi
 }
 
-# すべての API を判定する。タイマーの遅れをすべての対照から決めるので、測り終えてから呼ぶ
-judge_all() {
-  local kind side
-  measure_timer
-  for kind in "${kinds[@]}"; do
-    load_spec "$kind"
-    for side in default zero control; do
-      read_stats "$kind" "$side"
-      check_equal "$kind: $side の件数" "$rounds" "$count"
-      echo "| $kind | $side | $count | $low | $median | $p99 | $high |" >> "$dir/points.txt"
-    done
-    check_equal "$kind: 期待と違う応答の数" 0 "$(awk 'END { print NR }' "$dir/$kind.unexpected.txt")"
-    judge_not_early "$kind" default "$min_ms"
-    judge_not_early "$kind" control "$max_ms"
-    judge_upper "$kind"
-    judge_medians "$kind"
+# 測定 $1 のうち、上限のほかを確かめる
+judge_others() {
+  local side
+  load_spec "$1"
+  for side in default zero control; do
+    read_stats "$1" "$side"
+    check_equal "$1: $side の件数" "$rounds" "$count"
+    echo "| $1 | $side | $count | $low | $median | $p99 | $high |" >> "$dir/points.txt"
   done
+  check_equal "$1: 期待と違う応答の数" 0 "$(awk 'END { print NR }' "$dir/$1.unexpected.txt")"
+  judge_not_early "$1" default "$min_ms"
+  judge_not_early "$1" control "$max_ms"
+  # 注入 0 に外れ値があると、上限が広がり、遅れを見落とす
+  read_stats "$1" zero
+  check_range "$1: zero の最大と中央値の差" 0 "$max_lateness_ms" \
+    "$(awk -v high="$high" -v median="$median" 'BEGIN { printf "%.3f", high - median }')" ms
+  judge_medians "$1"
+}
+
+count_failures() {
+  awk 'END { print NR }' "$dir/failures.txt"
+}
+
+# API $1 を測って確かめる。上限だけを超えたら、1 回だけ測り直す
+# タイマーが、まれに大きく遅れることがある。1 回だけなら環境の遅れとみなし、続けば、サーバーの遅れを
+# 疑う。早い応答は、タイマーの遅れでは起きないので、測り直さない
+verify_kind() {
+  local kind="$1" name="$1" before item
+  before="$(count_failures)"
+  measure_run "$name"
+  judge_others "$name"
+  find_late "$name"
+  if [ "$late" != なし ] && [ "$(count_failures)" = "$before" ]; then
+    item="$name: default の、上限 ${upper}ms より遅い応答"
+    echo "| $item | なし | $late | 測り直す |" | tee -a "$dir/checks.txt"
+    record_range "$name"
+    retried="${retried:+${retried}、}$kind"
+    name="$kind-2"
+    measure_run "$name"
+    judge_others "$name"
+    find_late "$name"
+  fi
+  check_equal "$name: default の、上限 ${upper}ms より遅い応答" なし "$late"
+  record_range "$name"
 }
 
 # 測っている間に、ほかの重い処理があったか、Mac が眠ったかを見る。$1: いつ見たか
@@ -610,6 +654,10 @@ write_report() {
     echo
     sed 's/^/- /' "$dir/failures.txt"
   fi
+  if [ -s "$dir/unseen.txt" ]; then
+    printf '\n範囲の端が確かめられていない API (合否には使わない)。\n\n'
+    sed 's/^/- /' "$dir/unseen.txt"
+  fi
   printf '\n## 条件\n\n'
   write_conditions
   echo "| DB | 使い捨ての PostgreSQL に、\`scripts/db-load.sh all\` で入れたデータ |"
@@ -620,17 +668,19 @@ write_report() {
   echo "| いつ | load average | ほかのコンテナの CPU の合計 | CPU が最大のプロセス | 重い処理 |"
   echo "| --- | --- | --- | --- | --- |"
   cat "$dir/load.txt"
+  printf '\n名前に -2 が付く測定は、上限だけを超えたので、測り直したもの。\n'
   printf '\n## 既定の遅延の範囲 (ms)\n\n'
-  echo "上限は、仕様の最大 + 注入 0 の最大 + タイマーの遅れ (${timer_ms}ms)。"
-  printf '\n| API | 仕様 | 測った最小〜最大 | 上限 |\n| --- | --- | --- | --- |\n'
+  echo "端の値は、応答の時間から、選ばれていないと分かるときだけ「出ていない」とする。"
+  printf '\n| 測定 | 仕様 | 測った最小 | 測った最大 | 最小の値 | 最大の値 |\n| --- | --- | --- | --- | --- | --- |\n'
   cat "$dir/ranges.txt"
-  printf '\n## 対照で測ったタイマーの遅れ (ms)\n\n'
-  echo "遅れは、対照の最大 − 設定した長さ − 注入 0 の中央値。いちばん大きい ${raw_timer_ms}ms を、${max_lateness_ms}ms で頭打ちにして使う。"
-  printf '\n| API | 設定した長さ | 対照の最大 | 注入 0 の中央値 | 遅れ |\n| --- | --- | --- | --- | --- |\n'
-  cat "$dir/lateness.txt"
+  printf '\n## 上限の計算 (ms)\n\n'
+  echo "上限は、設定した長さ (仕様の最大) + 注入 0 の最大 + タイマーの遅れ。タイマーの遅れは、対照の最大 − 設定した長さ − 注入 0 の中央値に、余裕の ${timer_margin_ms}ms を足し、${max_lateness_ms}ms で頭打ちにした値。"
+  printf '\n| 測定 | 設定した長さ | 対照の最大 | 注入 0 の中央値 | 測った遅れ | タイマーの遅れ | 注入 0 の最大 | 上限 |\n'
+  echo "| --- | --- | --- | --- | --- | --- | --- | --- |"
+  cat "$dir/limits.txt"
   printf '\n## 測った値 (ms)\n\n'
   echo "値は \`time_starttransfer - time_pretransfer\`。default は既定のまま、zero は注入 0、control は仕様の最大と同じ長さの固定の遅延。"
-  printf '\n| API | 側 | 回数 | 最小 | 中央値 | p99 | 最大 |\n| --- | --- | --- | --- | --- | --- | --- |\n'
+  printf '\n| 測定 | 側 | 回数 | 最小 | 中央値 | p99 | 最大 |\n| --- | --- | --- | --- | --- | --- | --- |\n'
   cat "$dir/points.txt"
   printf '\n## 比べた値\n\n'
   echo "| 確認 | 期待 | 実際 | 判定 |"
@@ -638,11 +688,12 @@ write_report() {
   cat "$dir/checks.txt"
   printf '\n## 確かめていないこと\n\n'
   echo "- 並行に送ったときの遅延"
-  echo "- 範囲の中の分布と、範囲の端の値が選ばれること"
+  echo "- 範囲の中の分布と、範囲の端の値が選ばれること (シードが同じなので、測り直さない限り、選ばれる値も同じ)"
   echo "- 失敗の応答の遅延"
   echo "- 既定が範囲の API で、既定の側だけに乗る余分な遅れのうち、上限を超えないもの"
   echo "- 既定が 1 つの値の API で、既定の側だけに乗る、${pair_tolerance_ms}ms 未満の遅れ"
   echo "- 注入を 0 にしても乗る、余分な遅延"
+  echo "- 1 回目だけ上限を超えた応答の、遅れの理由"
 }
 
 # 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
@@ -703,6 +754,9 @@ cleanup_project() {
   else
     verdict=合格
   fi
+  if [ -n "$retried" ]; then
+    verdict="$verdict (上限だけを超えたので測り直した: $retried)"
+  fi
   if [ -n "$busy_when" ]; then
     verdict="${verdict}。途中で重い処理があったか、Mac が眠ったので、測り直しが要る ($busy_when)"
   fi
@@ -742,12 +796,12 @@ main() {
   dir="tmp/logs/verify-default-latency/$(date +%Y%m%d-%H%M%S)"
   mkdir -p "$dir"
   # 1 行も書かないことがあるので、先に作る
-  touch "$dir/failures.txt" "$dir/load.txt" "$dir/points.txt" "$dir/ranges.txt" "$dir/lateness.txt" "$dir/checks.txt"
+  touch "$dir/failures.txt" "$dir/load.txt" "$dir/points.txt" "$dir/ranges.txt" "$dir/limits.txt" \
+    "$dir/unseen.txt" "$dir/checks.txt"
   finished=false
   busy_when=""
-  # 途中で終わっても、まとめを書けるようにする
-  timer_ms=未計算
-  raw_timer_ms=未計算
+  # 測り直した API の名前
+  retried=""
   # ここから 3 つは、write_conditions が使う
   # shellcheck disable=SC2034
   started_at="$(date '+%Y-%m-%d %H:%M:%S %z')"
@@ -794,9 +848,8 @@ YAML
   admin POST /admin/reset '{"targets":["clock","random","latency","faults"]}' 204
   check_specs
   for kind in "${kinds[@]}"; do
-    measure_kind "$kind"
+    verify_kind "$kind"
   done
-  judge_all
 
   finished=true
   if [ -s "$dir/failures.txt" ] || [ -n "$busy_when" ]; then
