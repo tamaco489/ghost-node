@@ -289,7 +289,7 @@ check "db/ のほかのファイル" "unit=all integration=all tsan=all image se
 check "Go の実装" "image server_check go" "なし" tools/sqlgen/main.go
 check "Go のテスト" "go" "なし" tools/sqlgen/main_test.go
 check "Go の internal のテストのデータ" "go" "なし" tools/sqlgen/internal/user/testdata/users.golden.sql
-check "Go のテストの補助" "go" "なし" tools/sqlgen/internal/testutil/testutil.go
+check "Go のテストの補助" "go" "なし" tools/sqlgen/internal/testutil/csv.go
 check "Go の検査の設定" "go yaml" "なし" .golangci.yaml
 check "Compose" "integration=all image server_check yaml" "なし" compose.yaml
 
