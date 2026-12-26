@@ -18,8 +18,9 @@ std::string quote(std::string_view name) {
   return std::format("\"{}...\"", name.substr(0, kMaxQuotedName));
 }
 
-// 値を作らずに本文を読み、受けられない理由を調べる。false を返すと、そこで
-// 読むのをやめる。解析は再帰しないので、入れ子が深くてもスタックを使わない。
+// 値を作らずに本文を読み、受けられない理由を調べる。
+// false を返すと、そこで読むのをやめる。
+// 解析は再帰しないので、入れ子が深くてもスタックを使わない。
 // DOC: https://json.nlohmann.me/features/parsing/sax_interface/
 class Checker : public nlohmann::json_sax<nlohmann::json> {
  public:
@@ -128,8 +129,9 @@ std::optional<std::int64_t> JsonBody::optional_integer(std::string_view name,
   if (value == nullptr) {
     return std::nullopt;
   }
-  // 符号なしで持つのは 0 以上の整数だけ。int64 を超える値は、get で負に変わる
-  // 前に断る。uint64 も超える値は、小数になっている
+  // 符号なしで持つのは 0 以上の整数だけ。
+  // int64 を超える値は、get で負に変わる前に断る。
+  // uint64 も超える値は、小数になっている
   // DOC: https://json.nlohmann.me/features/types/number_handling/
   const bool fits = value->is_number_integer() &&
                     (!value->is_number_unsigned() ||

@@ -20,8 +20,8 @@ struct Response {
   int status = 200;
   // 空なら Content-Type を付けない
   std::string content_type = {};
-  // Date、Content-Length、Content-Type、Connection、Transfer-Encoding は
-  // 入れられない
+  // 次のヘッダーは入れられない。
+  // Date、Content-Length、Content-Type、Connection、Transfer-Encoding
   std::vector<Header> headers = {};
   std::string body = {};
   // false なら Connection: close を付ける
@@ -36,8 +36,9 @@ class ResponseWriter {
  public:
   // now には、固定した時刻ではなく実時間を渡す。
   // 204 と 304 では、body と content_type を無視する。
-  // ステータスが範囲の外のとき、ヘッダーに使えない名前や、改行などの
-  // 制御文字を含む値があるときは、std::invalid_argument を投げる。
+  // 次のときは、std::invalid_argument を投げる。
+  // - ステータスが範囲の外
+  // - ヘッダーに使えない名前や、改行などの制御文字を含む値がある
   [[nodiscard]] std::string serialize(
       const Response& response, std::chrono::system_clock::time_point now);
 

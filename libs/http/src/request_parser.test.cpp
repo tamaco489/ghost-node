@@ -102,8 +102,8 @@ Request parse_one(std::string_view input) {
   return {};
 }
 
-// 入力がこのエラーだけになることを、まとめて渡したときと、1 バイトずつ
-// 渡したときの両方で確かめる。
+// 入力がこのエラーだけになることを確かめる。
+// まとめて渡したときと、1 バイトずつ渡したときの両方で確かめる。
 void expect_error(std::string_view input, int status, std::string_view code) {
   SCOPED_TRACE(testing::PrintToString(input.substr(0, 200)));
   const std::vector<std::string> expected = {"error|" + std::to_string(status) +
@@ -160,7 +160,7 @@ TEST(RequestParserTest, ParsesAllParts) {
   EXPECT_EQ(request.find_header("X-Missing"), nullptr);
 }
 
-// 空行、本文、Expect、連続したリクエスト、エラーを 1 つの入力に入れ、
+// 空行、本文、Expect、連続したリクエスト、エラーを 1 つの入力に入れる。
 // どこで切れても同じ結果になることを見る。
 TEST(RequestParserTest, ResultDoesNotDependOnSplit) {
   const std::string input =

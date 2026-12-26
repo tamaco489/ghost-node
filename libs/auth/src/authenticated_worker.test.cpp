@@ -39,8 +39,8 @@ class SteppingClock final : public sim::Clock {
   mutable int reads_ = 0;
 };
 
-// 起きたことを順に記録する接続。どの SQL にも expires_at だけの 1 行を返し、
-// 値がなければ 1 行も返さない。
+// 起きたことを順に記録する接続。
+// どの SQL にも expires_at だけの 1 行を返し、値がなければ 1 行も返さない。
 class RecordingConnection final : public db::Connection {
  public:
   RecordingConnection(Events& events, std::optional<TimePoint> expires_at)

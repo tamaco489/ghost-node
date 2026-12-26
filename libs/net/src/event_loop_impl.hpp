@@ -37,8 +37,9 @@ class EventLoop::Impl {
   TimerId add_timer(Clock::duration delay, Task task);
   void cancel_timer(TimerId id);
 
-  // fd の監視。通知は番号で引くので、同じ回の途中で unwatch した fd の
-  // 残りの通知は、だれにも届かない。
+  // fd の監視。
+  // 通知は番号で引く。
+  // 同じ回の途中で unwatch した fd の残りの通知は、だれにも届かない。
   WatchId watch(const UniqueFd& fd, std::uint32_t events, IoHandler& handler);
   void rewatch(const UniqueFd& fd, WatchId id, std::uint32_t events);
   // fd を閉じる前に呼ぶ。
