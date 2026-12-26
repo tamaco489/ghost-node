@@ -1,13 +1,34 @@
 #pragma once
 
 #include <algorithm>
+#include <charconv>
+#include <concepts>
+#include <optional>
 #include <string_view>
+#include <system_error>
 
 namespace ghost::http {
 
 // 文字の判定は、ロケールで結果が変わる <cctype> を使わない。
 
 [[nodiscard]] bool is_digit(char c);
+
+// 数字だけの値を読む。先頭の 0 は受ける。
+// 空、符号や空白などの数字以外、T に入らない値は、nullopt を返す。
+template <std::integral T>
+[[nodiscard]] std::optional<T> parse_digits(std::string_view text) {
+  // from_chars は、符号付きの型では負の数も読めてしまう
+  if (!std::ranges::all_of(text, is_digit)) {
+    return std::nullopt;
+  }
+  T value = 0;
+  const char* const end = text.data() + text.size();
+  const auto [parsed_end, error] = std::from_chars(text.data(), end, value);
+  if (error != std::errc{} || parsed_end != end) {
+    return std::nullopt;
+  }
+  return value;
+}
 
 // 空でなく、token の文字だけか。メソッドとヘッダーの名前に使う。
 // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.2

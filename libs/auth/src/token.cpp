@@ -1,8 +1,8 @@
 #include "token.hpp"
 
 #include <algorithm>
-#include <charconv>
-#include <system_error>
+
+#include "ghost/http/id.hpp"
 
 namespace ghost::auth {
 namespace {
@@ -16,18 +16,7 @@ std::optional<std::int64_t> parse_token(std::string_view token,
     return std::nullopt;
   }
   token.remove_prefix(prefix.size());
-  // from_chars は、負の数と先頭の 0 を読めてしまう
-  if (token.empty() || token.front() < '1' || token.front() > '9') {
-    return std::nullopt;
-  }
-  std::int64_t user_id = 0;
-  const char* const begin = token.data();
-  const char* const end = begin + token.size();
-  const auto [parsed_end, error] = std::from_chars(begin, end, user_id);
-  if (error != std::errc{} || parsed_end != end) {
-    return std::nullopt;
-  }
-  return user_id;
+  return http::parse_id(token);
 }
 
 }  // namespace

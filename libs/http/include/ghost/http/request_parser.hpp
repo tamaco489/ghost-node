@@ -98,6 +98,10 @@ class RequestParser {
   // 使った分を bytes の先頭から除きながら、ヘッダーを 1 行ずつ読む。
   // 続きが要るときは false を返す。
   bool read_head(std::string_view& bytes);
+  // 上限までに空行がないときの失敗。原因がリクエスト行なら 414、ほかは 431。
+  void fail_too_large_head();
+  // 改行まで含む 1 行を読む。line は partial_line_ を指すことがある。
+  void parse_line(std::string_view line);
   void parse_request_line(std::string_view line);
   void parse_header_line(std::string_view line);
   void finish_head();

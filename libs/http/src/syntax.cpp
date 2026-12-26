@@ -27,6 +27,15 @@ bool is_host_char(char c) {
          kSymbols.find(c) != std::string_view::npos;
 }
 
+// `[` と `]` で囲んだ、IPv6 などのアドレスに使える文字か。
+bool is_address_char(char c) { return c == ':' || is_host_char(c); }
+
+// ホストの後ろの [ ":" port ] の形か。ポートの数字は空でもよい。
+bool is_port_part(std::string_view text) {
+  return text.empty() ||
+         (text.front() == ':' && std::ranges::all_of(text.substr(1), is_digit));
+}
+
 }  // namespace
 
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
@@ -51,27 +60,15 @@ bool is_target(std::string_view text) {
 }
 
 bool is_host(std::string_view text) {
-  std::string_view port;
   if (text.starts_with('[')) {
     const auto end = text.find(']');
-    if (end == std::string_view::npos || end == 1) {
-      return false;
-    }
-    const auto address = text.substr(1, end - 1);
-    if (!std::ranges::all_of(
-            address, [](char c) { return c == ':' || is_host_char(c); })) {
-      return false;
-    }
-    port = text.substr(end + 1);
-  } else {
-    const auto colon = std::min(text.find(':'), text.size());
-    if (!std::ranges::all_of(text.substr(0, colon), is_host_char)) {
-      return false;
-    }
-    port = text.substr(colon);
+    return end != std::string_view::npos && end != 1 &&
+           std::ranges::all_of(text.substr(1, end - 1), is_address_char) &&
+           is_port_part(text.substr(end + 1));
   }
-  return port.empty() ||
-         (port.front() == ':' && std::ranges::all_of(port.substr(1), is_digit));
+  const auto colon = std::min(text.find(':'), text.size());
+  return std::ranges::all_of(text.substr(0, colon), is_host_char) &&
+         is_port_part(text.substr(colon));
 }
 
 bool equals_ignore_case(std::string_view a, std::string_view b) {
