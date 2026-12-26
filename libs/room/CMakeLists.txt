@@ -1,4 +1,4 @@
-ghost_add_library(room LEVEL 6 SOURCES src/room.cpp)
+ghost_add_library(room LEVEL 6 SOURCES src/room.cpp src/create.cpp)
 target_link_libraries(
   ghost_room
   PUBLIC ghost::db
