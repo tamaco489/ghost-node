@@ -28,8 +28,8 @@ void set_option(CURL* handle, CURLoption option, Value value) {
 }
 
 // 閉じるときに RST を送り、こちら側に TIME_WAIT を残さない。
-// 接続はテストの側から閉じるので、残すと、並べ替えて 1 つのプロセスで動かす間に、
-// 送信元のポートが足りなくなる。
+// 接続はテストの側から閉じる。
+// TIME_WAIT が残ると、送信元のポートが足りなくなる。
 // DOC: https://curl.se/libcurl/c/CURLOPT_SOCKOPTFUNCTION.html
 // DOC: https://man7.org/linux/man-pages/man7/socket.7.html
 int abort_on_close(void* /*data*/, curl_socket_t socket,
