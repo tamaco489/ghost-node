@@ -1,4 +1,4 @@
-#include "ghost/limited_item/user_item.hpp"
+#include "ghost/limited_item/user_status.hpp"
 
 #include <algorithm>
 #include <nlohmann/json.hpp>
@@ -11,36 +11,36 @@ namespace {
 
 // 状態の変更と、それで増える数。
 struct Change {
-  UserItem item;
+  UserStatus item;
   std::int32_t reserved;
   std::int32_t sold;
 };
 
-std::string_view to_text(UserItemStatus status) {
+std::string_view to_text(ReservationStatus status) {
   switch (status) {
-    case UserItemStatus::kNone:
+    case ReservationStatus::kNone:
       return "none";
-    case UserItemStatus::kReserved:
+    case ReservationStatus::kReserved:
       return "reserved";
-    case UserItemStatus::kPurchased:
+    case ReservationStatus::kPurchased:
       return "purchased";
   }
   throw std::logic_error("知らない UserItemStatus");
 }
 
 // 購入済みは、予約数と販売数の両方に数える
-std::int32_t reserved_count(UserItemStatus status) {
-  return status == UserItemStatus::kNone ? 0 : 1;
+std::int32_t reserved_count(ReservationStatus status) {
+  return status == ReservationStatus::kNone ? 0 : 1;
 }
-std::int32_t sold_count(UserItemStatus status) {
-  return status == UserItemStatus::kPurchased ? 1 : 0;
+std::int32_t sold_count(ReservationStatus status) {
+  return status == ReservationStatus::kPurchased ? 1 : 0;
 }
 
 // 予約の行を、なしなら消し、ほかなら書く。
 void write_record(db::Transaction& transaction, std::int64_t user_id,
-                  const UserItem& item, sim::Clock::TimePoint now) {
+                  const UserStatus& item, sim::Clock::TimePoint now) {
   const std::int64_t id = item.limited_item_id;
-  if (item.status == UserItemStatus::kNone) {
+  if (item.status == ReservationStatus::kNone) {
     transaction.execute(
         "DELETE FROM limited_item_reservations "
         "WHERE limited_item_id = $1 AND user_id = $2",
@@ -48,7 +48,7 @@ void write_record(db::Transaction& transaction, std::int64_t user_id,
     return;
   }
   std::optional<db::Timestamp> purchased_at;
-  if (item.status == UserItemStatus::kPurchased) {
+  if (item.status == ReservationStatus::kPurchased) {
     purchased_at = now;
   }
   transaction.execute(
@@ -71,9 +71,11 @@ void write_change(db::Transaction& transaction, std::int64_t user_id,
 
 }  // namespace
 
-std::optional<UserItemStatus> parse_user_item_status(std::string_view text) {
-  for (const auto status : {UserItemStatus::kNone, UserItemStatus::kReserved,
-                            UserItemStatus::kPurchased}) {
+std::optional<ReservationStatus> parse_reservation_status(
+    std::string_view text) {
+  for (const auto status :
+       {ReservationStatus::kNone, ReservationStatus::kReserved,
+        ReservationStatus::kPurchased}) {
     if (text == to_text(status)) {
       return status;
     }
@@ -81,16 +83,16 @@ std::optional<UserItemStatus> parse_user_item_status(std::string_view text) {
   return std::nullopt;
 }
 
-nlohmann::json to_json(const UserItem& item) {
+nlohmann::json to_json(const UserStatus& item) {
   return {{"limited_item_id", item.limited_item_id},
           {"status", to_text(item.status)}};
 }
 
 std::optional<std::int64_t> lock_stocks(db::Transaction& transaction,
-                                        std::vector<UserItem> items) {
+                                        std::vector<UserStatus> items) {
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
-  std::ranges::sort(items, {}, &UserItem::limited_item_id);
-  for (const UserItem& item : items) {
+  std::ranges::sort(items, {}, &UserStatus::limited_item_id);
+  for (const UserStatus& item : items) {
     const db::Result stocks = transaction.execute(
         "SELECT 1 FROM limited_item_stocks WHERE limited_item_id = $1 "
         "FOR UPDATE",
@@ -102,13 +104,12 @@ std::optional<std::int64_t> lock_stocks(db::Transaction& transaction,
   return std::nullopt;
 }
 
-std::optional<http::Error> change_user_items(db::Transaction& transaction,
-                                             std::int64_t user_id,
-                                             const std::vector<UserItem>& items,
-                                             sim::Clock::TimePoint now) {
+std::optional<http::Error> change_user_statuses(
+    db::Transaction& transaction, std::int64_t user_id,
+    const std::vector<UserStatus>& items, sim::Clock::TimePoint now) {
   std::vector<Change> changes;
   changes.reserve(items.size());
-  for (const UserItem& item : items) {
+  for (const UserStatus& item : items) {
     // 在庫の行をロックしたあとの別の文なので、待っている間に確定した予約も読める
     // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
     const db::Result result = transaction.execute(
@@ -122,10 +123,10 @@ std::optional<http::Error> change_user_items(db::Transaction& transaction,
       throw std::runtime_error("ロックしたはずの限定アイテムの在庫がない");
     }
     const db::Row& row = result.rows.at(0);
-    auto current = UserItemStatus::kNone;
+    auto current = ReservationStatus::kNone;
     if (!row.at(2).is_null()) {
-      current = row.at(3).is_null() ? UserItemStatus::kReserved
-                                    : UserItemStatus::kPurchased;
+      current = row.at(3).is_null() ? ReservationStatus::kReserved
+                                    : ReservationStatus::kPurchased;
     }
     if (current == item.status) {
       continue;
@@ -146,19 +147,19 @@ std::optional<http::Error> change_user_items(db::Transaction& transaction,
   return std::nullopt;
 }
 
-std::vector<UserItem> read_user_items(db::Transaction& transaction,
-                                      std::int64_t user_id) {
+std::vector<UserStatus> read_user_statuses(db::Transaction& transaction,
+                                           std::int64_t user_id) {
   const db::Result result = transaction.execute(
       "SELECT limited_item_id, purchased_at FROM limited_item_reservations "
       "WHERE user_id = $1 ORDER BY limited_item_id",
       {user_id});
-  std::vector<UserItem> items;
+  std::vector<UserStatus> items;
   items.reserve(result.rows.size());
   for (const db::Row& row : result.rows) {
     items.push_back({.limited_item_id = row.at(0).get<std::int64_t>(),
                      .status = row.at(1).is_null()
-                                   ? UserItemStatus::kReserved
-                                   : UserItemStatus::kPurchased});
+                                   ? ReservationStatus::kReserved
+                                   : ReservationStatus::kPurchased});
   }
   return items;
 }
