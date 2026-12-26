@@ -27,7 +27,7 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 
 | Item             | Details                                                                 |
 | ---------------- | ----------------------------------------------------------------------- |
-| Language         | C++20 (Go only for the tool that converts data to SQL)                  |
+| Language         | C++20 (Go for the data-to-SQL tool, Python for API definition checks)   |
 | Build            | CMake, Ninja, Clang, ccache                                             |
 | Libraries        | nlohmann/json, libpq                                                    |
 | Protocol         | REST over HTTP/1.1 with JSON                                            |
@@ -36,6 +36,7 @@ Its behavior is known in advance. Putting load on it and comparing the results w
 | Testing          | GoogleTest, libcurl                                                     |
 | Linting          | clang-format, clang-tidy, golangci-lint, shellcheck, actionlint, zizmor |
 | Load measurement | oha, k6                                                                 |
+| API definition   | OpenAPI, openapi-spec-validator, Schemathesis, Swagger UI               |
 | CI               | GitHub Actions                                                          |
 
 ## Usage
