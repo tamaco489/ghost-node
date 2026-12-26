@@ -261,8 +261,9 @@ TEST_F(AdminSettings, SurvivesHostileJson) {
 }
 
 TEST_F(AdminSettings, StateReturnsDefaultsAfterReset) {
-  // 土台の SetUp はすべての遅延を 0 にする。既定が 0 でないエンドポイント
-  // (予約など) だけが、既定と違うものとして 0 の値で出る
+  // 土台の SetUp はすべての遅延を 0 にする。
+  // 既定と違うものとして 0 の値で出るのは、
+  // 既定が 0 でないエンドポイント (予約など) だけ
   const nlohmann::json before = state();
   EXPECT_FALSE(before["latencies"].empty());
   for (const nlohmann::json& latency : before["latencies"]) {

@@ -257,8 +257,8 @@ TEST_F(AdminState, RejectsLimitedItemsOfUserWithoutChange) {
       put(admin_, "/admin/limited-items/2", "{}").json()["reserved_count"], 0);
 }
 
-// 同じユーザーの購入と、2 つの限定アイテムの変更を重ねる。ユーザーの行を先に
-// ロックすると、デッドロックになり、どちらかが 500 を返す
+// 同じユーザーの購入と、2 つの限定アイテムの変更を重ねる。
+// ユーザーの行を先にロックすると、デッドロックになり、どちらかが 500 を返す
 TEST_F(AdminState, DoesNotDeadlockWithPurchases) {
   constexpr int kChanges = 20;
   constexpr int kPurchases = 2 * kChanges;

@@ -205,8 +205,9 @@ TEST_F(Guilds, FillsGuildWhenJoinedConcurrently) {
 TEST_F(Guilds, JoinsOnlyOneGuildWhenSameUserJoinsTwoConcurrently) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kJoinEndpoint, 1ms, 2ms));
   constexpr std::int64_t kUsers = 50;
-  // 定員が加入する人数より小さいと、先に埋まったギルドへの加入が guild_full
-  // になり、already_in_guild を確かめられない
+  // 定員が加入する人数より小さいと、
+  // 先に埋まったギルドへの加入が guild_full になり、
+  // already_in_guild を確かめられない
   database_.execute("UPDATE guilds SET capacity = " +
                     std::to_string(kUsers + 1) + " WHERE id IN (1, 2)");
   std::vector<HttpRequest> requests;
@@ -245,8 +246,8 @@ TEST_F(Guilds, ResetAllowsJoiningAgain) {
   EXPECT_EQ(client.send(join_request(kUser)).status, 200);
 }
 
-// 時間ではなく順番で確かめる。加入がギルドの行のロックを待つ間に、状態の読み出し
-// と、ほかの処理が終わるか
+// 時間ではなく順番で確かめる。
+// 加入がギルドの行のロックを待つ間に、状態の読み出しと、ほかの処理が終わるか
 TEST_F(Guilds, DoesNotBlockStateAndOtherEndpoints) {
   Database holder;
   holder.execute("BEGIN");

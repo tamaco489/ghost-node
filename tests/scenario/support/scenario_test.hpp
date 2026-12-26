@@ -19,36 +19,39 @@ namespace ghost::scenario {
 inline constexpr std::array<std::string_view, 4> kFaultTargets = {
     "payment", "store", "room_allocator", "database"};
 
-// PUT /admin/faults の、全対象の既定値。GET /admin/state の faults と同じで、
-// target の昇順
+// PUT /admin/faults の、全対象の既定値。
+// GET /admin/state の faults と同じで、target の昇順
 [[nodiscard]] nlohmann::json default_faults();
 
-// すべてのシナリオテストの土台。TEST ではなく、これを継いだクラスか別名と
-// TEST_F で書く。
+// すべてのシナリオテストの土台。
+// TEST ではなく、これを継いだクラスか別名と TEST_F で書く。
 //
 //   using Health = ScenarioTest;
 //   TEST_F(Health, ReturnsOk) { ... }
 //
-// テストごとに、始める前に POST /admin/reset を呼び、負荷用のすべての
-// エンドポイントの遅延と接続を切る率、外部呼び出しと DB の障害を 0 にする。
+// テストごとに、始める前に POST /admin/reset を呼ぶ。
+// 始める前には、負荷用のすべてのエンドポイントの遅延と接続を切る率、
+// 外部呼び出しと DB の障害も 0 にする。
 // ほかのテストが変えた設定と共有の状態は残らないので、終わりに戻さなくてよい。
 //
-// ランキングのスコアは、1 万件を超える行を書くので戻さない。使うテストが、
-// 始めに targets に rankings を指定して戻す。
+// ランキングのスコアは、1 万件を超える行を書くので戻さない。
+// 使うテストが、始めに targets に rankings を指定して戻す。
 // ユーザーごとの状態は戻らない (support/users.hpp)。
 class ScenarioTest : public ::testing::Test {
  protected:
-  // 継いだクラスで書き換えるときは、始めに、ASSERT_NO_FATAL_FAILURE で囲んで
-  // 呼ぶ
+  // 継いだクラスで書き換えるときは、始めに、
+  // ASSERT_NO_FATAL_FAILURE で囲んで呼ぶ
   void SetUp() override;
 
-  // 共有の状態のうち、targets に書いたものだけを初期化する。1 つのテストの中で
-  // 繰り返すときに、回の始めに ASSERT_NO_FATAL_FAILURE で囲んで呼ぶ。
+  // 共有の状態のうち、targets に書いたものだけを初期化する。
+  // 1 つのテストの中で繰り返すときに、
+  // 回の始めに ASSERT_NO_FATAL_FAILURE で囲んで呼ぶ。
   // ユーザーごとの状態は戻らないので、続けて設定し直す
   static void reset_state(const std::vector<std::string>& targets);
 
-  // 次の 4 つは、設定に失敗したら、テストを失敗にする。そこでテストを止める
-  // ときは、ASSERT_NO_FATAL_FAILURE で囲んで呼ぶ。囲まなければ、続きも進む
+  // 次の 4 つは、設定に失敗したら、テストを失敗にする。
+  // そこでテストを止めるときは、ASSERT_NO_FATAL_FAILURE で囲んで呼ぶ。
+  // 囲まなければ、続きも進む
 
   // サーバーの時刻を now で止める。
   void set_clock(const std::string& now);

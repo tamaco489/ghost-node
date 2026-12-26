@@ -23,8 +23,8 @@ constexpr std::int64_t kExpiringUser = 63;
 static_assert(kTokenRefreshUsers.first <= kUser &&
               kExpiringUser <= kTokenRefreshUsers.last);
 
-// リフレッシュトークンの期限も切らせて生成したユーザー。だれが切れるかは、生成の
-// たびに同じになる。更新は失敗し、何も変えない
+// リフレッシュトークンの期限も切らせて生成したユーザー。
+// だれが切れるかは、生成のたびに同じになる。更新は失敗し、何も変えない
 constexpr std::int64_t kBothTokensExpired = 1021;
 
 HttpRequest refresh_request(const std::string& body) {
