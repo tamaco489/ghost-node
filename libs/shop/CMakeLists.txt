@@ -10,8 +10,15 @@ ghost_add_library(
   src/receipt_handler.cpp)
 target_link_libraries(
   ghost_shop
-  PUBLIC ghost::db ghost::http ghost::server ghost::sim ghost::wallet
-  PRIVATE ghost::auth ghost::history ghost::idempotency ghost::master)
+  PUBLIC ghost::db
+         ghost::http
+         ghost::server
+         ghost::sim
+         ghost::wallet
+  PRIVATE ghost::auth
+          ghost::history
+          ghost::idempotency
+          ghost::master)
 
 ghost_add_unit_test(shop SOURCES src/paid_currency.test.cpp
                                  src/receipt.test.cpp)

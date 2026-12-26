@@ -11,9 +11,14 @@ ghost_add_library(
   src/start.cpp)
 target_link_libraries(
   ghost_quest
-  PUBLIC ghost::db ghost::http ghost::master ghost::server ghost::sim
+  PUBLIC ghost::db
+         ghost::http
+         ghost::master
+         ghost::server
+         ghost::sim
          ghost::user
-  PRIVATE ghost::auth ghost::inventory)
+  PRIVATE ghost::auth
+          ghost::inventory)
 
 ghost_add_unit_test(quest SOURCES src/draw.test.cpp)
 

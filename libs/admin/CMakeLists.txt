@@ -22,11 +22,27 @@ ghost_add_library(
   src/user_handler.cpp)
 target_link_libraries(
   ghost_admin
-  PUBLIC ghost::master ghost::metrics ghost::ranking ghost::server ghost::sim
-  PRIVATE ghost::auth ghost::db ghost::friend ghost::guild ghost::http
-          ghost::idempotency ghost::inventory ghost::limited_item
-          ghost::login_bonus ghost::present ghost::quest ghost::raid
-          ghost::room ghost::shop ghost::user ghost::wallet)
+  PUBLIC ghost::master
+         ghost::metrics
+         ghost::ranking
+         ghost::server
+         ghost::sim
+  PRIVATE ghost::auth
+          ghost::db
+          ghost::friend
+          ghost::guild
+          ghost::http
+          ghost::idempotency
+          ghost::inventory
+          ghost::limited_item
+          ghost::login_bonus
+          ghost::present
+          ghost::quest
+          ghost::raid
+          ghost::room
+          ghost::shop
+          ghost::user
+          ghost::wallet)
 
 ghost_add_unit_test(
   admin
