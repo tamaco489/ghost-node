@@ -11,8 +11,8 @@
 namespace ghost::http {
 namespace {
 
-// 応答の組み立てで付けるので、呼ぶ側からは受け取らない。二重に付くと、
-// 応答の区切りを読み違えられる
+// 応答の組み立てで付けるので、呼ぶ側からは受け取らない。
+// 二重に付くと、応答の区切りを読み違えられる
 constexpr std::array<std::string_view, 5> kReservedHeaders = {
     "Date", "Content-Length", "Content-Type", "Connection",
     "Transfer-Encoding"};

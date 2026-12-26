@@ -22,16 +22,18 @@ struct LoginBonusReward {
   std::int32_t quantity;
 };
 
-// ログインボーナスの報酬のマスター。起動のときに 1 回だけ読み、あとは変わらない
-// ので、複数のスレッドから同時に読める。DB を変えたら、サーバーを再起動して
-// 読み直す。
+// ログインボーナスの報酬のマスター。
+// 起動のときに 1 回だけ読み、あとは変わらない。
+// 複数のスレッドから同時に読める。
+// DB を変えたら、サーバーを再起動して読み直す。
 class LoginBonusRewards {
  public:
   // login_bonus_rewards の表をすべて読む。戻ったあとは、connection を使わない。
   //
-  // 表がないときと 1 件もないときは、データの入れ方を案内する
-  // std::runtime_error を、一部の日だけがないときも std::runtime_error を
-  // 投げる。ほかの DB の失敗では ghost::db::Error をそのまま投げる。
+  // 表がないときと 1 件もないときは、
+  // データの入れ方を案内する std::runtime_error を投げる。
+  // 一部の日だけがないときも、同じ std::runtime_error を投げる。
+  // ほかの DB の失敗では ghost::db::Error をそのまま投げる。
   explicit LoginBonusRewards(db::Connection& connection);
 
   // 1 日目から順に並べた、kLoginBonusCycleDays 日分

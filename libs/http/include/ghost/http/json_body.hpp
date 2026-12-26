@@ -14,9 +14,11 @@
 
 namespace ghost::http {
 
-// 本文の JSON の、入れ子の深さと値の数の上限。1 MiB の本文を `[` や `0,` で
-// 埋めると、読んだあとの大きさが本文の何十倍にもなり、ループのスレッドも
-// 長く止まるので、値を作る前に数えて断る。配列とオブジェクトも 1 つと数える
+// 本文の JSON の、入れ子の深さと値の数の上限。
+// 1 MiB の本文を `[` や `0,` で埋めると、
+// 読んだあとの大きさが本文の何十倍にもなり、ループのスレッドも長く止まる。
+// そのため、値を作る前に数えて断る。
+// 配列とオブジェクトも 1 つと数える
 inline constexpr std::size_t kMaxJsonDepth = 16;
 inline constexpr std::size_t kMaxJsonValues = 10'000;
 
@@ -25,9 +27,10 @@ enum class UnknownFields : std::uint8_t { kReject, kIgnore };
 
 // リクエストの本文の JSON のオブジェクトから、項目を 1 つずつ読む。
 //
-// 誤りは、見つけた最初の 1 つを覚え、finish() が 400 の invalid_parameter に
-// して返す。誤りのあった項目の値は、代わりの値になる。必ず、読んだ値を使う前に
-// finish() を呼ぶ。
+// 誤りは、見つけた最初の 1 つを覚える。
+// finish() が、それを 400 の invalid_parameter にして返す。
+// 誤りのあった項目の値は、代わりの値になる。
+// 必ず、読んだ値を使う前に finish() を呼ぶ。
 //
 //   http::JsonBody body(exchange->request.body);
 //   const auto count = body.required_integer("count", 1, 99);
@@ -43,8 +46,9 @@ class JsonBody {
   // - kMaxJsonDepth か kMaxJsonValues を超える
   explicit JsonBody(std::string_view text);
 
-  // 項目が本文にあるか。null でも true を返す。読んだことにはしないので、
-  // 知らない項目にしないためには、ほかの関数でも読む。
+  // 項目が本文にあるか。null でも true を返す。
+  // 読んだことにはしないので、知らない項目にしないためには、
+  // ほかの関数でも読む。
   [[nodiscard]] bool contains(std::string_view name) const;
 
   // 整数の項目。JSON の整数だけを受け、`1.0`、`1e3`、`"1"` は誤りにする。
@@ -88,8 +92,9 @@ class JsonBody {
   // なければ、read を呼ばない。
   // null と、オブジェクトでない値は誤りにし、read を呼ばない。
   //
-  // 中の項目の誤りと、unknown_fields が kReject のときの、read が読まなかった
-  // 項目は、この本文の誤りとして覚える。read の中で finish() を呼ばなくてよい。
+  // 中の項目の誤りは、この本文の誤りとして覚える。
+  // unknown_fields が kReject のときの、read が読まなかった項目も同じ。
+  // read の中で finish() を呼ばなくてよい。
   //
   //   body.optional_object("range", http::UnknownFields::kReject,
   //                        [&min](http::JsonBody& range) {
@@ -116,8 +121,9 @@ class JsonBody {
   bool optional_objects(std::string_view name, UnknownFields unknown_fields,
                         const std::function<void(JsonBody&)>& read);
 
-  // すべて正しければ nullopt を返す。required_* と optional_* で 1 度も
-  // 読んでいない項目を、知らない項目とみなす。
+  // すべて正しければ nullopt を返す。
+  // required_* と optional_* で 1 度も読んでいない項目を、
+  // 知らない項目とみなす。
   [[nodiscard]] std::optional<Error> finish(UnknownFields unknown_fields) const;
 
  private:

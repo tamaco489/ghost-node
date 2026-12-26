@@ -14,8 +14,8 @@ namespace ghost::router {
 // 合ったルート。pattern と parameters はコピーで、リクエストが消えても使える。
 template <typename Handler>
 struct RouteMatch {
-  // nullptr にはならない。Router の中を指し、次の add() か、Router の破棄まで
-  // 使える
+  // nullptr にはならない。
+  // Router の中を指し、次の add() か、Router の破棄まで使える
   const Handler* handler;
   // 登録したとおりのパスの形
   std::string pattern;
@@ -30,19 +30,20 @@ using RouteResult = std::variant<RouteMatch<Handler>, RouteError>;
 template <typename Handler>
 class Router {
  public:
-  // パスの形は `/items/{id}` のように書く。`{` と `}` は、`/` で分けた部分の
-  // 全体を変数にするときだけ使える。変数でない部分は、届いたパスと復号せずに
-  // 比べる。
+  // パスの形は `/items/{id}` のように書く。
+  // `{` と `}` は、`/` で分けた部分の全体を変数にするときだけ使える。
+  // 変数でない部分は、届いたパスと復号せずに比べる。
   //
   // 登録した順に比べ、メソッドとパスの両方が合う最初のルートを選ぶ。
   // `/items/new` は `/items/{id}` より先に登録しないと、選ばれない。
   //
   // 次のときは std::invalid_argument を投げ、何も登録しない。
   // - 標準のメソッドでない (大文字と小文字を区別する)
-  // - パスの形が正しくない、または同じ名前の変数が 2 つある。壊れた `%`、
-  //   `?`、`#`、空白、制御文字、ASCII の外の文字も使えない
-  // - 同じメソッドと同じパスの形がもうある。`/items/{id}` と `/items/{name}` の
-  //   ように、変数の名前だけが違うものも同じとみなす
+  // - パスの形が正しくない、または同じ名前の変数が 2 つある。
+  //   壊れた `%`、`?`、`#`、空白、制御文字、ASCII の外の文字も使えない
+  // - 同じメソッドと同じパスの形がもうある。
+  //   `/items/{id}` と `/items/{name}` のように、
+  //   変数の名前だけが違うものも同じとみなす
   void add(std::string_view method, std::string_view pattern, Handler handler) {
     // 先に確保し、表に足したあとの push_back で、確保の例外が出ないようにする
     handlers_.reserve(handlers_.size() + 1);

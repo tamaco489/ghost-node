@@ -26,8 +26,10 @@ struct Item {
   std::optional<std::int32_t> stamina_recovery;
 };
 
-// アイテムのマスター。起動のときに 1 回だけ読み、あとは変わらないので、複数の
-// スレッドから同時に読める。DB を変えたら、サーバーを再起動して読み直す。
+// アイテムのマスター。
+// 起動のときに 1 回だけ読み、あとは変わらない。
+// 複数のスレッドから同時に読める。
+// DB を変えたら、サーバーを再起動して読み直す。
 class Items {
  public:
   using IdsByCategory =
@@ -35,9 +37,9 @@ class Items {
 
   // items の表をすべて読む。戻ったあとは、connection を使わない。
   //
-  // 表がないときと 1 件もないときは、データの入れ方を案内する
-  // std::runtime_error を投げる。ほかの DB の失敗では ghost::db::Error を
-  // そのまま投げる。
+  // 表がないときと 1 件もないときは、
+  // データの入れ方を案内する std::runtime_error を投げる。
+  // ほかの DB の失敗では ghost::db::Error をそのまま投げる。
   explicit Items(db::Connection& connection);
 
   // あるはずのアイテムを返す。指す先は find と同じ。
@@ -48,15 +50,17 @@ class Items {
   // アイテムがなければ nullptr。指す先は、この Items を壊すまで変わらない。
   [[nodiscard]] const Item* find(std::int64_t id) const;
 
-  // アイテムを 1 件返すときの、本文まで組み立てた 200 の応答。アイテムが
-  // なければ nullptr。指す先は、この Items を壊すまで変わらない。
+  // アイテムを 1 件返すときの、本文まで組み立てた 200 の応答。
+  // アイテムがなければ nullptr。
+  // 指す先は、この Items を壊すまで変わらない。
   [[nodiscard]] const http::Response* find_response(std::int64_t id) const;
 
   // 全件を ID の昇順で `data` に並べた、200 の応答。ETag は付いていない。
   [[nodiscard]] const http::Response& list_response() const { return list_; }
 
-  // 種類ごとの、アイテムの ID の昇順の一覧。weapon、armor、material、consumable
-  // の 4 つを必ず持ち、アイテムがない種類は空になる。ほかの種類は持たない。
+  // 種類ごとの、アイテムの ID の昇順の一覧。
+  // weapon、armor、material、consumable の 4 つを必ず持つ。
+  // アイテムがない種類は空になる。ほかの種類は持たない。
   [[nodiscard]] const IdsByCategory& ids_by_category() const {
     return ids_by_category_;
   }
@@ -71,9 +75,9 @@ class Items {
 
 // アイテムの一覧を返す処理を作る。DB は使わない。
 //
-// ETag は、マスターのバージョンを引用符で囲んだ値。If-None-Match が一致すれば、
-// 同じ ETag を付けた、本文のない 304 を返す。注入した遅延は、200 と 304 の
-// どちらでも待つ。
+// ETag は、マスターのバージョンを引用符で囲んだ値。
+// If-None-Match が一致すれば、同じ ETag を付けた、本文のない 304 を返す。
+// 注入した遅延は、200 と 304 のどちらでも待つ。
 //
 // 応答は作るときにコピーするので、items と version は作ったあとに壊してよい。
 [[nodiscard]] server::Handler item_list_handler(const Items& items,
