@@ -4,7 +4,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <future>
 #include <memory>
@@ -12,7 +11,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -22,12 +20,17 @@
 #include "ghost/present/present_list.hpp"
 #include "ghost/present/receive_all.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
+#include "ghost/test_support/database.hpp"
+#include "ghost/test_support/steps.hpp"
 #include "ghost/wallet/balance.hpp"
 
 namespace ghost::present {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::connect;
+using test_support::run;
+using test_support::run_steps;
 
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 2};
 constexpr std::int64_t kUser = 9'000'000'000;
@@ -36,44 +39,6 @@ constexpr std::int64_t kOther = 1;
 constexpr std::int64_t kSword = 1001;
 constexpr std::int64_t kPotion = 4001;
 constexpr std::int64_t kStone = 3001;
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-// ロックを待っている接続が現れるまで待つ。期限までに現れなければ false を返す。
-bool wait_for_blocked(db::Connection& connection) {
-  const auto deadline = std::chrono::steady_clock::now() + 10s;
-  while (std::chrono::steady_clock::now() < deadline) {
-    const auto blocked = connection.begin()
-                             ->execute(
-                                 "SELECT count(*) FROM pg_stat_activity "
-                                 "WHERE datname = current_database() "
-                                 "AND wait_event_type = 'Lock'",
-                                 {})
-                             .rows.at(0)
-                             .at(0)
-                             .get<std::int64_t>();
-    if (blocked > 0) {
-      return true;
-    }
-    std::this_thread::sleep_for(1ms);
-  }
-  return false;
-}
 
 NewPresent coins(std::int64_t quantity) {
   return {.reward = {.type = RewardType::kCoins,
@@ -101,23 +66,19 @@ nlohmann::json reward(const std::string& type, const nlohmann::json& item_id,
 class PresentsDatabaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    run("TRUNCATE users, wallets, inventories, presents", {});
+    run(*connection_, "TRUNCATE users, wallets, inventories, presents");
     for (const std::int64_t id : {kUser, kOther}) {
-      run("INSERT INTO users (id, name, level, created_at, "
+      run(*connection_,
+          "INSERT INTO users (id, name, level, created_at, "
           "access_token_expires_at, refresh_token_expires_at) "
           "VALUES ($1, 'test', 1, $2, $3, $3)",
           {id, kNow, kNow + 24h});
-      run("INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+      run(*connection_,
+          "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
           "VALUES ($1, 1, 2, 3)",
           {id});
     }
     clock_.set_fixed(kNow);
-  }
-
-  void run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    transaction->execute(sql, params);
-    transaction->commit();
   }
 
   void set_presents(const std::vector<NewPresent>& presents,
@@ -159,21 +120,8 @@ class PresentsDatabaseTest : public ::testing::Test {
     return exchange;
   }
 
-  // 応答が出るまで進める。遅延は待たない。
-  static http::Response finish(server::Step step, db::Connection& connection) {
-    while (true) {
-      if (auto* offload = std::get_if<server::Offload>(&step.action)) {
-        step = offload->work(connection)();
-      } else if (auto* wait = std::get_if<server::Wait>(&step.action)) {
-        step = wait->next();
-      } else {
-        return std::get<http::Response>(step.action);
-      }
-    }
-  }
-
   nlohmann::json receive(db::Connection& connection) {
-    const http::Response response = finish(
+    const http::Response response = run_steps(
         receive_all_handler(items_, clock_)(make_exchange()), connection);
     EXPECT_EQ(response.status, 200) << response.body;
     return nlohmann::json::parse(response.body);
@@ -181,7 +129,7 @@ class PresentsDatabaseTest : public ::testing::Test {
   nlohmann::json receive() { return receive(*connection_); }
 
   nlohmann::json list(const std::string& query) {
-    const http::Response response = finish(
+    const http::Response response = run_steps(
         present_list_handler(clock_)(make_exchange(query)), *connection_);
     EXPECT_EQ(response.status, 200) << response.body;
     return nlohmann::json::parse(response.body);
@@ -194,13 +142,13 @@ class PresentsDatabaseTest : public ::testing::Test {
 
  private:
   master::Items make_items() {
-    run("TRUNCATE items", {});
-    run("INSERT INTO items "
+    run(*connection_, "TRUNCATE items");
+    run(*connection_,
+        "INSERT INTO items "
         "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
         "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
         "(3001, '鉄鉱石', 'material', 1, 99, NULL), "
-        "(4001, '水薬', 'consumable', 1, 99, 10)",
-        {});
+        "(4001, '水薬', 'consumable', 1, 99, 10)");
     return master::Items(*connection_);
   }
 };
@@ -234,8 +182,8 @@ TEST_F(PresentsDatabaseTest, ListsNewestFirstWithoutExpired) {
   EXPECT_EQ(list("page=2&page_size=2")["data"],
             nlohmann::json::array({body["data"][2]}));
   EXPECT_EQ(list("page=3&page_size=2")["data"], nlohmann::json::array());
-  EXPECT_EQ(finish(present_list_handler(clock_)(make_exchange("page=0")),
-                   *connection_)
+  EXPECT_EQ(run_steps(present_list_handler(clock_)(make_exchange("page=0")),
+                      *connection_)
                 .status,
             400);
 }
@@ -337,15 +285,15 @@ TEST_F(PresentsDatabaseTest, FailureKeepsEverything) {
 
   // 受け取り済みにする所で失敗する
   set_presents({coins(1), item(kPotion, 1)});
-  run("CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
-      "'BEGIN RAISE EXCEPTION ''test''; END'",
-      {});
-  run("CREATE TRIGGER fail_change BEFORE UPDATE ON presents "
-      "FOR EACH ROW EXECUTE FUNCTION fail_change()",
-      {});
+  run(*connection_,
+      "CREATE FUNCTION fail_change() RETURNS trigger LANGUAGE plpgsql AS "
+      "'BEGIN RAISE EXCEPTION ''test''; END'");
+  run(*connection_,
+      "CREATE TRIGGER fail_change BEFORE UPDATE ON presents "
+      "FOR EACH ROW EXECUTE FUNCTION fail_change()");
   EXPECT_THROW(receive(), std::exception);
-  run("DROP TRIGGER fail_change ON presents", {});
-  run("DROP FUNCTION fail_change()", {});
+  run(*connection_, "DROP TRIGGER fail_change ON presents");
+  run(*connection_, "DROP FUNCTION fail_change()");
   EXPECT_EQ(unreceived(), 2U);
   EXPECT_EQ(balance().coins, 3);
   EXPECT_TRUE(slots().empty());
@@ -359,9 +307,10 @@ TEST_F(PresentsDatabaseTest, ChecksExpiryAfterWaitingForLock) {
   auto locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
   const auto worker = connect();
+  const auto pid = test_support::backend_pid(*worker->begin());
   auto received =
       std::async(std::launch::async, [&] { return receive(*worker); });
-  EXPECT_TRUE(wait_for_blocked(*connection_));
+  EXPECT_TRUE(test_support::wait_until_blocked(pid));
   clock_.set_fixed(kNow + 1s);
   locked->commit();
   EXPECT_EQ(received.get()["received_count"], 1);
@@ -371,8 +320,8 @@ TEST_F(PresentsDatabaseTest, ChecksExpiryAfterWaitingForLock) {
 TEST_F(PresentsDatabaseTest, ReturnsUnauthorizedWhenUserDisappears) {
   server::Step step = receive_all_handler(items_, clock_)(make_exchange());
   step = std::get<server::Offload>(step.action).work(*connection_)();
-  run("DELETE FROM users WHERE id = $1", {kUser});
-  EXPECT_EQ(finish(std::move(step), *connection_).status, 401);
+  run(*connection_, "DELETE FROM users WHERE id = $1", {kUser});
+  EXPECT_EQ(run_steps(std::move(step), *connection_).status, 401);
 }
 
 TEST_F(PresentsDatabaseTest, GrantReturnsSlotsAfterChange) {

@@ -4,73 +4,38 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
-#include <exception>
-#include <functional>
 #include <memory>
-#include <stdexcept>
 #include <string>
-#include <thread>
 #include <variant>
-#include <vector>
+
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/code_of.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::friends {
 namespace {
 
 using namespace std::chrono_literals;
-using RequestResult = std::variant<FriendRequest, http::Error>;
+using test_support::blocks_until;
+using test_support::code_of;
+using test_support::connect;
+using test_support::run;
 
-// 待ちが終わらないときに、テストを失敗させるまでの時間
-constexpr auto kGuard = 20s;
+using RequestResult = std::variant<FriendRequest, http::Error>;
 
 constexpr sim::Clock::TimePoint kNow =
     std::chrono::sys_days{2026y / 1 / 1} + 1ms;
-
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kNow; }
-};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-// Error の code。申請できていれば空。
-std::string code_of(const RequestResult& result) {
-  const auto* error = std::get_if<http::Error>(&result);
-  return error == nullptr ? "" : error->code;
-}
 
 class FriendRequestDatabaseTest : public ::testing::Test {
  protected:
   // ユーザー 1〜100 を入れる。フレンドと申請はない
   void SetUp() override {
-    run("TRUNCATE users, friendships, friend_requests", {});
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_, "TRUNCATE users, friendships, friend_requests");
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "SELECT id, 'a', 1, $1, $1, $1 FROM generate_series(1, 100) AS id",
         {kNow});
-  }
-
-  // 1 つの SQL だけのトランザクションを確定し、結果を返す。
-  db::Result run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    db::Result result = transaction->execute(sql, params);
-    transaction->commit();
-    return result;
   }
 
   // 申請して確定する。
@@ -84,64 +49,22 @@ class FriendRequestDatabaseTest : public ::testing::Test {
   // user_id と、first から last までのユーザーを、フレンドにする。
   void add_friends(std::int64_t user_id, std::int64_t first,
                    std::int64_t last) {
-    run("INSERT INTO friendships (user_id, friend_user_id) "
+    run(*connection_,
+        "INSERT INTO friendships (user_id, friend_user_id) "
         "SELECT $1, id FROM generate_series($2, $3) AS id "
         "UNION ALL SELECT id, $1 FROM generate_series($2, $3) AS id",
         {user_id, first, last});
   }
 
   std::int64_t count(const std::string& table) {
-    return run("SELECT count(*) FROM " + table, {})
+    return run(*connection_, "SELECT count(*) FROM " + table)
         .rows.at(0)
         .at(0)
         .get<std::int64_t>();
   }
 
-  // 別の接続のスレッドで action を動かす。ロックを待ち始めたら release を呼び、
-  // action を確定するまで待つ。待ち始めたかを返す。
-  static bool blocks_until(const std::function<void(db::Transaction&)>& action,
-                           const std::function<void()>& release) {
-    const auto waiting = connect();
-    const auto transaction = waiting->begin();
-    const auto pid = transaction->execute("SELECT pg_backend_pid()", {})
-                         .rows.at(0)
-                         .at(0)
-                         .get<std::int32_t>();
-    std::string failure;
-    std::jthread thread([&] {
-      try {
-        action(*transaction);
-        transaction->commit();
-      } catch (const std::exception& error) {
-        failure = error.what();
-      }
-    });
-    const bool blocked = wait_until_blocked(pid);
-    release();
-    thread.join();
-    EXPECT_EQ(failure, "");
-    return blocked;
-  }
-
-  const FixedClock clock_;
+  const test_support::FixedClock clock_{kNow};
   std::unique_ptr<db::Connection> connection_ = connect();
-
- private:
-  // pid の接続が、ロックを待ち始めるまで待つ。
-  static bool wait_until_blocked(std::int32_t pid) {
-    const auto observer = connect();
-    const auto deadline = std::chrono::steady_clock::now() + kGuard;
-    while (std::chrono::steady_clock::now() < deadline) {
-      const auto transaction = observer->begin();
-      const db::Result result = transaction->execute(
-          "SELECT cardinality(pg_blocking_pids($1))", {pid});
-      if (result.rows.at(0).at(0).get<std::int32_t>() > 0) {
-        return true;
-      }
-      std::this_thread::sleep_for(10ms);
-    }
-    return false;
-  }
 };
 
 TEST_F(FriendRequestDatabaseTest, AddsRequest) {
@@ -151,9 +74,9 @@ TEST_F(FriendRequestDatabaseTest, AddsRequest) {
   EXPECT_TRUE(added.created_at == kNow);
 
   const db::Result saved =
-      run("SELECT id, from_user_id, target_user_id, status, created_at "
-          "FROM friend_requests",
-          {});
+      run(*connection_,
+          "SELECT id, from_user_id, target_user_id, status, created_at "
+          "FROM friend_requests");
   ASSERT_EQ(saved.rows.size(), 1);
   const db::Row& row = saved.rows.at(0);
   EXPECT_EQ(row.at(0).get<std::int64_t>(), added.id);
