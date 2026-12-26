@@ -68,7 +68,7 @@
 | [docs/README.ja.md](docs/README.ja.md)                     | リポジトリの説明、目的、対象外、使う技術                         | 前提の表を変えたとき、文書を追加・移動したとき                                                                                         |
 | [docs/usage/running.ja.md](docs/usage/running.ja.md)       | サーバーの起動の詳細、データの入れ方、遅延と接続の動きの確かめ方 | 起動の手順、環境変数、投入、接続の上限と期限、確かめ方のスクリプトを変えたとき                                                         |
 | [docs/api/load.ja.md](docs/api/load.ja.md)                 | 負荷用の API の振る舞い、共通のエラー、呼び出しの例              | 負荷用の API を足すか変えたとき、接続の上限と期限、ロックを待つ上限を変えたとき                                                        |
-| [docs/api/admin.ja.md](docs/api/admin.ja.md)               | 管理用の API と設定の振る舞い、設定の既定値、呼び出しの例        | 管理用の API と設定を変えたとき                                                                                                        |
+| [docs/api/admin.ja.md](docs/api/admin.ja.md)               | 管理用の API と設定の振る舞い、設定の既定値、呼び出しの例        | 管理用の API と設定を変えたとき、負荷用の API の遅延の既定値と、遅延や障害の掛かり方を変えたとき                                       |
 | [docs/api/load.openapi.yaml](docs/api/load.openapi.yaml)   | 負荷用の API の定義 (OpenAPI)                                    | 負荷用のパス、項目、範囲、ステータスコード、エラーの `code` を変えたとき                                                               |
 | [docs/api/admin.openapi.yaml](docs/api/admin.openapi.yaml) | 管理用の API の定義 (OpenAPI)                                    | 管理用のパス、項目、範囲、ステータスコード、エラーの `code` を変えたとき、負荷用の API を足すか消したとき (遅延の対象の一覧があるため) |
 
