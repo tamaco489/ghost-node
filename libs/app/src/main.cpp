@@ -287,7 +287,8 @@ int main() {
                      [&server] { return server->load_connections(); });
 
     // DB の接続をすべて開き終えるまで戻らない。
-    // この前に届いた止めるシグナルは、開き終えてから効く
+    // マスターの読み込みからここまでに届いた止めるシグナルも、
+    // 開き終えてから効く
     server.emplace(ghost::server::ServerOptions{}, std::move(load),
                    std::move(admin), metrics, injection,
                    [&database] { return ghost::db::connect(database); });
