@@ -381,6 +381,8 @@ check "検査の workflow と機能" "cpp unit=friend integration=friend image c
   .github/workflows/ci-lint.yaml scripts/install-lint-tools.sh libs/friend/src/friend.cpp
 check "スキルのスクリプト" "lint" "なし" .claude/skills/a/scripts/a.sh
 check "actionlint の設定" "lint yaml" "なし" .github/actionlint.yaml
+check "フックの判定" "lint" "なし" .claude/hooks/reviewer-readonly.py
+check "フックの試験" "lint" "なし" .claude/hooks/reviewer_readonly_test.py
 check "Claude への指示" "" "なし" .github/claude/mention/settings.json
 check "Issue のひな形" "yaml" "なし" .github/ISSUE_TEMPLATE/config.yml
 check "PR のひな形" "" "なし" .github/PULL_REQUEST_TEMPLATE/a.txt
