@@ -174,7 +174,7 @@ std::variant<Purchase, http::Error> purchase(
   history::add_entry(
       transaction,
       {.user_id = user_id,
-       .type = "limited_item_purchase",
+       .type = history::EntryType::kLimitedItemPurchase,
        .summary = "限定アイテム " + std::to_string(id) + " を購入した",
        .created_at = now});
   return Purchase{

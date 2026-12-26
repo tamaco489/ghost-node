@@ -136,7 +136,7 @@ struct Synthesized {
                                       .slots.at(0));
     }
     history::add_entry(transaction, {.user_id = user_id,
-                                     .type = "synthesis",
+                                     .type = history::EntryType::kSynthesis,
                                      .summary = make_summary(recipe, success),
                                      .created_at = now});
   }

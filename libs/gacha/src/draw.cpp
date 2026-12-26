@@ -212,7 +212,7 @@ server::Step run_on_worker(const std::optional<idempotency::Attempt>& attempt,
   }
   history::add_entry(transaction,
                      {.user_id = user_id,
-                      .type = "gacha",
+                      .type = history::EntryType::kGacha,
                       .summary = "ガチャ " + std::to_string(gacha.id) + " を " +
                                  std::to_string(count) + " 回引いた",
                       .created_at = now});
