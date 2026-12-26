@@ -9,4 +9,12 @@ ghost_add_library(
   src/socket.cpp
   src/tcp_server.cpp)
 
-ghost_add_unit_test(net SOURCES src/event_loop.test.cpp src/tcp_server.test.cpp)
+ghost_add_unit_test(
+  net
+  SOURCES
+  src/event_loop.test.cpp
+  src/tcp_server.test.cpp
+  src/tcp_server_close.test.cpp
+  src/tcp_server_receive.test.cpp
+  src/tcp_server_send.test.cpp
+  src/tcp_server_timeout.test.cpp)

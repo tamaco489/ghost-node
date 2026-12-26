@@ -11,4 +11,5 @@ ghost_add_unit_test(auth SOURCES src/auth.test.cpp src/authenticated_worker.test
                                  src/token.test.cpp
                                  src/token_refresh_handler.test.cpp)
 
-ghost_add_integration_test(auth SOURCES src/auth.integration.test.cpp)
+ghost_add_integration_test(auth SOURCES src/auth.integration.test.cpp LIBS
+                           ghost::test_support)

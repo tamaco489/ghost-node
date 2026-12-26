@@ -2,15 +2,15 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 #include <variant>
-#include <vector>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/database.hpp"
 #include "ghost/user/stamina_handler.hpp"
 #include "ghost/user/stamina_store.hpp"
 
@@ -18,47 +18,21 @@ namespace ghost::user {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::connect;
+using test_support::run;
 
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 2};
-
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kNow; }
-};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
 
 class StaminaDatabaseTest : public ::testing::Test {
  protected:
   // ユーザー 1 と 2 を入れる。2 の期限は切れている
   void SetUp() override {
-    run("TRUNCATE users, staminas", {});
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_, "TRUNCATE users, staminas");
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "VALUES (1, 'a', 1, $1, $2, $2), (2, 'b', 1, $1, $1, $2)",
         {kNow, kNow + 1ms});
-  }
-
-  // 1 つの SQL だけのトランザクションを確定する。
-  void run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    transaction->execute(sql, params);
-    transaction->commit();
   }
 
   // ワーカーの処理を終えた次の 1 歩を返す。
@@ -80,13 +54,15 @@ class StaminaDatabaseTest : public ::testing::Test {
     return nlohmann::json::parse(response.body);
   }
 
-  const FixedClock clock_;
+  const test_support::FixedClock clock_{kNow};
   std::unique_ptr<db::Connection> connection_ = connect();
 };
 
 TEST_F(StaminaDatabaseTest, ReturnsRecoveredStaminaOfTokenUser) {
-  run("UPDATE users SET access_token_expires_at = $1", {kNow + 1ms});
-  run("INSERT INTO staminas (user_id, current, updated_at) "
+  run(*connection_, "UPDATE users SET access_token_expires_at = $1",
+      {kNow + 1ms});
+  run(*connection_,
+      "INSERT INTO staminas (user_id, current, updated_at) "
       "VALUES (1, 10, $1), (2, 20, $2)",
       {kNow - 450s, kNow - 299s});
   EXPECT_EQ(get(1),
@@ -102,11 +78,12 @@ TEST_F(StaminaDatabaseTest, ReturnsRecoveredStaminaOfTokenUser) {
 }
 
 TEST_F(StaminaDatabaseTest, ReturnsNullNextRecoveryAtMaxOrMore) {
-  run("INSERT INTO staminas (user_id, current, updated_at) VALUES (1, 0, $1)",
+  run(*connection_,
+      "INSERT INTO staminas (user_id, current, updated_at) VALUES (1, 0, $1)",
       {kNow - 300s});
   for (const std::int32_t current : {100, 1'000'000'000}) {
     SCOPED_TRACE(current);
-    run("UPDATE staminas SET current = $1", {current});
+    run(*connection_, "UPDATE staminas SET current = $1", {current});
     EXPECT_EQ(get(1), nlohmann::json({{"current", current},
                                       {"max", 100},
                                       {"recover_interval_seconds", 300},

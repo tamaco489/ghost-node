@@ -21,4 +21,5 @@ ghost_add_integration_test(
   ghost::auth
   ghost::http
   ghost::inventory
+  ghost::test_support
   ghost::wallet)

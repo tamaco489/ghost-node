@@ -4,60 +4,33 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <variant>
-#include <vector>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::user {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::connect;
+using test_support::run;
 
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 2};
 
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kNow; }
-};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
 class ProfileDatabaseTest : public ::testing::Test {
  protected:
-  void SetUp() override { run("TRUNCATE users", {}); }
-
-  // 1 つの SQL だけのトランザクションを確定する。
-  void run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    transaction->execute(sql, params);
-    transaction->commit();
-  }
+  void SetUp() override { run(*connection_, "TRUNCATE users"); }
 
   void insert_user(std::int64_t id, const std::string& name, std::int32_t level,
                    db::Timestamp created_at, db::Timestamp expires_at) {
-    run("INSERT INTO users (id, name, level, created_at, "
+    run(*connection_,
+        "INSERT INTO users (id, name, level, created_at, "
         "access_token_expires_at, refresh_token_expires_at) "
         "VALUES ($1, $2, $3, $4, $5, $5)",
         {id, name, level, created_at, expires_at});
@@ -78,7 +51,7 @@ class ProfileDatabaseTest : public ::testing::Test {
     return std::get<http::Response>(last.action);
   }
 
-  const FixedClock clock_;
+  const test_support::FixedClock clock_{kNow};
   std::unique_ptr<db::Connection> connection_ = connect();
 };
 

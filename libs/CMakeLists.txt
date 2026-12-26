@@ -29,3 +29,7 @@ add_subdirectory(synthesis)
 add_subdirectory(user)
 add_subdirectory(wallet)
 add_subdirectory(app)
+if(BUILD_TESTING)
+  # テストだけが使う。サーバーのイメージでは作らない
+  add_subdirectory(test_support)
+endif()

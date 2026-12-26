@@ -4,71 +4,32 @@
 
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <future>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/inventory/discard.hpp"
+#include "ghost/test_support/clock.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::inventory {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::backend_pid;
+using test_support::connect;
+using test_support::run;
+using test_support::wait_until_blocked;
 
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 2};
 constexpr std::int64_t kUser = 9'000'000'000;
 constexpr std::int64_t kOther = 1;
-
-class FixedClock final : public sim::Clock {
- public:
-  [[nodiscard]] TimePoint now() const override { return kNow; }
-};
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-// ロックを待っている接続が現れるまで待つ。期限までに現れなければ false を返す。
-bool wait_for_blocked(db::Connection& connection) {
-  const auto deadline = std::chrono::steady_clock::now() + 10s;
-  while (std::chrono::steady_clock::now() < deadline) {
-    const auto blocked = connection.begin()
-                             ->execute(
-                                 "SELECT count(*) FROM pg_stat_activity "
-                                 "WHERE datname = current_database() "
-                                 "AND wait_event_type = 'Lock'",
-                                 {})
-                             .rows.at(0)
-                             .at(0)
-                             .get<std::int64_t>();
-    if (blocked > 0) {
-      return true;
-    }
-    std::this_thread::sleep_for(1ms);
-  }
-  return false;
-}
 
 // 1 つの枠の、番号、アイテム、数。
 using Row = std::vector<std::int64_t>;
@@ -77,25 +38,22 @@ class SlotsDatabaseTest : public ::testing::Test {
  protected:
   // kUser に 1 と 2、kOther に 3 の枠を入れる
   void SetUp() override {
-    run("TRUNCATE users, inventories RESTART IDENTITY", {});
+    run(*connection_, "TRUNCATE users, inventories RESTART IDENTITY");
     for (const std::int64_t id : {kUser, kOther}) {
-      run("INSERT INTO users (id, name, level, created_at, "
+      run(*connection_,
+          "INSERT INTO users (id, name, level, created_at, "
           "access_token_expires_at, refresh_token_expires_at) "
           "VALUES ($1, 'test', 1, $2, $3, $3)",
           {id, kNow, kNow + 1ms});
     }
-    run("INSERT INTO inventories "
+    run(*connection_,
+        "INSERT INTO inventories "
         "(item_uid, user_id, item_id, quantity, acquired_at) VALUES "
         "(1, $1, 4001, 5, $3), (2, $1, 1001, 1, $3), (3, $2, 4001, 7, $3)",
         {kUser, kOther, kNow + 1999us});
     // 上で決めた番号と重ならないようにする
-    run("ALTER TABLE inventories ALTER COLUMN item_uid RESTART WITH 100", {});
-  }
-
-  void run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    transaction->execute(sql, params);
-    transaction->commit();
+    run(*connection_,
+        "ALTER TABLE inventories ALTER COLUMN item_uid RESTART WITH 100");
   }
 
   std::vector<Row> rows(std::int64_t user_id) {
@@ -121,7 +79,7 @@ class SlotsDatabaseTest : public ::testing::Test {
     return std::get<http::Response>(step.action);
   }
 
-  const FixedClock clock_;
+  const test_support::FixedClock clock_{kNow};
   std::unique_ptr<db::Connection> connection_ = connect();
 };
 
@@ -180,7 +138,8 @@ TEST_F(SlotsDatabaseTest, FailsToTakeFromMissingSlot) {
 
 TEST_F(SlotsDatabaseTest, TakesFromOldestSlotsFirst) {
   // 4 は 1 より古く、5 は 1 と同じ日時
-  run("INSERT INTO inventories "
+  run(*connection_,
+      "INSERT INTO inventories "
       "(item_uid, user_id, item_id, quantity, acquired_at) VALUES "
       "(5, $1, 4001, 5, $2), (4, $1, 4001, 5, $3)",
       {kUser, kNow + 1999us, kNow});
@@ -253,9 +212,10 @@ TEST_F(SlotsDatabaseTest, WaitsForLockOfUserBeforeDiscard) {
   auto locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
   const auto worker = connect();
+  const auto pid = backend_pid(*worker->begin());
   auto discarded = std::async(std::launch::async,
                               [&] { return discard("1", *worker).status; });
-  EXPECT_TRUE(wait_for_blocked(*connection_));
+  EXPECT_TRUE(wait_until_blocked(pid));
   locked->commit();
   EXPECT_EQ(discarded.get(), 204);
 }

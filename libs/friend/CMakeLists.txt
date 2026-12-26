@@ -9,5 +9,6 @@ target_link_libraries(
 
 ghost_add_unit_test(friend SOURCES src/friend_request.test.cpp)
 
-ghost_add_integration_test(friend SOURCES
-                           src/friend_request.integration.test.cpp)
+ghost_add_integration_test(
+  friend SOURCES src/friend_request.integration.test.cpp LIBS
+                 ghost::test_support)
