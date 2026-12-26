@@ -10,6 +10,7 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -28,25 +29,15 @@ constexpr std::int64_t kPotion = 4001;
 
 HttpRequest use_request(const nlohmann::json& item_uid, std::int64_t quantity,
                         std::int64_t user_id = kUser) {
-  return {
-      .method = "POST",
-      .path = "/v1/items/" + item_uid.dump() + "/use",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)},
-                  {"Content-Type", "application/json"}},
-      .body = nlohmann::json({{"quantity", quantity}}).dump()};
+  return authorized_json_request(
+      user_id, "POST", "/v1/items/" + item_uid.dump() + "/use",
+      nlohmann::json({{"quantity", quantity}}).dump());
 }
 
 HttpRequest discard_request(const nlohmann::json& item_uid,
                             std::int64_t user_id = kUser) {
-  return {
-      .method = "DELETE",
-      .path = "/v1/users/me/inventory/" + item_uid.dump(),
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
-}
-
-HttpRequest without_token(HttpRequest request) {
-  request.headers.erase("Authorization");
-  return request;
+  return authorized_request(user_id, "DELETE",
+                            "/v1/users/me/inventory/" + item_uid.dump());
 }
 
 class ItemUse : public ScenarioTest {
@@ -64,21 +55,6 @@ class ItemUse : public ScenarioTest {
     }
   }
 
-  void set_clock(const std::string& now) {
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
-                  .status,
-              200);
-  }
-
-  nlohmann::json change_user(std::int64_t user_id,
-                             const nlohmann::json& change) {
-    const HttpResponse response =
-        put(admin_, "/admin/users/" + std::to_string(user_id), change.dump());
-    EXPECT_EQ(response.status, 200) << response.body;
-    return response.json();
-  }
-
   // 所持品を 1 つの枠だけにし、その番号を返す。
   // 呼ぶ側は item_id に名前の付いた定数を渡すので、取り違えにくい
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
@@ -86,17 +62,14 @@ class ItemUse : public ScenarioTest {
                       std::int64_t user_id = kUser) {
     const auto slot =
         nlohmann::json({{"item_id", item_id}, {"quantity", quantity}});
-    return change_user(user_id, {{"inventory", nlohmann::json::array({slot})}})
-        .at("inventory")
-        .at(0)
-        .at("item_uid");
+    nlohmann::json user;
+    change_user(user_id, {{"inventory", nlohmann::json::array({slot})}}, &user);
+    return user.at("inventory").at(0).at("item_uid");
   }
 
   nlohmann::json get(const std::string& path, std::int64_t user_id = kUser) {
     const HttpResponse response =
-        load_.send({.path = path,
-                    .headers = {{"Authorization",
-                                 "Bearer user-" + std::to_string(user_id)}}});
+        load_.send(authorized_request(user_id, "GET", path));
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json();
   }
@@ -106,17 +79,6 @@ class ItemUse : public ScenarioTest {
   }
 
   nlohmann::json stamina() { return get("/v1/users/me/stamina").at("current"); }
-
-  void set_latency(const std::string& endpoint,
-                   std::chrono::milliseconds delay) {
-    ASSERT_EQ(put(admin_, "/admin/latency",
-                  nlohmann::json({{"endpoint", endpoint},
-                                  {"min_ms", delay.count()},
-                                  {"max_ms", delay.count()}})
-                      .dump())
-                  .status,
-              200);
-  }
 
   // DB にある、所持品の数の合計と、スタミナ
   std::int64_t stored_quantity() {
@@ -129,7 +91,6 @@ class ItemUse : public ScenarioTest {
                              std::to_string(kUser));
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
 };
@@ -257,10 +218,7 @@ TEST_F(ItemUse, DatabaseFaultChangesNothing) {
   for (const HttpRequest& request :
        {use_request(item_uid, 1), discard_request(item_uid)}) {
     SCOPED_TRACE(request.method);
-    ASSERT_EQ(
-        put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
-            .status,
-        200);
+    ASSERT_NO_FATAL_FAILURE(fail_next_database());
     EXPECT_TRUE(is_error(load_.send(request), 500, "internal_error"));
     EXPECT_EQ(slots().at(0).at("quantity"), 5);
     EXPECT_EQ(stamina(), 0);

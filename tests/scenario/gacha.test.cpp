@@ -13,6 +13,7 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -22,17 +23,16 @@ namespace {
 using namespace std::chrono_literals;
 using SteadyClock = std::chrono::steady_clock;
 
+const std::string kDrawEndpoint = "POST /v1/gacha/{gacha_id}/draws";
+
 constexpr std::int64_t kUser = kGachaUsers.first;
 
 HttpRequest draw_request(int count,
                          const std::optional<std::string>& key = std::nullopt,
                          const std::string& gacha = "1") {
-  HttpRequest request{
-      .method = "POST",
-      .path = "/v1/gacha/" + gacha + "/draws",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(kUser)},
-                  {"Content-Type", "application/json"}},
-      .body = nlohmann::json({{"count", count}}).dump()};
+  HttpRequest request =
+      authorized_json_request(kUser, "POST", "/v1/gacha/" + gacha + "/draws",
+                              nlohmann::json({{"count", count}}).dump());
   if (key) {
     request.headers.emplace("Idempotency-Key", *key);
   }
@@ -62,35 +62,13 @@ class GachaScenario : public ScenarioTest {
   // 取り違えると、残高の検査が失敗する
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   void set_gems(std::int64_t paid, std::int64_t free) {
-    const HttpResponse response = put(
-        admin_, "/admin/users/" + std::to_string(kUser),
-        nlohmann::json({{"access_token_expires_at", "2999-12-31T00:00:00Z"},
+    change_user(kUser, {{"access_token_expires_at", "2999-12-31T00:00:00Z"},
                         {"wallet", {{"paid_gems", paid}, {"free_gems", free}}},
-                        {"inventory", nlohmann::json::array()}})
-            .dump());
-    ASSERT_EQ(response.status, 200) << response.body;
-  }
-
-  int put_latency(int milliseconds) {
-    return put(admin_, "/admin/latency",
-               nlohmann::json({{"endpoint", "POST /v1/gacha/{gacha_id}/draws"},
-                               {"min_ms", milliseconds},
-                               {"max_ms", milliseconds}})
-                   .dump())
-        .status;
-  }
-
-  void set_clock(const std::string& now) {
-    const HttpResponse response =
-        put(admin_, "/admin/clock",
-            nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump());
-    ASSERT_EQ(response.status, 200) << response.body;
+                        {"inventory", nlohmann::json::array()}});
   }
 
   HttpResponse get(const std::string& path) {
-    return load_.send({.path = path,
-                       .headers = {{"Authorization",
-                                    "Bearer user-" + std::to_string(kUser)}}});
+    return load_.send(authorized_request(kUser, "GET", path));
   }
 
   std::int64_t of_user(const std::string& select) {
@@ -110,7 +88,6 @@ class GachaScenario : public ScenarioTest {
         std::to_string(kUser));
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
 };
@@ -194,9 +171,8 @@ TEST_F(GachaScenario, SameSeedGivesSameItems) {
 }
 
 TEST_F(GachaScenario, RejectsInvalidRequest) {
-  HttpRequest without_token = draw_request(1);
-  without_token.headers.erase("Authorization");
-  const HttpResponse unauthorized = load_.send(without_token);
+  const HttpRequest anonymous = without_token(draw_request(1));
+  const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
 
@@ -222,7 +198,7 @@ TEST_F(GachaScenario, IsAvailableOnlyInPeriod) {
 }
 
 TEST_F(GachaScenario, WaitsOnlyForDrawAndShortage) {
-  ASSERT_EQ(put_latency(1000), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 1000ms));
   const auto elapsed = [this](const HttpRequest& request,
                               const std::string& outcome) {
     const auto start = SteadyClock::now();
@@ -235,7 +211,7 @@ TEST_F(GachaScenario, WaitsOnlyForDrawAndShortage) {
   EXPECT_GE(elapsed(draw_request(1), "422 insufficient_gems"), 1000ms);
 
   // 待たないことを見る。混んだ環境で遅れても、待った場合と見分けられる幅にする
-  ASSERT_EQ(put_latency(3000), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 3000ms));
   EXPECT_LT(elapsed(draw_request(10, "wait"), "200"), 2000ms);
   EXPECT_LT(elapsed(draw_request(1, "wait"), "422 idempotency_key_mismatch"),
             2000ms);
@@ -246,7 +222,7 @@ TEST_F(GachaScenario, WaitsOnlyForDrawAndShortage) {
 
 TEST_F(GachaScenario, DelaysDoNotAddUpForSameUser) {
   constexpr int kCount = 8;
-  ASSERT_EQ(put_latency(1000), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 1000ms));
   const auto start = SteadyClock::now();
   const auto results = send_together(std::vector(kCount, draw_request(1)));
   const auto elapsed = SteadyClock::now() - start;
@@ -259,13 +235,7 @@ TEST_F(GachaScenario, DelaysDoNotAddUpForSameUser) {
 }
 
 TEST_F(GachaScenario, WaitsByDefault) {
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["latency"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_.send(draw_request(1)).status, 200);
   const auto elapsed = SteadyClock::now() - start;
@@ -334,10 +304,7 @@ TEST_F(GachaScenario, DrawsAgainWithSameKeyAfter24Hours) {
 }
 
 TEST_F(GachaScenario, DatabaseFaultChangesNothingAndReleasesKey) {
-  ASSERT_EQ(
-      put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
-          .status,
-      200);
+  ASSERT_NO_FATAL_FAILURE(fail_next_database());
   // DB の障害より前に返すので、残りの回数は減らない
   EXPECT_EQ(load_.send(draw_request(2, "fault")).status, 400);
   EXPECT_EQ(load_.send(draw_request(1, "fault", "3")).status, 404);
@@ -351,7 +318,7 @@ TEST_F(GachaScenario, DatabaseFaultChangesNothingAndReleasesKey) {
 }
 
 TEST_F(GachaScenario, WaitsOnlyForFaultDelayWhenDatabaseFails) {
-  ASSERT_EQ(put_latency(3000), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 3000ms));
   ASSERT_EQ(put(admin_, "/admin/faults",
                 R"({"target":"database","fail_next":1,)"
                 R"("latency_ms":{"min":300,"max":300}})")
@@ -364,7 +331,7 @@ TEST_F(GachaScenario, WaitsOnlyForFaultDelayWhenDatabaseFails) {
   EXPECT_LT(failed, 2000ms);
 
   // 失敗でなければ、両方を待つ
-  ASSERT_EQ(put_latency(300), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 300ms));
   start = SteadyClock::now();
   EXPECT_EQ(load_.send(draw_request(1)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 600ms);
@@ -373,11 +340,8 @@ TEST_F(GachaScenario, WaitsOnlyForFaultDelayWhenDatabaseFails) {
 TEST_F(GachaScenario, DatabaseFaultDoesNotShiftDraws) {
   using Items = std::vector<std::pair<std::int64_t, int>>;
   // 遅延の幅を 0 にせず、遅延の乱数も引かせる
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/gacha/{gacha_id}/draws",)"
-                R"("min_ms":1,"max_ms":5})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(
+      set_latency("POST /v1/gacha/{gacha_id}/draws", 1ms, 5ms));
   const auto draw_after_failures = [this](int failures) -> Items {
     EXPECT_EQ(put(admin_, "/admin/random", R"({"seed":7})").status, 204);
     EXPECT_EQ(
@@ -399,10 +363,7 @@ TEST_F(GachaScenario, DatabaseFaultDoesNotShiftDraws) {
 TEST_F(GachaScenario, ReplayDoesNotUseDatabaseFault) {
   const HttpResponse first = load_.send(draw_request(1, "replay-fault"));
   ASSERT_EQ(first.status, 200) << first.body;
-  ASSERT_EQ(
-      put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
-          .status,
-      200);
+  ASSERT_NO_FATAL_FAILURE(fail_next_database());
   const HttpResponse replayed = load_.send(draw_request(1, "replay-fault"));
   EXPECT_EQ(replayed.status, 200) << replayed.body;
   EXPECT_EQ(replayed.body, first.body);
@@ -416,7 +377,7 @@ TEST_F(GachaScenario, ReplayDoesNotUseDatabaseFault) {
 
 TEST_F(GachaScenario, DrawsOnceWhenSameKeyIsSentTogether) {
   // 待っている間に、残りの 9 件が届くようにする
-  ASSERT_EQ(put_latency(50), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 50ms));
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"idempotency"}));

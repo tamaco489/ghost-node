@@ -1,6 +1,8 @@
 #include "support/scenario_test.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
@@ -115,6 +117,42 @@ void ScenarioTest::reset_state(const std::vector<std::string>& targets) {
        .headers = {{"Content-Type", "application/json"}},
        .body = nlohmann::json({{"targets", targets}}).dump()});
   ASSERT_EQ(reset.status, 204) << reset.body;
+}
+
+void ScenarioTest::set_clock(const std::string& now) {
+  const HttpResponse response =
+      put(admin_, "/admin/clock",
+          nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump());
+  ASSERT_EQ(response.status, 200) << response.body;
+}
+
+void ScenarioTest::set_latency(const std::string& endpoint,
+                               std::chrono::milliseconds min_delay,
+                               std::chrono::milliseconds max_delay) {
+  const HttpResponse response =
+      put(admin_, "/admin/latency",
+          nlohmann::json({{"endpoint", endpoint},
+                          {"min_ms", min_delay.count()},
+                          {"max_ms", max_delay.count()}})
+              .dump());
+  ASSERT_EQ(response.status, 200) << response.body;
+}
+
+void ScenarioTest::fail_next_database() {
+  const HttpResponse response =
+      put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})");
+  ASSERT_EQ(response.status, 200) << response.body;
+}
+
+void ScenarioTest::change_user(std::int64_t user_id,
+                               const nlohmann::json& change,
+                               nlohmann::json* changed) {
+  const HttpResponse response =
+      put(admin_, "/admin/users/" + std::to_string(user_id), change.dump());
+  ASSERT_EQ(response.status, 200) << response.body;
+  if (changed != nullptr) {
+    *changed = response.json();
+  }
 }
 
 }  // namespace ghost::scenario

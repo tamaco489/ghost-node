@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <nlohmann/json.hpp>
@@ -10,6 +11,7 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -44,9 +46,7 @@ nlohmann::json limited_item(std::int64_t id, const std::string& status) {
 }
 
 HttpRequest get_request(const std::string& path) {
-  return {
-      .path = path,
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(kUser)}}};
+  return authorized_request(kUser, "GET", path);
 }
 
 HttpRequest post_request(const std::string& path) {
@@ -84,13 +84,9 @@ class AdminState : public ScenarioTest {
 
   // 期限の切れないトークン、paid_gems の有償ジェム、空の所持品にする
   void prepare_buyer(std::int64_t paid_gems) {
-    const HttpResponse response =
-        put(admin_, kUserPath,
-            nlohmann::json({{"access_token_expires_at", "2099-12-31T23:59:59Z"},
-                            {"wallet", {{"paid_gems", paid_gems}}},
-                            {"inventory", nlohmann::json::array()}})
-                .dump());
-    ASSERT_EQ(response.status, 200) << response.body;
+    change_user(kUser, {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
+                        {"wallet", {{"paid_gems", paid_gems}}},
+                        {"inventory", nlohmann::json::array()}});
   }
 
   HttpResponse put_limited_items(const nlohmann::json& items) {
@@ -112,8 +108,6 @@ class AdminState : public ScenarioTest {
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json();
   }
-
-  HttpClient admin_ = admin_client();
 };
 
 TEST_F(AdminState, ChangesLimitedItemAndResetsIt) {
@@ -227,10 +221,7 @@ TEST_F(AdminState, ChangesLimitedItemsOfUser) {
 }
 
 TEST_F(AdminState, RecordsTimeOfLimitedItemsOfUser) {
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   ASSERT_EQ(
       put_limited_items(nlohmann::json::array({limited_item(1, "purchased")}))
           .status,
@@ -272,12 +263,9 @@ TEST_F(AdminState, DoesNotDeadlockWithPurchases) {
   constexpr int kChanges = 20;
   constexpr int kPurchases = 2 * kChanges;
   // 購入が、在庫の行をロックしてから、ユーザーの行をロックするまでの時間
-  ASSERT_EQ(
-      put(admin_, "/admin/latency",
-          R"({"endpoint":"POST /v1/limited-items/{limited_item_id}/purchases",)"
-          R"("min_ms":5,"max_ms":5})")
-          .status,
-      200);
+  ASSERT_NO_FATAL_FAILURE(
+      set_latency("POST /v1/limited-items/{limited_item_id}/purchases",
+                  std::chrono::milliseconds{5}));
   const nlohmann::json items = {limited_item(2, "reserved"),
                                 limited_item(1, "reserved")};
   const HttpRequest change = {
@@ -336,10 +324,7 @@ TEST_F(AdminState, SetsRaidHp) {
   HttpRequest attack = post_request("/v1/raids/1/attacks");
   attack.body = R"({"damage":1000})";
   ASSERT_EQ(load_client().send(attack).status, 200);
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   const HttpResponse zero = put_hp(2000, 0);
   ASSERT_EQ(zero.status, 200) << zero.body;
   EXPECT_EQ(zero.json().at("status"), "defeated");
@@ -370,10 +355,7 @@ TEST_F(AdminState, AcceptsIdempotencyTarget) {
 
 TEST_F(AdminState, ResetsEverythingWithoutBody) {
   ASSERT_EQ(put(admin_, kItemPath, R"({"stock_total":7})").status, 200);
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2090-01-01T00:00:00Z"})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2090-01-01T00:00:00Z"));
   ASSERT_EQ(put(admin_, "/admin/latency",
                 R"({"endpoint":"GET /v1/health","min_ms":0,"max_ms":0,)"
                 R"("reset_rate":1})")
@@ -387,10 +369,7 @@ TEST_F(AdminState, ResetsEverythingWithoutBody) {
 
 TEST_F(AdminState, UnknownTargetResetsNothing) {
   ASSERT_EQ(put(admin_, kItemPath, R"({"stock_total":7})").status, 200);
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2090-01-01T00:00:00Z"})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2090-01-01T00:00:00Z"));
   for (const std::string target : {"none", "Clock", "limited_item"}) {
     SCOPED_TRACE(target);
     EXPECT_TRUE(is_error(

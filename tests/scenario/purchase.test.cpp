@@ -11,6 +11,7 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -35,17 +36,10 @@ constexpr std::int64_t kItemId = 1100;
 // 2 回買っても足りる数。二重に買えば、残高の合計で分かる
 constexpr std::int64_t kInitialGems = 2 * kPrice + 1;
 
-HttpRequest post_request(std::int64_t user_id, const std::string& path) {
-  return {
-      .method = "POST",
-      .path = path,
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
-}
-
 HttpRequest purchase_request(std::int64_t user_id,
                              const std::string& limited_item = "1") {
-  return post_request(user_id,
-                      "/v1/limited-items/" + limited_item + "/purchases");
+  return authorized_request(user_id, "POST",
+                            "/v1/limited-items/" + limited_item + "/purchases");
 }
 
 HttpRequest with_key(HttpRequest purchase, const std::string& key) {
@@ -69,43 +63,22 @@ class PurchaseScenario : public ScenarioTest {
 
   // 通貨を揃え、所持品を空にする。
   void prepare_user(std::int64_t user_id, const nlohmann::json& wallet) {
-    const HttpResponse response =
-        put(admin_, "/admin/users/" + std::to_string(user_id),
-            nlohmann::json({{"access_token_expires_at", "2099-12-31T23:59:59Z"},
-                            {"wallet", wallet},
-                            {"inventory", nlohmann::json::array()}})
-                .dump());
-    ASSERT_EQ(response.status, 200) << response.body;
-  }
-
-  void set_clock(const std::string& now) {
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
-                  .status,
-              200);
+    change_user(user_id, {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
+                          {"wallet", wallet},
+                          {"inventory", nlohmann::json::array()}});
   }
 
   void reserve(std::int64_t user_id) {
-    const HttpResponse response =
-        load_.send(post_request(user_id, "/v1/limited-items/1/reservations"));
+    const HttpResponse response = load_.send(authorized_request(
+        user_id, "POST", "/v1/limited-items/1/reservations"));
     ASSERT_EQ(response.status, 201) << response.body;
   }
 
   nlohmann::json get(std::int64_t user_id, const std::string& path) {
-    HttpRequest read = post_request(user_id, path);
-    read.method = "GET";
-    const HttpResponse response = load_.send(read);
+    const HttpResponse response =
+        load_.send(authorized_request(user_id, "GET", path));
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json();
-  }
-
-  int put_latency(int min_ms, int max_ms) {
-    return put(admin_, "/admin/latency",
-               nlohmann::json({{"endpoint", kEndpoint},
-                               {"min_ms", min_ms},
-                               {"max_ms", max_ms}})
-                   .dump())
-        .status;
   }
 
   std::int64_t sold_count() {
@@ -126,16 +99,12 @@ class PurchaseScenario : public ScenarioTest {
         between(users));
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
 };
 
 TEST_F(PurchaseScenario, BuysReservedItem) {
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   const nlohmann::json before = get(kUser, "/v1/users/me/wallet");
   ASSERT_NO_FATAL_FAILURE(reserve(kUser));
   const HttpResponse purchased = load_.send(purchase_request(kUser));
@@ -175,9 +144,8 @@ TEST_F(PurchaseScenario, BuysReservedItem) {
 }
 
 TEST_F(PurchaseScenario, RejectsInvalidRequest) {
-  HttpRequest without_token = purchase_request(kUser, "0");
-  without_token.headers.clear();
-  const HttpResponse unauthorized = load_.send(without_token);
+  const HttpRequest anonymous = without_token(purchase_request(kUser, "0"));
+  const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
   EXPECT_TRUE(is_error(load_.send(purchase_request(kUser, "0")), 400,
@@ -201,8 +169,8 @@ TEST_F(PurchaseScenario, SellsOnlyFromStart) {
       prepare_user(kPeriodUser, {{"paid_gems", kInitialGems}}));
   const auto reserve_item = [this](const std::string& id) {
     return load_
-        .send(post_request(kPeriodUser,
-                           "/v1/limited-items/" + id + "/reservations"))
+        .send(authorized_request(kPeriodUser, "POST",
+                                 "/v1/limited-items/" + id + "/reservations"))
         .status;
   };
   ASSERT_NO_FATAL_FAILURE(set_clock("2098-12-31T23:59:59Z"));
@@ -215,13 +183,7 @@ TEST_F(PurchaseScenario, SellsOnlyFromStart) {
 
 TEST_F(PurchaseScenario, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reserve(kUser));
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["latency"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_.send(purchase_request(kUser)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 20ms);
@@ -231,7 +193,7 @@ TEST_F(PurchaseScenario, WaitsInLockEvenWhenRejected) {
   ASSERT_NO_FATAL_FAILURE(reserve(kUser));
   ASSERT_NO_FATAL_FAILURE(reserve(kPoorUser));
   ASSERT_EQ(load_.send(purchase_request(kUser)).status, 200);
-  ASSERT_EQ(put_latency(100, 100), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 100ms, 100ms));
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる。
   // キーの有無で通る処理が違うので、両方を混ぜる
   const auto start = SteadyClock::now();
@@ -254,7 +216,7 @@ TEST_F(PurchaseScenario, SellsOnceToEachConcurrentUser) {
   for (std::int64_t user_id = kUsers.first; user_id <= kUsers.last; ++user_id) {
     requests.insert(requests.end(), 2, purchase_request(user_id));
   }
-  ASSERT_EQ(put_latency(1, 2), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 1ms, 2ms));
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"limited_items"}));
@@ -310,7 +272,7 @@ TEST_F(PurchaseScenario, ReplaysResponseWithoutWaitingForLock) {
 }
 
 TEST_F(PurchaseScenario, BuysOnceForConcurrentRequestsWithSameKey) {
-  ASSERT_EQ(put_latency(20, 20), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 20ms, 20ms));
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"limited_items", "idempotency"}));

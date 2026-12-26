@@ -13,6 +13,7 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -34,11 +35,7 @@ constexpr std::int64_t kStoneCost = 10;
 constexpr std::int64_t kCoinsCost = 5000;
 
 HttpRequest request_of(const std::string& path, const nlohmann::json& body) {
-  return {.method = "POST",
-          .path = path,
-          .headers = {{"Authorization", "Bearer user-" + std::to_string(kUser)},
-                      {"Content-Type", "application/json"}},
-          .body = body.dump()};
+  return authorized_json_request(kUser, "POST", path, body.dump());
 }
 
 HttpRequest single_request(std::int64_t recipe_id = kRecipe) {
@@ -55,20 +52,7 @@ class Synthesis : public ScenarioTest {
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
     ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
-    change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"}});
-  }
-
-  void set_clock(const std::string& now) {
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
-                  .status,
-              200);
-  }
-
-  void change_user(const nlohmann::json& change) {
-    const HttpResponse response =
-        put(admin_, "/admin/users/" + std::to_string(kUser), change.dump());
-    ASSERT_EQ(response.status, 200) << response.body;
+    change_user(kUser, {{"access_token_expires_at", "2099-12-31T23:59:59Z"}});
   }
 
   struct Stock {
@@ -78,7 +62,8 @@ class Synthesis : public ScenarioTest {
   // 所持品を素材だけにし、コインと合わせて置き換える。
   void give(const Stock& stock) {
     nlohmann::json slot = {{"item_id", kStone}, {"quantity", stock.stones}};
-    change_user({{"wallet", {{"coins", stock.coins}}},
+    change_user(kUser,
+                {{"wallet", {{"coins", stock.coins}}},
                  {"inventory", nlohmann::json::array({std::move(slot)})}});
   }
 
@@ -91,9 +76,7 @@ class Synthesis : public ScenarioTest {
 
   nlohmann::json get(const std::string& path) {
     const HttpResponse response =
-        load_.send({.path = path,
-                    .headers = {{"Authorization",
-                                 "Bearer user-" + std::to_string(kUser)}}});
+        load_.send(authorized_request(kUser, "GET", path));
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json();
   }
@@ -149,7 +132,6 @@ class Synthesis : public ScenarioTest {
     return response.json();
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
 };
@@ -258,10 +240,9 @@ TEST_F(Synthesis, ChangesNothingWhenShort) {
 }
 
 TEST_F(Synthesis, RejectsInvalidRequest) {
-  for (HttpRequest request : {single_request(), bulk_request(1)}) {
+  for (const HttpRequest& request : {single_request(), bulk_request(1)}) {
     SCOPED_TRACE(request.path);
-    request.headers.erase("Authorization");
-    const HttpResponse response = load_.send(request);
+    const HttpResponse response = load_.send(without_token(request));
     EXPECT_TRUE(is_error(response, 401, "unauthorized"));
     EXPECT_EQ(response.header("www-authenticate"), "Bearer");
   }
@@ -317,11 +298,7 @@ TEST_F(Synthesis, DoesNotOverspendWhenSentTogether) {
 
 TEST_F(Synthesis, WaitsOnlyFor200And422) {
   ASSERT_NO_FATAL_FAILURE(give({.stones = 30, .coins = 100'000}));
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/synthesis",)"
-                R"("min_ms":300,"max_ms":300})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/synthesis", 300ms));
   ASSERT_EQ(put(admin_, "/admin/latency",
                 R"({"endpoint":"POST /v1/synthesis/bulk",)"
                 R"("min_ms":0,"max_ms":0,"per_unit_ms":100})")
@@ -340,24 +317,14 @@ TEST_F(Synthesis, WaitsOnlyFor200And422) {
   EXPECT_GE(elapsed(single_request(), 422), 300ms);
   EXPECT_GE(elapsed(bulk_request(20), 422), 2000ms);
 
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/synthesis",)"
-                R"("min_ms":3000,"max_ms":3000})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/synthesis", 3000ms));
   EXPECT_LT(elapsed(single_request(0), 400), 2000ms);
   EXPECT_LT(elapsed(single_request(999'999), 404), 2000ms);
 }
 
 TEST_F(Synthesis, UsesDefaultDelay) {
   ASSERT_NO_FATAL_FAILURE(give({.stones = 210, .coins = 1'000'000}));
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["latency"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   auto start = SteadyClock::now();
   synthesize(single_request());
   EXPECT_GE(SteadyClock::now() - start, 50ms);
@@ -373,10 +340,7 @@ TEST_F(Synthesis, DatabaseFaultChangesNothing) {
        {std::pair(single_request(), single_request(0)),
         std::pair(bulk_request(1), bulk_request(0))}) {
     SCOPED_TRACE(valid.path);
-    ASSERT_EQ(
-        put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
-            .status,
-        200);
+    ASSERT_NO_FATAL_FAILURE(fail_next_database());
     // 400 と 404 では、障害を引かない
     EXPECT_TRUE(is_error(load_.send(invalid), 400, "invalid_parameter"));
     EXPECT_TRUE(

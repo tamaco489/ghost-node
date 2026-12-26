@@ -11,6 +11,7 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -20,6 +21,8 @@ namespace {
 using namespace std::chrono_literals;
 using SteadyClock = std::chrono::steady_clock;
 
+const std::string kRequestEndpoint = "POST /v1/friends/requests";
+
 constexpr std::int64_t kUser = kFriendRequestUsers.first;
 constexpr std::int64_t kTarget = kUser + 1;
 
@@ -28,12 +31,9 @@ constexpr std::int64_t kFullUser = 1;
 constexpr std::int64_t kFriendLimit = 50;
 
 HttpRequest request(std::int64_t user_id, std::int64_t target_user_id) {
-  return {
-      .method = "POST",
-      .path = "/v1/friends/requests",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)},
-                  {"Content-Type", "application/json"}},
-      .body = nlohmann::json({{"target_user_id", target_user_id}}).dump()};
+  return authorized_json_request(
+      user_id, "POST", "/v1/friends/requests",
+      nlohmann::json({{"target_user_id", target_user_id}}).dump());
 }
 
 // 同時に送るテスト用の人の全員が、target_user_id に送る申請。
@@ -43,13 +43,6 @@ std::vector<HttpRequest> requests_to(std::int64_t target_user_id) {
     requests.push_back(request(id, target_user_id));
   }
   return requests;
-}
-
-HttpResponse clear_friend_requests(HttpClient& admin) {
-  return admin.send({.method = "POST",
-                     .path = "/admin/reset",
-                     .headers = {{"Content-Type", "application/json"}},
-                     .body = R"({"targets":["friend_requests"]})"});
 }
 
 std::int64_t friends_of(Database& database, std::int64_t user_id) {
@@ -65,25 +58,12 @@ std::int64_t requests_received_by(Database& database, std::int64_t user_id) {
 
 class FriendRequestScenario : public ScenarioTest {
  protected:
-  int put_latency(int milliseconds) {
-    return put(admin_, "/admin/latency",
-               nlohmann::json({{"endpoint", "POST /v1/friends/requests"},
-                               {"min_ms", milliseconds},
-                               {"max_ms", milliseconds}})
-                   .dump())
-        .status;
-  }
-
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
 };
 
 TEST_F(FriendRequestScenario, RequestsOnceUntilReset) {
-  ASSERT_EQ(put(admin_, "/admin/clock",
-                R"({"mode":"fixed","now":"2030-01-02T03:04:05.678Z"})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   const HttpResponse created = load_.send(request(kUser, kTarget));
   ASSERT_EQ(created.status, 201) << created.body;
   EXPECT_EQ(created.header("content-type"), "application/json");
@@ -101,15 +81,14 @@ TEST_F(FriendRequestScenario, RequestsOnceUntilReset) {
       is_error(load_.send(request(kUser, kTarget)), 409, "already_requested"));
   EXPECT_EQ(requests_received_by(database_, kTarget), 1);
 
-  ASSERT_EQ(clear_friend_requests(admin_).status, 204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"friend_requests"}));
   EXPECT_EQ(database_.integer("SELECT count(*) FROM friend_requests"), 0);
   EXPECT_EQ(load_.send(request(kUser, kTarget)).status, 201);
 }
 
 TEST_F(FriendRequestScenario, RejectsInvalidRequest) {
-  HttpRequest without_token = request(kUser, 0);
-  without_token.headers.clear();
-  const HttpResponse unauthorized = load_.send(without_token);
+  const HttpRequest anonymous = without_token(request(kUser, 0));
+  const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
   for (const std::int64_t target : {std::int64_t{0}, kUser}) {
@@ -129,25 +108,21 @@ TEST_F(FriendRequestScenario, WaitsForConflictAndLimitButNotForOthers) {
     EXPECT_EQ(outcome_of(load_.send(sent)), outcome);
     return SteadyClock::now() - start;
   };
-  ASSERT_EQ(put_latency(300), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kRequestEndpoint, 300ms));
   EXPECT_GE(elapsed(request(kUser, kTarget), "201"), 300ms);
   EXPECT_GE(elapsed(request(kUser, kTarget), "409 already_requested"), 300ms);
   EXPECT_GE(elapsed(request(kUser, kFullUser), "422 friend_limit_reached"),
             300ms);
 
   // 待たないことを見る。混んだ環境で遅れても、待った場合と見分けられる幅にする
-  ASSERT_EQ(put_latency(3000), 200);
-  HttpRequest without_token = request(kUser, kTarget);
-  without_token.headers.clear();
-  EXPECT_LT(elapsed(without_token, "401 unauthorized"), 2000ms);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kRequestEndpoint, 3000ms));
+  const HttpRequest anonymous = without_token(request(kUser, kTarget));
+  EXPECT_LT(elapsed(anonymous, "401 unauthorized"), 2000ms);
   EXPECT_LT(elapsed(request(kUser, kUser), "400 invalid_parameter"), 2000ms);
   EXPECT_LT(
       elapsed(request(kUser, 9'223'372'036'854'775'807), "404 user_not_found"),
       2000ms);
-  ASSERT_EQ(
-      put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
-          .status,
-      200);
+  ASSERT_NO_FATAL_FAILURE(fail_next_database());
   EXPECT_LT(elapsed(request(kUser, kTarget), "500 internal_error"), 2000ms);
 }
 
@@ -160,7 +135,7 @@ TEST_F(FriendRequestScenario, NeverExceedsLimitWithConcurrentUsers) {
   requests.resize(kSenders);
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
-    ASSERT_EQ(clear_friend_requests(admin_).status, 204);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"friend_requests"}));
     EXPECT_EQ(
         count_outcomes(send_together(requests)),
         OutcomeCounts({{"201", accepted},
@@ -181,7 +156,7 @@ TEST_F(FriendRequestScenario, AcceptsSimultaneousRequestsFromBothSides) {
   }
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
-    ASSERT_EQ(clear_friend_requests(admin_).status, 204);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"friend_requests"}));
     EXPECT_EQ(count_outcomes(send_together(requests)),
               OutcomeCounts({{"201", 20}}));
     EXPECT_EQ(database_.integer("SELECT count(*) FROM friend_requests"), 20);
@@ -195,18 +170,19 @@ TEST_F(FriendRequestScenario, KeepsLimitWhenResetDuringLoad) {
   requests.resize(kSenders);
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
-    ASSERT_EQ(clear_friend_requests(admin_).status, 204);
+    ASSERT_NO_FATAL_FAILURE(reset_state({"friend_requests"}));
     ConcurrentRequests pending(requests);
     // 申請が 10 件以上たまるたびに消す
     int resets = 0;
     while (!pending.done()) {
       if (requests_received_by(database_, kTarget) >= 10) {
-        EXPECT_EQ(clear_friend_requests(admin_).status, 204);
+        reset_state({"friend_requests"});
         ++resets;
       }
       std::this_thread::sleep_for(1ms);
     }
     OutcomeCounts counts = count_outcomes(pending.wait());
+    ASSERT_FALSE(HasFatalFailure());
 
     // 申請の最中に、1 回は消したか
     EXPECT_GE(resets, 1);

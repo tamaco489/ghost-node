@@ -11,6 +11,7 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -29,19 +30,12 @@ constexpr std::int64_t kInitialCoins = 100;
 
 HttpRequest donate_request(std::int64_t user_id, const std::string& body,
                            const std::string& guild = "1") {
-  return {
-      .method = "POST",
-      .path = "/v1/guilds/" + guild + "/donations",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)},
-                  {"Content-Type", "application/json"}},
-      .body = body};
+  return authorized_json_request(user_id, "POST",
+                                 "/v1/guilds/" + guild + "/donations", body);
 }
 
 HttpRequest join_request(std::int64_t user_id, const std::string& guild = "1") {
-  return {
-      .method = "POST",
-      .path = "/v1/guilds/" + guild + "/join",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
+  return authorized_request(user_id, "POST", "/v1/guilds/" + guild + "/join");
 }
 
 std::string coins_body(std::int64_t coins) {
@@ -75,15 +69,6 @@ class DonationScenario : public ScenarioTest {
     }
   }
 
-  int put_latency(int min_ms, int max_ms) {
-    return put(admin_, "/admin/latency",
-               nlohmann::json({{"endpoint", kDonateEndpoint},
-                               {"min_ms", min_ms},
-                               {"max_ms", max_ms}})
-                   .dump())
-        .status;
-  }
-
   std::int64_t shared_coins(int guild) {
     return database_.integer("SELECT shared_coins FROM guilds WHERE id = " +
                              std::to_string(guild));
@@ -101,7 +86,6 @@ class DonationScenario : public ScenarioTest {
         std::to_string(kDonationUsers.last));
   }
 
-  HttpClient admin_ = admin_client();
   Database database_;
 };
 
@@ -118,20 +102,15 @@ TEST_F(DonationScenario, DonatesAndReturnsBalances) {
                                             {"coins", kInitialCoins - 30}}));
   EXPECT_EQ(shared_coins(1), before + 30);
   EXPECT_EQ(coins(kUser), kInitialCoins - 30);
-  EXPECT_EQ(client
-                .send({.method = "GET",
-                       .path = "/v1/guilds/1",
-                       .headers = {{"Authorization",
-                                    "Bearer user-" + std::to_string(kUser)}}})
+  EXPECT_EQ(client.send(authorized_request(kUser, "GET", "/v1/guilds/1"))
                 .json()["shared_coins"],
             before + 30);
 }
 
 TEST_F(DonationScenario, RejectsInvalidRequest) {
   HttpClient client = load_client();
-  HttpRequest without_token = donate_request(kUser, coins_body(1), "0");
-  without_token.headers = {{"Content-Type", "application/json"}};
-  const HttpResponse unauthorized = client.send(without_token);
+  const HttpResponse unauthorized =
+      client.send(without_token(donate_request(kUser, coins_body(1), "0")));
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
 
@@ -163,13 +142,7 @@ TEST_F(DonationScenario, RejectsMissingGuildNonMemberAndShortage) {
 }
 
 TEST_F(DonationScenario, WaitsByDefault) {
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["latency"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(donate_request(kUser, coins_body(1))).status,
             200);
@@ -177,7 +150,7 @@ TEST_F(DonationScenario, WaitsByDefault) {
 }
 
 TEST_F(DonationScenario, WaitsInLockEvenWhenRejected) {
-  ASSERT_EQ(put_latency(100, 100), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kDonateEndpoint, 100ms, 100ms));
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   const auto start = SteadyClock::now();
   std::vector<HttpRequest> requests;
@@ -194,7 +167,7 @@ TEST_F(DonationScenario, WaitsInLockEvenWhenRejected) {
 
 // 1 人が同時に 2 回寄付しても、持っている分を超えない。増分と減少が合うか
 TEST_F(DonationScenario, KeepsTotalsEqualWhenDonatedConcurrently) {
-  ASSERT_EQ(put_latency(1, 2), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kDonateEndpoint, 1ms, 2ms));
   constexpr std::int64_t kDonation = 60;
   constexpr int kUsers =
       static_cast<int>(kDonationUsers.last - kDonationUsers.first + 1);

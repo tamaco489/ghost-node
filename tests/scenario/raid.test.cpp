@@ -3,11 +3,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <nlohmann/json.hpp>
 #include <numeric>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -15,8 +13,10 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
+#include "support/wait_until.hpp"
 
 namespace ghost::scenario {
 namespace {
@@ -26,27 +26,16 @@ using SteadyClock = std::chrono::steady_clock;
 
 const std::string kAttackEndpoint = "POST /v1/raids/{raid_id}/attacks";
 
-// 待ちが終わらないときに、テストを失敗させるまでの時間
-constexpr auto kGuard = 20s;
-
 constexpr std::int64_t kUser = kRaidUsers.first;
 
 // 初期状態の最大 HP (db/master/raids.csv)
 constexpr std::int64_t kInitialMaxHp = 10'000'000;
 
-HttpRequest authorized(std::string method, std::string path,
-                       std::int64_t user_id, std::string body = {}) {
-  return {
-      .method = std::move(method),
-      .path = std::move(path),
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}},
-      .body = std::move(body)};
-}
-
 HttpRequest attack_request(std::int64_t user_id, std::int64_t damage,
                            const std::string& raid_id = "1") {
-  return authorized("POST", "/v1/raids/" + raid_id + "/attacks", user_id,
-                    nlohmann::json({{"damage", damage}}).dump());
+  return authorized_request(user_id, "POST",
+                            "/v1/raids/" + raid_id + "/attacks",
+                            nlohmann::json({{"damage", damage}}).dump());
 }
 
 // 同時に送るテスト用の人を、先頭から count 人。
@@ -67,17 +56,6 @@ std::vector<HttpRequest> attack_requests(const std::vector<std::int64_t>& users,
   return requests;
 }
 
-bool wait_until(const std::function<bool()>& done) {
-  const auto deadline = SteadyClock::now() + kGuard;
-  while (!done()) {
-    if (SteadyClock::now() >= deadline) {
-      return false;
-    }
-    std::this_thread::sleep_for(1ms);
-  }
-  return true;
-}
-
 // 成功した攻撃の応答にある、与えたダメージの合計。
 std::int64_t damage_dealt(const std::vector<SendResult>& results) {
   std::int64_t total = 0;
@@ -91,21 +69,6 @@ std::int64_t damage_dealt(const std::vector<SendResult>& results) {
 
 class RaidScenario : public ScenarioTest {
  protected:
-  int put_latency(int min_ms, int max_ms) {
-    return put(admin_, "/admin/latency",
-               nlohmann::json({{"endpoint", kAttackEndpoint},
-                               {"min_ms", min_ms},
-                               {"max_ms", max_ms}})
-                   .dump())
-        .status;
-  }
-
-  int put_clock(const std::string& now) {
-    return put(admin_, "/admin/clock",
-               nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump())
-        .status;
-  }
-
   HttpResponse put_hp(std::int64_t max_hp, std::int64_t current_hp,
                       const std::string& raid_id = "1") {
     return put(admin_, "/admin/raids/" + raid_id,
@@ -123,14 +86,13 @@ class RaidScenario : public ScenarioTest {
         "WHERE raid_id = 1");
   }
 
-  HttpClient admin_ = admin_client();
   Database database_;
 };
 
 TEST_F(RaidScenario, ReturnsStateAfterReset) {
   HttpClient client = load_client();
   const HttpResponse response =
-      client.send(authorized("GET", "/v1/raids/1", kUser));
+      client.send(authorized_request(kUser, "GET", "/v1/raids/1"));
   ASSERT_EQ(response.status, 200) << response.body;
   EXPECT_EQ(response.header("content-type"), "application/json");
   EXPECT_EQ(response.json(),
@@ -145,21 +107,23 @@ TEST_F(RaidScenario, ReturnsStateAfterReset) {
 
 TEST_F(RaidScenario, RejectsInvalidStateRequest) {
   HttpClient client = load_client();
-  HttpRequest without_token = authorized("GET", "/v1/raids/1", kUser);
-  without_token.headers.clear();
-  const HttpResponse unauthorized = client.send(without_token);
+  const HttpRequest anonymous =
+      without_token(authorized_request(kUser, "GET", "/v1/raids/1"));
+  const HttpResponse unauthorized = client.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
-  EXPECT_TRUE(is_error(client.send(authorized("GET", "/v1/raids/0", kUser)),
-                       400, "invalid_parameter"));
-  EXPECT_TRUE(is_error(client.send(authorized("GET", "/v1/raids/99999", kUser)),
-                       404, "raid_not_found"));
+  EXPECT_TRUE(
+      is_error(client.send(authorized_request(kUser, "GET", "/v1/raids/0")),
+               400, "invalid_parameter"));
+  EXPECT_TRUE(
+      is_error(client.send(authorized_request(kUser, "GET", "/v1/raids/99999")),
+               404, "raid_not_found"));
 }
 
 TEST_F(RaidScenario, AttacksAndRecordsDamage) {
   ASSERT_EQ(put_hp(1000, 1000).status, 200);
   ASSERT_EQ(put_hp(2000, 2000, "2").status, 200);
-  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   HttpClient client = load_client();
   const HttpResponse attacked = client.send(attack_request(kUser, 300));
   ASSERT_EQ(attacked.status, 200) << attacked.body;
@@ -175,7 +139,7 @@ TEST_F(RaidScenario, AttacksAndRecordsDamage) {
             1);
   EXPECT_EQ(database_.integer("SELECT current_hp FROM raids WHERE id = 2"),
             2000);
-  EXPECT_EQ(client.send(authorized("GET", "/v1/raids/1", kUser))
+  EXPECT_EQ(client.send(authorized_request(kUser, "GET", "/v1/raids/1"))
                 .json()
                 .at("current_hp"),
             700);
@@ -183,7 +147,7 @@ TEST_F(RaidScenario, AttacksAndRecordsDamage) {
 
 TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
   ASSERT_EQ(put_hp(1000, 150).status, 200);
-  ASSERT_EQ(put_clock("2030-01-02T03:04:05.678Z"), 200);
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   HttpClient client = load_client();
   const HttpResponse last = client.send(attack_request(kUser, 100'000));
   ASSERT_EQ(last.status, 200) << last.body;
@@ -192,7 +156,7 @@ TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
                                          {"current_hp", 0},
                                          {"defeated", true}}));
   const nlohmann::json state =
-      client.send(authorized("GET", "/v1/raids/1", kUser)).json();
+      client.send(authorized_request(kUser, "GET", "/v1/raids/1")).json();
   EXPECT_EQ(state.at("status"), "defeated");
   EXPECT_EQ(state.at("defeated_by_user_id"), kUser);
   EXPECT_EQ(state.at("defeated_at"), "2030-01-02T03:04:05.678Z");
@@ -204,14 +168,14 @@ TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
 
 TEST_F(RaidScenario, RejectsInvalidAttack) {
   HttpClient client = load_client();
-  HttpRequest without_token = attack_request(kUser, 1);
-  without_token.headers.clear();
-  EXPECT_TRUE(is_error(client.send(without_token), 401, "unauthorized"));
+  const HttpRequest anonymous = without_token(attack_request(kUser, 1));
+  EXPECT_TRUE(is_error(client.send(anonymous), 401, "unauthorized"));
   EXPECT_TRUE(is_error(client.send(attack_request(kUser, 1, "0")), 400,
                        "invalid_parameter"));
-  EXPECT_TRUE(is_error(client.send(authorized("POST", "/v1/raids/1/attacks",
-                                              kUser, R"({"damage":100001})")),
-                       400, "invalid_parameter"));
+  EXPECT_TRUE(is_error(
+      client.send(authorized_request(kUser, "POST", "/v1/raids/1/attacks",
+                                     R"({"damage":100001})")),
+      400, "invalid_parameter"));
   EXPECT_TRUE(is_error(client.send(attack_request(kUser, 1, "99999")), 404,
                        "raid_not_found"));
   EXPECT_EQ(total_damage(), 0);
@@ -220,13 +184,7 @@ TEST_F(RaidScenario, RejectsInvalidAttack) {
 TEST_F(RaidScenario, ResetRestoresRaids) {
   ASSERT_EQ(put_hp(1000, 1000).status, 200);
   ASSERT_EQ(load_client().send(attack_request(kUser, 100)).status, 200);
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["raids"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
   EXPECT_EQ(current_hp(), kInitialMaxHp);
   EXPECT_EQ(database_.integer("SELECT max_hp FROM raids WHERE id = 1"),
             kInitialMaxHp);
@@ -235,13 +193,7 @@ TEST_F(RaidScenario, ResetRestoresRaids) {
 
 TEST_F(RaidScenario, WaitsByDefault) {
   // 始めの初期化のあとに、遅延は 0 になっている
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["latency"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(attack_request(kUser, 1)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 5ms);
@@ -249,7 +201,7 @@ TEST_F(RaidScenario, WaitsByDefault) {
 
 TEST_F(RaidScenario, WaitsInLockWhenDefeated) {
   ASSERT_EQ(put_hp(10, 0).status, 200);
-  ASSERT_EQ(put_latency(100, 100), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kAttackEndpoint, 100ms, 100ms));
   const auto start = SteadyClock::now();
   EXPECT_EQ(
       count_outcomes(send_together(attack_requests(concurrent_users(3), 1))),
@@ -259,7 +211,7 @@ TEST_F(RaidScenario, WaitsInLockWhenDefeated) {
 }
 
 TEST_F(RaidScenario, SumsDamageToHpLostWhenAttackedConcurrently) {
-  ASSERT_EQ(put_latency(1, 2), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kAttackEndpoint, 1ms, 2ms));
   constexpr std::int64_t kHp = 1'000'000;
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
@@ -276,7 +228,7 @@ TEST_F(RaidScenario, SumsDamageToHpLostWhenAttackedConcurrently) {
 }
 
 TEST_F(RaidScenario, DefeatsExactlyOnceWhenHpRunsOut) {
-  ASSERT_EQ(put_latency(1, 2), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kAttackEndpoint, 1ms, 2ms));
   // 500 人が 100 ずつ与えると、200 人目で 0 になり、残りの 300 人は断られる
   constexpr std::int64_t kHp = 20'000;
   for (int round = 0; round < kConcurrentRounds; ++round) {
@@ -302,7 +254,7 @@ TEST_F(RaidScenario, DefeatsExactlyOnceWhenHpRunsOut) {
 }
 
 TEST_F(RaidScenario, KeepsDamageEqualWhenHpSetDuringAttacks) {
-  ASSERT_EQ(put_latency(1, 2), 200);
+  ASSERT_NO_FATAL_FAILURE(set_latency(kAttackEndpoint, 1ms, 2ms));
   constexpr std::int64_t kHp = 1'000'000;
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);

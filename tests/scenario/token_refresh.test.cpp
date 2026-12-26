@@ -7,6 +7,7 @@
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -42,33 +43,16 @@ std::string body_of(std::int64_t user_id) {
 }
 
 HttpRequest profile_request(std::int64_t user_id) {
-  return {
-      .path = "/v1/users/me",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(user_id)}}};
+  return authorized_request(user_id, "GET", "/v1/users/me");
 }
 
 class TokenRefresh : public ScenarioTest {
  protected:
-  static std::string latency_body(int delay_ms) {
-    return nlohmann::json({{"endpoint", "POST /v1/auth/token/refresh"},
-                           {"min_ms", delay_ms},
-                           {"max_ms", delay_ms}})
-        .dump();
-  }
-
-  void stop_clock_at(const std::string& now) {
-    const HttpResponse response =
-        put(admin_, "/admin/clock",
-            nlohmann::json({{"mode", "fixed"}, {"now", now}}).dump());
-    ASSERT_EQ(response.status, 200) << response.body;
-  }
-
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
 };
 
 TEST_F(TokenRefresh, ExtendsExpirationTo24HoursFromNow) {
-  ASSERT_NO_FATAL_FAILURE(stop_clock_at("2030-01-02T03:04:05.678Z"));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   const HttpResponse first = load_.send(refresh_request(body_of(kUser)));
   ASSERT_EQ(first.status, 200) << first.body;
   EXPECT_EQ(first.header("content-type"), "application/json");
@@ -77,9 +61,9 @@ TEST_F(TokenRefresh, ExtendsExpirationTo24HoursFromNow) {
                             {"expires_at", "2030-01-03T03:04:05.678Z"}}));
 
   // 応答の期限と、DB の期限が、ミリ秒まで同じ
-  ASSERT_NO_FATAL_FAILURE(stop_clock_at("2030-01-03T03:04:05.677Z"));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-03T03:04:05.677Z"));
   EXPECT_EQ(load_.send(profile_request(kUser)).status, 200);
-  ASSERT_NO_FATAL_FAILURE(stop_clock_at("2030-01-03T03:04:05.678Z"));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-03T03:04:05.678Z"));
   EXPECT_TRUE(
       is_error(load_.send(profile_request(kUser)), 401, "token_expired"));
 
@@ -100,9 +84,9 @@ TEST_F(TokenRefresh, RejectsRefreshTokenFromExpiration) {
           R"({"refresh_token_expires_at":"2030-01-01T00:00:00Z"})");
   ASSERT_EQ(changed.status, 200) << changed.body;
 
-  ASSERT_NO_FATAL_FAILURE(stop_clock_at("2029-12-31T23:59:59Z"));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2029-12-31T23:59:59Z"));
   EXPECT_EQ(load_.send(refresh_request(body_of(kExpiringUser))).status, 200);
-  ASSERT_NO_FATAL_FAILURE(stop_clock_at("2030-01-01T00:00:00Z"));
+  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T00:00:00Z"));
   EXPECT_TRUE(is_error(load_.send(refresh_request(body_of(kExpiringUser))), 401,
                        "refresh_token_expired"));
 }
@@ -142,9 +126,7 @@ TEST_F(TokenRefresh, RejectsInvalidToken) {
 
 TEST_F(TokenRefresh, DelaysOnlyResponsesDecidedByDatabase) {
   constexpr milliseconds kDelay{1000};
-  const HttpResponse changed =
-      put(admin_, "/admin/latency", latency_body(1000));
-  ASSERT_EQ(changed.status, 200) << changed.body;
+  ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/auth/token/refresh", kDelay));
 
   struct Case {
     std::string body;

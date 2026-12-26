@@ -10,6 +10,7 @@
 #include "support/database.hpp"
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -22,10 +23,7 @@ using SteadyClock = std::chrono::steady_clock;
 constexpr std::int64_t kUser = kLoginBonusUsers.first;
 
 HttpRequest receive_request() {
-  return {
-      .method = "POST",
-      .path = "/v1/login-bonus",
-      .headers = {{"Authorization", "Bearer user-" + std::to_string(kUser)}}};
+  return authorized_request(kUser, "POST", "/v1/login-bonus");
 }
 
 // db/master/login_bonus_rewards.csv の 1 日目と 2 日目
@@ -49,22 +47,9 @@ class LoginBonus : public ScenarioTest {
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
     ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59.999+09:00"));
-    change_user({{"access_token_expires_at", "2099-12-31T23:59:59Z"},
-                 {"last_login_bonus_date", nullptr},
-                 {"presents", nlohmann::json::array()}});
-  }
-
-  void set_clock(const std::string& time) {
-    ASSERT_EQ(put(admin_, "/admin/clock",
-                  nlohmann::json({{"mode", "fixed"}, {"now", time}}).dump())
-                  .status,
-              200);
-  }
-
-  void change_user(const nlohmann::json& change) {
-    const HttpResponse response =
-        put(admin_, "/admin/users/" + std::to_string(kUser), change.dump());
-    ASSERT_EQ(response.status, 200) << response.body;
+    change_user(kUser, {{"access_token_expires_at", "2099-12-31T23:59:59Z"},
+                        {"last_login_bonus_date", nullptr},
+                        {"presents", nlohmann::json::array()}});
   }
 
   nlohmann::json receive() {
@@ -77,13 +62,11 @@ class LoginBonus : public ScenarioTest {
   // 新しい順
   nlohmann::json presents() {
     const HttpResponse response =
-        load_.send({.path = "/v1/users/me/presents",
-                    .headers = receive_request().headers});
+        load_.send(authorized_request(kUser, "GET", "/v1/users/me/presents"));
     EXPECT_EQ(response.status, 200) << response.body;
     return response.json().at("data");
   }
 
-  HttpClient admin_ = admin_client();
   HttpClient load_ = load_client();
   Database database_;
 };
@@ -108,8 +91,9 @@ TEST_F(LoginBonus, ReceivesOncePerDayInJapan) {
 }
 
 TEST_F(LoginBonus, ContinuesFromStateChangedByAdmin) {
-  ASSERT_NO_FATAL_FAILURE(change_user({{"last_login_bonus_date", "2029-12-31"},
-                                       {"login_bonus_consecutive_days", 7}}));
+  ASSERT_NO_FATAL_FAILURE(
+      change_user(kUser, {{"last_login_bonus_date", "2029-12-31"},
+                          {"login_bonus_consecutive_days", 7}}));
   // 報酬は 1 日目に戻り、日数は戻らない
   EXPECT_EQ(receive(), received_body(8, kFirstReward));
   EXPECT_EQ(presents().at(0).at("message"), "ログインボーナス 8 日目");
@@ -129,24 +113,20 @@ TEST_F(LoginBonus, RequiresValidToken) {
   EXPECT_TRUE(is_error(missing, 401, "unauthorized"));
   EXPECT_EQ(missing.header("www-authenticate"), "Bearer");
 
-  ASSERT_NO_FATAL_FAILURE(
-      change_user({{"access_token_expires_at", "2020-01-01T00:00:00Z"}}));
+  ASSERT_NO_FATAL_FAILURE(change_user(
+      kUser, {{"access_token_expires_at", "2020-01-01T00:00:00Z"}}));
   EXPECT_TRUE(is_error(load_.send(receive_request()), 401, "token_expired"));
 }
 
 TEST_F(LoginBonus, AddsOnePresentWhenSentTogether) {
   constexpr int kSenders = 20;
   // 遅延を入れ、全員が、まだ受け取っていない状態を読んでから受け取る
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/login-bonus",)"
-                R"("min_ms":200,"max_ms":200})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/login-bonus", 200ms));
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(
-        change_user({{"last_login_bonus_date", nullptr},
-                     {"presents", nlohmann::json::array()}}));
+        change_user(kUser, {{"last_login_bonus_date", nullptr},
+                            {"presents", nlohmann::json::array()}}));
     const auto results =
         send_together(std::vector(kSenders, receive_request()));
     ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", kSenders}}));
@@ -171,11 +151,7 @@ TEST_F(LoginBonus, AddsOnePresentWhenSentTogether) {
 }
 
 TEST_F(LoginBonus, WaitsOnlyForFirstReceiptOfDay) {
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/login-bonus",)"
-                R"("min_ms":1000,"max_ms":1000})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/login-bonus", 1000ms));
   const auto elapsed = [this](bool received) {
     const auto start = SteadyClock::now();
     EXPECT_EQ(receive().at("received"), received);
@@ -189,13 +165,10 @@ TEST_F(LoginBonus, WaitsOnlyForFirstReceiptOfDay) {
 
 // 待つかどうかは、受け取りとは別に、遅延の前に決める。
 TEST_F(LoginBonus, WaitsFromStartOfDayInJapan) {
-  ASSERT_NO_FATAL_FAILURE(change_user({{"last_login_bonus_date", "2030-01-01"},
-                                       {"login_bonus_consecutive_days", 1}}));
-  ASSERT_EQ(put(admin_, "/admin/latency",
-                R"({"endpoint":"POST /v1/login-bonus",)"
-                R"("min_ms":2000,"max_ms":2000})")
-                .status,
-            200);
+  ASSERT_NO_FATAL_FAILURE(
+      change_user(kUser, {{"last_login_bonus_date", "2030-01-01"},
+                          {"login_bonus_consecutive_days", 1}}));
+  ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/login-bonus", 2000ms));
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59+09:00"));
   auto start = SteadyClock::now();
   EXPECT_EQ(receive().at("received"), false);
@@ -207,23 +180,14 @@ TEST_F(LoginBonus, WaitsFromStartOfDayInJapan) {
 }
 
 TEST_F(LoginBonus, UsesDefaultDelayForFirstReceipt) {
-  ASSERT_EQ(admin_
-                .send({.method = "POST",
-                       .path = "/admin/reset",
-                       .headers = {{"Content-Type", "application/json"}},
-                       .body = R"({"targets":["latency"]})"})
-                .status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(receive().at("received"), true);
   EXPECT_GE(SteadyClock::now() - start, 80ms);
 }
 
 TEST_F(LoginBonus, DatabaseFaultChangesNothing) {
-  ASSERT_EQ(
-      put(admin_, "/admin/faults", R"({"target":"database","fail_next":1})")
-          .status,
-      200);
+  ASSERT_NO_FATAL_FAILURE(fail_next_database());
   EXPECT_TRUE(is_error(load_.send(receive_request()), 500, "internal_error"));
   EXPECT_TRUE(presents().empty());
   EXPECT_EQ(receive().at("received"), true);

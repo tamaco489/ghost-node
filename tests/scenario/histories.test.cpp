@@ -9,6 +9,7 @@
 
 #include "support/error_response.hpp"
 #include "support/http_client.hpp"
+#include "support/request.hpp"
 #include "support/scenario_test.hpp"
 #include "support/users.hpp"
 
@@ -28,9 +29,7 @@ class Histories : public ScenarioTest {
   HttpResponse send(const std::string& query,
                     std::int64_t user_id = kManyHistoriesUser) {
     return load_.send(
-        {.path = "/v1/users/me/histories" + query,
-         .headers = {
-             {"Authorization", "Bearer user-" + std::to_string(user_id)}}});
+        authorized_request(user_id, "GET", "/v1/users/me/histories" + query));
   }
 
   // 全ページを順に読み、行を返った順に並べる。
@@ -74,7 +73,6 @@ class Histories : public ScenarioTest {
   }
 
   HttpClient load_ = load_client();
-  HttpClient admin_ = admin_client();
 };
 
 TEST_F(Histories, ReadsEveryRowOnceAcrossPages) {
@@ -122,8 +120,7 @@ TEST_F(Histories, DelaysOnlySuccess) {
 }
 
 TEST_F(Histories, SlowsDownLaterPagesByDefault) {
-  ASSERT_EQ(admin_.send({.method = "POST", .path = "/admin/reset"}).status,
-            204);
+  ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   // 5 ミリ秒に、ページ番号 × 2 ミリ秒を足す
   EXPECT_GE(elapsed(1), milliseconds{7});
   EXPECT_GE(elapsed(100), milliseconds{205});

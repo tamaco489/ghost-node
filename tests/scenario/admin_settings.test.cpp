@@ -66,8 +66,6 @@ class AdminSettings : public ScenarioTest {
     EXPECT_EQ(response.header("content-type"), "application/json");
     return response.json();
   }
-
-  HttpClient admin_ = admin_client();
 };
 
 // PUT /admin/faults の、全対象の既定値。target の昇順
