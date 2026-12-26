@@ -1,37 +1,54 @@
 #!/usr/bin/env bash
-# 購入の API が、決済のタイムアウトを 3 秒で 504 にし、待つ間もほかのリクエストが遅くならないかを確かめる。
-# 動いているサーバーに、同じネットワークの k6 のコンテナから送る。Mac のホストから送ると、Docker の中継を通り、
-# サーバーが遅れていなくても、一部の応答が 200ms ほど遅れて届くことがあり、許す幅を超える。
+# 購入の API が、決済のタイムアウトを 3 秒で 504 にするかを確かめる。
+# 待つ間に、ほかのリクエストが遅くならないかも確かめる。
+# 動いているサーバーに、同じネットワークの k6 のコンテナから送る。
+# Mac のホストから送ると、Docker の中継を通る。
+# サーバーが遅れていなくても、一部の応答が 200ms ほど遅れて届くことがあり、
+# 許す幅を超える。
 # 送る中身は scripts/verify-payment-timeout.js にある。
 # 時間を測らない管理 API、/metrics、残高は、Mac のホストの curl で読み書きする。
 #   1. タイムアウトの率を 1 にし、1 件ずつ 20 回と、同時の 100 件を 3 回送る
-#   2. 同時に待つ間と、待たない間に、GET /v1/health と GET /v1/users/me を同じ方法で測って比べる
-#   3. 決済の遅延を 5 秒にしても 3 秒で 504 になり、エンドポイントの遅延は別に足されることを確かめる
-#   4. タイムアウトでは残高が増えず、同じキーの再送で 1 回分だけ増えることを確かめる
-#   5. 注入したタイムアウトのメトリクスが、送った件数だけ増えることを、1 と 3 のそれぞれで確かめる
-#   6. 時間を測る間に時計が動いていないことと、サーバーの測った時間も 3 秒 (エンドポイントの遅延を足すと 3.5 秒) より長いことを確かめる
-# 3 分ほどかかる。始める前にほかの重い処理か、負荷用のポートの接続を見つけたら、確かめずに 1 で
-# 終わる。始めたあとに重い処理を見つけたら、最後まで確かめるが、合格にせず、1 で終わる。
-# 時刻、乱数、遅延、障害の設定は、始める前と、終わったときと、途中で止めたときに、初期状態に戻す。
-# DB で変わるのは、ユーザー 191 の購入 1 回分の記録だけ。終わったときと、途中で止めたときに、
+#   2. 同時に待つ間と、待たない間に、GET /v1/health と GET /v1/users/me を測る。
+#      同じ方法で測って比べる
+#   3. 決済の遅延を 5 秒にしても、3 秒で 504 になることを確かめる。
+#      エンドポイントの遅延が別に足されることも確かめる
+#   4. タイムアウトでは残高が増えないことを確かめる。
+#      同じキーの再送で、1 回分だけ増えることも確かめる
+#   5. 注入したタイムアウトのメトリクスが、送った件数だけ増えることを確かめる。
+#      1 と 3 のそれぞれで見る
+#   6. 時間を測る間に時計が動いていないことを確かめる。
+#      サーバーの測った時間も 3 秒より長いことを確かめる。
+#      エンドポイントの遅延を足すときは、3.5 秒と比べる
+# 3 分ほどかかる。始める前にほかの重い処理を見つけたら、確かめずに 1 で終わる。
+# 負荷用のポートの接続を見つけたときも同じ。
+# 始めたあとに重い処理を見つけたら、最後まで確かめるが、合格にせず、1 で終わる。
+# 時刻、乱数、遅延、障害の設定は、初期状態に戻す。
+# 戻すのは、始める前と、終わったときと、途中で止めたとき。
+# DB で変わるのは、ユーザー 191 の購入 1 回分の記録だけ。
+# 終わったときと、途中で止めたときに、
 #   - 有償の残高は、始める前の値に戻す
 #   - 冪等性の記録は、管理 API で消す。ほかのユーザーのものも、すべて消える
-#   - 購入の記録と履歴は、戻す API がないので、1 行ずつ残る。just db-load all で消える
+#   - 購入の記録と履歴は、戻す API がないので、1 行ずつ残る。
+#     just db-load all で消える
 # 結果とまとめ (summary.md) は tmp/logs/verify-payment-timeout/<日時>/ に残す。
-# Mac で動かす。k6 の出力を読むのに jq が要る。直接呼ぶと、サーバーをビルドし直さず、動いているものを確かめる。
+# Mac で動かす。k6 の出力を読むのに jq が要る。
+# 直接呼ぶと、サーバーをビルドし直さず、動いているものを確かめる。
 # verify.just の verify-payment-timeout から呼ぶ。
 # 使い方: scripts/verify-payment-timeout.sh
 set -euo pipefail
 
-# admin、fail、fetch_metrics、reset_settings、sample_load、stats、write_conditions を使う。リポジトリの直下に移る
+# admin、fail、fetch_metrics、reset_settings、sample_load、show、stats、
+# write_conditions を使う。リポジトリの直下に移る
 # shellcheck source=scripts/verify-latency.sh
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
-# タグとダイジェストは一緒に変える。ダイジェストは、複数の CPU をまとめた索引のもの
+# タグとダイジェストは一緒に変える。
+# ダイジェストは、複数の CPU をまとめた索引のもの
 readonly k6_image=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
 
 readonly purchase_path=/v1/shop/paid-currency/purchases
-# トークンの期限が切れていないユーザー。シナリオテストは別の使い捨ての DB で動くので、
+# トークンの期限が切れていないユーザー。
+# シナリオテストは別の使い捨ての DB で動く。
 # tests/scenario/support/users.hpp の範囲と重なってもよい
 readonly user_id=191
 # db/master/ の商品のうち、付与が最も少ないもの
@@ -45,7 +62,8 @@ readonly delay_count=5
 # 決済を待つ上限と、そこからの遅れの許す幅 (ms)
 readonly timeout_ms=3000
 readonly timeout_slack_ms=100
-# 測る間の、現在時刻と /proc/uptime の進み方の差の上限 (ms)。/proc/uptime は 10ms 刻みなので、
+# 測る間の、現在時刻と /proc/uptime の進み方の差の上限 (ms)。
+# /proc/uptime は 10ms 刻み。
 # 時計が動かなくても、前後の 2 回分の 20ms までは差が出うる
 readonly clock_slack_ms=20
 # エンドポイントに足す遅延 (ms)。許す幅より大きくし、足されないときと区別する
@@ -53,8 +71,9 @@ readonly endpoint_delay_ms=500
 
 # 待つ間に測る件数。エンドポイントごと、1 回の同時の送信ごと
 readonly probe_count=100
-# 待つ間の値から、待たない間の値を引いた差の上限 (ms)。待つ間はワーカーも接続も使わないので、
-# 差は測定のぶれだけになる。待ちに巻き込まれれば、差は数百 ms から 3 秒になる
+# 待つ間の値から、待たない間の値を引いた差の上限 (ms)。
+# 待つ間はワーカーも接続も使わないので、差は測定のぶれだけになる。
+# 待ちに巻き込まれれば、差は数百 ms から 3 秒になる
 #   p50: 応答の p50 は 0.1ms ほどで、測定のぶれを含めても、この幅に収まる
 #   p99: 1% 未満の外れ値で決まり、p50 よりぶれるので、幅を 10 倍にする
 #   最大値: 1 件だけの長い停止を見つける。504 の遅れの許す幅と同じにする
@@ -68,21 +87,23 @@ readonly accepted_metric=ghost_node_http_connections_accepted_total
 readonly purchase_504_bucket="ghost_node_http_request_duration_seconds_bucket{method=\"POST\",endpoint=\"$purchase_path\",status=\"504\",le="
 readonly error_metric='ghost_node_fault_injections_total{target="payment",kind="error"}'
 
-# 比べた値を表に足し、合わなければ不合格にする。$1: 確認、$2: 期待、$3: 実際、$4: ok か ng
-check() {
-  if [ "$4" = ok ]; then
-    echo "| $1 | $2 | $3 | 合格 |" >> "$dir/checks.txt"
-  else
-    echo "| $1 | $2 | $3 | 不合格 |" >> "$dir/checks.txt"
+# 比べた値を表に足し、合わなければ不合格にする。
+# $1: 確認、$2: 期待、$3: 実際、$4: 合えば true
+record() {
+  local result=合格
+  if [ "$4" != true ]; then
+    result=不合格
     fail "$1: 期待 ${2}、実際 $3"
   fi
+  echo "| $1 | $2 | $3 | $result |" >> "$dir/checks.txt"
 }
 
 check_equal() {
-  check "$1" "$2" "$3" "$([ "$2" = "$3" ] && echo ok || echo ng)"
+  record "$1" "$2" "$3" "$([ "$2" = "$3" ] && echo true || echo false)"
 }
 
-# /metrics のファイル $1 から、系列 $2 の値を出す。1 回も数えていない系列は出ないので、0 とみなす
+# /metrics のファイル $1 から、系列 $2 の値を出す。
+# 1 回も数えていない系列は出ないので、0 とみなす
 metric() {
   awk -v series="$2" '$1 == series { value = $2 } END { printf "%d\n", value }' "$1"
 }
@@ -122,8 +143,10 @@ paid_gems() {
   echo "$value"
 }
 
-# k6 のコンテナを、裏で動かす。PID を tool に入れる。出力は $dir/$1.out と $dir/$1.err に残す
-# $1: 測定の名前、$2: 送り方 (serial、burst、probe)、$3: 件数、$4: 冪等性のキー (省くと 1 件ごとに変える)
+# k6 のコンテナを、裏で動かす。PID を tool に入れる。
+# 出力は $dir/$1.out と $dir/$1.err に残す
+# $1: 測定の名前、$2: 送り方 (serial、burst、probe)、$3: 件数、
+# $4: 冪等性のキー (省くと 1 件ごとに変える)
 start_tool() {
   # 使った記録を、k6 の開発元に送らせない
   docker run --rm --name "$tool_name-$2" --network "$network" --ulimit nofile=8192:8192 --interactive \
@@ -134,7 +157,8 @@ start_tool() {
   tool=$!
 }
 
-# PID が $2 の k6 が終わるのを待ち、1 件ごとの「番号かパス ステータス ミリ秒 エラーのコード」を $1.raw.txt に残す
+# PID が $2 の k6 が終わるのを待ち、1 件ごとの値を $1.raw.txt に残す。
+# 形は「番号かパス ステータス ミリ秒 エラーのコード」
 # 送れなかったものは、ステータスが 0 になり、判定で見つかる
 wait_tool() {
   local status
@@ -149,8 +173,9 @@ wait_tool() {
 }
 
 # 現在時刻と、起動からの時間を、$1.clock.txt に 1 行足す
-# k6 は、時刻合わせで動く時計の差で時間を出すので、測る間に時計が動くと、値がずれる。どのコンテナも
-# 同じ仮想マシンの時計を読むので、k6 のコンテナが動いていない間も読めるように、サーバーのコンテナで読む
+# k6 は、時刻合わせで動く時計の差で時間を出す。
+# 測る間に時計が動くと、値がずれる。どのコンテナも同じ仮想マシンの時計を読む。
+# k6 のコンテナが動いていない間も読めるように、サーバーのコンテナで読む
 # DOC: https://man7.org/linux/man-pages/man5/proc_uptime.5.html
 read_clock() {
   # shellcheck disable=SC2016 # コンテナの中の bash が展開する
@@ -170,11 +195,11 @@ send_purchases() {
   fetch_metrics "$dir/$1.after.prom"
 }
 
-# 負荷用のポートの接続が $1 本以上になるまで待つ。k6 の起動を含めて 10 秒ほどでそろわなければ
-# all_open を ng にする
+# 負荷用のポートの接続が $1 本以上になるまで待つ。
+# k6 の起動を含めて 10 秒ほどでそろわなければ all_open を false にする
 wait_for_connections() {
   local deadline=$((SECONDS + 10))
-  all_open=ok
+  all_open=true
   while [ "$SECONDS" -lt "$deadline" ]; do
     fetch_metrics "$dir/open.prom"
     if [ "$(metric "$dir/open.prom" ghost_node_http_connections)" -ge "$1" ]; then
@@ -182,10 +207,11 @@ wait_for_connections() {
     fi
     sleep 0.02
   done
-  all_open=ng
+  all_open=false
 }
 
-# 待たない間の GET を測ってから、$burst_count 件を同時に送り、待つ間の GET を測る。$1: 測定の名前
+# 待たない間の GET を測る。
+# そのあと、$burst_count 件を同時に送り、待つ間の GET を測る。$1: 測定の名前
 run_burst() {
   local all_open burst
   fetch_metrics "$dir/$1-idle.before.prom"
@@ -201,19 +227,20 @@ run_burst() {
   start_tool "$1" burst "$burst_count"
   burst="$tool"
   wait_for_connections "$burst_count"
-  # キーの登録が終わり、全件が決済を待つまで待つ。504 が 3.1 秒以内なら、登録は 0.1 秒以内に終わっている
+  # キーの登録が終わり、全件が決済を待つまで待つ。
+  # 504 が 3.1 秒以内なら、登録は 0.1 秒以内に終わっている
   sleep 0.5
   start_tool "$1-waiting" probe "$probe_count"
   wait_tool "$1-waiting" "$tool"
   fetch_metrics "$dir/$1.waiting.prom"
   wait_tool "$1" "$burst"
   read_clock "$1"
-  # サーバーは応答を書き終えたあとに時間を数えるので、少し待つ。閉じた接続が、次の回の接続の数に
-  # 混ざらないようにもする
+  # サーバーは応答を書き終えたあとに時間を数えるので、少し待つ。
+  # 閉じた接続が、次の回の接続の数に混ざらないようにもする
   sleep 0.2
   fetch_metrics "$dir/$1.after.prom"
 
-  check "$1 の接続" "$burst_count 本が同時に開く" "$([ "$all_open" = ok ] && echo 開いた || echo そろわない)" "$all_open"
+  record "$1 の接続" "$burst_count 本が同時に開く" "$([ "$all_open" = true ] && echo 開いた || echo そろわない)" "$all_open"
   # 1 件でも終わっていれば、待つ間だけを測ったことにならない
   check_equal "$1 の、GET を測り終えたときに終わっていた購入" 0 "$(increase "$1" waiting "$timeout_metric")"
   judge_connections "$1-idle" 1
@@ -224,8 +251,10 @@ run_burst() {
 }
 
 # $1 の間に開いた接続が $2 本かを確かめる
-# k6 は、使い回す接続が応答の前に切れると、つなぎ直して送り直し、それを結果に残さない。
-# Idempotency-Key の付いた POST も送り直す。送れなかった件を見落とさないように、接続の数で見つける
+# k6 は、使い回す接続が応答の前に切れると、つなぎ直して送り直す。
+# それを結果に残さない。
+# Idempotency-Key の付いた POST も送り直す。
+# 送れなかった件を見落とさないように、接続の数で見つける
 # DOC: https://pkg.go.dev/net/http#Transport
 judge_connections() {
   check_equal "$1 の間に開いた接続の数" "$2" "$(increase "$1" after "$accepted_metric")"
@@ -238,14 +267,16 @@ judge_clock() {
     { now[NR] = $1; uptime[NR] = $2 }
     END {
       drift = ((now[2] - now[1]) - (uptime[2] - uptime[1])) * 1000
-      printf "%.1f %s\n", drift, (NR == 2 && drift <= slack && drift >= -slack ? "ok" : "ng")
+      printf "%.1f %s\n", drift, (NR == 2 && drift <= slack && drift >= -slack ? "true" : "false")
     }' "$dir/$1.clock.txt")"
-  check "$1 を測る間の、現在時刻と起動からの時間の進み方の差" "±${clock_slack_ms}ms" \
-    "${drift}ms$([ "$result" = ok ] || echo "。時計が動いたので測れない")" "$result"
+  record "$1 を測る間の、現在時刻と起動からの時間の進み方の差" "±${clock_slack_ms}ms" \
+    "${drift}ms$([ "$result" = true ] || echo "。時計が動いたので測れない")" "$result"
 }
 
-# $1 の $2 件の 504 を、サーバーが $3 秒以下で返していないかを確かめる。$3 は /metrics の区切りにある値にする
-# サーバーは時刻合わせで動かない時計 (std::chrono::steady_clock) で測るので、時計が動いても見つけられる
+# $1 の $2 件の 504 を、サーバーが $3 秒以下で返していないかを確かめる。
+# $3 は /metrics の区切りにある値にする
+# サーバーは時刻合わせで動かない時計 (std::chrono::steady_clock) で測る。
+# そのため、時計が動いても見つけられる
 judge_server_time() {
   local early total
   early="$(increase "$1" after "${purchase_504_bucket}\"$3\"}")"
@@ -253,28 +284,30 @@ judge_server_time() {
   check_equal "$1 の 504 のうち、サーバーの測った時間が $3 秒以下の件数" "$2 件のうち 0 件" "$total 件のうち $early 件"
 }
 
-# $1 の $2 件が、すべて 504 (payment_gateway_timeout) で、時間が $3〜$3 + $timeout_slack_ms ms かを確かめる
+# $1 の $2 件が、すべて 504 (payment_gateway_timeout) かを確かめる。
+# 時間が $3〜$3 + $timeout_slack_ms ms かも確かめる
 judge_timeouts() {
   local high=$(($3 + timeout_slack_ms)) matched min max outside
   LC_ALL=C sort -n "$dir/$1.raw.txt" | awk '{ printf "%d %.3f\n", $1, $3 }' > "$dir/$1.txt"
   matched="$(awk '$2 == 504 && $4 == "payment_gateway_timeout" { n++ } END { printf "%d", n }' "$dir/$1.raw.txt")"
   check_equal "$1 の 504 (payment_gateway_timeout) の件数" "$2" "$matched"
   if [ ! -s "$dir/$1.txt" ]; then
-    check "$1 の時間" "${3}〜${high}ms" 測れない ng
+    record "$1 の時間" "${3}〜${high}ms" 測れない false
     return
   fi
   read -r _ min _ _ max _ <<< "$(stats "$dir/$1.txt")"
   outside="$(awk -v low="$3" -v high="$high" '$2 < low || $2 > high { n++ } END { printf "%d", n }' "$dir/$1.txt")"
-  check "$1 の時間" "${3}〜${high}ms" "${min}〜${max}ms (外れたのは $outside 件)" "$([ "$outside" = 0 ] && echo ok || echo ng)"
+  record "$1 の時間" "${3}〜${high}ms" "${min}〜${max}ms (外れたのは $outside 件)" "$([ "$outside" = 0 ] && echo true || echo false)"
 }
 
-# $1 の前後の /metrics の、タイムアウトの差が $2 件で、失敗の差が 0 件かを確かめる
+# $1 の前後の /metrics の差を確かめる。タイムアウトの差は $2 件、失敗の差は 0 件
 judge_fault_count() {
   check_equal "$1 のメトリクス (timeout) の増えた数" "$2" "$(increase "$1" after "$timeout_metric")"
   check_equal "$1 のメトリクス (error) の増えた数" 0 "$(increase "$1" after "$error_metric")"
 }
 
-# パスが $2 の GET の、待つ間と待たない間の値を比べる。$1: ファイルの名前に使う短い名前
+# パスが $2 の GET の、待つ間と待たない間の値を比べる。
+# $1: ファイルの名前に使う短い名前
 judge_probe() {
   local phase count expected=$((probe_count * burst_rounds)) measured=true
   local idle_p50 idle_p99 idle_max waiting_p50 waiting_p99 waiting_max name slack idle waiting
@@ -291,9 +324,9 @@ judge_probe() {
   read -r _ _ idle_p50 idle_p99 idle_max _ <<< "$(stats "$dir/$1-idle.txt")"
   read -r _ _ waiting_p50 waiting_p99 waiting_max _ <<< "$(stats "$dir/$1-waiting.txt")"
   while read -r name slack idle waiting; do
-    check "GET $2 の $name の差 (待つ間 − 待たない間)" "${slack}ms 以下" \
+    record "GET $2 の $name の差 (待つ間 − 待たない間)" "${slack}ms 以下" \
       "$(awk -v a="$waiting" -v b="$idle" 'BEGIN { printf "%.3fms", a - b }')" \
-      "$(awk -v a="$waiting" -v b="$idle" -v slack="$slack" 'BEGIN { print (a - b <= slack ? "ok" : "ng") }')"
+      "$(awk -v a="$waiting" -v b="$idle" -v slack="$slack" 'BEGIN { print (a - b <= slack ? "true" : "false") }')"
   done << END
 p50 $probe_p50_slack_ms $idle_p50 $waiting_p50
 p99 $probe_p99_slack_ms $idle_p99 $waiting_p99
@@ -318,9 +351,9 @@ judge_resend() {
     gems="$(paid_gems)"
     check_equal "$name のあとの残高" "$((gems_before + product_gems))" "$gems"
   done
-  check "resend-2 の本文" "resend-1 と同じ" \
+  record "resend-2 の本文" "resend-1 と同じ" \
     "$(cmp -s "$dir/resend-1.body.json" "$dir/resend-2.body.json" && echo 同じ || echo 違う)" \
-    "$(cmp -s "$dir/resend-1.body.json" "$dir/resend-2.body.json" && echo ok || echo ng)"
+    "$(cmp -s "$dir/resend-1.body.json" "$dir/resend-2.body.json" && echo true || echo false)"
 }
 
 # まとめを書く。$1: 判定。続き: 購入の測定の名前
@@ -363,14 +396,16 @@ write_timeout_summary() {
   echo "ユーザー $user_id の購入の記録と履歴が、成功した購入 1 回につき 1 行ずつ残る。残高は始める前の値に戻し、冪等性の記録はすべて消す。"
 }
 
-# DB で変えたものを戻す。先に冪等性の記録を消すと、処理中の購入は失敗するので、残高を戻したあとに増えない
+# DB で変えたものを戻す。先に冪等性の記録を消すと、処理中の購入は失敗する。
+# そのため、残高を戻したあとに増えない
 restore_records() {
   admin POST /admin/reset '{"targets":["idempotency"]}' 204
   admin PUT "/admin/users/$user_id" "{\"wallet\":{\"paid_gems\":$gems_before}}" 200
 }
 
-# 片付けの中で、コマンドを動かす。docker は INT を自分で受けるので、こちらで無視しても、もう一度
-# Ctrl-C を押すと途中で終わる。プロセスのグループを分け、届かせない
+# 片付けの中で、コマンドを動かす。docker は INT を自分で受ける。
+# こちらで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+# プロセスのグループを分け、届かせない
 run_shielded() {
   local code=0
   set -m
@@ -380,12 +415,14 @@ run_shielded() {
   return "$code"
 }
 
-# k6 のコンテナを消す。なくても失敗にしない。残っていないかは、require_tools_removed で見る
+# k6 のコンテナを消す。なくても失敗にしない。
+# 残っていないかは、require_tools_removed で見る
 remove_tools() {
   run_shielded docker rm --force "$tool_name-serial" "$tool_name-burst" "$tool_name-probe" > "$dir/remove.log" 2>&1 || true
 }
 
-# k6 のコンテナが残っているか、残っていないことを確かめられなければ、名前を出して 1 を返す
+# k6 のコンテナが残っていれば、名前を出して 1 を返す。
+# 残っていないことを確かめられないときも同じ
 require_tools_removed() {
   local listed=0
   run_shielded docker ps --all --filter "name=^/?$tool_name-" --format '{{.Names}}' > "$dir/left.txt" 2>> "$dir/remove.log" || listed=$?
@@ -395,26 +432,25 @@ require_tools_removed() {
   fi
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
-show() {
-  (echo "$1" 2> /dev/null) || true
-}
-
 restore_all() {
   local status=$? pid deadline
-  # 片付けの途中で止められると、設定と残高とコンテナが残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
-  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  # 片付けの途中で止められると、設定と残高とコンテナが残る。
+  # 出力を tee に渡していると、Ctrl-C で tee も終わる。
+  # すると、画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM HUP PIPE
-  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  # 止まる前に出せなかった行が、bash に残っていることがある。
+  # 次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
-  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  # bash 3.2 は、未定義の変数で止まると、
+  # 終了コードを 0 にして EXIT の trap を動かす
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     status=1
   fi
-  # 道具は SIGTERM では終わらないことがあり、docker run を先に止めようとすると待ち続けるので、コンテナを消す
+  # 道具は SIGTERM では終わらないことがある。
+  # docker run を先に止めようとすると待ち続けるので、コンテナを消す
   remove_tools
-  # コンテナを作る途中だと、1 回目の削除は空振りする。docker run が終わるまで繰り返す
+  # コンテナを作る途中だと、1 回目の削除は空振りする。
+  # docker run が終わるまで繰り返す
   deadline=$((SECONDS + 30))
   for pid in $(jobs -pr); do
     while kill -0 "$pid" 2> /dev/null; do
@@ -444,8 +480,24 @@ restore_all() {
   exit "$status"
 }
 
+# 判定を verdict に、合格なら true を passed に入れる。上にあるものほど優先する
+# $1: 途中で重い処理があったとき (なければ空)
+decide_verdict() {
+  passed=false
+  if [ -s "$dir/failures.txt" ]; then
+    verdict=不合格
+    return
+  fi
+  if [ -n "$1" ]; then
+    verdict="合格にしない"
+    return
+  fi
+  passed=true
+  verdict=合格
+}
+
 main() {
-  local i open name verdict busy_when passed=false
+  local i open name verdict busy_when passed
   local names=(single)
 
   if [ "$#" -ne 0 ]; then
@@ -467,7 +519,8 @@ main() {
   gems_before=""
   load_address="$(docker compose port server 18080)"
   admin_address="$(docker compose port server 19090)"
-  # 直接呼ぶと、作業ツリーと違うソースから作ったサーバーを確かめうるので、動いているものを記録する
+  # 直接呼ぶと、作業ツリーと違うソースから作ったサーバーを確かめうる。
+  # 動いているものを記録する
   server="$(docker compose ps --quiet server)"
   server_image="$(docker inspect --format '{{.Image}}' "$server")"
   server_image_created="$(docker image inspect --format '{{.Created}}' "$server_image")" || server_image_created=不明
@@ -481,7 +534,8 @@ main() {
     echo "$busy" >&2
     exit 1
   fi
-  # 使っている人がいると、その人の設定と冪等性の記録を消し、購入もタイムアウトにする
+  # 使っている人がいると、その人の設定と冪等性の記録を消す。
+  # 購入もタイムアウトにする
   fetch_metrics "$dir/start.prom"
   open="$(metric "$dir/start.prom" ghost_node_http_connections)"
   if [ "$open" != 0 ]; then
@@ -544,14 +598,7 @@ main() {
 
   # 始める前に見つけたときは確かめないので、ここに残るのは、始めたあとのものだけ
   busy_when="$(awk -F ' [|] ' '/ あり [|]$/ { sub(/^[|] /, "", $1); printf "%s%s", (n++ ? "、" : ""), $1 }' "$dir/load.txt")"
-  if [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy_when" ]; then
-    verdict="合格にしない"
-  else
-    passed=true
-    verdict=合格
-  fi
+  decide_verdict "$busy_when"
   if [ -n "$busy_when" ]; then
     verdict="${verdict}。途中で重い処理があったので、やり直しが要る ($busy_when)"
   fi

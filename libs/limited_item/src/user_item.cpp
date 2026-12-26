@@ -36,26 +36,33 @@ std::int32_t sold_count(UserItemStatus status) {
   return status == UserItemStatus::kPurchased ? 1 : 0;
 }
 
-void write_change(db::Transaction& transaction, std::int64_t user_id,
-                  const Change& change, sim::Clock::TimePoint now) {
-  const std::int64_t id = change.item.limited_item_id;
-  if (change.item.status == UserItemStatus::kNone) {
+// 予約の行を、なしなら消し、ほかなら書く。
+void write_record(db::Transaction& transaction, std::int64_t user_id,
+                  const UserItem& item, sim::Clock::TimePoint now) {
+  const std::int64_t id = item.limited_item_id;
+  if (item.status == UserItemStatus::kNone) {
     transaction.execute(
         "DELETE FROM limited_item_reservations "
         "WHERE limited_item_id = $1 AND user_id = $2",
         {id, user_id});
-  } else {
-    std::optional<db::Timestamp> purchased_at;
-    if (change.item.status == UserItemStatus::kPurchased) {
-      purchased_at = now;
-    }
-    transaction.execute(
-        "INSERT INTO limited_item_reservations "
-        "(limited_item_id, user_id, reserved_at, purchased_at) "
-        "VALUES ($1, $2, $3, $4) ON CONFLICT (limited_item_id, user_id) "
-        "DO UPDATE SET purchased_at = EXCLUDED.purchased_at",
-        {id, user_id, now, purchased_at});
+    return;
   }
+  std::optional<db::Timestamp> purchased_at;
+  if (item.status == UserItemStatus::kPurchased) {
+    purchased_at = now;
+  }
+  transaction.execute(
+      "INSERT INTO limited_item_reservations "
+      "(limited_item_id, user_id, reserved_at, purchased_at) "
+      "VALUES ($1, $2, $3, $4) ON CONFLICT (limited_item_id, user_id) "
+      "DO UPDATE SET purchased_at = EXCLUDED.purchased_at",
+      {id, user_id, now, purchased_at});
+}
+
+void write_change(db::Transaction& transaction, std::int64_t user_id,
+                  const Change& change, sim::Clock::TimePoint now) {
+  const std::int64_t id = change.item.limited_item_id;
+  write_record(transaction, user_id, change.item, now);
   transaction.execute(
       "UPDATE limited_item_stocks SET reserved_count = reserved_count + $2, "
       "sold_count = sold_count + $3 WHERE limited_item_id = $1",

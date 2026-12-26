@@ -51,8 +51,9 @@ struct Membership {
 
 // user_id のユーザーを、ギルドに加入させる。
 //
-// ギルドの行をロックし、トランザクションが終わるまで持つ。ロックを取った直後に
-// wait_in_lock を 1 回だけ呼び、戻ってから clock を 1 回だけ読む。
+// ギルドの行をロックし、トランザクションが終わるまで持つ。
+// ロックを取った直後に wait_in_lock を 1 回だけ呼び、
+// 戻ってから clock を 1 回だけ読む。
 // users の行はロックしない。
 //
 // 次のときは、何も変えずに Error を返す。上から順に確かめる。
@@ -108,9 +109,10 @@ server::Handler guild_handler(const sim::Clock&& clock) = delete;
 [[nodiscard]] server::Handler join_handler(const sim::Clock& clock);
 server::Handler join_handler(const sim::Clock&& clock) = delete;
 
-// トークンのユーザーが、パスの guild_id のギルドに、本文の coins を寄付する
-// 処理を作る。注入した遅延は、ギルドの行をロックしたまま、競合用のワーカーで
-// 待つ。200、409、422 で待ち、400、401、404 では待たない。
+// トークンのユーザーが、パスの guild_id のギルドに、
+// 本文の coins を寄付する処理を作る。
+// 注入した遅延は、ギルドの行をロックしたまま、競合用のワーカーで待つ。
+// 200、409、422 で待ち、400、401、404 では待たない。
 //
 // clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler donate_handler(const sim::Clock& clock);

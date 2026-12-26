@@ -9,21 +9,22 @@
 #include "ghost/auth/authenticated_worker.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/user/stamina_store.hpp"
+#include "progress_change.hpp"
 #include "request.hpp"
 
 namespace ghost::quest {
 namespace {
 
 // 409 と 422 も遅延を待ってから返すので、work の失敗ではなく、値として渡す
-struct Outcome {
+struct DelayedResult {
   std::variant<Started, http::Error> result;
 };
 
-http::Response to_response(const Outcome& outcome) {
-  if (const auto* error = std::get_if<http::Error>(&outcome.result)) {
+http::Response to_response(const DelayedResult& delayed) {
+  if (const auto* error = std::get_if<http::Error>(&delayed.result)) {
     return http::error_response(*error);
   }
-  const auto& started = std::get<Started>(outcome.result);
+  const auto& started = std::get<Started>(delayed.result);
   nlohmann::json body = to_json(started.progress);
   body["stamina"] = user::to_json(started.stamina);
   return http::json_response(200, body);
@@ -74,16 +75,16 @@ server::Handler start_handler(const master::Quests& quests,
         [&quests, exchange](const auth::Authenticated& /*caller*/) {
           return find_quest(*exchange, quests);
         },
-        [&clock](
-            db::Transaction& transaction, const auth::Authenticated& caller,
-            const master::Quest* quest) -> std::variant<Outcome, http::Error> {
-          return Outcome{
+        [&clock](db::Transaction& transaction,
+                 const auth::Authenticated& caller, const master::Quest* quest)
+            -> std::variant<DelayedResult, http::Error> {
+          return DelayedResult{
               start_quest(transaction, caller.user_id, *quest, clock)};
         },
-        [exchange](Outcome outcome) {
+        [exchange](DelayedResult delayed) {
           return server::Wait{.delay = exchange->take_delay(),
-                              .next = [outcome = std::move(outcome)] {
-                                return to_response(outcome);
+                              .next = [delayed = std::move(delayed)] {
+                                return to_response(delayed);
                               }};
         });
   };

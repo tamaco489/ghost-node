@@ -18,8 +18,9 @@ struct Entry {
   sim::Clock::TimePoint created_at;
 };
 
-// 履歴を 1 件足す。渡されたトランザクションの中で SQL を流すだけで、確定
-// しない。知らない種類か空の説明では、db::Error を投げる。
+// 履歴を 1 件足す。
+// 渡されたトランザクションの中で SQL を流すだけで、確定しない。
+// 知らない種類か空の説明では、db::Error を投げる。
 void add_entry(db::Transaction& transaction, const Entry& entry);
 
 }  // namespace ghost::history

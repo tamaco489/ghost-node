@@ -1,32 +1,43 @@
 #!/usr/bin/env bash
-# 負荷用の 12 の API の既定の遅延が、仕様の範囲に出るかを、外から測って確かめる。
-# 使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、ポートで動かし、手元の
-# サーバーと DB には触れない。合成などの履歴は、管理 API では元に戻せないため。
-#   1. 測る前に、管理 API で、既定の遅延が仕様の値と同じかを確かめる。API ごとに、測る前と測ったあとの
-#      設定が、既定のまま (失敗とタイムアウトの率だけが 0) なことも確かめる
-#   2. API ごとに、既定、注入 0、対照 (仕様の最大と同じ長さの固定の遅延) を、curl で 1 件ずつ順に
-#      送って測る。前の状態は 1 回ごとに作り直す
-#   3. 既定の応答に、仕様の最小より早いものも、上限より遅いものもないことを確かめる。上限は
-#      find_late に書いた式で、API ごとに、一緒に測った注入 0 と対照から決める。対照の応答に、設定した
-#      長さより早いものがないことも確かめる
-#   4. 対照と注入 0 の中央値の差が、設定した長さ + 15ms 以下なことを確かめる。既定が 1 つの値の API では、
-#      既定と対照の中央値の差が ±5ms に入ることも確かめる
-#   5. 上限だけを超えたら、その API の 3 つの側を 1 回だけ測り直し、2 回続いたら不合格にする。早い応答
-#      など、ほかの項目が合わなければ、測り直さずに不合格にする。どちらの回の値も記録に残す
-# 決済とストアの失敗とタイムアウトの率は 0 にする。既定の側では、遅延の設定を変えない。
-# どの応答でも、ステータスと本文が期待どおりかを確かめ、違えば、時間が合っていても不合格にする。
+# 負荷用の 12 の API の既定の遅延が、仕様の範囲に出るかを確かめる。外から測る。
+# 使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、
+# ポートで動かす。手元のサーバーと DB には触れない。
+# 合成などの履歴は、管理 API では元に戻せないため。
+#   1. 測る前に、管理 API で、既定の遅延が仕様の値と同じかを確かめる。
+#      API ごとに、測る前と測ったあとの設定が、既定のままなことも確かめる。
+#      失敗とタイムアウトの率だけは 0 にする
+#   2. API ごとに、既定、注入 0、対照を、curl で 1 件ずつ順に送って測る。
+#      対照は、仕様の最大と同じ長さの固定の遅延。前の状態は 1 回ごとに作り直す
+#   3. 既定の応答に、仕様の最小より早いものがないことを確かめる。
+#      上限より遅いものがないことも確かめる。上限の式は find_late に書いた。
+#      API ごとに、一緒に測った注入 0 と対照から決める。
+#      対照の応答に、設定した長さより早いものがないことも確かめる
+#   4. 対照と注入 0 の中央値の差が、設定した長さ + 15ms 以下なことを確かめる。
+#      既定が 1 つの値の API では、既定と対照の中央値の差も見る。
+#      ±5ms に入ることを確かめる
+#   5. 上限だけを超えたら、その API の 3 つの側を 1 回だけ測り直す。
+#      2 回続いたら不合格にする。
+#      早い応答など、ほかの項目が合わなければ、測り直さずに不合格にする。
+#      どちらの回の値も記録に残す
+# 決済とストアの失敗とタイムアウトの率は 0 にする。
+# 既定の側では、遅延の設定を変えない。
+# どの応答でも、ステータスと本文が期待どおりかを確かめる。
+# 違えば、時間が合っていても不合格にする。
 # 合わない値があっても最後まで確かめ、1 つでもあれば 1 で終わる。
-# ほかの重い処理が動いているか、Mac が眠ると、値がずれる。測る前に重い処理を見つけたら、測らずに
-# 1 で終わる。測り始めたあとに見つけたら、最後まで測るが、合格にせず、1 で終わる。
-# どう終わっても、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
+# ほかの重い処理が動いているか、Mac が眠ると、値がずれる。
+# 測る前に重い処理を見つけたら、測らずに 1 で終わる。
+# 測り始めたあとに見つけたら、最後まで測るが、合格にせず、1 で終わる。
+# どう終わっても、ここで作ったものを消す。
+# コンテナ、ネットワーク、ボリューム、イメージがある。
 # 記録 (summary.md と生の値) は tmp/logs/verify-default-latency/<日時>/ に残す。
 # 起動と投入を含めて 14 分ほどかかる見込み。
-# Mac で動かす。SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
+# Mac で動かす。
+# SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
 # verify.just の verify-default-latency から呼ぶ。
 # 使い方: scripts/verify-default-latency.sh
 set -euo pipefail
 
-# admin、stats、sample_load、write_conditions、fail を使う
+# admin、stats、sample_load、show、write_conditions、fail を使う
 # shellcheck source=scripts/verify-latency.sh disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
@@ -34,25 +45,30 @@ readonly kinds=(
   login_bonus quest_finish synthesis gacha paid_currency receipt
   my_rank room_create limited_purchase guild_join guild_donation room_join
 )
-# 1〜1000 番のトークンは期限内。214 番は、投入したデータでイベント 1 のスコアがある
+# 1〜1000 番のトークンは期限内。
+# 214 番は、投入したデータでイベント 1 のスコアがある
 readonly measured_user=214
 # 参加するルームを作る人
 readonly room_owner=215
-# 既定が範囲の API を、既定、注入 0、対照で測る回数。どちらの回数も偶数にして、先に送る側を半分ずつに
-# し、最後を既定の側にする
+# 既定が範囲の API を、既定、注入 0、対照で測る回数。
+# どちらの回数も偶数にして、先に送る側を半分ずつにし、最後を既定の側にする
 readonly range_rounds=40
-# 既定が 1 つの値の API を測る回数。中央値の差を見るので、多くする。20 回では、設定どおりでも、
-# タイマーの遅れのばらつきで、差が次の幅を超えることがある
+# 既定が 1 つの値の API を測る回数。中央値の差を見るので、多くする。
+# 20 回では、設定どおりでも、差が次の幅を超えることがある。
+# タイマーの遅れがばらつくため
 readonly fixed_rounds=100
-# この回数ごとに、ほかの重い処理がないかを見る。1 つの測定が何分も続くことがあるため
+# この回数ごとに、ほかの重い処理がないかを見る。
+# 1 つの測定が何分も続くことがあるため
 readonly load_interval=25
-# 既定と対照の、中央値の差を許す幅。遅れは両方に同じように乗り、差には、ばらつきだけが残る
+# 既定と対照の、中央値の差を許す幅。
+# 遅れは両方に同じように乗り、差には、ばらつきだけが残る
 readonly pair_tolerance_ms=5
-# 対照で測ったタイマーの遅れに足す余裕。既定と対照は同じ回数なので、設定どおりでも、既定の最大が、
-# 対照の最大を少し超えることがある
+# 対照で測ったタイマーの遅れに足す余裕。既定と対照は同じ回数で測る。
+# そのため、設定どおりでも、既定の最大が、対照の最大を少し超えることがある
 readonly timer_margin_ms=5
-# タイマーの遅れ (余裕と、処理の時間のばらつきを含む) として認める最大。コンテナの中では、タイマーを動かすだけでも、
-# 最大で約 10ms 遅れるので、余裕の 5ms を足した。測った値がこれより大きくても、上限は広げない
+# タイマーの遅れ (余裕と、処理の時間のばらつきを含む) として認める最大。
+# コンテナの中では、タイマーを動かすだけでも、最大で約 10ms 遅れる。
+# それに余裕の 5ms を足した。測った値がこれより大きくても、上限は広げない
 readonly max_lateness_ms=15
 readonly newline=$'\n'
 
@@ -80,8 +96,9 @@ check_range() {
     }')"
 }
 
-# API $1 の、仕様の最小と最大、遅延を決める呼び出し先 (なければ -)、/admin/latency に書く形を、
-# min_ms、max_ms、target、api に入れる。測る回数は rounds に入れる
+# API $1 の、仕様の最小と最大を min_ms と max_ms に入れる。
+# 遅延を決める呼び出し先 (なければ -) は target に入れる。
+# /admin/latency に書く形は api に入れる。測る回数は rounds に入れる
 # 測定の名前 (API の名前か、測り直しの <API の名前>-2) も受け取る
 load_spec() {
   local spec
@@ -110,7 +127,8 @@ load_spec() {
   fi
 }
 
-# API $1 の遅延を既定に戻す。呼び出し先の失敗とタイムアウトの率だけを 0 にし、遅延は書かない。
+# API $1 の遅延を既定に戻す。
+# 呼び出し先の失敗とタイムアウトの率だけを 0 にし、遅延は書かない。
 # 遅延を書くと、既定の値を測ったことにならない
 use_default() {
   load_spec "$1"
@@ -138,7 +156,8 @@ put_delay() {
   fi
 }
 
-# /admin/state の応答から、呼び出し先 $1 の設定を target_state に入れる。JSON の項目は名前の順に並ぶ
+# /admin/state の応答から、呼び出し先 $1 の設定を target_state に入れる。
+# JSON の項目は名前の順に並ぶ
 read_target() {
   local number='([0-9.e+-]+)' pattern
   pattern="\{\"error_rate\":$number,\"fail_next\":$number,\"latency_ms\":\{\"max\":$number,\"min\":$number\},\"target\":\"$1\",\"timeout_rate\":$number\}"
@@ -151,7 +170,8 @@ read_target() {
   fi
 }
 
-# API $1 の設定が、測るときの既定の側と同じかを、変えずに確かめる。$2: いつ見たか
+# API $1 の設定が、測るときの既定の側と同じかを、変えずに確かめる。
+# $2: いつ見たか
 check_default_side() {
   local latencies=変えたものがある
   load_spec "$1"
@@ -166,10 +186,12 @@ check_default_side() {
   fi
 }
 
-# /v1 のエンドポイント $2 の既定の遅延が、$3〜$4 ミリ秒かを確かめる。$1: API の名前
-# 管理 API は、既定の値を直接は返さない。/admin/state の latencies には、既定と違う設定だけが入るので、
-# 仕様の値を書いても入らなければ、既定は仕様の値と同じ。1ms 変えれば入ることも見て、この確かめ方が
-# 効いていることを確かめる
+# /v1 のエンドポイント $2 の既定の遅延が、$3〜$4 ミリ秒かを確かめる。
+# $1: API の名前
+# 管理 API は、既定の値を直接は返さない。
+# /admin/state の latencies には、既定と違う設定だけが入る。
+# 仕様の値を書いても入らなければ、既定は仕様の値と同じ。
+# 1ms 変えれば入ることも見て、この確かめ方が効いていることを確かめる
 check_endpoint_default() {
   local same=違う changed=入らない
   admin PUT /admin/latency "{\"endpoint\":\"$2\",\"min_ms\":$3,\"max_ms\":$4}" 200
@@ -213,8 +235,9 @@ put_user() {
   admin PUT "/admin/users/$measured_user" "$1" 200
 }
 
-# ユーザー $1 のトークンで、残りの引数を curl に渡して 1 件送る。http_status、body と、接続の時間を
-# 除いた elapsed (ミリ秒) に入れる。トークンは、プロセスの一覧に出ないように、標準入力で渡す
+# ユーザー $1 のトークンで、残りの引数を curl に渡して 1 件送る。
+# http_status、body と、接続の時間を除いた elapsed (ミリ秒) に入れる。
+# トークンは、プロセスの一覧に出ないように、標準入力で渡す
 send() {
   local user="$1" result status
   shift
@@ -281,6 +304,10 @@ prepare() {
       match_body '"id":([0-9]+)'
       room_id="$matched"
       ;;
+    *)
+      echo "知らない API: $1" >&2
+      exit 1
+      ;;
   esac
 }
 
@@ -305,6 +332,10 @@ send_kind() {
     guild_join) send "$measured_user" --data '' "$base/guilds/1/join" ;;
     guild_donation) send "$measured_user" --data '{"coins":100}' "$base/guilds/1/donations" ;;
     room_join) send "$measured_user" --data '' "$base/rooms/$room_id/join" ;;
+    *)
+      echo "知らない API: $1" >&2
+      exit 1
+      ;;
   esac
 }
 
@@ -382,6 +413,10 @@ summarize_response() {
       add_field member "\"user_id\":($measured_user)[,}]"
       expected="200 room=$room_id member=$measured_user"
       ;;
+    *)
+      echo "知らない API: $1" >&2
+      exit 1
+      ;;
   esac
 }
 
@@ -409,7 +444,8 @@ measure_once() {
 measure_run() {
   local name="$1" round side sides
   load_spec "$name"
-  # 奇数だと、最後が対照の側になり、終わりの確認で、既定に戻せていたかが分からない
+  # 奇数だと、最後が対照の側になる。
+  # すると、終わりの確認で、既定に戻せていたかが分からない
   if ((rounds % 2 != 0)); then
     echo "測る回数は偶数にする: $rounds" >&2
     exit 1
@@ -435,7 +471,8 @@ measure_run() {
       watch_load "$name の $round 回目のあと"
     fi
   done
-  # 最後は、対照と注入 0 のあとで既定に戻した側。戻せていなければ、変えた設定が残っている
+  # 最後は、対照と注入 0 のあとで既定に戻した側。
+  # 戻せていなければ、変えた設定が残っている
   check_default_side "$name" 測ったあと
   # ほかの API を測るときに、変えた設定を残さない
   admin POST /admin/reset '{"targets":["latency","faults"]}' 204
@@ -447,7 +484,8 @@ read_stats() {
   read -r count low median p99 high _ <<< "$(stats "$dir/$1-$2.txt")"
 }
 
-# 測定 $1 の側 $2 の値のうち、$3 が early なら $4 ミリ秒より早いもの、late なら遅いものを出す。なければ、なし
+# 測定 $1 の側 $2 の値から、外れたものを出す。
+# $3 が early なら $4 ミリ秒より早いもの、late なら遅いもの。なければ、なし
 # 多いときは、先頭の 5 件だけを出す。すべては $1-$2.txt にある
 list_outside() {
   awk -v side="$3" -v limit="$4" '
@@ -465,11 +503,13 @@ judge_not_early() {
   check_equal "$1: $2 の、${3}ms より早い応答" なし "$early"
 }
 
-# 測定 $1 の、既定の値の上限を upper に、上限より遅い応答を late に入れる (なければ、なし)
+# 測定 $1 の既定の値の上限を upper に入れる。
+# 上限より遅い応答は late に入れる (なければ、なし)
 #   上限 = 仕様の最大 + 注入 0 の中央値 + タイマーの遅れ
-#   タイマーの遅れ = 対照の最大 − 設定した長さ − 注入 0 の中央値 + 余裕の 5ms (15ms で頭打ち)
-# 注入 0 の最大は使わない。処理の時間のばらつきは、対照の最大にも入っているので、足すと二重になり、
-# 外れ値 1 件で上限が広がる
+#   タイマーの遅れ = 対照の最大 − 設定した長さ − 注入 0 の中央値 + 余裕の 5ms。
+#   15ms で頭打ち
+# 注入 0 の最大は使わない。処理の時間のばらつきは、対照の最大にも入っている。
+# 足すと二重になり、外れ値 1 件で上限が広がる
 # タイマーの遅れは、長さによって違うので、ほかの API の値を使わない
 find_late() {
   local control_high lateness timer
@@ -485,10 +525,12 @@ find_late() {
   echo "| $1 | $max_ms | $control_high | $median | $lateness | $timer | $upper |" >> "$dir/limits.txt"
 }
 
-# 測定 $1 の既定の最小と最大を記録し、範囲の端の値が選ばれていないと分かれば、その API を記録する
-# 応答は、選ばれた遅延より早くならず、上限の計算で使った分より遅くならない。最大の応答が仕様の最大より
-# 早いか、最小の応答が、仕様の最小にその分を足した値より遅ければ、端の値は選ばれていない。それ以外は、
-# 応答の時間だけでは決められない
+# 測定 $1 の既定の最小と最大を記録する。
+# 範囲の端の値が選ばれていないと分かれば、その API も記録する
+# 応答は、選ばれた遅延より早くならず、上限の計算で使った分より遅くならない。
+# 次のどちらかなら、端の値は選ばれていない。最大の応答が、仕様の最大より早い。
+# 最小の応答が、仕様の最小にその分を足した値より遅い。
+# それ以外は、応答の時間だけでは決められない
 record_range() {
   local low_end high_end missing=""
   load_spec "$1"
@@ -513,8 +555,10 @@ record_range() {
   fi
 }
 
-# 測定 $1 の対照と注入 0 の中央値の差から、両方の側に共通の余分な遅れを見つける。既定が 1 つの値なら、
-# 既定と対照の中央値も比べ、既定の側だけに乗る遅れを見つける
+# 測定 $1 の対照と注入 0 の中央値の差を見る。
+# 両方の側に共通の余分な遅れを見つける。
+# 既定が 1 つの値なら、既定と対照の中央値も比べる。
+# 既定の側だけに乗る遅れを見つける
 judge_medians() {
   local default_median control_median
   load_spec "$1"
@@ -551,8 +595,9 @@ count_failures() {
 }
 
 # API $1 を測って確かめる。上限だけを超えたら、1 回だけ測り直す
-# タイマーが、まれに大きく遅れることがある。1 回だけなら環境の遅れとみなし、続けば、サーバーの遅れを
-# 疑う。早い応答は、タイマーの遅れでは起きないので、測り直さない
+# タイマーが、まれに大きく遅れることがある。
+# 1 回だけなら環境の遅れとみなし、続けば、サーバーの遅れを疑う。
+# 早い応答は、タイマーの遅れでは起きないので、測り直さない
 verify_kind() {
   local kind="$1" name="$1" before item
   before="$(count_failures)"
@@ -590,7 +635,7 @@ watch_load() {
   fi
 }
 
-# 投入とビルドの直後は、Docker の後始末で CPU を使うことがあるので、落ち着くまで待つ
+# 投入とビルドの直後は、Docker の後始末で CPU を使うことがある。落ち着くまで待つ
 wait_until_quiet() {
   local attempt
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
@@ -607,12 +652,14 @@ wait_until_quiet() {
 
 # 使い捨ての DB にデータを入れる。裏で動かし、続けて wait で待つ
 start_load() {
-  # プロセスのグループを分け、Ctrl-C を直接届かせない。SQL を生成する Go が途中で止まると、
-  # db/generated/ に一時ファイルが残る。止めるのは cleanup_project が行う
+  # プロセスのグループを分け、Ctrl-C を直接届かせない。
+  # SQL を生成する Go が途中で止まると、db/generated/ に一時ファイルが残る。
+  # 止めるのは cleanup_project が行う
   set -m
   (
-    # 渡し漏れると、手元の DB の表を作り直してしまう。db-load.sh と同じ指定で見える DB が、
-    # ここで起動したものでなければ、投入しない
+    # 渡し漏れると、手元の DB の表を作り直してしまう。
+    # db-load.sh と同じ指定で見える DB が、ここで起動したものかを見る。
+    # 違えば、投入しない
     if ! target="$(docker compose ps --quiet db)" || [ -z "$target" ] ||
       ! owner="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$target")" ||
       [ "$owner" != "$project" ]; then
@@ -702,25 +749,40 @@ write_report() {
   echo "- 1 回目だけ上限を超えた応答の、遅れの理由"
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
-show() {
-  (echo "$1" 2> /dev/null) || true
+# 判定を出す。上にあるものほど優先する。$1: 終了コード
+decide_verdict() {
+  if [ "$finished" = false ]; then
+    echo "途中で終わった (終了コード $1)。確かめていない項目がある"
+    return
+  fi
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  if [ -n "$busy_when" ]; then
+    echo 合格にしない
+    return
+  fi
+  echo 合格
 }
 
 cleanup_project() {
   local status=$? verdict pid report_status down_status=0 removed=true
-  # 片付けの途中で止められると、残りが消えない。出力を tee に渡していると、Ctrl-C で tee も終わり、
-  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  # 片付けの途中で止められると、残りが消えない。
+  # 出力を tee に渡していると、Ctrl-C で tee も終わる。
+  # すると、画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM PIPE
-  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  # 止まる前に出せなかった行が、bash に残っていることがある。
+  # 次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
-  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  # bash 3.2 は、未定義の変数で止まると、
+  # 終了コードを 0 にして EXIT の trap を動かす
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     status=1
   fi
 
-  # 途中で止めたときは、投入がまだ動いている。SQL を生成する Go には送らず、書き終えさせる
+  # 途中で止めたときは、投入がまだ動いている。
+  # SQL を生成する Go には送らず、書き終えさせる
   for pid in $(jobs -pr); do
     pkill -TERM -P "$pid" || true
     kill -TERM "$pid" 2> /dev/null || true
@@ -728,7 +790,8 @@ cleanup_project() {
   done
 
   # 値が合わないだけのときと、途中で止めたときは出さない
-  # 出力はファイルに向ける。docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
+  # 出力はファイルに向ける。
+  # docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
   # DOC: https://pkg.go.dev/os/signal#hdr-SIGPIPE
   if [ "$finished" = false ] && [ "$status" -ne 0 ] && [ "$status" -ne 130 ] && [ "$status" -ne 143 ]; then
     show "サーバーと DB のログ:" >&2
@@ -737,8 +800,10 @@ cleanup_project() {
   fi
 
   # 途中で止めても、遅延の設定はサーバーと一緒に消える
-  # --rmi local: compose.yaml に名前のないイメージ (このプロジェクトのサーバー) だけを消す
-  # docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+  # --rmi local: compose.yaml に名前のないイメージだけを消す。
+  # このプロジェクトのサーバーが当たる
+  # docker は INT を自分で受ける。
+  # ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
   # プロセスのグループを分け、届かせない
   set -m
   docker compose down --volumes --rmi local --timeout 0 > "$dir/down.log" 2>&1 < /dev/null &
@@ -751,15 +816,7 @@ cleanup_project() {
     [ "$status" -ne 0 ] || status=1
   fi
 
-  if [ "$finished" = false ]; then
-    verdict="途中で終わった (終了コード $status)。確かめていない項目がある"
-  elif [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy_when" ]; then
-    verdict=合格にしない
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict "$status")"
   if [ -n "$retried" ]; then
     verdict="$verdict (上限だけを超えたので測り直した: $retried)"
   fi
@@ -769,7 +826,8 @@ cleanup_project() {
   if [ "$removed" = false ]; then
     verdict="$verdict (片付けに失敗した)"
   fi
-  # 条件の中で呼ぶと、途中の失敗を見落とす。サブシェルで動かし、終了コードを受け取る
+  # 条件の中で呼ぶと、途中の失敗を見落とす。
+  # サブシェルで動かし、終了コードを受け取る
   set +e
   (
     set -e
@@ -816,7 +874,8 @@ main() {
   server_image_created=不明
 
   project="ghost-node-defaults-$(openssl rand -hex 6)"
-  # ここから後の docker compose と、scripts/db-*.sh を、すべて使い捨てのプロジェクトに向ける
+  # ここから後の docker compose と、scripts/db-*.sh を、
+  # すべて使い捨てのプロジェクトに向ける
   export COMPOSE_PROJECT_NAME="$project"
   export COMPOSE_FILE="compose.yaml:$dir/ports.yaml"
   export COMPOSE_PATH_SEPARATOR=:

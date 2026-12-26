@@ -1,32 +1,43 @@
 #!/usr/bin/env bash
 # 件数に比例する遅延が、設定した式のとおりに伸びるかを、外から測って確かめる。
-# 使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、ポートで動かし、手元の
-# サーバーと DB には触れない。合成の履歴は、管理 API では元に戻せないため。
-# 履歴 (ページ番号)、プレゼントの一括受け取り (件数)、まとめて合成 (回数) に、curl で 1 件ずつ順に
-# 送り、次のことを確かめる。
-#   1. 中央値を件数に対して最小二乗法で近似した傾きが、設定値の -3%〜+20% に入ること
+# 使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、
+# ポートで動かす。手元のサーバーと DB には触れない。
+# 合成の履歴は、管理 API では元に戻せないため。
+# curl で 1 件ずつ順に送り、次のことを確かめる。
+# 送るのは、履歴 (ページ番号)、プレゼントの一括受け取り (件数)、
+# まとめて合成 (回数)。
+#   1. 中央値を件数に対して最小二乗法で近似する。
+#      傾きが、設定値の -3%〜+20% に入ること
 #   2. 履歴は 250 ページ目から、プレゼントは 100 件で、頭打ちになること
 #   3. per_unit_ms を 2 倍にすると、傾きも 2 倍の範囲に入ること
 #   4. 素材が足りない 422 でも、傾きが成功と同じ範囲に入ること
-#   5. 件数ごとに、設定した式の値と同じ長さの固定の遅延を対照にして、中央値の差が ±5ms に入ること。
-#      どの応答も式の値より早くないことと、対照が注入 0 より長い分が、式の値 + 15ms 以下なことも見る
-# どの応答でも、ステータスと、本文の件数などが期待どおりかを確かめ、違えば、時間が合っていても
-# 不合格にする。合わない値があっても最後まで確かめ、1 つでもあれば 1 で終わる。
-# ほかの重い処理が動いていると、値がずれる。測る前に見つけたら、測らずに 1 で終わる。測り始めた
-# あとに見つけたら、最後まで測るが、合格にせず、1 で終わる。
-# どう終わっても、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
-# 記録 (summary.md と生の値) は tmp/logs/verify-per-unit-latency/<日時>/ に残す。
+#   5. 件数ごとに、設定した式の値と同じ長さの固定の遅延を対照にする。
+#      中央値の差が ±5ms に入ること。
+#      どの応答も式の値より早くないことも見る。
+#      対照が注入 0 より長い分が、式の値 + 15ms 以下なことも見る
+# どの応答でも、ステータスと、本文の件数などが期待どおりかを確かめる。
+# 違えば、時間が合っていても不合格にする。
+# 合わない値があっても最後まで確かめ、1 つでもあれば 1 で終わる。
+# ほかの重い処理が動いていると、値がずれる。
+# 測る前に見つけたら、測らずに 1 で終わる。
+# 測り始めたあとに見つけたら、最後まで測るが、合格にせず、1 で終わる。
+# どう終わっても、ここで作ったものを消す。
+# コンテナ、ネットワーク、ボリューム、イメージがある。
+# 記録 (summary.md と生の値) を残す。
+# 場所は tmp/logs/verify-per-unit-latency/<日時>/。
 # 起動と投入を含めて 30 分ほどかかる。
-# Mac で動かす。SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
+# Mac で動かす。
+# SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
 # verify.just の verify-per-unit-latency から呼ぶ。
 # 使い方: scripts/verify-per-unit-latency.sh
 set -euo pipefail
 
-# admin、stats、sample_load、write_conditions、fail を使う
+# admin、stats、sample_load、show、write_conditions、fail を使う
 # shellcheck source=scripts/verify-latency.sh disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
-# 1〜1000 番のトークンは期限内。合成で増える履歴が、履歴の読み取りに混ざらないように分ける
+# 1〜1000 番のトークンは期限内。
+# 合成で増える履歴が、履歴の読み取りに混ざらないように分ける
 readonly history_user=101
 readonly present_user=102
 readonly synthesis_user=103
@@ -41,20 +52,27 @@ readonly initial_coins=1000000
 readonly max_received=100
 # 頭打ちにならなければ、比べる 2 点の差は 100ms 以上になる
 readonly plateau_limit_ms=20
-# コンテナの中では、タイマーを動かすだけでも、最大で約 10ms 遅れる。Mac の上のタイマーも同じくらい
-# 遅れ、OS がタイマーをまとめる動き (timer coalescing) を避ける指定にすると、0.1ms 未満になる
-# コンテナの中の遅れも同じ動きの影響とみられるが、確かめていない。12.5ms を超えて遅れる応答が、
-# まれに出る理由は分かっていない
+# コンテナの中では、タイマーを動かすだけでも、最大で約 10ms 遅れる。
+# Mac の上のタイマーも同じくらい遅れる。
+# OS には、タイマーをまとめる動き (timer coalescing) がある。
+# これを避ける指定にすると、0.1ms 未満になる
+# コンテナの中の遅れも同じ動きの影響とみられるが、確かめていない。
+# 12.5ms を超えて遅れる応答が、まれに出る理由は分かっていない
 #
-# 既定の設定と対照を、件数ごとに測る回数。偶数にして、先に送る側を半分ずつにし、最後を既定の側にする
-# 20 回では、設定どおりでも、遅れのばらつきで、中央値の差が次の幅を超える件数が出ることがある
+# 既定の設定と対照を、件数ごとに測る回数。
+# 偶数にして、先に送る側を半分ずつにし、最後を既定の側にする
+# 20 回では、設定どおりでも、中央値の差が次の幅を超える件数が出ることがある。
+# 遅れがばらつくため
 readonly pair_rounds=100
 # この回数ごとに、ほかの重い処理がないかを見る。1 つの測定が何分も続くため
 readonly pair_load_interval=25
-# 既定の設定と対照の、中央値の差を許す幅。遅れは両方に同じように乗り、差には、ばらつきだけが残る
-# 100 回の中央値の差なら、ばらつきは 3ms ほどに収まる見込み。不合格を合格にするために広げない
+# 既定の設定と対照の、中央値の差を許す幅。
+# 遅れは両方に同じように乗り、差には、ばらつきだけが残る
+# 100 回の中央値の差なら、ばらつきは 3ms ほどに収まる見込み。
+# 不合格を合格にするために広げない
 readonly pair_tolerance_ms=5
-# 対照の中央値が、注入 0 の中央値 + 設定した値より長くてよい分。両方に共通の余分な遅れを見つける
+# 対照の中央値が、注入 0 の中央値 + 設定した値より長くてよい分。
+# 両方に共通の余分な遅れを見つける
 # タイマーだけの遅れの最大 (約 10ms) に、余裕の 5ms を足した
 readonly shared_delay_limit_ms=15
 readonly newline=$'\n'
@@ -92,8 +110,9 @@ endpoint_of() {
   esac
 }
 
+# verify-latency.sh の reset_settings と違い、障害の設定も戻す。
 # targets を省くと、DB の記録も消える
-restore_settings() {
+reset_injection() {
   admin POST /admin/reset '{"targets":["clock","random","latency","faults"]}' 204
 }
 
@@ -109,26 +128,29 @@ check_defaults() {
 
 # 既定の設定に戻し、遅延が既定になったかを確かめる。$1: 測定の名前
 use_defaults() {
-  restore_settings
+  reset_injection
   check_defaults "$1"
 }
 
-# 種類 $1 の遅延を、比例しない分 $2 と、1 件あたり $3 に変える。min_ms と max_ms は省けない
+# 種類 $1 の遅延を、比例しない分 $2 と、1 件あたり $3 に変える。
+# min_ms と max_ms は省けない
 put_delay() {
-  local changed_endpoint
-  changed_endpoint="$(endpoint_of "$1")"
-  admin PUT /admin/latency "{\"endpoint\":\"$changed_endpoint\",\"min_ms\":$2,\"max_ms\":$2,\"per_unit_ms\":$3}" 200
+  local endpoint
+  endpoint="$(endpoint_of "$1")"
+  admin PUT /admin/latency "{\"endpoint\":\"$endpoint\",\"min_ms\":$2,\"max_ms\":$2,\"per_unit_ms\":$3}" 200
 }
 
-# 既定の設定に戻してから、種類 $2 の per_unit_ms を $4 に変える。$1: 測定の名前、$3: 比例しない分
+# 既定の設定に戻してから、種類 $2 の per_unit_ms を $4 に変える。
+# $1: 測定の名前、$3: 比例しない分
 # 注入を 0 にするとき以外は、比例しない分に、既定と同じ値を書く
 use_unit_delay() {
-  restore_settings
+  reset_injection
   put_delay "$2" "$3" "$4"
   echo "$1: $(cat "$dir/admin-response.txt")" >> "$dir/settings.txt"
 }
 
-# 種類 $1 を件数 $2 で測る前の状態に、ユーザーを戻す。履歴は、読むだけで変わらない
+# 種類 $1 を件数 $2 で測る前の状態に、ユーザーを戻す。
+# 履歴は、読むだけで変わらない
 reset_user() {
   local presents
   case "$1" in
@@ -150,8 +172,9 @@ reset_user() {
   esac
 }
 
-# ユーザー $1 のトークンで、残りの引数を curl に渡して 1 件送る。http_status、body と、接続の時間を
-# 除いた elapsed (ミリ秒) に入れる。トークンは、プロセスの一覧に出ないように、標準入力で渡す
+# ユーザー $1 のトークンで、残りの引数を curl に渡して 1 件送る。
+# http_status、body と、接続の時間を除いた elapsed (ミリ秒) に入れる。
+# トークンは、プロセスの一覧に出ないように、標準入力で渡す
 send() {
   local user="$1" result status
   shift
@@ -263,7 +286,8 @@ measure_once() {
   fi
 }
 
-# $1 の名前で測った値を、残りの引数の件数ごとにまとめ、中央値を $1.medians.txt に残す
+# $1 の名前で測った値を、残りの引数の件数ごとにまとめる。
+# 中央値を $1.medians.txt に残す
 finish_points() {
   local name="$1" point summary
   shift
@@ -277,7 +301,8 @@ finish_points() {
 }
 
 # $1 の名前で、種類 $2 を、残りの引数の件数ごとに $3 回測る
-# 件数ごとにまとめず、1 回ずつ順に回す。途中で遅くなっても、1 つの件数だけに偏らせない
+# 件数ごとにまとめず、1 回ずつ順に回す。
+# 途中で遅くなっても、1 つの件数だけに偏らせない
 measure_points() {
   local name="$1" kind="$2" rounds="$3" round point
   shift 3
@@ -292,14 +317,18 @@ measure_points() {
   watch_load "$name のあと"
 }
 
-# 設定した式の値を出す。比例しない分 $1 + 1 件あたりの遅延 $2 × 件数 $4。件数が $3 を超えると、$3 の値で止まる
+# 設定した式の値を出す。比例しない分 $1 + 1 件あたりの遅延 $2 × 件数 $4。
+# 件数が $3 を超えると、$3 の値で止まる
 formula_ms() {
   echo "$(($1 + $2 * ($4 > $3 ? $3 : $4)))"
 }
 
-# 種類 $1 を件数 $3 で、既定の設定と、対照 (件数に比例しない $4 ミリ秒の遅延) で 1 回ずつ測る
-# $2: 何回目か。回ごとに順番を入れ替え、先に送る側を偏らせない。対照の値は、$1-control の名前で残す
-# 既定の設定は、毎回 /admin/reset で戻す。値を書くと、既定の値を確かめたことにならない
+# 種類 $1 を件数 $3 で、既定の設定と対照で 1 回ずつ測る。
+# 対照は、件数に比例しない $4 ミリ秒の遅延
+# $2: 何回目か。回ごとに順番を入れ替え、先に送る側を偏らせない。
+# 対照の値は、$1-control の名前で残す
+# 既定の設定は、毎回 /admin/reset で戻す。
+# 値を書くと、既定の値を確かめたことにならない
 measure_pair() {
   local side sides=("$1" "$1-control")
   if (($2 % 2 == 0)); then
@@ -320,7 +349,8 @@ measure_pair() {
 measure_pairs() {
   local kind="$1" fixed="$2" unit="$3" max="$4" round point value
   shift 4
-  # 奇数だと、最後が対照の側になり、終わりの確認で、/admin/reset が効いたかが分からない
+  # 奇数だと、最後が対照の側になる。
+  # すると、終わりの確認で、/admin/reset が効いたかが分からない
   if ((pair_rounds % 2 != 0)); then
     echo "pair_rounds は偶数にする: $pair_rounds" >&2
     exit 1
@@ -339,14 +369,16 @@ measure_pairs() {
       watch_load "$kind と対照の $round 回目のあと"
     fi
   done
-  # 最後は、対照の設定を /admin/reset で戻してから測った既定の側。効いていなければ、対照の設定が残っている
+  # 最後は、対照の設定を /admin/reset で戻してから測った既定の側。
+  # 効いていなければ、対照の設定が残っている
   check_defaults "$kind と対照のあと"
   finish_points "$kind" "$@"
   finish_points "$kind-control" "$@"
   watch_load "$kind と対照のあと"
 }
 
-# 件数と中央値のファイル $1 の、件数が $2 以下の点を、最小二乗法で直線に近似し、傾きと切片を出す
+# 件数と中央値のファイル $1 の、件数が $2 以下の点を、
+# 最小二乗法で直線に近似する。傾きと切片を出す
 fit_line() {
   awk -v max="$2" '
     $1 <= max { n++; sx += $1; sy += $2; sxx += $1 * $1; sxy += $1 * $2 }
@@ -356,14 +388,16 @@ fit_line() {
     }' "$1"
 }
 
-# 件数と中央値のファイル $1 から、件数 $2 の中央値を出す。ファイルか値がなければ、何も出さない
+# 件数と中央値のファイル $1 から、件数 $2 の中央値を出す。
+# ファイルか値がなければ、何も出さない
 median_of() {
   if [ -e "$1" ]; then
     awk -v point="$2" '$1 == point && $2 + 0 > 0 { print $2 }' "$1"
   fi
 }
 
-# ファイル $1 の件数 $2 の中央値から、ファイル $3 の件数 $4 の中央値を引く。どちらかがなければ、何も出さない
+# ファイル $1 の件数 $2 の中央値から、ファイル $3 の件数 $4 の中央値を引く。
+# どちらかがなければ、何も出さない
 median_difference() {
   local value base
   value="$(median_of "$1" "$2")"
@@ -373,8 +407,10 @@ median_difference() {
   fi
 }
 
-# $1 の傾きが、1 件あたりの遅延 $2 の -3%〜+20% に入るかを確かめる。$3: 近似に使う件数の最大
-# 続き: 測った件数。$3 以下の件数の中央値が 1 つでもなければ、近似せずに不合格にする
+# $1 の傾きが、1 件あたりの遅延 $2 の -3%〜+20% に入るかを確かめる。
+# $3: 近似に使う件数の最大
+# 続き: 測った件数。
+# $3 以下の件数の中央値が 1 つでもなければ、近似せずに不合格にする
 # 上に広いのは、遅延のあとの DB の処理も、件数に比例して長くなるため
 judge_slope() {
   local name="$1" unit="$2" max="$3" medians="$dir/$1.medians.txt" item point median slope intercept low high
@@ -428,7 +464,8 @@ judge_pair() {
   check_range "$1-control: 件数 $2 の中央値と、注入 0 の中央値の差 (設定は ${3}ms)" 0 "$(($3 + shared_delay_limit_ms))" "$difference" ms
 }
 
-# 種類 $1 の遅延の長さを、残りの引数の件数ごとに確かめる。$2、$3、$4: formula_ms の $1、$2、$3
+# 種類 $1 の遅延の長さを、残りの引数の件数ごとに確かめる。
+# $2、$3、$4: formula_ms の $1、$2、$3
 # すべての件数に同じだけ余分な遅延が乗ると、傾きでは分からないので、値を見る
 judge_pairs() {
   local name="$1" fixed="$2" unit="$3" max="$4" point value
@@ -452,7 +489,7 @@ watch_load() {
   fi
 }
 
-# 投入とビルドの直後は、Docker の後始末で CPU を使うことがあるので、落ち着くまで待つ
+# 投入とビルドの直後は、Docker の後始末で CPU を使うことがある。落ち着くまで待つ
 wait_until_quiet() {
   local attempt
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
@@ -471,7 +508,8 @@ verify_history() {
   local points=(1 50 100 150 200 250 300 400) double_points=(1 50 100)
   measure_pairs history 5 2 250 "${points[@]}"
   judge_slope history 2 250 "${points[@]}"
-  # 1 件あたりの遅延が長すぎると、手前で頭打ちになり、250 までの傾きが範囲に収まることがある
+  # 1 件あたりの遅延が長すぎると、手前で頭打ちになる。
+  # すると、250 までの傾きが範囲に収まることがある
   judge_slope history 2 150 "${points[@]}"
   judge_plateau history 250 300
   judge_plateau history 250 400
@@ -514,12 +552,14 @@ verify_synthesis() {
 
 # 使い捨ての DB にデータを入れる。裏で動かし、続けて wait で待つ
 start_load() {
-  # プロセスのグループを分け、Ctrl-C を直接届かせない。SQL を生成する Go が途中で止まると、
-  # db/generated/ に一時ファイルが残る。止めるのは cleanup_project が行う
+  # プロセスのグループを分け、Ctrl-C を直接届かせない。
+  # SQL を生成する Go が途中で止まると、db/generated/ に一時ファイルが残る。
+  # 止めるのは cleanup_project が行う
   set -m
   (
-    # 渡し漏れると、手元の DB の表を作り直してしまう。db-load.sh と同じ指定で見える DB が、
-    # ここで起動したものでなければ、投入しない
+    # 渡し漏れると、手元の DB の表を作り直してしまう。
+    # db-load.sh と同じ指定で見える DB が、ここで起動したものかを見る。
+    # 違えば、投入しない
     if ! target="$(docker compose ps --quiet db)" || [ -z "$target" ] ||
       ! owner="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$target")" ||
       [ "$owner" != "$project" ]; then
@@ -603,25 +643,40 @@ write_report() {
   echo "- 既定の設定だけに乗る、${pair_tolerance_ms}ms 未満の遅れ (少し超えるものも、ばらつきで見落とす件数がある)"
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
-show() {
-  (echo "$1" 2> /dev/null) || true
+# 判定を出す。上にあるものほど優先する。$1: 終了コード
+decide_verdict() {
+  if [ "$finished" = false ]; then
+    echo "途中で終わった (終了コード $1)。確かめていない項目がある"
+    return
+  fi
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  if [ -n "$busy_when" ]; then
+    echo 合格にしない
+    return
+  fi
+  echo 合格
 }
 
 cleanup_project() {
   local status=$? verdict pid report_status down_status=0 removed=true
-  # 片付けの途中で止められると、残りが消えない。出力を tee に渡していると、Ctrl-C で tee も終わり、
-  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  # 片付けの途中で止められると、残りが消えない。
+  # 出力を tee に渡していると、Ctrl-C で tee も終わる。
+  # すると、画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM PIPE
-  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  # 止まる前に出せなかった行が、bash に残っていることがある。
+  # 次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
-  # bash 3.2 は、未定義の変数で止まったときに、終了コードを 0 にして EXIT の trap を動かす
+  # bash 3.2 は、未定義の変数で止まると、
+  # 終了コードを 0 にして EXIT の trap を動かす
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     status=1
   fi
 
-  # 途中で止めたときは、投入がまだ動いている。SQL を生成する Go には送らず、書き終えさせる
+  # 途中で止めたときは、投入がまだ動いている。
+  # SQL を生成する Go には送らず、書き終えさせる
   for pid in $(jobs -pr); do
     pkill -TERM -P "$pid" || true
     kill -TERM "$pid" 2> /dev/null || true
@@ -629,7 +684,8 @@ cleanup_project() {
   done
 
   # 値が合わないだけのときと、途中で止めたときは出さない
-  # 出力はファイルに向ける。docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
+  # 出力はファイルに向ける。
+  # docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
   # DOC: https://pkg.go.dev/os/signal#hdr-SIGPIPE
   if [ "$finished" = false ] && [ "$status" -ne 0 ] && [ "$status" -ne 130 ] && [ "$status" -ne 143 ]; then
     show "サーバーと DB のログ:" >&2
@@ -638,8 +694,10 @@ cleanup_project() {
   fi
 
   # 途中で止めても、遅延の設定はサーバーと一緒に消える
-  # --rmi local: compose.yaml に名前のないイメージ (このプロジェクトのサーバー) だけを消す
-  # docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+  # --rmi local: compose.yaml に名前のないイメージだけを消す。
+  # このプロジェクトのサーバーが当たる
+  # docker は INT を自分で受ける。
+  # ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
   # プロセスのグループを分け、届かせない
   set -m
   docker compose down --volumes --rmi local --timeout 0 > "$dir/down.log" 2>&1 < /dev/null &
@@ -652,22 +710,15 @@ cleanup_project() {
     [ "$status" -ne 0 ] || status=1
   fi
 
-  if [ "$finished" = false ]; then
-    verdict="途中で終わった (終了コード $status)。確かめていない項目がある"
-  elif [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy_when" ]; then
-    verdict=合格にしない
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict "$status")"
   if [ -n "$busy_when" ]; then
     verdict="${verdict}。途中で重い処理があったので、測り直しが要る ($busy_when)"
   fi
   if [ "$removed" = false ]; then
     verdict="$verdict (片付けに失敗した)"
   fi
-  # 条件の中で呼ぶと、途中の失敗を見落とす。サブシェルで動かし、終了コードを受け取る
+  # 条件の中で呼ぶと、途中の失敗を見落とす。
+  # サブシェルで動かし、終了コードを受け取る
   set +e
   (
     set -e
@@ -710,7 +761,8 @@ main() {
   server_image_created=不明
 
   project="ghost-node-units-$(openssl rand -hex 6)"
-  # ここから後の docker compose と、scripts/db-*.sh を、すべて使い捨てのプロジェクトに向ける
+  # ここから後の docker compose と、scripts/db-*.sh を、
+  # すべて使い捨てのプロジェクトに向ける
   export COMPOSE_PROJECT_NAME="$project"
   export COMPOSE_FILE="compose.yaml:$dir/ports.yaml"
   export COMPOSE_PATH_SEPARATOR=:

@@ -25,9 +25,10 @@ struct Stamina {
   std::int32_t current;
   // 次に 1 回復する時刻。current が kMaxStamina 以上なら nullopt
   std::optional<sim::Clock::TimePoint> next_recover_at;
-  // current を増減して DB に書くときに、一緒に書く updated_at。1 回復に満たない
-  // 端数の時間は、次の回復に持ち越す。kMaxStamina 以上だった間の時間は、使った
-  // 分がすぐに戻らないように、持ち越さない
+  // current を増減して DB に書くときに、一緒に書く updated_at。
+  // 1 回復に満たない端数の時間は、次の回復に持ち越す。
+  // kMaxStamina 以上だった間の時間は、
+  // 使った分がすぐに戻らないように、持ち越さない
   sim::Clock::TimePoint updated_at;
 };
 
