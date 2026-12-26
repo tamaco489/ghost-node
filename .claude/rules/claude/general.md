@@ -53,13 +53,14 @@ paths:
 
 ## 検証
 
-| 確認すること       | コマンド                                          | ファイルの変更 |
-| ------------------ | ------------------------------------------------- | -------------- |
-| JSON の構文        | `jq empty .claude/settings.json`                  | なし           |
-| フックの試験       | `python3 .claude/hooks/reviewer_readonly_test.py` | なし           |
-| `CLAUDE.md` の行数 | `wc -l CLAUDE.md`                                 | なし           |
-| 書式               | `npx --yes prettier@3 --check CLAUDE.md .claude`  | なし           |
+| 確認すること       | コマンド                                         | ファイルの変更 |
+| ------------------ | ------------------------------------------------ | -------------- |
+| JSON の構文        | `jq empty .claude/settings.json`                 | なし           |
+| フックの試験       | `just hooks-test`                                | なし           |
+| `CLAUDE.md` の行数 | `wc -l CLAUDE.md`                                | なし           |
+| 書式               | `npx --yes prettier@3 --check CLAUDE.md .claude` | なし           |
 
+- フックの試験は、CI (`ci-lint.yaml`) も同じレシピで動かす
 - 権限とフックを変えたら、リポジトリの外の使い捨てのリポジトリで、止めたいコマンドと通したいコマンドを試す。消すコマンドや push そのものは動かさない
 
 ## 公式ドキュメント
