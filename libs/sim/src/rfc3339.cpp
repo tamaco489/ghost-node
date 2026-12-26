@@ -70,6 +70,27 @@ bool is_hour_and_minute(std::chrono::hours hour, std::chrono::minutes minute) {
   return hour < std::chrono::hours{24} && minute < std::chrono::minutes{60};
 }
 
+// Z か、+09:00 のような時差を読む。
+// 符号と範囲が正しくなければ nullopt を返す。
+// 桁と区切りの誤りは、reader の失敗として残る。
+std::optional<std::chrono::minutes> read_offset(Reader& reader) {
+  const char sign = reader.take();
+  if (sign == 'Z' || sign == 'z') {
+    return std::chrono::minutes{0};
+  }
+  if (sign != '+' && sign != '-') {
+    return std::nullopt;
+  }
+  const std::chrono::hours hour{reader.digits(2)};
+  reader.expect(':');
+  const std::chrono::minutes minute{reader.digits(2)};
+  if (!is_hour_and_minute(hour, minute)) {
+    return std::nullopt;
+  }
+  const std::chrono::minutes offset = hour + minute;
+  return sign == '-' ? -offset : offset;
+}
+
 }  // namespace
 
 // DOC: https://www.rfc-editor.org/rfc/rfc3339.html#section-5.6
@@ -88,21 +109,8 @@ std::optional<Clock::TimePoint> parse_rfc3339(std::string_view text) {
   reader.expect(':');
   const std::chrono::seconds second{reader.digits(2)};
   const std::chrono::milliseconds fraction = reader.fraction();
-
-  std::chrono::minutes offset{0};
-  const char sign = reader.take();
-  if (sign == '+' || sign == '-') {
-    const std::chrono::hours offset_hour{reader.digits(2)};
-    reader.expect(':');
-    const std::chrono::minutes offset_minute{reader.digits(2)};
-    if (!is_hour_and_minute(offset_hour, offset_minute)) {
-      return std::nullopt;
-    }
-    offset = offset_hour + offset_minute;
-    if (sign == '-') {
-      offset = -offset;
-    }
-  } else if (sign != 'Z' && sign != 'z') {
+  const std::optional<std::chrono::minutes> offset = read_offset(reader);
+  if (!offset) {
     return std::nullopt;
   }
 
@@ -113,7 +121,7 @@ std::optional<Clock::TimePoint> parse_rfc3339(std::string_view text) {
     return std::nullopt;
   }
   return std::chrono::sys_days{date} + hour + minute + second + fraction -
-         offset;
+         *offset;
 }
 
 }  // namespace ghost::sim
