@@ -17,7 +17,9 @@ target_link_libraries(
          ghost::server
          ghost::sim
          ghost::wallet
-  PRIVATE ghost::auth ghost::history ghost::idempotency)
+  PRIVATE ghost::auth
+          ghost::history
+          ghost::idempotency)
 
 ghost_add_unit_test(
   limited_item SOURCES src/purchase.test.cpp src/reservation.test.cpp

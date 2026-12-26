@@ -9,8 +9,11 @@ ghost_add_library(
   src/stamina_store.cpp)
 target_link_libraries(
   ghost_user
-  PUBLIC ghost::db ghost::server ghost::sim
-  PRIVATE ghost::auth ghost::http)
+  PUBLIC ghost::db
+         ghost::server
+         ghost::sim
+  PRIVATE ghost::auth
+          ghost::http)
 
 ghost_add_unit_test(
   user
