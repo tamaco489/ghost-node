@@ -17,7 +17,7 @@ All of them run on macOS. The durations are rough. "Local DB and server" means t
 | `just verify-db-load`         | Repeated loading and failed loading                  | About 2 minutes  | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Loading the data](#loading-the-data)                               |
 | `just verify-user-data`       | Number and distribution of users in the data         | About 1 minute   | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Loading the data](#loading-the-data)                               |
 | `just verify-payment-timeout` | Time until the payment timeout (504) is returned     | About 3 minutes  | Purchase records and history of user 191 remain, and all `Idempotency-Key` records are deleted. The server is recreated if the sources or other inputs changed. Clock, random, latency, and fault settings are reset | [Load API](../api/load.md#endpoints)                                |
-| `just verify-default-latency` | Ranges of the default latency of 12 endpoints        | About 12 minutes | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Checking the default delays](#checking-the-default-delays)         |
+| `just verify-default-latency` | Ranges of the default latency of 12 endpoints        | About 14 minutes | Both unchanged (starts disposable ones)                                                                                                                                                                              | [Checking the default delays](#checking-the-default-delays)         |
 
 ### Sending from the Mac
 
@@ -89,14 +89,16 @@ Before measuring, it uses the admin API to check that the default values are the
 
 The exit code is 1 if any of the following does not hold.
 
-- **Minimum**: no response is earlier than the specified minimum
-- **Upper limit**: no response is later than "the specified maximum + the maximum with the delay set to 0 + the timer lateness". The timer lateness is calculated for each endpoint: the maximum of the control minus the configured length and the median with the delay set to 0, plus a margin of 5 milliseconds. If it is more than 15 milliseconds, 15 milliseconds is used
+- **Default values**: the default values checked with the admin API before measuring are the same as the specified values
+- **Settings**: for each endpoint, the settings before and after measuring are the default, with only the error and timeout rates set to 0
+- **Minimum**: no response with the default is earlier than the specified minimum, and no response of the control is earlier than the configured length
+- **Upper limit**: no response is later than "the specified maximum + the maximum with the delay set to 0 + the timer lateness". If the maximum with the delay set to 0 is more than its median + 15 milliseconds, the median + 15 milliseconds is used, and the endpoint and the value are written in the results. The timer lateness is calculated for each endpoint: the maximum of the control minus the configured length and the median with the delay set to 0, plus a margin of 5 milliseconds. If it is more than 15 milliseconds, 15 milliseconds is used
 - **Median**: for endpoints whose default is a single value, the medians of the default and the control differ by no more than ±5 milliseconds. For every endpoint, the median of the control minus the median with the delay set to 0 is at most the configured length + 15 milliseconds
 - **Response**: the status and the body are as expected
 
-If only the upper limit is exceeded, that endpoint is measured again once, and it counts as a mismatch if the limit is exceeded both times. If anything else does not match, such as an early response, it is not measured again. The values of both runs are kept. The random seed is the initial value, so the same delays are chosen every time. Endpoints for which an end of the range is known not to have been chosen are listed in the results, without changing the exit code.
+If only the upper limit is exceeded, that endpoint is measured again once, and it counts as a mismatch if the limit is exceeded both times. If anything else does not match, such as an early response, it is not measured again. The values of both runs are kept. The random seed is the initial value, so the same delays are chosen every time unless an endpoint is measured again. Endpoints for which an end of the range is known not to have been chosen are listed in the results, without changing the exit code.
 
-It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The check is expected to take about 12 minutes. During the check, do not run other heavy work or let the Mac sleep. If other heavy work is running or the Mac sleeps, the exit code is 1. The results are kept in `tmp/logs/verify-default-latency/`.
+It starts a separate, disposable PostgreSQL and server, so the running server and the data you have loaded do not change. The check is expected to take about 14 minutes. During the check, do not run other heavy work or let the Mac sleep. If other heavy work is running or the Mac sleeps, the exit code is 1. The results are kept in `tmp/logs/verify-default-latency/`.
 
 ## Checking how connections behave
 
