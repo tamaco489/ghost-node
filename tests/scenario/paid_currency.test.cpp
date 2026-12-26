@@ -33,11 +33,14 @@ HttpRequest get_request(const std::string& path) {
   return authorized_request(kUser, "GET", path);
 }
 
-HttpRequest purchase_request(const std::string& key,
-                             const std::string& product_id = "gems_1200") {
-  HttpRequest request = authorized_json_request(
-      kUser, "POST", "/v1/shop/paid-currency/purchases",
-      nlohmann::json({{"product_id", product_id}}).dump());
+std::string product_body(const std::string& product_id) {
+  return nlohmann::json({{"product_id", product_id}}).dump();
+}
+
+HttpRequest purchase_request(const std::string& key) {
+  HttpRequest request =
+      authorized_json_request(kUser, "POST", "/v1/shop/paid-currency/purchases",
+                              product_body("gems_1200"));
   request.headers.emplace("Idempotency-Key", key);
   return request;
 }
@@ -120,8 +123,10 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
   const HttpResponse replayed = load_.send(purchase_request("a"));
   EXPECT_EQ(replayed.status, 200);
   EXPECT_EQ(replayed.body, response.body);
-  EXPECT_TRUE(is_error(load_.send(purchase_request("a", "gems_120")), 422,
-                       "idempotency_key_mismatch"));
+  HttpRequest other_product = purchase_request("a");
+  other_product.body = product_body("gems_120");
+  EXPECT_TRUE(
+      is_error(load_.send(other_product), 422, "idempotency_key_mismatch"));
   EXPECT_EQ(paid_gems(), 1205);
 
   EXPECT_EQ(load_.send(purchase_request("b")).status, 200);
@@ -142,8 +147,9 @@ TEST_F(PaidCurrency, RejectsInvalidRequest) {
        {without_key, without_product, purchase_request("a b")}) {
     EXPECT_TRUE(is_error(load_.send(request), 400, "invalid_parameter"));
   }
-  EXPECT_TRUE(is_error(load_.send(purchase_request("a", "gems_1")), 404,
-                       "product_not_found"));
+  HttpRequest unknown_product = purchase_request("a");
+  unknown_product.body = product_body("gems_1");
+  EXPECT_TRUE(is_error(load_.send(unknown_product), 404, "product_not_found"));
   EXPECT_EQ(paid_gems(), 5);
   // 失敗したリクエストは、キーを残さない
   EXPECT_EQ(load_.send(purchase_request("a")).status, 200);
