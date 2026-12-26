@@ -1,5 +1,6 @@
 #include "ghost/shop/paid_currency_handler.hpp"
 
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string_view>
 #include <utility>
@@ -54,9 +55,10 @@ std::variant<Started, http::Error> start(
   const Order& order,
   const Products& products
 ) {
-  auto registered = idempotency::register_key(
-    transaction, caller.user_id, order.idempotency_key, exchange, caller.now
-  );
+  std::variant<idempotency::Registration, http::Error> registered =
+    idempotency::register_key(
+      transaction, caller.user_id, order.idempotency_key, exchange, caller.now
+    );
   if (auto* error = std::get_if<http::Error>(&registered)) {
     return std::move(*error);
   }
@@ -64,7 +66,8 @@ std::variant<Started, http::Error> start(
   if (auto* previous = std::get_if<http::Response>(&registration)) {
     return Started(std::move(*previous));
   }
-  const auto paid_gems = products.find_paid_gems(order.product_id);
+  const std::optional<std::int64_t> paid_gems =
+    products.find_paid_gems(order.product_id);
   if (!paid_gems) {
     return http::Error{
       .status = 404,
@@ -104,7 +107,8 @@ Finished grant(
   const Purchase& purchase,
   const sim::Clock& clock
 ) {
-  const auto granted = grant_purchase(transaction, purchase, clock);
+  const std::variant<GrantedPurchase, http::Error> granted =
+    grant_purchase(transaction, purchase, clock);
   if (const auto* error = std::get_if<http::Error>(&granted)) {
     return *error;
   }
@@ -127,7 +131,7 @@ server::Step finish(
   if (result != sim::CallResult::kSuccess) {
     return cancel(payment.attempt, payment_error(result));
   }
-  const auto fault = exchange->take_database_fault();
+  const sim::CallDecision fault = exchange->take_database_fault();
   return server::Wait{
     .delay = fault.delay, .next = [payment, fault, &clock]() -> server::Step {
       return idempotency::run_registered_on_worker(
@@ -161,7 +165,7 @@ server::Handler paid_currency_handler(
           if (auto* previous = std::get_if<http::Response>(&started)) {
             return std::move(*previous);
           }
-          const auto call = exchange->take_call(kPaymentTarget);
+          const sim::CallDecision call = exchange->take_call(kPaymentTarget);
           return server::Wait{
             .delay = call.delay + exchange->take_delay(),
             .next = [exchange, &clock, result = call.result,

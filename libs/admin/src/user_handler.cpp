@@ -112,14 +112,15 @@ std::optional<std::string> find_unknown_reference(
   }
   if (change.presents) {
     for (const present::NewPresent& present : *change.presents) {
-      const auto& item_id = present.reward.item_id;
+      const std::optional<std::int64_t>& item_id = present.reward.item_id;
       if (item_id && items.find(*item_id) == nullptr) {
         return "item " + std::to_string(*item_id);
       }
     }
   }
   if (change.quest_in_progress) {
-    const auto& progress = change.quest_in_progress->progress;
+    const std::optional<quest::Progress>& progress =
+      change.quest_in_progress->progress;
     if (progress && quests.find(progress->quest_id) == nullptr) {
       return "quest " + std::to_string(progress->quest_id);
     }
@@ -167,7 +168,8 @@ std::variant<UserInput, http::Error> read_input(const std::string& text) {
     .quest_in_progress = read_quest(body),
     .limited_items = read_limited_items(body)
   };
-  if (auto error = body.finish(http::UnknownFields::kReject)) {
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
   return input;
@@ -179,42 +181,48 @@ std::variant<UserChange, http::Error> to_change(
   const master::Items& items,
   const master::Quests& quests
 ) {
-  if (auto error = check_slots(
+  if (std::optional<http::Error> error = check_slots(
         input.inventory.value_or(std::vector<inventory::NewSlot>()), items
       )) {
     return *std::move(error);
   }
-  auto presents = to_new_presents(
-    input.presents.value_or(std::vector<PresentInput>()), items
-  );
+  std::variant<std::vector<present::NewPresent>, http::Error> presents =
+    to_new_presents(
+      input.presents.value_or(std::vector<PresentInput>()), items
+    );
   if (auto* error = std::get_if<http::Error>(&presents)) {
     return std::move(*error);
   }
-  auto bonus = to_login_bonus_change(input.bonus);
+  std::variant<std::optional<LoginBonusChange>, http::Error> bonus =
+    to_login_bonus_change(input.bonus);
   if (auto* error = std::get_if<http::Error>(&bonus)) {
     return std::move(*error);
   }
-  auto quest_in_progress = to_quest_change(input.quest_in_progress);
+  std::variant<std::optional<QuestChange>, http::Error> quest_in_progress =
+    to_quest_change(input.quest_in_progress);
   if (auto* error = std::get_if<http::Error>(&quest_in_progress)) {
     return std::move(*error);
   }
-  auto limited_items = to_user_items(input.limited_items);
+  std::variant<std::vector<limited_item::UserStatus>, http::Error>
+    limited_items = to_user_items(input.limited_items);
   if (auto* error = std::get_if<http::Error>(&limited_items)) {
     return std::move(*error);
   }
-  auto access = parse_optional_date_time(
-    "access_token_expires_at", input.access_token_expires_at
-  );
+  std::variant<std::optional<sim::Clock::TimePoint>, http::Error> access =
+    parse_optional_date_time(
+      "access_token_expires_at", input.access_token_expires_at
+    );
   if (auto* error = std::get_if<http::Error>(&access)) {
     return std::move(*error);
   }
-  auto refresh = parse_optional_date_time(
-    "refresh_token_expires_at", input.refresh_token_expires_at
-  );
+  std::variant<std::optional<sim::Clock::TimePoint>, http::Error> refresh =
+    parse_optional_date_time(
+      "refresh_token_expires_at", input.refresh_token_expires_at
+    );
   if (auto* error = std::get_if<http::Error>(&refresh)) {
     return std::move(*error);
   }
-  auto stamina_time =
+  std::variant<std::optional<sim::Clock::TimePoint>, http::Error> stamina_time =
     parse_optional_date_time("stamina: updated_at", input.stamina.updated_at);
   if (auto* error = std::get_if<http::Error>(&stamina_time)) {
     return std::move(*error);
@@ -232,7 +240,8 @@ std::variant<UserChange, http::Error> to_change(
     .limited_items = std::get<0>(std::move(limited_items)),
     .unknown_reference = std::nullopt
   };
-  if (const auto& updated_at = std::get<0>(stamina_time)) {
+  if (const std::optional<sim::Clock::TimePoint>& updated_at =
+        std::get<0>(stamina_time)) {
     change.stamina = {
       .current = static_cast<std::int32_t>(input.stamina.current),
       .updated_at = *updated_at
@@ -258,7 +267,7 @@ CheckResult lock_and_check(
 ) {
   // ロックの順番は、在庫の行、ユーザーの行。限定アイテムの購入とそろえる
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
-  const auto unknown_limited_item =
+  const std::optional<std::int64_t> unknown_limited_item =
     limited_item::lock_stocks(transaction, change.limited_items);
   if (!auth::lock_user(transaction, user_id)) {
     return http::Error{
@@ -270,7 +279,7 @@ CheckResult lock_and_check(
   std::optional<login_bonus::State> bonus;
   if (change.bonus) {
     // 書かなかった項目は今の値で補うので、DB を読んでから確かめる
-    auto changed = change_login_bonus(
+    std::variant<login_bonus::State, http::Error> changed = change_login_bonus(
       login_bonus::read_state(transaction, user_id), *change.bonus
     );
     if (auto* error = std::get_if<http::Error>(&changed)) {
@@ -278,7 +287,7 @@ CheckResult lock_and_check(
     }
     bonus = std::get<login_bonus::State>(changed);
   }
-  auto unknown_reference = change.unknown_reference;
+  std::optional<std::string> unknown_reference = change.unknown_reference;
   if (!unknown_reference && unknown_limited_item) {
     unknown_reference = "limited item " + std::to_string(*unknown_limited_item);
   }
@@ -300,7 +309,7 @@ std::optional<http::Error> write_change(
   const std::optional<login_bonus::State>& bonus,
   const sim::Clock& clock
 ) {
-  if (auto error = limited_item::change_user_statuses(
+  if (std::optional<http::Error> error = limited_item::change_user_statuses(
         transaction, user_id, change.limited_items, clock.now()
       )) {
     return error;
@@ -366,11 +375,11 @@ UserResult apply_change(
   const UserChange& change,
   const sim::Clock& clock
 ) {
-  auto checked = lock_and_check(transaction, user_id, change);
+  CheckResult checked = lock_and_check(transaction, user_id, change);
   if (auto* error = std::get_if<http::Error>(&checked)) {
     return std::move(*error);
   }
-  if (auto error = write_change(
+  if (std::optional<http::Error> error = write_change(
         transaction, user_id, change, std::get<0>(checked), clock
       )) {
     return *std::move(error);
@@ -429,15 +438,18 @@ server::Handler user_handler(
 ) {
   return [&items, &quests,
           &clock](const server::ExchangePtr& exchange) -> server::Step {
-    const auto user_id = server::parse_path_id(*exchange, "user_id");
+    const std::variant<std::int64_t, http::Error> user_id =
+      server::parse_path_id(*exchange, "user_id");
     if (const auto* error = std::get_if<http::Error>(&user_id)) {
       return http::error_response(*error);
     }
-    const auto input = read_input(exchange->request.body);
+    const std::variant<UserInput, http::Error> input =
+      read_input(exchange->request.body);
     if (const auto* error = std::get_if<http::Error>(&input)) {
       return http::error_response(*error);
     }
-    auto change = to_change(std::get<UserInput>(input), items, quests);
+    std::variant<UserChange, http::Error> change =
+      to_change(std::get<UserInput>(input), items, quests);
     if (const auto* error = std::get_if<http::Error>(&change)) {
       return http::error_response(*error);
     }

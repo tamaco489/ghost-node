@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <format>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -105,8 +106,10 @@ std::string unknown_target_message() {
 
 std::variant<Targets, http::Error> parse_targets(const std::string& text) {
   http::JsonBody body(text.empty() ? "{}" : text);
-  const auto names = body.optional_strings("targets");
-  if (auto error = body.finish(http::UnknownFields::kReject)) {
+  const std::optional<std::vector<std::string>> names =
+    body.optional_strings("targets");
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
   if (!names) {
@@ -114,7 +117,7 @@ std::variant<Targets, http::Error> parse_targets(const std::string& text) {
   }
   Targets targets;
   for (const std::string& name : *names) {
-    const auto* found =
+    const TargetName* found =
       std::ranges::find(kTargetNames, name, &TargetName::name);
     if (found == kTargetNames.end()) {
       return http::invalid_parameter(unknown_target_message());
@@ -134,7 +137,8 @@ server::Handler reset_handler(
 ) {
   return [&clock, &random, &injection,
           &ranking_cache](const server::ExchangePtr& exchange) -> server::Step {
-    const auto parsed = parse_targets(exchange->request.body);
+    const std::variant<Targets, http::Error> parsed =
+      parse_targets(exchange->request.body);
     if (const auto* error = std::get_if<http::Error>(&parsed)) {
       return http::error_response(*error);
     }
@@ -170,7 +174,7 @@ server::Handler reset_handler(
     return server::on_worker(
       server::WorkerGroup::kAdmin,
       [targets](db::Connection& connection) {
-        const auto transaction = connection.begin();
+        const std::unique_ptr<db::Transaction> transaction = connection.begin();
         // 1 つのトランザクションで、決めた表の順に行をロックする
         for (const TableReset& reset : kTableResets) {
           if (targets.*reset.selected) {

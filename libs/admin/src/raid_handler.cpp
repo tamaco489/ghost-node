@@ -20,10 +20,12 @@ std::variant<raid::HpChange, http::Error> parse_change(
   const std::string& text
 ) {
   http::JsonBody body(text);
-  const auto max_hp = body.required_integer("max_hp", 1, raid::kMaxHpLimit);
-  const auto current_hp =
+  const std::int64_t max_hp =
+    body.required_integer("max_hp", 1, raid::kMaxHpLimit);
+  const std::int64_t current_hp =
     body.required_integer("current_hp", 0, raid::kMaxHpLimit);
-  if (auto error = body.finish(http::UnknownFields::kReject)) {
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
   if (current_hp > max_hp) {
@@ -36,11 +38,13 @@ std::variant<raid::HpChange, http::Error> parse_change(
 
 server::Handler raid_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
-    const auto id = server::parse_path_id(*exchange, "raid_id");
+    const std::variant<std::int64_t, http::Error> id =
+      server::parse_path_id(*exchange, "raid_id");
     if (const auto* error = std::get_if<http::Error>(&id)) {
       return http::error_response(*error);
     }
-    const auto change = parse_change(exchange->request.body);
+    const std::variant<raid::HpChange, http::Error> change =
+      parse_change(exchange->request.body);
     if (const auto* error = std::get_if<http::Error>(&change)) {
       return http::error_response(*error);
     }

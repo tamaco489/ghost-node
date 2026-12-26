@@ -29,7 +29,8 @@ std::variant<std::int64_t, http::Error> parse_path_id(
   const Exchange& exchange,
   const std::string& name
 ) {
-  const auto id = http::parse_id(exchange.parameters.at(name));
+  const std::optional<std::int64_t> id =
+    http::parse_id(exchange.parameters.at(name));
   if (!id) {
     return http::invalid_id(name);
   }

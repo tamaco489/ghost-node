@@ -72,9 +72,10 @@ server::Step purchase_with_key(
       db::Transaction& transaction, const auth::Authenticated& caller,
       std::int64_t id
     ) -> std::variant<Registered, http::Error> {
-      auto registration = idempotency::register_key(
-        transaction, caller.user_id, key, *exchange, caller.now
-      );
+      std::variant<idempotency::Registration, http::Error> registration =
+        idempotency::register_key(
+          transaction, caller.user_id, key, *exchange, caller.now
+        );
       if (auto* error = std::get_if<http::Error>(&registration)) {
         return std::move(*error);
       }
@@ -89,7 +90,7 @@ server::Step purchase_with_key(
             std::get_if<http::Response>(&registered.registration)) {
         return std::move(*previous);
       }
-      const auto fault = exchange->take_database_fault();
+      const sim::CallDecision fault = exchange->take_database_fault();
       return server::Wait{
         .delay = fault.delay,
         .next =
@@ -100,7 +101,7 @@ server::Step purchase_with_key(
               [exchange, &items, &clock, id, user_id = attempt.user_id](
                 db::Transaction& transaction
               ) -> std::variant<http::Response, http::Error> {
-                const auto result = purchase(
+                const std::variant<Purchase, http::Error> result = purchase(
                   transaction, items, id, user_id, clock,
                   server::wait_in_row_lock(exchange)
                 );
@@ -138,7 +139,7 @@ std::variant<Purchase, http::Error> purchase(
     return not_found(id);
   }
   wait_in_lock();
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
 
   const db::Row& stock = stocks.rows.at(0);
   if (now < stock.at(1).get<db::Timestamp>() ||

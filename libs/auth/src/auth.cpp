@@ -37,7 +37,8 @@ std::variant<std::int64_t, http::Error> authenticate(
   if (authorization == nullptr) {
     return unauthorized();
   }
-  const auto user_id = parse_authorization(*authorization);
+  const std::optional<std::int64_t> user_id =
+    parse_authorization(*authorization);
   if (!user_id) {
     return unauthorized();
   }
@@ -71,7 +72,7 @@ std::variant<RefreshedToken, http::Error> refresh(
   if (now >= result.rows.at(0).at(0).get<db::Timestamp>()) {
     return auth_error("refresh_token_expired", "refresh token has expired");
   }
-  const auto expires_at = now + kAccessTokenLifetime;
+  const sim::Clock::TimePoint expires_at = now + kAccessTokenLifetime;
   transaction.execute(
     "UPDATE users SET access_token_expires_at = $2 WHERE id = $1",
     {user_id, expires_at}

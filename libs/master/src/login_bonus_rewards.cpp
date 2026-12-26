@@ -1,5 +1,6 @@
 #include "ghost/master/login_bonus_rewards.hpp"
 
+#include <memory>
 #include <stdexcept>
 
 #include "ghost/db/loaded_table.hpp"
@@ -8,7 +9,7 @@ namespace ghost::master {
 namespace {
 
 db::Result read_rewards(db::Connection& connection) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   db::Result result = db::execute_on_loaded_table(
     *transaction,
     "SELECT reward_type, item_id, quantity FROM login_bonus_rewards "

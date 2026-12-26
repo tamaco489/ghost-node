@@ -12,7 +12,8 @@ std::variant<const master::Quest*, http::Error> find_quest(
   const server::Exchange& exchange,
   const master::Quests& quests
 ) {
-  auto id = server::parse_path_id(exchange, "quest_id");
+  std::variant<std::int64_t, http::Error> id =
+    server::parse_path_id(exchange, "quest_id");
   if (auto* error = std::get_if<http::Error>(&id)) {
     return std::move(*error);
   }

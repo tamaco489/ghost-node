@@ -40,7 +40,7 @@ std::variant<Order, http::Error> parse_order(
   const master::Recipes& recipes,
   Kind kind
 ) {
-  auto parsed = parse_request(text, kind);
+  std::variant<Request, http::Error> parsed = parse_request(text, kind);
   if (auto* error = std::get_if<http::Error>(&parsed)) {
     return std::move(*error);
   }
@@ -103,7 +103,7 @@ struct Synthesized {
   if (!auth::lock_user(transaction, user_id)) {
     return auth::unauthorized();
   }
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
   const master::Item& output = items.get(
     recipe.output_item_id, "レシピのできるアイテムが items のマスターにない"
   );
@@ -119,7 +119,7 @@ struct Synthesized {
     );
     owned.materials.push_back(inventory::total_quantity(slots.back()));
   }
-  if (auto error = find_shortage(recipe, count, owned)) {
+  if (std::optional<http::Error> error = find_shortage(recipe, count, owned)) {
     return *std::move(error);
   }
 
@@ -196,7 +196,7 @@ http::Response to_bulk_response(
   for (const inventory::Slot& slot : synthesized.items) {
     items.push_back(inventory::to_json(slot));
   }
-  const auto success_count = std::ssize(synthesized.items);
+  const std::ptrdiff_t success_count = std::ssize(synthesized.items);
   body["success_count"] = success_count;
   body["failure_count"] = order.count - success_count;
   body["items"] = std::move(items);

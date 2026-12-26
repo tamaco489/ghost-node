@@ -1,6 +1,7 @@
 #include "ghost/admin/token_list_handler.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <utility>
@@ -43,17 +44,20 @@ struct TokenQuery {
 std::variant<TokenQuery, http::Error> parse_token_query(
   const std::string& query
 ) {
-  const auto parameters = http::parse_query(query);
+  const std::variant<http::QueryParameters, http::Error> parameters =
+    http::parse_query(query);
   if (const auto* error = std::get_if<http::Error>(&parameters)) {
     return *error;
   }
   const auto& values = std::get<http::QueryParameters>(parameters);
-  const auto page = http::parse_page_request(values, kPageLimits);
+  const std::variant<http::PageRequest, http::Error> page =
+    http::parse_page_request(values, kPageLimits);
   if (const auto* error = std::get_if<http::Error>(&page)) {
     return *error;
   }
   std::string status = "all";
-  if (const auto it = values.find("status"); it != values.end()) {
+  if (const http::QueryParameters::const_iterator it = values.find("status");
+      it != values.end()) {
     status = it->second;
   }
   if (status != "valid" && status != "expired" && status != "all") {
@@ -76,7 +80,7 @@ TokenPage read_tokens(
   const TokenQuery& query,
   db::Timestamp now
 ) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   TokenPage page{.request = query.page, .total_count = 0, .tokens = {}};
   const db::Result count = transaction->execute(
     std::string("SELECT count(*) FROM users WHERE ") + kCondition,
@@ -134,7 +138,8 @@ http::Response to_response(const TokenPage& page) {
 
 server::Handler token_list_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
-    auto query = parse_token_query(exchange->request.query);
+    std::variant<TokenQuery, http::Error> query =
+      parse_token_query(exchange->request.query);
     if (const auto* error = std::get_if<http::Error>(&query)) {
       return http::error_response(*error);
     }

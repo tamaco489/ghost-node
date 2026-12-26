@@ -1,6 +1,7 @@
 #include "ghost/admin/latency_handler.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <stdexcept>
@@ -50,15 +51,17 @@ server::Step change_latency(
   const server::ExchangePtr& exchange
 ) {
   http::JsonBody body(exchange->request.body);
-  const auto endpoint = body.required_string("endpoint");
-  const auto min_ms =
+  const std::string endpoint = body.required_string("endpoint");
+  const std::int64_t min_ms =
     body.required_integer("min_ms", 0, sim::kMaxDelay.count());
-  const auto max_ms =
+  const std::int64_t max_ms =
     body.required_integer("max_ms", 0, sim::kMaxDelay.count());
-  const auto per_unit_ms =
+  const std::optional<std::int64_t> per_unit_ms =
     body.optional_integer("per_unit_ms", 0, sim::kMaxDelayPerUnit.count());
-  const auto reset_rate = body.optional_number("reset_rate", 0.0, 1.0);
-  if (const auto error = body.finish(http::UnknownFields::kReject)) {
+  const std::optional<double> reset_rate =
+    body.optional_number("reset_rate", 0.0, 1.0);
+  if (const std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kReject)) {
     return http::error_response(*error);
   }
   if (min_ms > max_ms) {
@@ -76,7 +79,8 @@ server::Step change_latency(
     change.delay_per_unit = milliseconds{*per_unit_ms};
   }
   const sim::EndpointSpec* const spec = injection.find_endpoint(endpoint);
-  if (const auto error = find_error(endpoint, spec, change)) {
+  if (const std::optional<http::Error> error =
+        find_error(endpoint, spec, change)) {
     return http::error_response(*error);
   }
   if (injection.change_endpoint(endpoint, change) !=

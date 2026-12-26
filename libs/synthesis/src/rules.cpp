@@ -20,12 +20,13 @@ std::variant<Request, http::Error> parse_request(
   Kind kind
 ) {
   http::JsonBody body(text);
-  const auto recipe_id = body.required_integer(
+  const std::int64_t recipe_id = body.required_integer(
     "recipe_id", 1, std::numeric_limits<std::int64_t>::max()
   );
-  const auto count =
+  const std::int64_t count =
     kind == Kind::kBulk ? body.required_integer("count", 1, kMaxCount) : 1;
-  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   return Request{.recipe_id = recipe_id, .count = count};

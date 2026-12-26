@@ -72,7 +72,7 @@ Granted grant_stacked(
   }
   Slot slot = to_slot(found.rows.at(0));
   const auto space = std::max<std::int64_t>(max_stack - slot.quantity, 0);
-  const auto added = std::min(quantity, space);
+  const std::int64_t added = std::min(quantity, space);
   if (added > 0) {
     slot.quantity += static_cast<std::int32_t>(added);
     const db::Result updated = transaction.execute(

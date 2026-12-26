@@ -112,21 +112,24 @@ void Metrics::count_request(
 ) {
   assert(duration >= duration.zero());
   const std::tuple key(method_label(method), endpoint, status);
-  auto found = requests_.find(key);
+  std::map<std::tuple<std::string, std::string, int>, Requests, std::less<>>::
+    iterator found = requests_.find(key);
   if (found == requests_.end()) {
     found = requests_.emplace(key, Requests{}).first;
   }
   auto& [buckets, sum] = found->second;
   static_assert(kBounds.size() + 1 == kBucketCount);
   // どの上限よりも長ければ、最後の +Inf に入る
-  const auto bound = std::ranges::lower_bound(kBounds, duration);
+  const std::chrono::nanoseconds* const bound =
+    std::ranges::lower_bound(kBounds, duration);
   ++buckets.at(static_cast<std::size_t>(bound - kBounds.begin()));
   sum += duration;
 }
 
 void Metrics::count_fault(std::string_view target, FaultKind kind) {
   const std::tuple key(target, kind);
-  auto found = faults_.find(key);
+  std::map<std::tuple<std::string, FaultKind>, std::uint64_t, std::less<>>::
+    iterator found = faults_.find(key);
   if (found == faults_.end()) {
     found = faults_.emplace(key, 0U).first;
   }
@@ -144,13 +147,13 @@ std::string Metrics::to_text(const ConnectionCounts& connections) const {
 }
 
 void Metrics::append_request_counts(std::string& text) const {
-  const auto out = std::back_inserter(text);
+  const std::back_insert_iterator<std::string> out = std::back_inserter(text);
   text +=
     "# HELP ghost_node_http_requests_total Number of HTTP requests.\n"
     "# TYPE ghost_node_http_requests_total counter\n";
   for (const auto& [key, requests] : requests_) {
     // 別に数えず区切りの合計を使い、ヒストグラムの _count と必ずそろえる
-    const auto count = std::accumulate(
+    const std::uint64_t count = std::accumulate(
       requests.buckets.begin(), requests.buckets.end(), std::uint64_t{0}
     );
     std::format_to(
@@ -161,7 +164,7 @@ void Metrics::append_request_counts(std::string& text) const {
 }
 
 void Metrics::append_request_durations(std::string& text) const {
-  const auto out = std::back_inserter(text);
+  const std::back_insert_iterator<std::string> out = std::back_inserter(text);
   text +=
     "# HELP ghost_node_http_request_duration_seconds Time from reading the "
     "first byte of a request to writing the last byte of its response.\n"
@@ -188,7 +191,7 @@ void Metrics::append_request_durations(std::string& text) const {
 }
 
 void Metrics::append_faults(std::string& text) const {
-  const auto out = std::back_inserter(text);
+  const std::back_insert_iterator<std::string> out = std::back_inserter(text);
   text +=
     "# HELP ghost_node_fault_injections_total Number of injected faults.\n"
     "# TYPE ghost_node_fault_injections_total counter\n";

@@ -15,7 +15,8 @@ std::variant<Order, http::Error> parse_order(const http::Request& request) {
   }
   http::JsonBody fields(request.body);
   std::string product_id = fields.required_string("product_id");
-  if (auto error = fields.finish(http::UnknownFields::kIgnore)) {
+  if (std::optional<http::Error> error =
+        fields.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   return Order{.idempotency_key = *key, .product_id = std::move(product_id)};
@@ -30,7 +31,7 @@ std::variant<GrantedPurchase, http::Error> grant_purchase(
     // 決済を待つ間に、ほかのトランザクションがユーザーを消した
     return auth::unauthorized();
   }
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
   const db::Result inserted = transaction.execute(
     "INSERT INTO paid_currency_purchases "
     "(user_id, product_id, granted_paid_gems, purchased_at) "

@@ -1,6 +1,7 @@
 #include "ghost/shop/receipt_handler.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string_view>
 #include <utility>
@@ -52,7 +53,7 @@ server::Step finish(
        .message = "the store did not respond"}
     );
   }
-  const auto fault = exchange->take_database_fault();
+  const sim::CallDecision fault = exchange->take_database_fault();
   return server::Wait{
     .delay = fault.delay,
     .next = [verification, fault, &clock]() -> server::Step {
@@ -62,8 +63,9 @@ server::Step finish(
           if (fault.result != sim::CallResult::kSuccess) {
             return http::internal_error();
           }
-          const auto transaction = connection.begin();
-          auto granted = use_receipt(
+          const std::unique_ptr<db::Transaction> transaction =
+            connection.begin();
+          std::variant<wallet::Balance, http::Error> granted = use_receipt(
             *transaction, verification.user_id, verification.receipt, clock
           );
           if (std::holds_alternative<wallet::Balance>(granted)) {
@@ -96,13 +98,14 @@ server::Handler receipt_handler(
           db::Transaction& transaction, const auth::Authenticated& caller,
           const Receipt& receipt
         ) -> std::variant<Verification, http::Error> {
-          if (auto error = find_used(transaction, receipt)) {
+          if (std::optional<http::Error> error =
+                find_used(transaction, receipt)) {
             return *std::move(error);
           }
           return Verification{.user_id = caller.user_id, .receipt = receipt};
         },
         [exchange, &clock](Verification verification) {
-          const auto call = exchange->take_call(kStoreTarget);
+          const sim::CallDecision call = exchange->take_call(kStoreTarget);
           return server::Wait{
             .delay = call.delay + exchange->take_delay(),
             .next = [exchange, &clock, result = call.result,

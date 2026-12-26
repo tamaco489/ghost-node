@@ -91,7 +91,8 @@ void Random::Stream::sync(const Seed& seed) {
 
 Random::Selection Random::select(std::string_view name) {
   const std::scoped_lock lock(mutex_);
-  auto found = streams_.find(name);
+  std::map<std::string, Stream, std::less<>>::iterator found =
+    streams_.find(name);
   if (found == streams_.end()) {
     found = streams_.try_emplace(std::string(name), fnv1a64(name)).first;
   }

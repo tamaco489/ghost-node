@@ -1,5 +1,7 @@
 #include "ghost/auth/token_refresh_handler.hpp"
 
+#include <cstdint>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <utility>
@@ -35,17 +37,18 @@ server::Handler token_refresh_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     http::JsonBody body(exchange->request.body);
     const std::string token = body.required_string("refresh_token");
-    if (const auto error = body.finish(http::UnknownFields::kIgnore)) {
+    if (const std::optional<http::Error> error =
+          body.finish(http::UnknownFields::kIgnore)) {
       return http::error_response(*error);
     }
-    const auto user_id = parse_refresh_token(token);
+    const std::optional<std::int64_t> user_id = parse_refresh_token(token);
     if (!user_id) {
       return http::error_response(unauthorized());
     }
     return server::on_worker(
       server::WorkerGroup::kGeneral,
       [&clock, user_id = *user_id](db::Connection& connection) {
-        const auto transaction = connection.begin();
+        const std::unique_ptr<db::Transaction> transaction = connection.begin();
         RefreshResult result = refresh(*transaction, user_id, clock.now());
         if (std::holds_alternative<RefreshedToken>(result)) {
           transaction->commit();

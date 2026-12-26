@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -57,8 +58,8 @@ std::variant<Checked<ArgumentsOf<Validate>>, http::Error> check(
   const sim::Clock& clock,
   Validate& validate
 ) {
-  const auto now = clock.now();
-  auto user = authenticate(
+  const sim::Clock::TimePoint now = clock.now();
+  std::variant<std::int64_t, http::Error> user = authenticate(
     transaction, exchange.request.find_header("Authorization"), now
   );
   if (auto* error = std::get_if<http::Error>(&user)) {
@@ -168,8 +169,9 @@ template <typename Validate, typename Work, typename Then>
     group,
     [exchange = std::move(exchange), &clock, validate = std::move(validate),
      work](db::Connection& connection) mutable -> Outcome {
-      const auto transaction = connection.begin();
-      auto checked = detail::check(*transaction, *exchange, clock, validate);
+      const std::unique_ptr<db::Transaction> transaction = connection.begin();
+      std::variant<detail::Checked<Arguments>, http::Error> checked =
+        detail::check(*transaction, *exchange, clock, validate);
       if (auto* error = std::get_if<http::Error>(&checked)) {
         return Result(std::move(*error));
       }
@@ -192,7 +194,7 @@ template <typename Validate, typename Work, typename Then>
         return detail::respond(std::move(*result), then);
       }
       auto& accepted = std::get<Accepted>(outcome);
-      const auto delay = accepted.fault.delay;
+      const std::chrono::milliseconds delay = accepted.fault.delay;
       return server::Wait{
         .delay = delay,
         .next = [group, accepted = std::move(accepted), work = std::move(work),
@@ -205,7 +207,8 @@ template <typename Validate, typename Work, typename Then>
             [checked = std::move(accepted.checked),
              work =
                std::move(work)](db::Connection& connection) mutable -> Result {
-              const auto transaction = connection.begin();
+              const std::unique_ptr<db::Transaction> transaction =
+                connection.begin();
               return detail::work_and_commit<Result>(
                 *transaction, work, checked
               );
@@ -262,7 +265,7 @@ template <typename Work, typename Then>
 //       server::WorkerGroup::kGeneral, exchange, clock, validate,
 //       register_key,
 //       [exchange](Registered registered) -> server::Step {
-//         const auto fault = exchange->take_database_fault();
+//         const sim::CallDecision fault = exchange->take_database_fault();
 //         return server::Wait{
 //             .delay = fault.delay, .next = [registered, fault] {
 //               return server::on_transaction(
@@ -291,8 +294,9 @@ template <typename Validate, typename Work, typename Then>
     group,
     [exchange = std::move(exchange), &clock, validate = std::move(validate),
      work = std::move(work)](db::Connection& connection) mutable -> Result {
-      const auto transaction = connection.begin();
-      auto checked = detail::check(*transaction, *exchange, clock, validate);
+      const std::unique_ptr<db::Transaction> transaction = connection.begin();
+      std::variant<detail::Checked<detail::ArgumentsOf<Validate>>, http::Error>
+        checked = detail::check(*transaction, *exchange, clock, validate);
       if (auto* error = std::get_if<http::Error>(&checked)) {
         return std::move(*error);
       }

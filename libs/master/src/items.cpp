@@ -1,5 +1,6 @@
 #include "ghost/master/items.hpp"
 
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
@@ -16,7 +17,7 @@ namespace ghost::master {
 namespace {
 
 db::Result read_items(db::Connection& connection) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   // db::Value は smallint を扱わないので、rarity を int に変える。
   // 一覧の並びを決めるため、ID の昇順で読む
   db::Result result = db::execute_on_loaded_table(
@@ -76,7 +77,8 @@ Items::Items(db::Connection& connection) {
 }
 
 const Item* Items::find(std::int64_t id) const {
-  const auto found = items_.find(id);
+  const std::unordered_map<std::int64_t, Item>::const_iterator found =
+    items_.find(id);
   return found == items_.end() ? nullptr : &found->second;
 }
 
@@ -89,7 +91,8 @@ const Item& Items::get(std::int64_t id, std::string_view missing) const {
 }
 
 const http::Response* Items::find_response(std::int64_t id) const {
-  const auto found = responses_.find(id);
+  const std::unordered_map<std::int64_t, http::Response>::const_iterator found =
+    responses_.find(id);
   return found == responses_.end() ? nullptr : &found->second;
 }
 
@@ -115,7 +118,8 @@ server::Handler item_list_handler(const Items& items, const Version& version) {
 
 server::Handler item_handler(const Items& items) {
   return [&items](const server::ExchangePtr& exchange) -> server::Step {
-    const auto parsed = server::parse_path_id(*exchange, "item_id");
+    const std::variant<std::int64_t, http::Error> parsed =
+      server::parse_path_id(*exchange, "item_id");
     if (const auto* error = std::get_if<http::Error>(&parsed)) {
       return http::error_response(*error);
     }

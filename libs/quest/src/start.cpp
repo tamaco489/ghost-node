@@ -42,9 +42,10 @@ std::variant<Started, http::Error> start_quest(
     throw std::runtime_error("クエストを始めるユーザーが users にいない");
   }
   // ロックを待つ間にも回復するので、ロックのあとに読む
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
 
-  if (const auto current = read_progress(transaction, user_id)) {
+  if (const std::optional<Progress> current =
+        read_progress(transaction, user_id)) {
     return http::Error{
       .status = 409,
       .code = "quest_in_progress",

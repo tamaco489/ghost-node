@@ -125,12 +125,13 @@ std::shared_ptr<const InjectionSettings> Injection::settings() const {
 }
 
 const EndpointSpec* Injection::find_endpoint(std::string_view endpoint) const {
-  const auto found = endpoints_.find(endpoint);
+  const EndpointSpecs::const_iterator found = endpoints_.find(endpoint);
   return found == endpoints_.end() ? nullptr : &found->second;
 }
 
 const TargetSpec* Injection::find_target(std::string_view target) const {
-  const auto found = targets_.find(target);
+  const std::map<std::string, Target, std::less<>>::const_iterator found =
+    targets_.find(target);
   return found == targets_.end() ? nullptr : &found->second.spec;
 }
 
@@ -195,7 +196,7 @@ ChangeResult Injection::change_endpoint(
   std::string_view endpoint,
   const EndpointChange& change
 ) {
-  const auto spec = endpoints_.find(endpoint);
+  const EndpointSpecs::const_iterator spec = endpoints_.find(endpoint);
   if (spec == endpoints_.end()) {
     return ChangeResult::kUnknownName;
   }
@@ -222,7 +223,8 @@ ChangeResult Injection::change_target(
   std::string_view target,
   const TargetChange& change
 ) {
-  const auto known = targets_.find(target);
+  const std::map<std::string, Target, std::less<>>::iterator known =
+    targets_.find(target);
   if (known == targets_.end()) {
     return ChangeResult::kUnknownName;
   }

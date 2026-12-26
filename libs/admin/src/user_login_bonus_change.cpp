@@ -7,8 +7,8 @@
 namespace ghost::admin {
 namespace {
 
-constexpr auto kDateName = "last_login_bonus_date";
-constexpr auto kDaysName = "login_bonus_consecutive_days";
+constexpr const char* kDateName = "last_login_bonus_date";
+constexpr const char* kDaysName = "login_bonus_consecutive_days";
 
 }  // namespace
 
@@ -32,7 +32,8 @@ to_login_bonus_change(const LoginBonusInput& input) {
     .consecutive_days = std::nullopt
   };
   if (input.date) {
-    auto date = parse_date(kDateName, *input.date);
+    std::variant<std::chrono::sys_days, http::Error> date =
+      parse_date(kDateName, *input.date);
     if (auto* error = std::get_if<http::Error>(&date)) {
       return std::move(*error);
     }

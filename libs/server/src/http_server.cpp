@@ -88,7 +88,7 @@ Prepared prepare(
   http::Request request,
   sim::Injection* injection
 ) {
-  auto matched = router.match(request);
+  router::RouteResult<Handler> matched = router.match(request);
   if (auto* match = std::get_if<router::RouteMatch<Handler>>(&matched)) {
     return prepare_match(std::move(request), std::move(*match), injection);
   }
@@ -152,11 +152,13 @@ net::ReceiveResult HttpServer::on_receive(
 }
 
 void HttpServer::on_sent(net::ConnectionId id, TimePoint sent_at) {
-  const auto found = connections_.find(id);
+  const std::unordered_map<net::ConnectionId, Connection>::iterator found =
+    connections_.find(id);
   if (found == connections_.end()) {
     return;
   }
-  const auto sent = std::exchange(found->second.sending, std::nullopt);
+  const std::optional<Sending> sent =
+    std::exchange(found->second.sending, std::nullopt);
   if (!sent) {
     // 100 Continue を書き終えた
     return;
@@ -339,7 +341,8 @@ void HttpServer::complete(const InFlight& in_flight, http::Response response) {
   // 応答を書く前に数える。
   // あとに数えると、相手が読む /metrics に、まだ入っていないことがある。
   // 切断にも当たったら、両方を数える
-  if (const auto& injection = in_flight.exchange->injection) {
+  if (const std::shared_ptr<EndpointInjection>& injection =
+        in_flight.exchange->injection) {
     for (const FailedCall& failed : injection->failed_calls()) {
       count_fault(
         in_flight, failed.target,
@@ -435,9 +438,9 @@ bool HttpServer::try_send(const InFlight& in_flight, http::Response response) {
     log_failure(*in_flight.exchange, error.what());
     return false;
   }
-  const auto result = response.keep_alive
-                        ? tcp_.write(in_flight.connection, bytes)
-                        : tcp_.finish(in_flight.connection, bytes);
+  const net::WriteResult result = response.keep_alive
+                                    ? tcp_.write(in_flight.connection, bytes)
+                                    : tcp_.finish(in_flight.connection, bytes);
   if (result == net::WriteResult::kTooLarge) {
     log_failure(*in_flight.exchange, "応答が送信バッファーの上限を超える");
     return false;
@@ -481,7 +484,8 @@ void HttpServer::close(net::ConnectionId id) {
 
 void HttpServer::forget(net::ConnectionId id) {
   // 先に表から外し、同じ応答を 2 回数えないようにする
-  const auto node = connections_.extract(id);
+  const std::unordered_map<net::ConnectionId, Connection>::node_type node =
+    connections_.extract(id);
   if (node && node.mapped().sending) {
     count(node.mapped().sending->in_flight, kClosedBeforeSent, Clock::now());
   }

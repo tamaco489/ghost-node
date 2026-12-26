@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <unordered_map>
@@ -22,7 +23,7 @@ struct Rows {
 
 // 2 つの表を同じトランザクションで読み、途中の入れ直しを見ないようにする。
 Rows read_rows(db::Connection& connection) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   Rows rows{
     .quests = db::execute_on_loaded_table(
       *transaction, "SELECT id, name, stamina_cost FROM quests ORDER BY id",
@@ -77,7 +78,8 @@ Quests::Quests(db::Connection& connection) {
     );
   }
   for (const db::Row& row : rows.drops.rows) {
-    const auto found = index.find(row.at(0).get<std::int64_t>());
+    const std::unordered_map<std::int64_t, std::size_t>::iterator found =
+      index.find(row.at(0).get<std::int64_t>());
     if (found == index.end()) {
       // 親のないドロップは、SQL を生成するときに弾かれている。読み飛ばす
       continue;
@@ -98,7 +100,8 @@ Quests::Quests(db::Connection& connection) {
 
 const Quest* Quests::find(std::int64_t id) const {
   // ID の昇順に並んでいる
-  const auto found = std::ranges::lower_bound(quests_, id, {}, &Quest::id);
+  const std::vector<Quest>::const_iterator found =
+    std::ranges::lower_bound(quests_, id, {}, &Quest::id);
   return found == quests_.end() || found->id != id ? nullptr : &*found;
 }
 

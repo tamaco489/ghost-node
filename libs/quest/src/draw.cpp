@@ -14,7 +14,7 @@ std::vector<DrawnItem> draw_items(
     const bool hit =
       random.uniform(sim::kDrawStream, 1, master::kBasisPoints) <=
       drop.probability_basis_points;
-    const auto quantity =
+    const std::int64_t quantity =
       random.uniform(sim::kDrawStream, drop.min_quantity, drop.max_quantity);
     if (hit) {
       items.push_back(

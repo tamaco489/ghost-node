@@ -1,6 +1,7 @@
 #include "ghost/master/events.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <utility>
 
@@ -13,7 +14,7 @@ namespace ghost::master {
 namespace {
 
 db::Result read_events(db::Connection& connection) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   db::Result result = db::execute_on_loaded_table(
     *transaction, "SELECT id, name, type, starts_at, ends_at FROM events",
     "イベントのマスターの表 (events) がない"

@@ -33,7 +33,8 @@ bool read_host(std::string_view value, FramingHeaders& framing) {
 
 // 同じ値の重複は受ける。
 bool read_content_length(std::string_view value, FramingHeaders& framing) {
-  const auto length = parse_digits<std::uint64_t>(value);
+  const std::optional<std::uint64_t> length =
+    parse_digits<std::uint64_t>(value);
   if (!length ||
       (framing.content_length && *framing.content_length != *length)) {
     return false;
@@ -108,7 +109,7 @@ std::optional<ParseError> find_framing_error(const FramingHeaders& framing) {
 }  // namespace
 
 const std::string* Request::find_header(std::string_view name) const {
-  const auto found =
+  const std::vector<Header>::const_iterator found =
     std::ranges::find_if(headers, [name](const Header& header) {
       return equals_ignore_case(header.name, name);
     });
@@ -116,7 +117,7 @@ const std::string* Request::find_header(std::string_view name) const {
 }
 
 ParseOutput RequestParser::parse(std::string_view bytes) {
-  const auto size = bytes.size();
+  const std::size_t size = bytes.size();
   if ((state_ == State::kRequestLine || state_ == State::kHeaders) &&
       !read_head(bytes)) {
     return {size, NeedMore{}};
@@ -133,7 +134,8 @@ ParseOutput RequestParser::parse(std::string_view bytes) {
     return {size - bytes.size(), ExpectContinue{request_}};
   }
 
-  const auto body = bytes.substr(0, content_length_ - request_.body.size());
+  const std::string_view body =
+    bytes.substr(0, content_length_ - request_.body.size());
   request_.body.append(body);
   bytes.remove_prefix(body.size());
   if (request_.body.size() < content_length_) {
@@ -157,9 +159,10 @@ bool RequestParser::in_progress() const {
 
 bool RequestParser::read_head(std::string_view& bytes) {
   while (state_ == State::kRequestLine || state_ == State::kHeaders) {
-    const auto remaining = kMaxHeadSize - head_size_ - partial_line_.size();
-    const auto unread = bytes.substr(0, remaining);
-    const auto newline = unread.find('\n');
+    const std::size_t remaining =
+      kMaxHeadSize - head_size_ - partial_line_.size();
+    const std::string_view unread = bytes.substr(0, remaining);
+    const std::size_t newline = unread.find('\n');
     if (newline == std::string_view::npos) {
       if (unread.size() < remaining) {
         partial_line_.append(unread);
@@ -170,7 +173,7 @@ bool RequestParser::read_head(std::string_view& bytes) {
       return true;
     }
 
-    auto line = unread.substr(0, newline + 1);
+    std::string_view line = unread.substr(0, newline + 1);
     bytes.remove_prefix(line.size());
     if (!partial_line_.empty()) {
       partial_line_.append(line);
@@ -215,17 +218,18 @@ void RequestParser::parse_line(std::string_view line) {
 }
 
 void RequestParser::parse_request_line(std::string_view line) {
-  const auto method_end = line.find(' ');
+  const std::size_t method_end = line.find(' ');
   if (method_end == std::string_view::npos) {
     return fail(400, "bad_request");
   }
-  const auto target_end = line.find(' ', method_end + 1);
+  const std::size_t target_end = line.find(' ', method_end + 1);
   if (target_end == std::string_view::npos) {
     return fail(400, "bad_request");
   }
-  const auto method = line.substr(0, method_end);
-  auto target = line.substr(method_end + 1, target_end - method_end - 1);
-  const auto version = line.substr(target_end + 1);
+  const std::string_view method = line.substr(0, method_end);
+  std::string_view target =
+    line.substr(method_end + 1, target_end - method_end - 1);
+  const std::string_view version = line.substr(target_end + 1);
   if (!is_token(method) || !is_target(target) || !is_http_version(version)) {
     return fail(400, "bad_request");
   }
@@ -240,16 +244,17 @@ void RequestParser::parse_request_line(std::string_view line) {
     equals_ignore_case(target.substr(0, kScheme.size()), kScheme);
   if (is_absolute) {
     target.remove_prefix(kScheme.size());
-    const auto host_end = std::min(target.find_first_of("/?"), target.size());
-    const auto host = target.substr(0, host_end);
+    const std::size_t host_end =
+      std::min(target.find_first_of("/?"), target.size());
+    const std::string_view host = target.substr(0, host_end);
     if (host.empty() || host.front() == ':' || !is_host(host)) {
       return fail(400, "bad_request");
     }
     target.remove_prefix(host_end);
   }
 
-  const auto path_end = std::min(target.find('?'), target.size());
-  auto path = target.substr(0, path_end);
+  const std::size_t path_end = std::min(target.find('?'), target.size());
+  std::string_view path = target.substr(0, path_end);
   if (is_absolute && path.empty()) {
     path = "/";
   }
@@ -267,11 +272,11 @@ void RequestParser::parse_request_line(std::string_view line) {
 
 void RequestParser::parse_header_line(std::string_view line) {
   // 折り返しと、コロンの前の空白は、名前が token にならないので断られる
-  const auto colon = line.find(':');
+  const std::size_t colon = line.find(':');
   if (colon == std::string_view::npos || !is_token(line.substr(0, colon))) {
     return fail(400, "bad_request");
   }
-  const auto value = trim_whitespace(line.substr(colon + 1));
+  const std::string_view value = trim_whitespace(line.substr(colon + 1));
   if (!is_field_value(value)) {
     return fail(400, "bad_request");
   }
@@ -282,12 +287,12 @@ void RequestParser::parse_header_line(std::string_view line) {
 
 void RequestParser::finish_head() {
   FramingHeaders framing;
-  for (const auto& header : request_.headers) {
+  for (const Header& header : request_.headers) {
     if (!read_framing_header(header, framing)) {
       return fail(400, "bad_request");
     }
   }
-  if (const auto error = find_framing_error(framing)) {
+  if (const std::optional<ParseError> error = find_framing_error(framing)) {
     return fail(error->status, error->code);
   }
   request_.keep_alive = !framing.wants_close;

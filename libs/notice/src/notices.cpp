@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <utility>
 
@@ -20,7 +21,7 @@ namespace {
 constexpr std::size_t kEtagLength = 12;
 
 db::Result read_notices(db::Connection& connection) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   db::Result result = db::execute_on_loaded_table(
     *transaction, "SELECT id, title, body, published_at FROM notices",
     "お知らせの表 (notices) がない"

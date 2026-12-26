@@ -3,6 +3,7 @@
 #include <chrono>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -74,8 +75,8 @@ std::variant<http::Response, http::Error> run_and_commit(
   const Attempt& attempt,
   const Work& work
 ) {
-  const auto transaction = connection.begin();
-  auto result = work(*transaction);
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
+  std::variant<http::Response, http::Error> result = work(*transaction);
   const auto* response = std::get_if<http::Response>(&result);
   if (response == nullptr) {
     return result;
@@ -145,7 +146,8 @@ std::variant<http::Response, http::Error> run_registered(
   const Work& work
 ) {
   try {
-    auto result = run_and_commit(connection, attempt, work);
+    std::variant<http::Response, http::Error> result =
+      run_and_commit(connection, attempt, work);
     if (std::holds_alternative<http::Error>(result)) {
       release(connection, attempt);
     }
@@ -158,7 +160,7 @@ std::variant<http::Response, http::Error> run_registered(
 
 void release(db::Connection& connection, const Attempt& attempt) {
   try {
-    const auto transaction = connection.begin();
+    const std::unique_ptr<db::Transaction> transaction = connection.begin();
     // 確定したかが分からない失敗のあとにも呼ばれる。
     // status を見ないと、完了した記録を消し、再送で二重に処理する
     transaction->execute(
@@ -175,7 +177,7 @@ void release(db::Connection& connection, const Attempt& attempt) {
 }
 
 void discard_unfinished(db::Connection& connection) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   static_cast<void>(db::execute_on_loaded_table(
     *transaction, "DELETE FROM idempotency_keys WHERE status = 'processing'",
     "冪等性キーの表 (idempotency_keys) がない"

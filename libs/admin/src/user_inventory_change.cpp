@@ -14,10 +14,10 @@ std::optional<std::vector<inventory::NewSlot>> read_inventory(
   const bool found = body.optional_objects(
     "inventory", http::UnknownFields::kReject,
     [&slots](http::JsonBody& fields) {
-      const auto item_id = fields.required_integer(
+      const std::int64_t item_id = fields.required_integer(
         "item_id", 1, std::numeric_limits<std::int64_t>::max()
       );
-      const auto quantity = fields.required_integer(
+      const std::int64_t quantity = fields.required_integer(
         "quantity", 1, std::numeric_limits<std::int32_t>::max()
       );
       slots.push_back(

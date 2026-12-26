@@ -16,8 +16,9 @@ constexpr std::int64_t kMaxSeed = (std::int64_t{1} << 53U) - 1;
 server::Handler random_handler(sim::Random& random) {
   return [&random](const server::ExchangePtr& exchange) -> server::Step {
     http::JsonBody body(exchange->request.body);
-    const auto seed = body.required_integer("seed", 0, kMaxSeed);
-    if (const auto error = body.finish(http::UnknownFields::kReject)) {
+    const std::int64_t seed = body.required_integer("seed", 0, kMaxSeed);
+    if (const std::optional<http::Error> error =
+          body.finish(http::UnknownFields::kReject)) {
       return http::error_response(*error);
     }
     random.reseed(static_cast<std::uint64_t>(seed));

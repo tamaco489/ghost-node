@@ -162,7 +162,8 @@ class Step {
 //     return on_worker(
 //         WorkerGroup::kGeneral,
 //         [exchange](db::Connection& connection) {
-//           const auto transaction = connection.begin();
+//           const std::unique_ptr<db::Transaction> transaction =
+//             connection.begin();
 //           Item item = find_item(*transaction, exchange->parameters.at("id"));
 //           transaction->commit();
 //           return item;

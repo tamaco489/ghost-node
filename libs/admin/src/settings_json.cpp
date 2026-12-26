@@ -23,7 +23,7 @@ const char* mode_name(sim::AdjustableClock::Mode mode) {
 }  // namespace
 
 nlohmann::json clock_json(const sim::AdjustableClock& clock) {
-  const auto reading = clock.read();
+  const sim::AdjustableClock::Reading reading = clock.read();
   return {
     {"mode", mode_name(reading.mode)}, {"now", sim::to_utc_text(reading.now)}
   };

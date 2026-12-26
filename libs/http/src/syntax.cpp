@@ -1,6 +1,7 @@
 #include "syntax.hpp"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace ghost::http {
 namespace {
@@ -61,12 +62,12 @@ bool is_target(std::string_view text) {
 
 bool is_host(std::string_view text) {
   if (text.starts_with('[')) {
-    const auto end = text.find(']');
+    const std::size_t end = text.find(']');
     return end != std::string_view::npos && end != 1 &&
            std::ranges::all_of(text.substr(1, end - 1), is_address_char) &&
            is_port_part(text.substr(end + 1));
   }
-  const auto colon = std::min(text.find(':'), text.size());
+  const std::size_t colon = std::min(text.find(':'), text.size());
   return std::ranges::all_of(text.substr(0, colon), is_host_char) &&
          is_port_part(text.substr(colon));
 }
@@ -77,11 +78,11 @@ bool equals_ignore_case(std::string_view a, std::string_view b) {
 
 std::string_view trim_whitespace(std::string_view text) {
   constexpr std::string_view kWhitespace = " \t";
-  const auto first = text.find_first_not_of(kWhitespace);
+  const std::size_t first = text.find_first_not_of(kWhitespace);
   if (first == std::string_view::npos) {
     return {};
   }
-  const auto last = text.find_last_not_of(kWhitespace);
+  const std::size_t last = text.find_last_not_of(kWhitespace);
   return text.substr(first, last - first + 1);
 }
 

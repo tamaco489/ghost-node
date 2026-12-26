@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -46,7 +47,7 @@ template <typename Work, typename Then>
   return on_worker(
     group,
     [work = std::move(work)](db::Connection& connection) mutable {
-      const auto transaction = connection.begin();
+      const std::unique_ptr<db::Transaction> transaction = connection.begin();
       Result result = std::invoke(work, *transaction);
       if (!std::holds_alternative<http::Error>(result)) {
         transaction->commit();

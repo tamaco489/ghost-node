@@ -60,7 +60,7 @@ WorkerPool::WorkerPool(Connections connections, std::size_t max_queue)
     );
   }
   threads_.reserve(connections.size());
-  for (auto& connection : connections) {
+  for (std::unique_ptr<db::Connection>& connection : connections) {
     threads_.emplace_back([this, connection = std::move(connection)](
                             const std::stop_token& stop
                           ) { work(stop, *connection); });

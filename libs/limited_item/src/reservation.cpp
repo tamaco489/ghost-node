@@ -45,7 +45,7 @@ std::variant<Reservation, http::Error> reserve(
     return not_found(id);
   }
   wait_in_lock();
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
 
   const db::Row& stock = stocks.rows.at(0);
   if (now < stock.at(2).get<db::Timestamp>() ||

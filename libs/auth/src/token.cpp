@@ -29,7 +29,7 @@ std::optional<std::int64_t> parse_authorization(std::string_view value) {
   // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-11.1
   // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-11.4
   constexpr std::string_view kScheme = "bearer";
-  const auto scheme = value.substr(0, value.find(' '));
+  const std::string_view scheme = value.substr(0, value.find(' '));
   // ASCII では、0x20 を立てて小文字になるのは、その文字の大文字と小文字だけ
   if (!std::ranges::equal(scheme, kScheme, [](char actual, char expected) {
         return (actual | 0x20) == expected;

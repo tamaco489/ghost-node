@@ -51,20 +51,23 @@ std::variant<InventoryQuery, http::Error> parse_inventory_query(
   const std::string& query,
   const IdArrays& id_arrays
 ) {
-  const auto parameters = http::parse_query(query);
+  const std::variant<http::QueryParameters, http::Error> parameters =
+    http::parse_query(query);
   if (const auto* error = std::get_if<http::Error>(&parameters)) {
     return *error;
   }
   const auto& values = std::get<http::QueryParameters>(parameters);
-  const auto page = http::parse_page_request(values, kPageLimits);
+  const std::variant<http::PageRequest, http::Error> page =
+    http::parse_page_request(values, kPageLimits);
   if (const auto* error = std::get_if<http::Error>(&page)) {
     return *error;
   }
   InventoryQuery parsed{
     .item_ids = std::nullopt, .page = std::get<http::PageRequest>(page)
   };
-  if (const auto it = values.find("category"); it != values.end()) {
-    const auto found = id_arrays.find(it->second);
+  if (const http::QueryParameters::const_iterator it = values.find("category");
+      it != values.end()) {
+    const IdArrays::const_iterator found = id_arrays.find(it->second);
     if (found == id_arrays.end()) {
       return http::invalid_parameter(
         R"(category must be "weapon", "armor", "material", or "consumable")"

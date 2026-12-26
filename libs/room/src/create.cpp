@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,9 +40,10 @@ std::variant<std::int32_t, http::Error> parse_capacity(
 ) {
   // 空の本文は {} と同じに扱う
   http::JsonBody body(text.empty() ? "{}" : text);
-  const auto capacity =
+  const std::optional<std::int64_t> capacity =
     body.optional_integer("capacity", kMinCapacity, kMaxCapacity);
-  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   // 範囲を確かめたので、int32 に収まる
@@ -72,11 +74,11 @@ server::Step insert_room(
     server::WorkerGroup::kGeneral,
     [&clock, creation, address, fault](db::Connection& connection)
       -> std::variant<DelayedResult, http::Error> {
-      const auto transaction = connection.begin();
+      const std::unique_ptr<db::Transaction> transaction = connection.begin();
       if (fault.result != sim::CallResult::kSuccess) {
         return http::internal_error();
       }
-      auto result = create_room(
+      std::variant<Room, http::Error> result = create_room(
         *transaction, creation.owner_user_id, creation.capacity, address, clock
       );
       if (std::holds_alternative<Room>(result)) {
@@ -89,7 +91,8 @@ server::Step insert_room(
       if (const auto* error = std::get_if<http::Error>(&delayed)) {
         return http::error_response(*error);
       }
-      const auto& result = std::get<DelayedResult>(delayed).result;
+      const std::variant<Room, http::Error>& result =
+        std::get<DelayedResult>(delayed).result;
       if (const auto* error = std::get_if<http::Error>(&result)) {
         return server::respond_after_delay(
           exchange, http::error_response(*error)
@@ -145,7 +148,7 @@ std::variant<Room, http::Error> create_room(
   const std::string& server_address,
   const sim::Clock& clock
 ) {
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
   const db::Result rooms = transaction.execute(
     "INSERT INTO rooms (owner_user_id, capacity, member_count, "
     "server_address, created_at) VALUES ($1, $2, 1, $3, $4) RETURNING id",

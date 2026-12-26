@@ -89,7 +89,7 @@ http::Response to_response(const DelayedResult& delayed) {
   if (!auth::lock_user(transaction, user_id)) {
     throw std::runtime_error("クエストを終えるユーザーが users にいない");
   }
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
   if (!remove_progress(transaction, user_id, quest.id)) {
     return http::Error{
       .status = 409,
@@ -105,7 +105,7 @@ http::Response to_response(const DelayedResult& delayed) {
   for (const auto& [item_id, quantity] : drawn) {
     const master::Item& item =
       items.get(item_id, "クエストの素材が items のマスターにない");
-    const auto added =
+    const std::int64_t added =
       inventory::grant_item(transaction, user_id, item_id, item, quantity, now)
         .added;
     if (added > 0) {

@@ -46,8 +46,8 @@ namespace ghost::idempotency {
 //         if (auto* previous = std::get_if<http::Response>(&registration)) {
 //           return std::move(*previous);
 //         }
-//         const auto fault = exchange->take_database_fault();
-//         auto delay = fault.delay;
+//         const sim::CallDecision fault = exchange->take_database_fault();
+//         std::chrono::milliseconds delay = fault.delay;
 //         if (fault.result == sim::CallResult::kSuccess) {
 //           delay += exchange->take_delay();
 //         }

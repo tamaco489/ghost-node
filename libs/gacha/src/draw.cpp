@@ -71,13 +71,15 @@ struct Drawn {
 std::variant<Request, http::Error> parse_request(
   const server::Exchange& exchange
 ) {
-  const auto gacha_id = server::parse_path_id(exchange, "gacha_id");
+  const std::variant<std::int64_t, http::Error> gacha_id =
+    server::parse_path_id(exchange, "gacha_id");
   if (const auto* error = std::get_if<http::Error>(&gacha_id)) {
     return *error;
   }
   http::JsonBody body(exchange.request.body);
-  const auto count = body.required_integer("count", 1, 10);
-  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
+  const std::int64_t count = body.required_integer("count", 1, 10);
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   if (count != 1 && count != 10) {
@@ -88,7 +90,8 @@ std::variant<Request, http::Error> parse_request(
     .count = count,
     .key = std::nullopt
   };
-  if (const auto* key = exchange.request.find_header("Idempotency-Key")) {
+  if (const std::string* key =
+        exchange.request.find_header("Idempotency-Key")) {
     request.key = *key;
   }
   return request;
@@ -103,9 +106,10 @@ std::variant<Decision, http::Error> accept(
 ) {
   std::optional<idempotency::Attempt> attempt;
   if (request.key) {
-    auto registered = idempotency::register_key(
-      transaction, caller.user_id, *request.key, exchange, caller.now
-    );
+    std::variant<idempotency::Registration, http::Error> registered =
+      idempotency::register_key(
+        transaction, caller.user_id, *request.key, exchange, caller.now
+      );
     if (auto* error = std::get_if<http::Error>(&registered)) {
       return std::move(*error);
     }
@@ -206,10 +210,10 @@ server::Step run_on_worker(
   if (!auth::lock_user(transaction, user_id)) {
     return auth::unauthorized();
   }
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
 
   const std::int64_t price = count == 1 ? gacha.price_single : gacha.price_ten;
-  const auto balance =
+  const std::optional<wallet::Balance> balance =
     pay_gems(wallet::read_balance(transaction, user_id), price);
   if (!balance) {
     return http::Error{
@@ -232,7 +236,7 @@ server::Step run_on_worker(
     );
     const master::Item& item =
       items.get(item_id, "ガチャのアイテムが items のマスターにない");
-    const auto granted =
+    const inventory::Granted granted =
       inventory::grant_item(transaction, user_id, item_id, item, 1, now);
     drawn.items.push_back({.slot = granted.slots.at(0), .rarity = item.rarity});
   }
@@ -269,8 +273,8 @@ server::Handler draw_handler(
         if (auto* previous = std::get_if<http::Response>(&decision)) {
           return std::move(*previous);
         }
-        const auto fault = exchange->take_database_fault();
-        auto delay = fault.delay;
+        const sim::CallDecision fault = exchange->take_database_fault();
+        std::chrono::milliseconds delay = fault.delay;
         // DB の失敗では、障害の遅延だけを待つ
         if (fault.result == sim::CallResult::kSuccess) {
           delay += exchange->take_delay();
@@ -284,7 +288,7 @@ server::Handler draw_handler(
               accepted.attempt, fault,
               [&items, &clock, &random,
                accepted](db::Transaction& transaction) -> Outcome {
-                auto result = draw(
+                std::variant<Drawn, http::Error> result = draw(
                   transaction, items, accepted.user_id, *accepted.gacha,
                   accepted.count, clock, random
                 );

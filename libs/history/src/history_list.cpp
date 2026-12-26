@@ -47,19 +47,22 @@ struct HistoryPage {
 std::variant<HistoryQuery, http::Error> parse_history_query(
   const std::string& query
 ) {
-  const auto parameters = http::parse_query(query);
+  const std::variant<http::QueryParameters, http::Error> parameters =
+    http::parse_query(query);
   if (const auto* error = std::get_if<http::Error>(&parameters)) {
     return *error;
   }
   const auto& values = std::get<http::QueryParameters>(parameters);
-  const auto page = http::parse_page_request(values, kPageLimits);
+  const std::variant<http::PageRequest, http::Error> page =
+    http::parse_page_request(values, kPageLimits);
   if (const auto* error = std::get_if<http::Error>(&page)) {
     return *error;
   }
   HistoryQuery parsed{
     .type = std::nullopt, .page = std::get<http::PageRequest>(page)
   };
-  if (const auto it = values.find("type"); it != values.end()) {
+  if (const http::QueryParameters::const_iterator it = values.find("type");
+      it != values.end()) {
     if (std::ranges::find(kTypes, it->second, to_text) == kTypes.end()) {
       return http::invalid_parameter(
         R"(type must be "gacha", "paid_currency_purchase", )"

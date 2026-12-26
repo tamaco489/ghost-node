@@ -38,10 +38,11 @@ std::variant<std::int64_t, http::Error> parse_target(
   std::int64_t user_id
 ) {
   http::JsonBody body(text);
-  const auto target_user_id = body.required_integer(
+  const std::int64_t target_user_id = body.required_integer(
     "target_user_id", 1, std::numeric_limits<std::int64_t>::max()
   );
-  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   if (target_user_id == user_id) {
@@ -110,7 +111,7 @@ std::variant<FriendRequest, http::Error> request_friend(
     );
   }
 
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
   const db::Result inserted = transaction.execute(
     "INSERT INTO friend_requests "
     "(from_user_id, target_user_id, status, created_at) "
@@ -140,7 +141,7 @@ server::Handler friend_request_handler(const sim::Clock& clock) {
         db::Transaction& transaction, const auth::Authenticated& caller,
         std::int64_t target
       ) -> std::variant<DelayedResult, http::Error> {
-        auto result =
+        std::variant<FriendRequest, http::Error> result =
           request_friend(transaction, caller.user_id, target, clock);
         // 相手がいない 404 では待たない
         if (auto* error = std::get_if<http::Error>(&result);
