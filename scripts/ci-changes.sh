@@ -75,6 +75,8 @@ select_tests() {
     # シナリオテストだけが読む。main だけで動く
     tests/scenario/* | tools/* | db/master/*) return 0 ;;
     scripts/test-scenario.sh | scripts/db-*.sh) return 0 ;;
+    # 定義とサーバーの照合だけが読む。main だけで動く
+    tests/api/* | scripts/test-api.sh) return 0 ;;
     # 道具のイメージとテストが読まない
     .clang-format | .clang-tidy | .clang-query | .dockerignore) return 0 ;;
     scripts/format.sh | scripts/tidy.sh | scripts/tidy-query.sh | scripts/ci-tidy.sh) return 0 ;;
@@ -126,7 +128,7 @@ select_for() {
     .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) return 0 ;;
     .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/install-lint-tools.sh) return 0 ;;
-    scripts/api-check.sh | scripts/api-check-keys.py | scripts/api-check-requirements.txt) return 0 ;;
+    scripts/api-check.sh | scripts/api-check-*.py | scripts/api-check-requirements.txt) return 0 ;;
   esac
 
   # 選び方と、justfile を読めるかの確認
@@ -187,7 +189,7 @@ select_lint() {
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js | scripts/verify-*.cpp) ;;
-    scripts/api-check-keys.py | scripts/api-check-requirements.txt) ;;
+    scripts/api-check-*.py | scripts/api-check-requirements.txt) ;;
     .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     *) lint=true ;;
   esac
@@ -197,6 +199,8 @@ select_lint() {
 select_api() {
   case "$1" in
     docs/api/*.openapi.yaml) api=true ;;
+    # エンドポイントの登録を、定義の一覧と比べる
+    libs/app/src/main.cpp) api=true ;;
     *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
@@ -346,7 +350,7 @@ summary_row() {
   summary_row "ジョブの選び方" "$ci" ""
   summary_row "Go" "$go" ""
   summary_row "シェルと workflow の静的解析" "$lint" ""
-  summary_row "API の定義の形式" "$api" ""
+  summary_row "API の定義の形式と一覧" "$api" ""
   if [ -n "$reasons" ]; then
     echo
     echo "テストを絞らずに、すべて動かす原因:"
