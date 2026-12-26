@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# GitHub Actions の x64 のランナーに just を入れ、続くステップで使えるようにする。
-# .github/workflows/ の ci-cpp.yaml、ci-go.yaml、ci-lint.yaml、ci-same-seed.yaml から呼ぶ。手元では使わない。
+# GitHub Actions の x64 のランナーに just を入れる。
+# 続くステップで使えるようにする。
+# .github/workflows/ の次のファイルから呼ぶ。
+#   ci-cpp.yaml
+#   ci-go.yaml
+#   ci-lint.yaml
+#   ci-same-seed.yaml
+# 手元では使わない。
 # 使い方: scripts/install-just.sh
 set -euo pipefail
 
@@ -9,7 +15,8 @@ if [ "$#" -ne 0 ]; then
   exit 1
 fi
 
-# バージョンとハッシュは一緒に変える。ハッシュは、リリースの SHA256SUMS に書いてある
+# バージョンとハッシュは一緒に変える。
+# ハッシュは、リリースの SHA256SUMS に書いてある
 # DOC: https://github.com/casey/just/releases/tag/1.60.0
 version=1.60.0
 sha256=c8f0c3c43a4ad4061857a491dce23427f2828f24cff2ebb6dd8d8024ba79a131

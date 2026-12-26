@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
-# サーバーをビルドし、使い捨ての PostgreSQL に負荷のときと同じデータを入れて起動してから、
-# Schemathesis で、応答が API の定義 (docs/api/*.openapi.yaml) と合うかを確かめる。負荷用の API を先に、
-# 管理用の API をあとに流す。送るものは定義と tests/api/schemathesis.toml で決まり、毎回同じになる。
-# 終わりに、サーバーが SIGTERM で終了コード 0 で終わり、サニタイザーの報告がないことも確かめる。
-# DB とサーバーの設定は tests/scenario/compose.yaml を使い、手元の DB とサーバーには触れない。
+# サーバーをビルドする。
+# 使い捨ての PostgreSQL に負荷のときと同じデータを入れて、サーバーを起動する。
+# そのあと Schemathesis で、応答が API の定義と合うかを確かめる。
+# API の定義は docs/api/*.openapi.yaml。
+# 負荷用の API を先に、管理用の API をあとに流す。
+# 送るものは定義と tests/api/schemathesis.toml で決まり、毎回同じになる。
+# 終わりに、サーバーが SIGTERM で終了コード 0 で終わることを確かめる。
+# サニタイザーの報告がないことも確かめる。
+# DB とサーバーの設定は tests/scenario/compose.yaml を使う。
+# 手元の DB とサーバーには触れない。
 # SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
 # 記録は tmp/logs/test-api/<日時>/ に残す。
-#   load.log、admin.log    Schemathesis の出力。不合格ごとに、同じリクエストを送る curl が出る
+#   load.log、admin.log    Schemathesis の出力。
+#                          不合格ごとに、同じリクエストを送る curl が出る
 #   load.yaml、admin.yaml  送ったリクエストと応答のすべて (VCR の形)
 #   load.xml、admin.xml    結果の一覧 (JUnit の形)
 #   server.log             サーバーのログ
-# エンドポイントを渡すと、それだけを流す。不合格の再現と、直したあとの確認に使う。
+# エンドポイントを渡すと、それだけを流す。
+# 不合格の再現と、直したあとの確認に使う。
 # justfile の test-api から呼ぶ。
 # 使い方: scripts/test-api.sh ["<メソッド> <パス>"]
 set -euo pipefail
@@ -33,8 +40,9 @@ esac
 
 cd "$(dirname "$0")/.."
 
-# 綴りの誤りを、ビルドとデータの投入の前に見つける。定義の paths の下は、パスが 2 つ、メソッドが 4 つの
-# スペースで始まる (Prettier の整形で決まる)
+# 綴りの誤りを、ビルドとデータの投入の前に見つける。
+# 定義の paths の下は、パスが 2 つ、メソッドが 4 つのスペースで始まる。
+# 字下げは Prettier の整形で決まる。
 if [ -n "$endpoint" ]; then
   definition="docs/api/${apis[0]}.openapi.yaml"
   if ! awk -v path="  ${endpoint#* }:" -v method="    ${endpoint%% *}:" '
@@ -48,7 +56,8 @@ if [ -n "$endpoint" ]; then
 fi
 
 readonly preset=asan
-# 実行ごとに変え、手元のサーバーと DB や、同時に動かしたテストと重ならないようにする
+# 実行ごとに変える。
+# 手元のサーバーと DB や、同時に動かしたテストと重ならないようにするため
 project="ghost-node-api-$(openssl rand -hex 6)"
 network="${project}_default"
 log_dir="$PWD/tmp/logs/test-api/$(date +%Y%m%d-%H%M%S)"
@@ -62,7 +71,8 @@ GHOST_API_USER="$(id -u):$(id -g)"
 export GHOST_API_USER
 
 image_id_file="$(mktemp)"
-# ビルドのあとに ID に変える。それまでは、compose.yaml を読めるようにするだけの値
+# ビルドのあとに ID に変える。
+# それまでは、compose.yaml を読めるようにするだけの値
 export GHOST_SCENARIO_IMAGE=ghost-node-toolchain:local
 
 compose() {
@@ -73,16 +83,18 @@ compose() {
 
 # 使い捨ての DB にデータを入れる。裏で動かし、続けて wait で待つ
 start_load() {
-  # プロセスのグループを分け、Ctrl-C を直接届かせない。SQL を生成する Go が途中で止まると、
-  # db/generated/ に一時ファイルが残る。止めるのは cleanup が行う
+  # プロセスのグループを分け、Ctrl-C を直接届かせない。
+  # SQL を生成する Go が途中で止まると、db/generated/ に一時ファイルが残る。
+  # 止めるのは cleanup が行う
   set -m
   (
     # db-load.sh は、Compose のプロジェクトとファイルを環境変数から受け取る
     export COMPOSE_PROJECT_NAME="$project"
     export COMPOSE_FILE=tests/scenario/compose.yaml
     export COMPOSE_ENV_FILES=/dev/null
-    # 渡し漏れると、手元の DB の表を作り直してしまう。db-load.sh と同じ指定で見える DB が、
-    # ここで起動したものでなければ、投入しない
+    # 渡し漏れると、手元の DB の表を作り直してしまう。
+    # db-load.sh と同じ指定で見える DB が、ここで起動したものでなければ、
+    # 投入しない
     if ! target="$(docker compose ps --quiet db)" || [ -z "$db" ] || [ "$target" != "$db" ]; then
       echo "投入先が、このテストの DB ではない" >&2
       exit 1
@@ -106,7 +118,8 @@ run_schemathesis() {
     options=(--include-name "$endpoint")
   fi
   echo "$1 の API を確かめる"
-  # 裏で動かして wait で待つ。前で動かすと、終わるまで trap が動かず、途中で止められない。
+  # 裏で動かして wait で待つ。
+  # 前で動かすと、終わるまで trap が動かず、途中で止められない。
   # 空の配列を "${options[@]}" で展開すると、macOS の bash では set -u で止まる
   compose run --rm --no-deps -T schemathesis \
     --config-file /tests/schemathesis.toml run "/api/$1.openapi.yaml" \
@@ -126,7 +139,8 @@ cleanup() {
   # 片付けの途中で止められると、残りが消えない
   trap '' INT TERM
 
-  # toolchain-run.sh を先に止めると、その中の docker が残るので、docker から止める。
+  # toolchain-run.sh を先に止めると、その中の docker が残る。
+  # そのため、docker から止める。
   # SQL を生成する Go には送らず、書き終えさせる
   for pid in $(jobs -pr); do
     pkill -TERM -P "$pid" || true
@@ -160,7 +174,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# db/generated は git の対象外なので、取得した直後にはない。ないと、DB のコンテナを作れない
+# db/generated は git の対象外なので、取得した直後にはない。
+# ないと、DB のコンテナを作れない
 mkdir -p db/generated "$log_dir"
 # 先に起動し、ビルドの間に初期化と投入を済ませる
 compose up --detach db
