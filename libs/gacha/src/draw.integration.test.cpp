@@ -14,6 +14,8 @@
 #include <variant>
 #include <vector>
 
+#include "ghost/db/connection.hpp"
+#include "ghost/http/response_writer.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 
 namespace ghost::gacha {

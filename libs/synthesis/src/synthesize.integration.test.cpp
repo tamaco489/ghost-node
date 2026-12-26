@@ -19,6 +19,9 @@
 #include <vector>
 
 #include "ghost/auth/auth.hpp"
+#include "ghost/db/connection.hpp"
+#include "ghost/http/response_writer.hpp"
+#include "ghost/inventory/slots.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
 #include "ghost/wallet/balance.hpp"
 
