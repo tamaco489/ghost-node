@@ -68,7 +68,7 @@ TEST(RunRegisteredOnWorker, SavesResponseOfWork) {
 TEST(RunRegisteredOnWorker, ReleasesKeyWithoutWorkOnDatabaseFault) {
   RecordingConnection connection;
   bool worked = false;
-  EXPECT_EQ(respond(sim::CallResult::kFailure, connection, worked).status, 500);
+  EXPECT_EQ(respond(sim::CallResult::kError, connection, worked).status, 500);
   EXPECT_FALSE(worked);
   EXPECT_EQ(connection.log(), (std::vector<std::string>{"DELETE", "COMMIT"}));
 }
