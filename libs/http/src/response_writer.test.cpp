@@ -45,6 +45,14 @@ TEST(ResponseWriterTest, SerializesEmptyBodyWithLengthZero) {
             "\r\n");
 }
 
+TEST(ResponseWriterTest, WritesReasonPhraseForBadGateway) {
+  EXPECT_EQ(serialize({.status = 502}),
+            "HTTP/1.1 502 Bad Gateway\r\n"
+            "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
+            "Content-Length: 0\r\n"
+            "\r\n");
+}
+
 TEST(ResponseWriterTest, OmitsBodyAndLengthWhenStatusHasNoBody) {
   const std::string rest =
       "Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"
