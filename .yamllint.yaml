@@ -14,7 +14,7 @@
 #   - key-ordering: キーは、意味のまとまりで並べる
 # DOC: https://yamllint.readthedocs.io/en/v1.38.0/rules.html
 # DOC: https://yamllint.readthedocs.io/en/v1.38.0/configuration.html
-rules:
+rules: &unused
   # 同じキーを 2 回書くと、読む道具によって、後の値で黙って上書きされる
   key-duplicates:
     forbid-duplicated-merge-keys: true
