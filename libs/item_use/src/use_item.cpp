@@ -126,9 +126,9 @@ server::Handler use_item_handler(const master::Items& items,
                          const auth::Authenticated& caller,
                          const Request& request)
             -> std::variant<DelayedResult, http::Error> {
-          return DelayedResult{
-              use_item(transaction, items, caller.user_id, request.item_uid,
-                       request.quantity, clock)};
+          return DelayedResult{use_item(transaction, items, caller.user_id,
+                                        request.item_uid, request.quantity,
+                                        clock)};
         },
         [exchange](DelayedResult delayed) {
           return server::Wait{.delay = exchange->take_delay(),
