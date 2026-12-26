@@ -68,7 +68,7 @@ TEST_F(Events, ChangesAtStartAndEnd) {
   EXPECT_EQ(client_.get("/v1/events").body, R"({"data":[]})");
 }
 
-TEST_F(Events, DelaysResponse) {
+TEST_F(Events, WaitsForInjectedDelay) {
   constexpr std::chrono::milliseconds kDelay{200};
   ASSERT_NO_FATAL_FAILURE(
       set_latency("GET /v1/events", std::chrono::milliseconds{200}));

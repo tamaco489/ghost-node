@@ -217,25 +217,9 @@ TEST_F(Faults, ResetRestoresDefaults) {
   }
   ASSERT_NO_FATAL_FAILURE(reset_state({"faults"}));
 
-  const auto state = [](const std::string& target, int min_ms, int max_ms,
-                        double error_rate, double timeout_rate) {
-    return nlohmann::json({{"target", target},
-                           {"latency_ms", {{"min", min_ms}, {"max", max_ms}}},
-                           {"error_rate", error_rate},
-                           {"timeout_rate", timeout_rate},
-                           {"fail_next", 0}});
-  };
-  for (const auto& expected : {state("payment", 200, 800, 0.02, 0.005),
-                               state("store", 300, 1500, 0.01, 0),
-                               state("room_allocator", 100, 500, 0, 0),
-                               state("database", 0, 0, 0, 0)}) {
-    SCOPED_TRACE(expected["target"]);
-    const HttpResponse response =
-        put(admin_, "/admin/faults",
-            nlohmann::json({{"target", expected["target"]}}).dump());
-    EXPECT_EQ(response.status, 200);
-    EXPECT_EQ(response.json(), expected);
-  }
+  const HttpResponse state = admin_.get("/admin/state");
+  ASSERT_EQ(state.status, 200) << state.body;
+  EXPECT_EQ(state.json().at("faults"), default_faults());
   EXPECT_EQ(send_profiles(3), std::vector<bool>(3, false));
 }
 

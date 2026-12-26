@@ -53,7 +53,7 @@ HttpRequest top_request(const std::string& query = "",
   return authorized_request(kUser, "GET", "/v1/rankings/" + event_id + query);
 }
 
-class RankingScenario : public ScenarioTest {
+class Ranking : public ScenarioTest {
  protected:
   // 初期化は 1 万件を超える行を書くので、土台ではなく、ここで行う
   void SetUp() override {
@@ -98,7 +98,7 @@ class RankingScenario : public ScenarioTest {
   Database database_;
 };
 
-TEST_F(RankingScenario, SubmitsScoreAndShowsRankAtOnce) {
+TEST_F(Ranking, SubmitsScoreAndShowsRankAtOnce) {
   clear_scores(kUser, kUser);
   HttpClient client = load_client();
 
@@ -123,7 +123,7 @@ TEST_F(RankingScenario, SubmitsScoreAndShowsRankAtOnce) {
                             {"total_participants", participants()}}));
 }
 
-TEST_F(RankingScenario, KeepsScoreAndTimeUnlessHigher) {
+TEST_F(Ranking, KeepsScoreAndTimeUnlessHigher) {
   clear_scores(kUser, kUser);
   HttpClient client = load_client();
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
@@ -144,7 +144,7 @@ TEST_F(RankingScenario, KeepsScoreAndTimeUnlessHigher) {
   EXPECT_TRUE(is_achieved_at(kUser, "2030-01-02T03:04:09.000Z"));
 }
 
-TEST_F(RankingScenario, RejectsInvalidRequests) {
+TEST_F(Ranking, RejectsInvalidRequests) {
   HttpClient client = load_client();
   const HttpRequest anonymous = without_token(score_request(kUser, 1));
   const HttpResponse unauthorized = client.send(anonymous);
@@ -177,7 +177,7 @@ TEST_F(RankingScenario, RejectsInvalidRequests) {
 }
 
 // 期間は db/master/events.csv の値。kUpcoming は 2099 年に始まる。
-TEST_F(RankingScenario, AcceptsScoreOnlyFromStart) {
+TEST_F(Ranking, AcceptsScoreOnlyFromStart) {
   HttpClient client = load_client();
   ASSERT_NO_FATAL_FAILURE(set_clock("2098-12-31T23:59:59Z"));
   EXPECT_TRUE(is_error(client.send(score_request(kUser, 1, kUpcoming)), 409,
@@ -186,7 +186,7 @@ TEST_F(RankingScenario, AcceptsScoreOnlyFromStart) {
   EXPECT_EQ(client.send(score_request(kUser, 1, kUpcoming)).status, 200);
 }
 
-TEST_F(RankingScenario, WaitsByDefault) {
+TEST_F(Ranking, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(score_request(kUser, 1)).status, 200);
@@ -196,7 +196,7 @@ TEST_F(RankingScenario, WaitsByDefault) {
   EXPECT_GE(SteadyClock::now() - start, 20ms);
 }
 
-TEST_F(RankingScenario, WaitsInLockEvenWhenConflict) {
+TEST_F(Ranking, WaitsInLockEvenWhenConflict) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kScoreEndpoint, 100ms, 100ms));
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   const auto start = SteadyClock::now();
@@ -210,17 +210,23 @@ TEST_F(RankingScenario, WaitsInLockEvenWhenConflict) {
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
-TEST_F(RankingScenario, DoesNotWaitForInvalidRequests) {
+TEST_F(Ranking, WaitsOnlyForValidRequests) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kScoreEndpoint, 200ms, 200ms));
-  const auto start = SteadyClock::now();
   HttpClient client = load_client();
-  EXPECT_EQ(client.send(score_request(kUser, 1, kRaid)).status, 404);
-  EXPECT_EQ(client.send(score_request(kUser, -1)).status, 400);
-  EXPECT_EQ(client.send(score_request(kUser, 1, "0")).status, 400);
-  EXPECT_LT(SteadyClock::now() - start, 200ms);
+  // 遅延は上限の 200 ミリ秒までなので、合計ではなく 1 件ずつ測る
+  const auto expect_at_once = [&client](const HttpRequest& request,
+                                        int status) {
+    SCOPED_TRACE(status);
+    const auto start = SteadyClock::now();
+    EXPECT_EQ(client.send(request).status, status);
+    EXPECT_LT(SteadyClock::now() - start, 200ms);
+  };
+  expect_at_once(score_request(kUser, 1, kRaid), 404);
+  expect_at_once(score_request(kUser, -1), 400);
+  expect_at_once(score_request(kUser, 1, "0"), 400);
 }
 
-TEST_F(RankingScenario, MissingEventDoesNotUseDatabaseFault) {
+TEST_F(Ranking, MissingEventDoesNotUseDatabaseFault) {
   ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 3000}, {"max", 3000}}},
                                 {"fail_next", 2}}),
             200);
@@ -245,7 +251,7 @@ TEST_F(RankingScenario, MissingEventDoesNotUseDatabaseFault) {
   EXPECT_EQ(client.send(me_request(kUser)).status, 200);
 }
 
-TEST_F(RankingScenario, KeepsHighestScoreOfSameUserSentConcurrently) {
+TEST_F(Ranking, KeepsHighestScoreOfSameUserSentConcurrently) {
   const std::int64_t user_id = kConcurrentUsers.first;
   ASSERT_NO_FATAL_FAILURE(set_latency(kScoreEndpoint, 1ms, 2ms));
   for (int round = 0; round < kConcurrentRounds; ++round) {
@@ -264,7 +270,7 @@ TEST_F(RankingScenario, KeepsHighestScoreOfSameUserSentConcurrently) {
   }
 }
 
-TEST_F(RankingScenario, ListsTopInRankOrder) {
+TEST_F(Ranking, ListsTopInRankOrder) {
   HttpClient client = load_client();
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   ASSERT_EQ(client.send(score_request(kUser + 1, kTopScore)).status, 200);
@@ -292,7 +298,7 @@ TEST_F(RankingScenario, ListsTopInRankOrder) {
   EXPECT_EQ(client.send(top_request()).json()["entries"].size(), 100U);
 }
 
-TEST_F(RankingScenario, ReflectsScoreInTopAfter30Seconds) {
+TEST_F(Ranking, ReflectsScoreInTopAfter30Seconds) {
   HttpClient client = load_client();
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:00.000Z"));
   const std::string before = client.send(top_request()).body;
@@ -305,7 +311,7 @@ TEST_F(RankingScenario, ReflectsScoreInTopAfter30Seconds) {
   EXPECT_EQ(after["entries"].at(0)["user_id"], kUser);
 }
 
-TEST_F(RankingScenario, AggregatesAgainWhenClockReturnsToRealTime) {
+TEST_F(Ranking, AggregatesAgainWhenClockReturnsToRealTime) {
   HttpClient client = load_client();
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.000Z"));
   ASSERT_EQ(client.send(top_request()).status, 200);
@@ -316,7 +322,7 @@ TEST_F(RankingScenario, AggregatesAgainWhenClockReturnsToRealTime) {
   EXPECT_EQ(after["entries"].at(0)["user_id"], kUser);
 }
 
-TEST_F(RankingScenario, ResetRestoresTopAtOnce) {
+TEST_F(Ranking, ResetRestoresTopAtOnce) {
   HttpClient client = load_client();
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.000Z"));
   const std::string initial = client.send(top_request()).body;
@@ -337,7 +343,7 @@ TEST_F(RankingScenario, ResetRestoresTopAtOnce) {
 }
 
 // 集計する 1 件だけが DB の障害を引くので、500 の数が、集計した件数になる
-TEST_F(RankingScenario, OnlyOneAggregatesWhenCacheExpires) {
+TEST_F(Ranking, OnlyOneAggregatesWhenCacheExpires) {
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:00.000Z"));
   ASSERT_EQ(load_client().send(top_request()).status, 200);
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:30.000Z"));
@@ -351,7 +357,7 @@ TEST_F(RankingScenario, OnlyOneAggregatesWhenCacheExpires) {
 
 // 待つ件数を一般用のワーカーの 16 本より多くする。
 // ワーカーを持たないことも確かめる
-TEST_F(RankingScenario, WaitersContinueAfterOneAggregationFails) {
+TEST_F(Ranking, WaitersContinueAfterOneAggregationFails) {
   ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 300}, {"max", 300}}},
                                 {"fail_next", 1}}),
             200);
@@ -359,7 +365,7 @@ TEST_F(RankingScenario, WaitersContinueAfterOneAggregationFails) {
             OutcomeCounts({{"200", 39}, {"500 internal_error", 1}}));
 }
 
-TEST_F(RankingScenario, CachedTopIgnoresDatabaseFault) {
+TEST_F(Ranking, CachedTopIgnoresDatabaseFault) {
   HttpClient client = load_client();
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:00.000Z"));
   ASSERT_EQ(client.send(top_request()).status, 200);
@@ -370,7 +376,7 @@ TEST_F(RankingScenario, CachedTopIgnoresDatabaseFault) {
   EXPECT_EQ(client.send(top_request()).status, 200);
 }
 
-TEST_F(RankingScenario, WaitsForTopAggregationByDefault) {
+TEST_F(Ranking, WaitsByDefaultForTopAggregation) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   HttpClient client = load_client();
   const auto start = SteadyClock::now();
@@ -378,7 +384,7 @@ TEST_F(RankingScenario, WaitsForTopAggregationByDefault) {
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
-TEST_F(RankingScenario, RejectsInvalidTopRequests) {
+TEST_F(Ranking, RejectsInvalidTopRequests) {
   HttpClient client = load_client();
   const HttpRequest anonymous = without_token(top_request("?limit=0", "0"));
   EXPECT_TRUE(is_error(client.send(anonymous), 401, "unauthorized"));
@@ -393,7 +399,7 @@ TEST_F(RankingScenario, RejectsInvalidTopRequests) {
   }
 }
 
-TEST_F(RankingScenario, RestoresInitialRanking) {
+TEST_F(Ranking, RestoresInitialRanking) {
   clear_scores(kUser, kUser);
   ASSERT_EQ(load_client().send(score_request(kUser, kTopScore)).status, 200);
   ASSERT_NO_FATAL_FAILURE(reset_state({"rankings"}));

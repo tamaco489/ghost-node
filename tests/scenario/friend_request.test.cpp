@@ -56,13 +56,13 @@ std::int64_t requests_received_by(Database& database, std::int64_t user_id) {
       std::to_string(user_id));
 }
 
-class FriendRequestScenario : public ScenarioTest {
+class FriendRequest : public ScenarioTest {
  protected:
   HttpClient load_ = load_client();
   Database database_;
 };
 
-TEST_F(FriendRequestScenario, RequestsOnceUntilReset) {
+TEST_F(FriendRequest, RequestsOnceUntilReset) {
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   const HttpResponse created = load_.send(request(kUser, kTarget));
   ASSERT_EQ(created.status, 201) << created.body;
@@ -86,7 +86,7 @@ TEST_F(FriendRequestScenario, RequestsOnceUntilReset) {
   EXPECT_EQ(load_.send(request(kUser, kTarget)).status, 201);
 }
 
-TEST_F(FriendRequestScenario, RejectsInvalidRequest) {
+TEST_F(FriendRequest, RejectsInvalidRequest) {
   const HttpRequest anonymous = without_token(request(kUser, 0));
   const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
@@ -101,7 +101,7 @@ TEST_F(FriendRequestScenario, RejectsInvalidRequest) {
   EXPECT_EQ(database_.integer("SELECT count(*) FROM friend_requests"), 0);
 }
 
-TEST_F(FriendRequestScenario, WaitsForConflictAndLimitButNotForOthers) {
+TEST_F(FriendRequest, WaitsOnlyForCreationConflictAndLimit) {
   const auto elapsed = [this](const HttpRequest& sent,
                               const std::string& outcome) {
     const auto start = SteadyClock::now();
@@ -126,7 +126,7 @@ TEST_F(FriendRequestScenario, WaitsForConflictAndLimitButNotForOthers) {
   EXPECT_LT(elapsed(request(kUser, kTarget), "500 internal_error"), 2000ms);
 }
 
-TEST_F(FriendRequestScenario, NeverExceedsLimitWithConcurrentUsers) {
+TEST_F(FriendRequest, NeverExceedsLimitWithConcurrentUsers) {
   constexpr int kSenders = 100;
   const auto friends = friends_of(database_, kTarget);
   ASSERT_LT(friends, kFriendLimit);
@@ -146,7 +146,7 @@ TEST_F(FriendRequestScenario, NeverExceedsLimitWithConcurrentUsers) {
   }
 }
 
-TEST_F(FriendRequestScenario, AcceptsSimultaneousRequestsFromBothSides) {
+TEST_F(FriendRequest, AcceptsSimultaneousRequestsFromBothSides) {
   // 隣どうしの 10 組が、互いに申請する
   std::vector<HttpRequest> requests;
   for (auto id = kFriendRequestUsers.first; id < kFriendRequestUsers.last;
@@ -163,7 +163,7 @@ TEST_F(FriendRequestScenario, AcceptsSimultaneousRequestsFromBothSides) {
   }
 }
 
-TEST_F(FriendRequestScenario, KeepsLimitWhenResetDuringLoad) {
+TEST_F(FriendRequest, KeepsLimitWhenResetDuringLoad) {
   constexpr int kSenders = 500;
   const auto friends = friends_of(database_, kTarget);
   auto requests = requests_to(kTarget);

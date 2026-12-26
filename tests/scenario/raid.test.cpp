@@ -67,7 +67,7 @@ std::int64_t damage_dealt(const std::vector<SendResult>& results) {
   return total;
 }
 
-class RaidScenario : public ScenarioTest {
+class Raid : public ScenarioTest {
  protected:
   HttpResponse put_hp(std::int64_t max_hp, std::int64_t current_hp,
                       const std::string& raid_id = "1") {
@@ -89,7 +89,7 @@ class RaidScenario : public ScenarioTest {
   Database database_;
 };
 
-TEST_F(RaidScenario, ReturnsStateAfterReset) {
+TEST_F(Raid, ReturnsStateAfterReset) {
   HttpClient client = load_client();
   const HttpResponse response =
       client.send(authorized_request(kUser, "GET", "/v1/raids/1"));
@@ -105,7 +105,7 @@ TEST_F(RaidScenario, ReturnsStateAfterReset) {
                             {"defeated_by_user_id", nullptr}}));
 }
 
-TEST_F(RaidScenario, RejectsInvalidStateRequest) {
+TEST_F(Raid, RejectsInvalidStateRequest) {
   HttpClient client = load_client();
   const HttpRequest anonymous =
       without_token(authorized_request(kUser, "GET", "/v1/raids/1"));
@@ -120,7 +120,7 @@ TEST_F(RaidScenario, RejectsInvalidStateRequest) {
                404, "raid_not_found"));
 }
 
-TEST_F(RaidScenario, AttacksAndRecordsDamage) {
+TEST_F(Raid, AttacksAndRecordsDamage) {
   ASSERT_EQ(put_hp(1000, 1000).status, 200);
   ASSERT_EQ(put_hp(2000, 2000, "2").status, 200);
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
@@ -145,7 +145,7 @@ TEST_F(RaidScenario, AttacksAndRecordsDamage) {
             700);
 }
 
-TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
+TEST_F(Raid, TruncatesLastAttackAndRejectsAfterDefeat) {
   ASSERT_EQ(put_hp(1000, 150).status, 200);
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   HttpClient client = load_client();
@@ -166,7 +166,7 @@ TEST_F(RaidScenario, TruncatesLastAttackAndRejectsAfterDefeat) {
   EXPECT_EQ(total_damage(), 150);
 }
 
-TEST_F(RaidScenario, RejectsInvalidAttack) {
+TEST_F(Raid, RejectsInvalidAttack) {
   HttpClient client = load_client();
   const HttpRequest anonymous = without_token(attack_request(kUser, 1));
   EXPECT_TRUE(is_error(client.send(anonymous), 401, "unauthorized"));
@@ -181,7 +181,7 @@ TEST_F(RaidScenario, RejectsInvalidAttack) {
   EXPECT_EQ(total_damage(), 0);
 }
 
-TEST_F(RaidScenario, ResetRestoresRaids) {
+TEST_F(Raid, ResetRestoresRaids) {
   ASSERT_EQ(put_hp(1000, 1000).status, 200);
   ASSERT_EQ(load_client().send(attack_request(kUser, 100)).status, 200);
   ASSERT_NO_FATAL_FAILURE(reset_state({"raids"}));
@@ -191,7 +191,7 @@ TEST_F(RaidScenario, ResetRestoresRaids) {
   EXPECT_EQ(total_damage(), 0);
 }
 
-TEST_F(RaidScenario, WaitsByDefault) {
+TEST_F(Raid, WaitsByDefault) {
   // 始めの初期化のあとに、遅延は 0 になっている
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
@@ -199,7 +199,7 @@ TEST_F(RaidScenario, WaitsByDefault) {
   EXPECT_GE(SteadyClock::now() - start, 5ms);
 }
 
-TEST_F(RaidScenario, WaitsInLockWhenDefeated) {
+TEST_F(Raid, WaitsInLockWhenDefeated) {
   ASSERT_EQ(put_hp(10, 0).status, 200);
   ASSERT_NO_FATAL_FAILURE(set_latency(kAttackEndpoint, 100ms, 100ms));
   const auto start = SteadyClock::now();
@@ -210,7 +210,7 @@ TEST_F(RaidScenario, WaitsInLockWhenDefeated) {
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
-TEST_F(RaidScenario, SumsDamageToHpLostWhenAttackedConcurrently) {
+TEST_F(Raid, SumsDamageToHpLostWhenAttackedConcurrently) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kAttackEndpoint, 1ms, 2ms));
   constexpr std::int64_t kHp = 1'000'000;
   for (int round = 0; round < kConcurrentRounds; ++round) {
@@ -227,7 +227,7 @@ TEST_F(RaidScenario, SumsDamageToHpLostWhenAttackedConcurrently) {
   }
 }
 
-TEST_F(RaidScenario, DefeatsExactlyOnceWhenHpRunsOut) {
+TEST_F(Raid, DefeatsExactlyOnceWhenHpRunsOut) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kAttackEndpoint, 1ms, 2ms));
   // 500 人が 100 ずつ与えると、200 人目で 0 になり、残りの 300 人は断られる
   constexpr std::int64_t kHp = 20'000;
@@ -253,7 +253,7 @@ TEST_F(RaidScenario, DefeatsExactlyOnceWhenHpRunsOut) {
   }
 }
 
-TEST_F(RaidScenario, KeepsDamageEqualWhenHpSetDuringAttacks) {
+TEST_F(Raid, KeepsDamageEqualWhenHpSetDuringAttacks) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kAttackEndpoint, 1ms, 2ms));
   constexpr std::int64_t kHp = 1'000'000;
   for (int round = 0; round < kConcurrentRounds; ++round) {

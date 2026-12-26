@@ -51,7 +51,7 @@ std::vector<std::pair<std::int64_t, int>> items_of(
   return items;
 }
 
-class GachaScenario : public ScenarioTest {
+class Gacha : public ScenarioTest {
  protected:
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
@@ -92,7 +92,7 @@ class GachaScenario : public ScenarioTest {
   Database database_;
 };
 
-TEST_F(GachaScenario, UsesFreeGemsFirstAndGrantsItems) {
+TEST_F(Gacha, UsesFreeGemsFirstAndGrantsItems) {
   const std::int64_t histories_before = ten_draw_histories();
   const HttpResponse drawn = load_.send(draw_request(10));
   ASSERT_EQ(drawn.status, 200) << drawn.body;
@@ -123,7 +123,7 @@ TEST_F(GachaScenario, UsesFreeGemsFirstAndGrantsItems) {
   EXPECT_EQ(ten_draw_histories(), histories_before + 1);
 }
 
-TEST_F(GachaScenario, RecordsTimeOfDraw) {
+TEST_F(Gacha, RecordsTimeOfDraw) {
   // ほかのテストの履歴も残るので、増えた数を見る
   const auto histories_at_draw = [this] {
     return database_.integer(
@@ -142,7 +142,7 @@ TEST_F(GachaScenario, RecordsTimeOfDraw) {
   }
 }
 
-TEST_F(GachaScenario, SameSeedGivesSameItems) {
+TEST_F(Gacha, SameSeedGivesSameItems) {
   using Items = std::vector<std::pair<std::int64_t, int>>;
   const auto draw_with_seed = [this](int seed) -> Items {
     set_gems(0, 3300);
@@ -170,7 +170,7 @@ TEST_F(GachaScenario, SameSeedGivesSameItems) {
   EXPECT_NE(other_seed, first);
 }
 
-TEST_F(GachaScenario, RejectsInvalidRequest) {
+TEST_F(Gacha, RejectsInvalidRequest) {
   const HttpRequest anonymous = without_token(draw_request(1));
   const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
@@ -184,7 +184,7 @@ TEST_F(GachaScenario, RejectsInvalidRequest) {
   EXPECT_EQ(gems(), 6000);
 }
 
-TEST_F(GachaScenario, IsAvailableOnlyInPeriod) {
+TEST_F(Gacha, IsAvailableOnlyInPeriod) {
   // 2 は開始前、3 は終了済み
   for (const std::string gacha : {"2", "3", "99999"}) {
     SCOPED_TRACE(gacha);
@@ -197,7 +197,7 @@ TEST_F(GachaScenario, IsAvailableOnlyInPeriod) {
   EXPECT_EQ(load_.send(draw_request(1, std::nullopt, "2")).status, 200);
 }
 
-TEST_F(GachaScenario, WaitsOnlyForDrawAndShortage) {
+TEST_F(Gacha, WaitsOnlyForDrawAndShortage) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 1000ms));
   const auto elapsed = [this](const HttpRequest& request,
                               const std::string& outcome) {
@@ -220,7 +220,7 @@ TEST_F(GachaScenario, WaitsOnlyForDrawAndShortage) {
             2000ms);
 }
 
-TEST_F(GachaScenario, DelaysDoNotAddUpForSameUser) {
+TEST_F(Gacha, DelaysDoNotAddUpForSameUser) {
   constexpr int kCount = 8;
   ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 1000ms));
   const auto start = SteadyClock::now();
@@ -234,7 +234,7 @@ TEST_F(GachaScenario, DelaysDoNotAddUpForSameUser) {
   EXPECT_EQ(slots(), kCount);
 }
 
-TEST_F(GachaScenario, WaitsByDefault) {
+TEST_F(Gacha, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_.send(draw_request(1)).status, 200);
@@ -243,7 +243,7 @@ TEST_F(GachaScenario, WaitsByDefault) {
   EXPECT_LT(elapsed, 2000ms);
 }
 
-TEST_F(GachaScenario, ReplaysSameKey) {
+TEST_F(Gacha, ReplaysSameKey) {
   const HttpResponse first = load_.send(draw_request(10, "replay"));
   ASSERT_EQ(first.status, 200) << first.body;
   const HttpResponse second = load_.send(draw_request(10, "replay"));
@@ -254,7 +254,7 @@ TEST_F(GachaScenario, ReplaysSameKey) {
   EXPECT_EQ(slots(), 10);
 }
 
-TEST_F(GachaScenario, ReplaysResponseLostByReset) {
+TEST_F(Gacha, ReplaysResponseLostByReset) {
   const auto put_reset_rate = [this](int rate) {
     const HttpResponse response =
         put(admin_, "/admin/latency",
@@ -287,7 +287,7 @@ TEST_F(GachaScenario, ReplaysResponseLostByReset) {
   EXPECT_EQ(histories(), histories_before + 1);
 }
 
-TEST_F(GachaScenario, DrawsAgainWithSameKeyAfter24Hours) {
+TEST_F(Gacha, DrawsAgainWithSameKeyAfter24Hours) {
   ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T00:00:00Z"));
   const HttpResponse first = load_.send(draw_request(1, "day"));
   ASSERT_EQ(first.status, 200) << first.body;
@@ -303,7 +303,7 @@ TEST_F(GachaScenario, DrawsAgainWithSameKeyAfter24Hours) {
   EXPECT_EQ(slots(), 2);
 }
 
-TEST_F(GachaScenario, DatabaseFaultChangesNothingAndReleasesKey) {
+TEST_F(Gacha, DatabaseFaultChangesNothingAndReleasesKey) {
   ASSERT_NO_FATAL_FAILURE(fail_next_database());
   // DB の障害より前に返すので、残りの回数は減らない
   EXPECT_EQ(load_.send(draw_request(2, "fault")).status, 400);
@@ -317,7 +317,7 @@ TEST_F(GachaScenario, DatabaseFaultChangesNothingAndReleasesKey) {
   EXPECT_EQ(gems(), 5700);
 }
 
-TEST_F(GachaScenario, WaitsOnlyForFaultDelayWhenDatabaseFails) {
+TEST_F(Gacha, WaitsOnlyForFaultDelayWhenDatabaseFails) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 3000ms));
   ASSERT_EQ(put(admin_, "/admin/faults",
                 R"({"target":"database","fail_next":1,)"
@@ -337,7 +337,7 @@ TEST_F(GachaScenario, WaitsOnlyForFaultDelayWhenDatabaseFails) {
   EXPECT_GE(SteadyClock::now() - start, 600ms);
 }
 
-TEST_F(GachaScenario, DatabaseFaultDoesNotShiftDraws) {
+TEST_F(Gacha, DatabaseFaultDoesNotShiftDraws) {
   using Items = std::vector<std::pair<std::int64_t, int>>;
   // 遅延の幅を 0 にせず、遅延の乱数も引かせる
   ASSERT_NO_FATAL_FAILURE(
@@ -360,7 +360,7 @@ TEST_F(GachaScenario, DatabaseFaultDoesNotShiftDraws) {
   EXPECT_EQ(draw_after_failures(2), without_failure);
 }
 
-TEST_F(GachaScenario, ReplayDoesNotUseDatabaseFault) {
+TEST_F(Gacha, ReplayDoesNotUseDatabaseFault) {
   const HttpResponse first = load_.send(draw_request(1, "replay-fault"));
   ASSERT_EQ(first.status, 200) << first.body;
   ASSERT_NO_FATAL_FAILURE(fail_next_database());
@@ -375,7 +375,7 @@ TEST_F(GachaScenario, ReplayDoesNotUseDatabaseFault) {
   EXPECT_EQ(slots(), 1);
 }
 
-TEST_F(GachaScenario, DrawsOnceWhenSameKeyIsSentTogether) {
+TEST_F(Gacha, DrawsOnceWhenSameKeyIsSentTogether) {
   // 待っている間に、残りの 9 件が届くようにする
   ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 50ms));
   for (int round = 0; round < kConcurrentRounds; ++round) {
@@ -402,7 +402,7 @@ TEST_F(GachaScenario, DrawsOnceWhenSameKeyIsSentTogether) {
   }
 }
 
-TEST_F(GachaScenario, NeverOverspendsWhenSentTogether) {
+TEST_F(Gacha, NeverOverspendsWhenSentTogether) {
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     // 10 回分だけ持たせ、20 件を同時に送る

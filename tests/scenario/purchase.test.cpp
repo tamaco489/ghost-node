@@ -52,7 +52,7 @@ std::string between(const UserRange& users) {
          std::to_string(users.last);
 }
 
-class PurchaseScenario : public ScenarioTest {
+class Purchase : public ScenarioTest {
  protected:
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
@@ -103,7 +103,7 @@ class PurchaseScenario : public ScenarioTest {
   Database database_;
 };
 
-TEST_F(PurchaseScenario, BuysReservedItem) {
+TEST_F(Purchase, BuysReservedItem) {
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   const nlohmann::json before = get(kUser, "/v1/users/me/wallet");
   ASSERT_NO_FATAL_FAILURE(reserve(kUser));
@@ -143,7 +143,7 @@ TEST_F(PurchaseScenario, BuysReservedItem) {
       is_error(load_.send(purchase_request(kUser)), 409, "already_purchased"));
 }
 
-TEST_F(PurchaseScenario, RejectsInvalidRequest) {
+TEST_F(Purchase, RejectsInvalidRequest) {
   const HttpRequest anonymous = without_token(purchase_request(kUser, "0"));
   const HttpResponse unauthorized = load_.send(anonymous);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
@@ -164,7 +164,7 @@ TEST_F(PurchaseScenario, RejectsInvalidRequest) {
 }
 
 // 期間は db/master/limited_items.csv の値。3 は 2099 年に始まる。
-TEST_F(PurchaseScenario, SellsOnlyFromStart) {
+TEST_F(Purchase, SellsOnlyFromStart) {
   ASSERT_NO_FATAL_FAILURE(
       prepare_user(kPeriodUser, {{"paid_gems", kInitialGems}}));
   const auto reserve_item = [this](const std::string& id) {
@@ -181,7 +181,7 @@ TEST_F(PurchaseScenario, SellsOnlyFromStart) {
   EXPECT_EQ(load_.send(purchase_request(kPeriodUser, "3")).status, 200);
 }
 
-TEST_F(PurchaseScenario, WaitsByDefault) {
+TEST_F(Purchase, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reserve(kUser));
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
@@ -189,7 +189,7 @@ TEST_F(PurchaseScenario, WaitsByDefault) {
   EXPECT_GE(SteadyClock::now() - start, 20ms);
 }
 
-TEST_F(PurchaseScenario, WaitsInLockEvenWhenRejected) {
+TEST_F(Purchase, WaitsInLockEvenWhenRejected) {
   ASSERT_NO_FATAL_FAILURE(reserve(kUser));
   ASSERT_NO_FATAL_FAILURE(reserve(kPoorUser));
   ASSERT_EQ(load_.send(purchase_request(kUser)).status, 200);
@@ -206,7 +206,7 @@ TEST_F(PurchaseScenario, WaitsInLockEvenWhenRejected) {
   EXPECT_EQ(outcome_of(results.at(2)), "409 not_reserved");
 }
 
-TEST_F(PurchaseScenario, SellsOnceToEachConcurrentUser) {
+TEST_F(Purchase, SellsOnceToEachConcurrentUser) {
   constexpr int kBuyers = 100;
   constexpr UserRange kUsers{.first = kConcurrentUsers.first,
                              .last = kConcurrentUsers.first + kBuyers - 1};
@@ -250,7 +250,7 @@ TEST_F(PurchaseScenario, SellsOnceToEachConcurrentUser) {
 }
 
 // 在庫の行のロックを持ったまま送り、再送が、ロックを待たないことも確かめる
-TEST_F(PurchaseScenario, ReplaysResponseWithoutWaitingForLock) {
+TEST_F(Purchase, ReplaysResponseWithoutWaitingForLock) {
   ASSERT_NO_FATAL_FAILURE(reserve(kUser));
   const HttpRequest purchase = with_key(purchase_request(kUser), "key-1");
   const HttpResponse first = load_.send(purchase);
@@ -271,7 +271,7 @@ TEST_F(PurchaseScenario, ReplaysResponseWithoutWaitingForLock) {
   EXPECT_EQ(paid_gems({.first = kUser, .last = kUser}), kInitialGems - kPrice);
 }
 
-TEST_F(PurchaseScenario, BuysOnceForConcurrentRequestsWithSameKey) {
+TEST_F(Purchase, BuysOnceForConcurrentRequestsWithSameKey) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 20ms, 20ms));
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
@@ -290,7 +290,7 @@ TEST_F(PurchaseScenario, BuysOnceForConcurrentRequestsWithSameKey) {
   }
 }
 
-TEST_F(PurchaseScenario, AcceptsSameKeyAfterRejection) {
+TEST_F(Purchase, AcceptsSameKeyAfterRejection) {
   ASSERT_NO_FATAL_FAILURE(reserve(kPoorUser));
   const HttpRequest purchase = with_key(purchase_request(kPoorUser), "key-1");
   EXPECT_TRUE(is_error(load_.send(purchase), 422, "insufficient_gems"));

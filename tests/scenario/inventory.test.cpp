@@ -81,7 +81,7 @@ TEST_F(Inventory, RejectsUnauthenticatedRequestFirst) {
       is_error(send("?category=other", kExpiredUser), 401, "token_expired"));
 }
 
-TEST_F(Inventory, DelaysOnlySuccess) {
+TEST_F(Inventory, WaitsOnlyForSuccess) {
   constexpr std::chrono::milliseconds kDelay{2000};
   ASSERT_NO_FATAL_FAILURE(set_latency("GET /v1/users/me/inventory",
                                       std::chrono::milliseconds{2000}));

@@ -297,7 +297,7 @@ TEST_F(Quests, WaitsForInjectedDelayExceptInvalidRequest) {
   }
 }
 
-TEST_F(Quests, FinishWaitsByDefault) {
+TEST_F(Quests, WaitsByDefaultOnFinish) {
   // 遅延だけを既定に戻す
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   ASSERT_NO_FATAL_FAILURE(

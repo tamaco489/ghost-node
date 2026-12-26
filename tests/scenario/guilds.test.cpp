@@ -38,7 +38,7 @@ HttpRequest state_request(std::int64_t user_id,
   return authorized_request(user_id, "GET", "/v1/guilds/" + guild);
 }
 
-class GuildScenario : public ScenarioTest {
+class Guilds : public ScenarioTest {
  protected:
   // 初期化は定員を戻さないので、テストが変えた定員を、マスターの値に戻す
   void SetUp() override {
@@ -64,7 +64,7 @@ class GuildScenario : public ScenarioTest {
   Database database_;
 };
 
-TEST_F(GuildScenario, ReadsStateOfEmptyGuild) {
+TEST_F(Guilds, ReadsStateOfEmptyGuild) {
   HttpClient client = load_client();
   const HttpResponse state = client.send(state_request(kUser));
   ASSERT_EQ(state.status, 200) << state.body;
@@ -77,7 +77,7 @@ TEST_F(GuildScenario, ReadsStateOfEmptyGuild) {
                                           {"shared_coins", 150000}}));
 }
 
-TEST_F(GuildScenario, JoinsAndListsMember) {
+TEST_F(Guilds, JoinsAndListsMember) {
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   HttpClient client = load_client();
   const HttpResponse joined = client.send(join_request(kUser));
@@ -99,28 +99,34 @@ TEST_F(GuildScenario, JoinsAndListsMember) {
   EXPECT_EQ(member_count(1), 1);
 }
 
-TEST_F(GuildScenario, RejectsInvalidRequest) {
+TEST_F(Guilds, RejectsInvalidStateRequest) {
   HttpClient client = load_client();
-  for (const bool join : {false, true}) {
-    SCOPED_TRACE(join);
-    const auto make = [join](std::int64_t user_id, const std::string& guild) {
-      return join ? join_request(user_id, guild)
-                  : state_request(user_id, guild);
-    };
-    const HttpRequest anonymous = without_token(make(kUser, "0"));
-    const HttpResponse unauthorized = client.send(anonymous);
-    EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
-    EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
-    EXPECT_TRUE(
-        is_error(client.send(make(kUser, "0")), 400, "invalid_parameter"));
-    const HttpResponse missing = client.send(make(kUser, "99999"));
-    EXPECT_TRUE(is_error(missing, 404, "guild_not_found"));
-    EXPECT_EQ(missing.json()["error"]["message"], "guild 99999 was not found");
-  }
+  const HttpResponse unauthorized =
+      client.send(without_token(state_request(kUser, "0")));
+  EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
+  EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
+  EXPECT_TRUE(is_error(client.send(state_request(kUser, "0")), 400,
+                       "invalid_parameter"));
+  const HttpResponse missing = client.send(state_request(kUser, "99999"));
+  EXPECT_TRUE(is_error(missing, 404, "guild_not_found"));
+  EXPECT_EQ(missing.json()["error"]["message"], "guild 99999 was not found");
+}
+
+TEST_F(Guilds, RejectsInvalidJoinRequest) {
+  HttpClient client = load_client();
+  const HttpResponse unauthorized =
+      client.send(without_token(join_request(kUser, "0")));
+  EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
+  EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
+  EXPECT_TRUE(is_error(client.send(join_request(kUser, "0")), 400,
+                       "invalid_parameter"));
+  const HttpResponse missing = client.send(join_request(kUser, "99999"));
+  EXPECT_TRUE(is_error(missing, 404, "guild_not_found"));
+  EXPECT_EQ(missing.json()["error"]["message"], "guild 99999 was not found");
   EXPECT_EQ(member_rows(1), 0);
 }
 
-TEST_F(GuildScenario, RejectsSecondJoinAndFullGuild) {
+TEST_F(Guilds, RejectsSecondJoinAndFullGuild) {
   HttpClient client = load_client();
   ASSERT_EQ(client.send(join_request(kUser)).status, 200);
   EXPECT_TRUE(
@@ -138,28 +144,34 @@ TEST_F(GuildScenario, RejectsSecondJoinAndFullGuild) {
   EXPECT_EQ(member_count(2), 1);
 }
 
-TEST_F(GuildScenario, ReturnsInternalErrorWhenDatabaseFails) {
+TEST_F(Guilds, ReturnsInternalErrorWhenStateReadFails) {
   HttpClient client = load_client();
-  for (const bool join : {false, true}) {
-    SCOPED_TRACE(join);
-    const HttpRequest target =
-        join ? join_request(kUser) : state_request(kUser);
-    ASSERT_NO_FATAL_FAILURE(fail_next_database());
-    EXPECT_TRUE(is_error(client.send(target), 500, "internal_error"));
-    EXPECT_EQ(member_rows(1), 0);
-    EXPECT_EQ(member_count(1), 0);
-    EXPECT_EQ(client.send(target).status, 200);
-  }
+  ASSERT_NO_FATAL_FAILURE(fail_next_database());
+  EXPECT_TRUE(
+      is_error(client.send(state_request(kUser)), 500, "internal_error"));
+  EXPECT_EQ(member_rows(1), 0);
+  EXPECT_EQ(member_count(1), 0);
+  EXPECT_EQ(client.send(state_request(kUser)).status, 200);
 }
 
-TEST_F(GuildScenario, WaitsByDefaultOnlyWhenJoining) {
+TEST_F(Guilds, ReturnsInternalErrorWhenJoinFails) {
+  HttpClient client = load_client();
+  ASSERT_NO_FATAL_FAILURE(fail_next_database());
+  EXPECT_TRUE(
+      is_error(client.send(join_request(kUser)), 500, "internal_error"));
+  EXPECT_EQ(member_rows(1), 0);
+  EXPECT_EQ(member_count(1), 0);
+  EXPECT_EQ(client.send(join_request(kUser)).status, 200);
+}
+
+TEST_F(Guilds, WaitsByDefaultWhenJoining) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(join_request(kUser)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 10ms);
 }
 
-TEST_F(GuildScenario, WaitsInLockEvenWhenFull) {
+TEST_F(Guilds, WaitsInLockEvenWhenFull) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kJoinEndpoint, 100ms, 100ms));
   database_.execute("UPDATE guilds SET capacity = 1 WHERE id = 1");
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
@@ -171,7 +183,7 @@ TEST_F(GuildScenario, WaitsInLockEvenWhenFull) {
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
-TEST_F(GuildScenario, FillsGuildWhenJoinedConcurrently) {
+TEST_F(Guilds, FillsGuildWhenJoinedConcurrently) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kJoinEndpoint, 1ms, 2ms));
   std::vector<HttpRequest> requests;
   requests.reserve(100);
@@ -191,7 +203,7 @@ TEST_F(GuildScenario, FillsGuildWhenJoinedConcurrently) {
   }
 }
 
-TEST_F(GuildScenario, JoinsOnlyOneGuildWhenSameUserJoinsTwoConcurrently) {
+TEST_F(Guilds, JoinsOnlyOneGuildWhenSameUserJoinsTwoConcurrently) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kJoinEndpoint, 1ms, 2ms));
   constexpr std::int64_t kUsers = 50;
   // 定員が加入する人数より小さいと、先に埋まったギルドへの加入が guild_full
@@ -220,7 +232,7 @@ TEST_F(GuildScenario, JoinsOnlyOneGuildWhenSameUserJoinsTwoConcurrently) {
   }
 }
 
-TEST_F(GuildScenario, ResetAllowsJoiningAgain) {
+TEST_F(Guilds, ResetAllowsJoiningAgain) {
   HttpClient client = load_client();
   ASSERT_EQ(client.send(join_request(kUser)).status, 200);
   database_.execute("UPDATE guilds SET shared_coins = 1 WHERE id = 1");
@@ -236,7 +248,7 @@ TEST_F(GuildScenario, ResetAllowsJoiningAgain) {
 
 // 時間ではなく順番で確かめる。加入がギルドの行のロックを待つ間に、状態の読み出し
 // と、ほかの処理が終わるか
-TEST_F(GuildScenario, DoesNotBlockStateAndOtherEndpoints) {
+TEST_F(Guilds, DoesNotBlockStateAndOtherEndpoints) {
   Database holder;
   holder.execute("BEGIN");
   holder.execute("SELECT 1 FROM guilds WHERE id = 1 FOR UPDATE");

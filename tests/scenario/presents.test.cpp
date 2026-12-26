@@ -243,7 +243,7 @@ TEST_F(Presents, ReceivesEachPresentOnceWhenSentTogether) {
   }
 }
 
-TEST_F(Presents, WaitsInProportionToCount) {
+TEST_F(Presents, WaitsForInjectedDelayInProportionToCount) {
   ASSERT_EQ(put(admin_, "/admin/latency",
                 R"({"endpoint":"POST /v1/presents/receive-all",)"
                 R"("min_ms":0,"max_ms":0,"per_unit_ms":20})")
@@ -272,7 +272,7 @@ TEST_F(Presents, WaitsInProportionToCount) {
   EXPECT_LT(many, 3000ms);
 }
 
-TEST_F(Presents, UsesDefaultDelayPerPresent) {
+TEST_F(Presents, WaitsByDefaultPerPresent) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   ASSERT_NO_FATAL_FAILURE(set_presents(repeat(coins(1), 100)));
   const auto start = SteadyClock::now();

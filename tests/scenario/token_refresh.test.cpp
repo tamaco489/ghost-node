@@ -124,7 +124,7 @@ TEST_F(TokenRefresh, RejectsInvalidToken) {
                       "refresh_token_expired");
 }
 
-TEST_F(TokenRefresh, DelaysOnlyResponsesDecidedByDatabase) {
+TEST_F(TokenRefresh, WaitsOnlyForResponsesDecidedByDatabase) {
   constexpr milliseconds kDelay{1000};
   ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/auth/token/refresh", kDelay));
 
@@ -151,7 +151,8 @@ TEST_F(TokenRefresh, DelaysOnlyResponsesDecidedByDatabase) {
     EXPECT_EQ(response.status, status);
     if (delayed) {
       EXPECT_GE(elapsed, kDelay);
-    } else {
+    }
+    if (!delayed) {
       EXPECT_LT(elapsed, kDelay);
     }
   }

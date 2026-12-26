@@ -68,6 +68,19 @@ constexpr auto kProportionalEndpoints = {
 
 }  // namespace
 
+nlohmann::json default_faults() {
+  return nlohmann::json::parse(R"([
+    {"target":"database","latency_ms":{"min":0,"max":0},
+     "error_rate":0,"timeout_rate":0,"fail_next":0},
+    {"target":"payment","latency_ms":{"min":200,"max":800},
+     "error_rate":0.02,"timeout_rate":0.005,"fail_next":0},
+    {"target":"room_allocator","latency_ms":{"min":100,"max":500},
+     "error_rate":0,"timeout_rate":0,"fail_next":0},
+    {"target":"store","latency_ms":{"min":300,"max":1500},
+     "error_rate":0.01,"timeout_rate":0,"fail_next":0}
+  ])");
+}
+
 void ScenarioTest::SetUp() {
   HttpClient admin = admin_client();
   // ランキングのスコアは、1 万件を超える行を書くので戻さない。

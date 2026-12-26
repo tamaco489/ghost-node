@@ -76,7 +76,7 @@ TEST_F(LimitedItem, RejectsInvalidRequest) {
                        "limited_item_not_found"));
 }
 
-TEST_F(LimitedItem, WaitsInjectedDelay) {
+TEST_F(LimitedItem, WaitsForInjectedDelay) {
   ASSERT_NO_FATAL_FAILURE(
       set_latency("GET /v1/limited-items/{limited_item_id}", 200ms));
   const auto start = std::chrono::steady_clock::now();

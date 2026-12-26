@@ -42,7 +42,7 @@ std::string coins_body(std::int64_t coins) {
   return nlohmann::json({{"coins", coins}}).dump();
 }
 
-class DonationScenario : public ScenarioTest {
+class GuildDonations : public ScenarioTest {
  protected:
   // ギルドの状態は、定員を除いて、初期化で戻る
   void SetUp() override {
@@ -89,7 +89,7 @@ class DonationScenario : public ScenarioTest {
   Database database_;
 };
 
-TEST_F(DonationScenario, DonatesAndReturnsBalances) {
+TEST_F(GuildDonations, DonatesAndReturnsBalances) {
   HttpClient client = load_client();
   const std::int64_t before = shared_coins(1);
   const HttpResponse donated =
@@ -107,7 +107,7 @@ TEST_F(DonationScenario, DonatesAndReturnsBalances) {
             before + 30);
 }
 
-TEST_F(DonationScenario, RejectsInvalidRequest) {
+TEST_F(GuildDonations, RejectsInvalidRequest) {
   HttpClient client = load_client();
   const HttpResponse unauthorized =
       client.send(without_token(donate_request(kUser, coins_body(1), "0")));
@@ -122,7 +122,7 @@ TEST_F(DonationScenario, RejectsInvalidRequest) {
   EXPECT_EQ(coins(kUser), kInitialCoins);
 }
 
-TEST_F(DonationScenario, RejectsMissingGuildNonMemberAndShortage) {
+TEST_F(GuildDonations, RejectsMissingGuildNonMemberAndShortage) {
   HttpClient client = load_client();
   const std::int64_t before = shared_coins(1);
   const HttpResponse missing =
@@ -141,7 +141,7 @@ TEST_F(DonationScenario, RejectsMissingGuildNonMemberAndShortage) {
   EXPECT_EQ(coins(kOtherUser), 0);
 }
 
-TEST_F(DonationScenario, WaitsByDefault) {
+TEST_F(GuildDonations, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(donate_request(kUser, coins_body(1))).status,
@@ -149,7 +149,7 @@ TEST_F(DonationScenario, WaitsByDefault) {
   EXPECT_GE(SteadyClock::now() - start, 5ms);
 }
 
-TEST_F(DonationScenario, WaitsInLockEvenWhenRejected) {
+TEST_F(GuildDonations, WaitsInLockEvenWhenRejected) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kDonateEndpoint, 100ms, 100ms));
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
   const auto start = SteadyClock::now();
@@ -166,7 +166,7 @@ TEST_F(DonationScenario, WaitsInLockEvenWhenRejected) {
 }
 
 // 1 人が同時に 2 回寄付しても、持っている分を超えない。増分と減少が合うか
-TEST_F(DonationScenario, KeepsTotalsEqualWhenDonatedConcurrently) {
+TEST_F(GuildDonations, KeepsTotalsEqualWhenDonatedConcurrently) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kDonateEndpoint, 1ms, 2ms));
   constexpr std::int64_t kDonation = 60;
   constexpr int kUsers =

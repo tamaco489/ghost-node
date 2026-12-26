@@ -70,7 +70,7 @@ TEST_F(Notices, ReturnsNotModifiedWhenEtagMatches) {
   EXPECT_EQ(response.header("etag"), etag);
 }
 
-TEST_F(Notices, DelaysBodyAndNotModified) {
+TEST_F(Notices, WaitsForInjectedDelayOnBodyAndNotModified) {
   constexpr std::chrono::milliseconds kDelay{200};
   ASSERT_NO_FATAL_FAILURE(
       set_latency("GET /v1/notices", std::chrono::milliseconds{200}));

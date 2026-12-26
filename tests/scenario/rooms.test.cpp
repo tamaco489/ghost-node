@@ -66,7 +66,7 @@ TimedOutcome send_timed(HttpClient& client, const HttpRequest& request) {
   return {.outcome = std::move(outcome), .elapsed = SteadyClock::now() - start};
 }
 
-class RoomScenario : public ScenarioTest {
+class Rooms : public ScenarioTest {
  protected:
   int put_allocator(const nlohmann::json& fields) {
     nlohmann::json body = fields;
@@ -105,7 +105,7 @@ class RoomScenario : public ScenarioTest {
   Database database_;
 };
 
-TEST_F(RoomScenario, CreatesWithDefaultCapacityAndReadsState) {
+TEST_F(Rooms, CreatesWithDefaultCapacityAndReadsState) {
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
   const HttpResponse created = load_.send(create_request(kUser));
   ASSERT_EQ(created.status, 201) << created.body;
@@ -133,37 +133,47 @@ TEST_F(RoomScenario, CreatesWithDefaultCapacityAndReadsState) {
   EXPECT_EQ(member_rows(id), 1);
 }
 
-TEST_F(RoomScenario, RejectsInvalidRequest) {
+TEST_F(Rooms, RejectsInvalidJoinRequest) {
   const std::string id = create(kUser, 4);
   ASSERT_FALSE(id.empty());
-  for (const auto& make : {+[](std::int64_t user, const std::string& room) {
-                             return join_request(user, room);
-                           },
-                           +[](std::int64_t user, const std::string& room) {
-                             return state_request(user, room);
-                           }}) {
-    const HttpRequest anonymous = without_token(make(kSecondUser, "0"));
-    const HttpResponse unauthorized = load_.send(anonymous);
-    EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
-    EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
-    EXPECT_TRUE(
-        is_error(load_.send(make(kSecondUser, "0")), 400, "invalid_parameter"));
-    const HttpResponse missing = load_.send(make(kSecondUser, kMissingRoom));
-    EXPECT_TRUE(is_error(missing, 404, "room_not_found"));
-    EXPECT_EQ(missing.json()["error"]["message"],
-              "room " + kMissingRoom + " was not found");
-  }
+  const HttpResponse unauthorized =
+      load_.send(without_token(join_request(kSecondUser, "0")));
+  EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
+  EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
+  EXPECT_TRUE(is_error(load_.send(join_request(kSecondUser, "0")), 400,
+                       "invalid_parameter"));
+  const HttpResponse missing =
+      load_.send(join_request(kSecondUser, kMissingRoom));
+  EXPECT_TRUE(is_error(missing, 404, "room_not_found"));
+  EXPECT_EQ(missing.json()["error"]["message"],
+            "room " + kMissingRoom + " was not found");
+  EXPECT_EQ(member_rows(id), 1);
+}
 
-  const HttpRequest anonymous = without_token(create_request(kSecondUser));
-  EXPECT_TRUE(is_error(load_.send(anonymous), 401, "unauthorized"));
+TEST_F(Rooms, RejectsInvalidStateRequest) {
+  const HttpResponse unauthorized =
+      load_.send(without_token(state_request(kSecondUser, "0")));
+  EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
+  EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
+  EXPECT_TRUE(is_error(load_.send(state_request(kSecondUser, "0")), 400,
+                       "invalid_parameter"));
+  const HttpResponse missing =
+      load_.send(state_request(kSecondUser, kMissingRoom));
+  EXPECT_TRUE(is_error(missing, 404, "room_not_found"));
+  EXPECT_EQ(missing.json()["error"]["message"],
+            "room " + kMissingRoom + " was not found");
+}
+
+TEST_F(Rooms, RejectsInvalidCreateRequest) {
+  EXPECT_TRUE(is_error(load_.send(without_token(create_request(kSecondUser))),
+                       401, "unauthorized"));
   EXPECT_TRUE(
       is_error(load_.send(create_request(kSecondUser, R"({"capacity":9})")),
                400, "invalid_parameter"));
   EXPECT_EQ(rooms_of(kSecondUser), 0);
-  EXPECT_EQ(member_rows(id), 1);
 }
 
-TEST_F(RoomScenario, FailsOnceWithoutCreatingWhenAllocationFails) {
+TEST_F(Rooms, FailsOnceWithoutCreatingWhenAllocationFails) {
   const auto before = MetricsSnapshot(admin_).value(kAllocatorErrors);
   ASSERT_EQ(put_allocator({{"fail_next", 1}}), 200);
   const HttpResponse failed = load_.send(create_request(kUser));
@@ -179,7 +189,7 @@ TEST_F(RoomScenario, FailsOnceWithoutCreatingWhenAllocationFails) {
   EXPECT_EQ(rooms_of(kUser), 1);
 }
 
-TEST_F(RoomScenario, FillsRoomOfTwo) {
+TEST_F(Rooms, FillsRoomOfTwo) {
   const std::string id = create(kUser, 2);
   ASSERT_FALSE(id.empty());
   const HttpResponse joined = load_.send(join_request(kSecondUser, id));
@@ -196,7 +206,7 @@ TEST_F(RoomScenario, FillsRoomOfTwo) {
   EXPECT_EQ(member_rows(id), 2);
 }
 
-TEST_F(RoomScenario, RecordsTimeOfJoin) {
+TEST_F(Rooms, RecordsTimeOfJoin) {
   const std::string id = create(kUser, 2);
   ASSERT_FALSE(id.empty());
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T03:04:05.678Z"));
@@ -206,7 +216,7 @@ TEST_F(RoomScenario, RecordsTimeOfJoin) {
             "2030-01-02T03:04:05.678Z");
 }
 
-TEST_F(RoomScenario, RejectsUserAlreadyInRoom) {
+TEST_F(Rooms, RejectsUserAlreadyInRoom) {
   const std::string first = create(kUser, 4);
   const std::string second = create(kSecondUser, 4);
   ASSERT_FALSE(first.empty());
@@ -227,14 +237,14 @@ TEST_F(RoomScenario, RejectsUserAlreadyInRoom) {
   EXPECT_EQ(member_rows(second), 1);
 }
 
-TEST_F(RoomScenario, WaitsForAllocationByDefault) {
+TEST_F(Rooms, WaitsByDefaultForAllocation) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"faults"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(load_client().send(create_request(kUser)).status, 201);
   EXPECT_GE(SteadyClock::now() - start, 100ms);
 }
 
-TEST_F(RoomScenario, AddsEndpointDelayWhenAllocationFails) {
+TEST_F(Rooms, AddsEndpointDelayWhenAllocationFails) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kCreateEndpoint, 300ms));
   ASSERT_EQ(put_allocator({{"latency_ms", {{"min", 200}, {"max", 200}}},
                            {"fail_next", 1}}),
@@ -246,7 +256,7 @@ TEST_F(RoomScenario, AddsEndpointDelayWhenAllocationFails) {
 
 // 同じユーザーの 2 件が、どちらも割り当てを待っている間は、まだルームにいない。
 // 先に確定した 1 件だけが 201 になり、残りは割り当てのあとの 409 になる
-TEST_F(RoomScenario, AddsEndpointDelayWhenUserJoinsDuringAllocation) {
+TEST_F(Rooms, AddsEndpointDelayWhenUserJoinsDuringAllocation) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kCreateEndpoint, 500ms));
   // 混んだ環境でも、2 件が割り当ての待ちで重なる長さにする
   ASSERT_EQ(put_allocator({{"latency_ms", {{"min", 2000}, {"max", 2000}}}}),
@@ -262,7 +272,7 @@ TEST_F(RoomScenario, AddsEndpointDelayWhenUserJoinsDuringAllocation) {
   EXPECT_EQ(rooms_of(kUser), 1);
 }
 
-TEST_F(RoomScenario, DoesNotWaitBeforeAllocationOrForDatabaseFault) {
+TEST_F(Rooms, DoesNotWaitBeforeAllocationOrForDatabaseFault) {
   ASSERT_FALSE(create(kUser, 4).empty());
   ASSERT_NO_FATAL_FAILURE(set_latency(kCreateEndpoint, 3000ms));
   const TimedOutcome in_room = send_timed(load_, create_request(kUser));
@@ -278,7 +288,7 @@ TEST_F(RoomScenario, DoesNotWaitBeforeAllocationOrForDatabaseFault) {
 // 時間ではなく順番で確かめる。
 // ワーカーの数より多くの作成が割り当てを待っている間に、
 // DB を使うほかの処理が終わるか
-TEST_F(RoomScenario, WaitsForAllocationWithoutHoldingWorkers) {
+TEST_F(Rooms, WaitsForAllocationWithoutHoldingWorkers) {
   const std::string id = create(kUser, 4);
   ASSERT_FALSE(id.empty());
   ASSERT_EQ(put_allocator({{"latency_ms", {{"min", 5000}, {"max", 5000}}}}),
@@ -308,7 +318,7 @@ TEST_F(RoomScenario, WaitsForAllocationWithoutHoldingWorkers) {
             OutcomeCounts({{"201", static_cast<int>(kPendingCreations)}}));
 }
 
-TEST_F(RoomScenario, WaitsByDefaultWhenJoining) {
+TEST_F(Rooms, WaitsByDefaultWhenJoining) {
   const std::string id = create(kUser, 4);
   ASSERT_FALSE(id.empty());
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
@@ -317,7 +327,7 @@ TEST_F(RoomScenario, WaitsByDefaultWhenJoining) {
   EXPECT_GE(SteadyClock::now() - start, 5ms);
 }
 
-TEST_F(RoomScenario, WaitsInLockEvenWhenFull) {
+TEST_F(Rooms, WaitsInLockEvenWhenFull) {
   const std::string id = create(kUser, 2);
   ASSERT_FALSE(id.empty());
   ASSERT_NO_FATAL_FAILURE(set_latency(kJoinEndpoint, 100ms, 100ms));
@@ -330,7 +340,7 @@ TEST_F(RoomScenario, WaitsInLockEvenWhenFull) {
   EXPECT_GE(SteadyClock::now() - start, 300ms);
 }
 
-TEST_F(RoomScenario, KeepsCapacityWhenFiftyJoinConcurrently) {
+TEST_F(Rooms, KeepsCapacityWhenFiftyJoinConcurrently) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kJoinEndpoint, 1ms, 2ms));
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
@@ -351,7 +361,7 @@ TEST_F(RoomScenario, KeepsCapacityWhenFiftyJoinConcurrently) {
   }
 }
 
-TEST_F(RoomScenario, FailsDatabaseOnlyAfterValidRequests) {
+TEST_F(Rooms, FailsDatabaseOnlyAfterValidRequests) {
   ASSERT_NO_FATAL_FAILURE(fail_next_database());
   EXPECT_EQ(load_.send(create_request(kUser, R"({"capacity":1})")).status, 400);
   EXPECT_EQ(load_.send(join_request(kUser, "0")).status, 400);
@@ -362,7 +372,7 @@ TEST_F(RoomScenario, FailsDatabaseOnlyAfterValidRequests) {
   EXPECT_EQ(load_.send(create_request(kUser)).status, 201);
 }
 
-TEST_F(RoomScenario, ResetRemovesRoomsAndMembers) {
+TEST_F(Rooms, ResetRemovesRoomsAndMembers) {
   const std::string id = create(kUser, 4);
   ASSERT_FALSE(id.empty());
   ASSERT_EQ(load_.send(join_request(kSecondUser, id)).status, 200);

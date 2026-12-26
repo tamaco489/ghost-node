@@ -19,6 +19,10 @@ namespace ghost::scenario {
 inline constexpr std::array<std::string_view, 4> kFaultTargets = {
     "payment", "store", "room_allocator", "database"};
 
+// PUT /admin/faults の、全対象の既定値。GET /admin/state の faults と同じで、
+// target の昇順
+[[nodiscard]] nlohmann::json default_faults();
+
 // すべてのシナリオテストの土台。TEST ではなく、これを継いだクラスか別名と
 // TEST_F で書く。
 //

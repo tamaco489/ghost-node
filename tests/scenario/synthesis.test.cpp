@@ -158,7 +158,8 @@ TEST_F(Synthesis, SameSeedGivesSameResults) {
         EXPECT_EQ(body.at("item").at("quantity"), 1);
         EXPECT_EQ(body.at("item").at("acquired_at"),
                   "2030-01-01T00:00:00.000Z");
-      } else {
+      }
+      if (!success) {
         EXPECT_TRUE(body.at("item").is_null());
       }
       EXPECT_EQ(summaries(1), std::vector<std::string>{
@@ -322,7 +323,7 @@ TEST_F(Synthesis, WaitsOnlyFor200And422) {
   EXPECT_LT(elapsed(single_request(999'999), 404), 2000ms);
 }
 
-TEST_F(Synthesis, UsesDefaultDelay) {
+TEST_F(Synthesis, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(give({.stones = 210, .coins = 1'000'000}));
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   auto start = SteadyClock::now();

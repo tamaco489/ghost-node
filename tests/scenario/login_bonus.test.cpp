@@ -150,36 +150,29 @@ TEST_F(LoginBonus, AddsOnePresentWhenSentTogether) {
   }
 }
 
-TEST_F(LoginBonus, WaitsOnlyForFirstReceiptOfDay) {
-  ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/login-bonus", 1000ms));
+// 待つかどうかは、受け取りとは別に、遅延の前に決める。
+TEST_F(LoginBonus, WaitsOnlyForFirstReceiptFromStartOfDayInJapan) {
+  ASSERT_NO_FATAL_FAILURE(
+      change_user(kUser, {{"last_login_bonus_date", "2030-01-01"},
+                          {"login_bonus_consecutive_days", 1}}));
+  ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/login-bonus", 2000ms));
   const auto elapsed = [this](bool received) {
     const auto start = SteadyClock::now();
     EXPECT_EQ(receive().at("received"), received);
     return SteadyClock::now() - start;
   };
-  const auto first = elapsed(true);
-  EXPECT_GE(first, 1000ms);
-  EXPECT_LT(first, 3000ms);
-  EXPECT_LT(elapsed(false), 1000ms);
-}
-
-// 待つかどうかは、受け取りとは別に、遅延の前に決める。
-TEST_F(LoginBonus, WaitsFromStartOfDayInJapan) {
-  ASSERT_NO_FATAL_FAILURE(
-      change_user(kUser, {{"last_login_bonus_date", "2030-01-01"},
-                          {"login_bonus_consecutive_days", 1}}));
-  ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/login-bonus", 2000ms));
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59+09:00"));
-  auto start = SteadyClock::now();
-  EXPECT_EQ(receive().at("received"), false);
-  EXPECT_LT(SteadyClock::now() - start, 2000ms);
+  EXPECT_LT(elapsed(false), 2000ms);
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T00:00:00+09:00"));
-  start = SteadyClock::now();
-  EXPECT_EQ(receive().at("received"), true);
-  EXPECT_GE(SteadyClock::now() - start, 2000ms);
+  const auto first = elapsed(true);
+  EXPECT_GE(first, 2000ms);
+  // 2 回は待たない
+  EXPECT_LT(first, 4000ms);
+  // 受け取ったあとは、同じ日のうちは待たない
+  EXPECT_LT(elapsed(false), 2000ms);
 }
 
-TEST_F(LoginBonus, UsesDefaultDelayForFirstReceipt) {
+TEST_F(LoginBonus, WaitsByDefaultForFirstReceipt) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
   const auto start = SteadyClock::now();
   EXPECT_EQ(receive().at("received"), true);

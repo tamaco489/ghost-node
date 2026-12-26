@@ -232,7 +232,7 @@ TEST_F(PaidCurrency, GrantsOnceWhenSentTogether) {
   }
 }
 
-TEST_F(PaidCurrency, WaitsForPaymentByDefault) {
+TEST_F(PaidCurrency, WaitsByDefaultForPayment) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"faults"}));
   // 既定では、失敗とタイムアウトも起きる。どの結果でも 200 ミリ秒は待つ
   const auto start = SteadyClock::now();
