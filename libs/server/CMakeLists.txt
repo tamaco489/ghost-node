@@ -17,6 +17,10 @@ ghost_add_unit_test(
   src/handler.test.cpp
   src/respond.test.cpp
   src/server.test.cpp
+  src/server_injection.test.cpp
+  src/server_metrics.test.cpp
+  src/server_stop.test.cpp
+  src/server_suspend.test.cpp
   src/worker_pool.test.cpp)
 
 ghost_add_integration_test(server SOURCES src/server.integration.test.cpp)
