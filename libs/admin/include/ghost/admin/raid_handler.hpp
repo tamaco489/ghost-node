@@ -10,7 +10,7 @@ namespace ghost::admin {
 // 日時を clock の現在時刻にする。1 以上なら、討伐の記録を消して active に戻す。
 //
 // clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
-[[nodiscard]] server::Handler change_raid(const sim::Clock& clock);
-server::Handler change_raid(const sim::Clock&& clock) = delete;
+[[nodiscard]] server::Handler raid_handler(const sim::Clock& clock);
+server::Handler raid_handler(const sim::Clock&& clock) = delete;
 
 }  // namespace ghost::admin

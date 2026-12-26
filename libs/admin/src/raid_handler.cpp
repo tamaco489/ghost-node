@@ -34,7 +34,7 @@ std::variant<raid::HpChange, http::Error> parse_change(
 
 }  // namespace
 
-server::Handler change_raid(const sim::Clock& clock) {
+server::Handler raid_handler(const sim::Clock& clock) {
   return [&clock](const server::ExchangePtr& exchange) -> server::Step {
     const auto id = http::parse_id(exchange->parameters.at("raid_id"));
     if (!id) {

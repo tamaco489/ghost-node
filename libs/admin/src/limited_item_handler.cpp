@@ -55,8 +55,6 @@ std::variant<limited_item::StockChange, http::Error> parse_change(
   return change;
 }
 
-}  // namespace
-
 server::Step change_limited_item(const server::ExchangePtr& exchange) {
   const auto id = http::parse_id(exchange->parameters.at("limited_item_id"));
   if (!id) {
@@ -76,5 +74,9 @@ server::Step change_limited_item(const server::ExchangePtr& exchange) {
         return http::json_response(200, limited_item::to_json(item, "none"));
       });
 }
+
+}  // namespace
+
+server::Handler limited_item_handler() { return change_limited_item; }
 
 }  // namespace ghost::admin
