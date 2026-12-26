@@ -2,14 +2,19 @@
 # 投入用の SQL を生成し、テーブルを作り直して、PostgreSQL にデータを入れる。
 # SQL の誤りや、ユーザーの表とマスターの食い違いで失敗したら、DB を変えない。
 # 最後の VACUUM だけが失敗したときは、データは入っている。
-# Ctrl-C などで途中で止めると、コンテナの中の psql が動き続け、
+# Ctrl-C などで途中で止めると、コンテナの中の psql が動き続ける。
 # 確定することがある。もう一度流せばよい。
-# justfile の db-load と、scripts/test-scenario.sh、scripts/test-api.sh から呼ぶ。
+# justfile の db-load から呼ぶ。
+# scripts/test-scenario.sh と scripts/test-api.sh も呼ぶ。
 # 使い捨ての DB を使う scripts/verify-*.sh も呼ぶ。
-# 投入先は、環境変数 COMPOSE_PROJECT_NAME、COMPOSE_FILE、
-# COMPOSE_ENV_FILES で変わる。渡さなければ、手元の DB になる。
+# 投入先は、次の環境変数で変わる。
+#   COMPOSE_PROJECT_NAME
+#   COMPOSE_FILE
+#   COMPOSE_ENV_FILES
+# 渡さなければ、手元の DB になる。
 # 使い方: scripts/db-load.sh <master|users|all>
-#   master  マスターと、共有の表を作り直す。ユーザーの表は変えない。加入やスコアなどは、初期状態に戻る
+#   master  マスターと、共有の表を作り直す。ユーザーの表は変えない。
+#           加入やスコアなどは、初期状態に戻る
 #   users   ユーザーと、共有の表を作り直す。マスターの表は変えない
 #   all     すべての表を作り直す。最初の投入で使う
 set -euo pipefail
@@ -70,8 +75,8 @@ require_server_stopped() {
 
 # ユーザーの表とマスターの食い違いを数え、あれば失敗する SQL を出す。
 # 見るのは、指すマスターの ID があるかと、所持品の数量と枠の数が合うか。
-# 外部キーを張らないので、片方だけを作り直したときの食い違いは、
-# ここでしか見つからない。
+# 外部キーを張らないので、片方だけを作り直すと、食い違いが出うる。
+# その食い違いは、ここでしか見つからない。
 # ranking_initial_scores は、写しで作る ranking_events と比べる。
 # 種類が ranking でないイベントも見つけるため
 check_user_tables_sql() {
@@ -160,7 +165,8 @@ done
 # もう片方の表の名前は、定義のファイルから読む
 if [ -n "$kept_schema" ]; then
   tables="$(sed -n 's/^CREATE TABLE \([a-z0-9_]*\) ($/\1/p' "db/$kept_schema" | paste -s -d , -)"
-  # 読めない書き方の表を、黙って抜かさない。grep は 1 つもないときに 1 で終わる
+  # 読めない書き方の表を、黙って抜かさない。
+  # grep は 1 つもないときに 1 で終わる
   created="$(grep -ciE '^[[:space:]]*CREATE[[:space:]]+([A-Z]+[[:space:]]+)*TABLE([[:space:]]|$)' "db/$kept_schema")" || true
   read_count="$(tr , '\n' <<<"$tables" | wc -l | tr -d ' ')"
   if [ -z "$tables" ] || [ "$read_count" != "$created" ]; then
@@ -205,8 +211,8 @@ require_server_stopped
 
 # 5. 不要な行を片付け、統計を取る。
 # 流さないと、自動の VACUUM が負荷テストに重なり、実行計画も悪くなる。
-# 作り直すたびに、表の定義を持つカタログにも不要な行が溜まるので、
-# 表を絞らず DB 全体に流す
+# 作り直すたびに、表の定義を持つカタログにも不要な行が溜まる。
+# そのため、表を絞らず DB 全体に流す
 "${psql[@]}" -c "SET lock_timeout = '5s'" -c 'VACUUM (ANALYZE)' </dev/null || {
   status=$?
   echo "データは入ったが、VACUUM (ANALYZE) に失敗した。もう一度 just db-load $target を実行する" >&2
