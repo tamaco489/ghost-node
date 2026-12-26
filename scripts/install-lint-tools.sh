@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# GitHub Actions の x64 のランナーに shellcheck、actionlint、zizmor、gh actions-lock を入れ、続くステップで
-# 使えるようにする。.github/workflows/ci-lint.yaml から呼ぶ。手元では使わない。
+# GitHub Actions の x64 のランナーに、次の道具を入れる。
+#   shellcheck
+#   actionlint
+#   zizmor
+#   gh actions-lock
+# 続くステップで使えるようにする。
+# .github/workflows/ci-lint.yaml から呼ぶ。
+# 手元では使わない。
 # 使い方: scripts/install-lint-tools.sh
 set -euo pipefail
 
@@ -9,7 +15,8 @@ if [ "$#" -ne 0 ]; then
   exit 1
 fi
 
-# バージョンとハッシュは一緒に変える。ハッシュは、リリースのファイルの横に表示される
+# バージョンとハッシュは一緒に変える。
+# ハッシュは、リリースのファイルの横に表示される
 # DOC: https://github.com/koalaman/shellcheck/releases/tag/v0.12.0
 shellcheck_version=0.12.0
 shellcheck_sha256=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
@@ -26,7 +33,8 @@ actions_lock_sha256=94009f287cfcc046ff371824824c203a8a44c981ca2dac344052744897c2
 bin="$RUNNER_TEMP/lint-tools-bin"
 mkdir -p "$bin"
 
-# GitHub のリリースのファイル $1 を $3 に保存し、ハッシュが $2 と同じかを確かめる
+# GitHub のリリースのファイル $1 を $3 に保存する。
+# ハッシュが $2 と同じかを確かめる
 download() {
   curl --fail --silent --show-error --location --proto '=https' --retry 3 \
     --output "$3" "https://github.com/$1"
@@ -52,7 +60,8 @@ download "zizmorcore/zizmor/releases/download/v$zizmor_version/zizmor-x86_64-unk
 tar -xzf "$archive" -C "$bin" zizmor
 "$bin/zizmor" --version
 
-# gh extension install はハッシュを確かめないので、gh が拡張を探す場所に直接置く
+# gh extension install はハッシュを確かめない。
+# そのため、gh が拡張を探す場所に直接置く
 # DOC: https://cli.github.com/manual/gh_extension
 extension="${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-actions-lock"
 mkdir -p "$extension"
