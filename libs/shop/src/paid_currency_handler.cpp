@@ -10,6 +10,7 @@
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/idempotency/idempotency.hpp"
+#include "ghost/idempotency/run_registered_on_worker.hpp"
 #include "ghost/shop/paid_currency.hpp"
 #include "ghost/sim/injection.hpp"
 #include "ghost/wallet/balance.hpp"
@@ -105,24 +106,11 @@ server::Step finish(const server::ExchangePtr& exchange, const Payment& payment,
   const auto fault = exchange->take_database_fault();
   return server::Wait{
       .delay = fault.delay, .next = [payment, fault, &clock]() -> server::Step {
-        return server::on_worker(
-            server::WorkerGroup::kGeneral,
-            [payment, fault, &clock](db::Connection& connection) {
-              return idempotency::run_registered(
-                  connection, payment.attempt,
-                  [&payment, &fault,
-                   &clock](db::Transaction& transaction) -> Finished {
-                    if (fault.result != sim::CallResult::kSuccess) {
-                      return http::internal_error();
-                    }
-                    return grant(transaction, payment.purchase, clock);
-                  });
-            },
-            [](const Finished& finished) {
-              if (const auto* error = std::get_if<http::Error>(&finished)) {
-                return http::error_response(*error);
-              }
-              return std::get<http::Response>(finished);
+        return idempotency::run_registered_on_worker(
+            server::WorkerGroup::kGeneral, payment.attempt, fault,
+            [purchase = payment.purchase,
+             &clock](db::Transaction& transaction) {
+              return grant(transaction, purchase, clock);
             });
       }};
 }

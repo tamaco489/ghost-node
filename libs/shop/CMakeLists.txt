@@ -17,8 +17,7 @@ target_link_libraries(
          ghost::wallet
   PRIVATE ghost::auth
           ghost::history
-          ghost::idempotency
-          ghost::master)
+          ghost::idempotency)
 
 ghost_add_unit_test(shop SOURCES src/paid_currency.test.cpp
                                  src/receipt.test.cpp)

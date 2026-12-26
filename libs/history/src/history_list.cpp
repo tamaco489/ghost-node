@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -18,6 +17,8 @@
 #include "ghost/http/json_response.hpp"
 #include "ghost/http/pagination.hpp"
 #include "ghost/http/query.hpp"
+#include "ghost/server/respond.hpp"
+#include "ghost/sim/truncate.hpp"
 
 namespace ghost::history {
 namespace {
@@ -67,9 +68,8 @@ nlohmann::json to_json(const db::Row& row) {
   return {{"id", row.at(0).get<std::int64_t>()},
           {"type", row.at(1).get<std::string>()},
           {"summary", row.at(2).get<std::string>()},
-          {"created_at",
-           sim::to_utc_text(std::chrono::floor<std::chrono::milliseconds>(
-               row.at(3).get<db::Timestamp>()))}};
+          {"created_at", sim::to_utc_text(sim::floor_to_milliseconds(
+                             row.at(3).get<db::Timestamp>()))}};
 }
 
 std::variant<HistoryPage, http::Error> read_histories(
@@ -125,10 +125,8 @@ server::Handler history_list_handler(const sim::Clock& clock) {
           return read_histories(transaction, caller.user_id, query);
         },
         [exchange](HistoryPage page) {
-          return server::Wait{.delay = exchange->take_delay(page.page),
-                              .next = [response = std::move(page.response)] {
-                                return response;
-                              }};
+          return server::respond_after_delay(exchange, std::move(page.response),
+                                             page.page);
         });
   };
 }

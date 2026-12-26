@@ -1,27 +1,17 @@
 #include "ghost/shop/products.hpp"
 
-#include "ghost/db/error.hpp"
-#include "ghost/master/no_data.hpp"
+#include "ghost/db/loaded_table.hpp"
 
 namespace ghost::shop {
 namespace {
 
-// DOC: https://www.postgresql.org/docs/18/errcodes-appendix.html
-constexpr std::string_view kUndefinedTable = "42P01";
-
 db::Result read_rows(db::Connection& connection) {
   const auto transaction = connection.begin();
-  try {
-    db::Result result =
-        transaction->execute("SELECT id, paid_gems FROM products", {});
-    transaction->commit();
-    return result;
-  } catch (const db::Error& error) {
-    if (error.sqlstate() == kUndefinedTable) {
-      master::throw_no_data("商品のマスターの表 (products) がない");
-    }
-    throw;
-  }
+  db::Result result = db::execute_on_loaded_table(
+      *transaction, "SELECT id, paid_gems FROM products",
+      "商品のマスターの表 (products) がない");
+  transaction->commit();
+  return result;
 }
 
 }  // namespace
@@ -29,7 +19,7 @@ db::Result read_rows(db::Connection& connection) {
 Products::Products(db::Connection& connection) {
   const db::Result result = read_rows(connection);
   if (result.rows.empty()) {
-    master::throw_no_data("商品のマスター (products) が 1 件もない");
+    db::throw_no_data("商品のマスター (products) が 1 件もない");
   }
   for (const db::Row& row : result.rows) {
     paid_gems_.emplace(row.at(0).get<std::string>(),
