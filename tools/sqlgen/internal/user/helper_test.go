@@ -27,7 +27,9 @@ func testCatalog(t *testing.T) catalog {
 	return c
 }
 
-// countByUser は、1 人ずつの行の数を、番号で引けるように返す。行のない人は 0 になる。0 番は使わない。
+// countByUser は、1 人ずつの行の数を、番号で引けるように返す。
+// 行のない人は 0 になる。
+// 0 番は使わない。
 func countByUser(t *testing.T, u userTable) []int {
 	t.Helper()
 	counts := make([]int, 50001)
@@ -41,7 +43,8 @@ func countByUser(t *testing.T, u userTable) []int {
 	return counts
 }
 
-// band は、low 以上 high 以下を 10 個の帯に分けた、value の帯の番号を返す。範囲の外なら -1 を返す。
+// band は、low 以上 high 以下を 10 個の帯に分けた、value の帯の番号を返す。
+// 範囲の外なら -1 を返す。
 func band(value, low, high int64) int64 {
 	if value < low || value > high {
 		return -1
@@ -59,7 +62,8 @@ func maxStacks(t *testing.T) map[int64]int64 {
 	return stacks
 }
 
-// countDistribution は、countByUser の結果を、行の数ごとの人数にする。fixedLow から fixedHigh までの人は除く。
+// countDistribution は、countByUser の結果を、行の数ごとの人数にする。
+// fixedLow から fixedHigh までの人は除く。
 func countDistribution(counts []int, fixedLow, fixedHigh int) map[int64]int {
 	distribution := map[int64]int{}
 	for id := 1; id < len(counts); id++ {
@@ -70,7 +74,8 @@ func countDistribution(counts []int, fixedLow, fixedHigh int) map[int64]int {
 	return distribution
 }
 
-// assertUniform は、low から high までの値がすべて出て、どれも平均の 3/4〜5/4 の回数に入ることを確かめる。
+// assertUniform は、low から high までの値がすべて出ることを確かめる。
+// どれも平均の 3/4〜5/4 の回数に入ることも確かめる。
 func assertUniform(t *testing.T, counts map[int64]int, low, high int64) {
 	t.Helper()
 	total := 0
@@ -88,7 +93,8 @@ func assertUniform(t *testing.T, counts map[int64]int, low, high int64) {
 	}
 }
 
-// assertPastTimes は、すべての行の column が、2026-01-01 から 2026-11-30 までの各月に散らばることを確かめる。
+// assertPastTimes は、すべての行の column が、
+// 2026-01-01 から 2026-11-30 までの各月に散らばることを確かめる。
 func assertPastTimes(t *testing.T, u userTable, column string) {
 	t.Helper()
 	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -104,7 +110,8 @@ func assertPastTimes(t *testing.T, u userTable, column string) {
 	assertUniform(t, months, 1, 11)
 }
 
-// assertFixedCounts は、low から high までの人だけが、ちょうど want 行を持つことを確かめる。
+// assertFixedCounts は、low から high までの人だけが、
+// ちょうど want 行を持つことを確かめる。
 func assertFixedCounts(t *testing.T, counts []int, low, high, want int) {
 	t.Helper()
 	for id, n := range counts {
@@ -114,7 +121,8 @@ func assertFixedCounts(t *testing.T, counts []int, low, high, want int) {
 	}
 }
 
-// outputError は、dir の CSV からユーザーの SQL を作れるかを確かめ、誤りを返す。
+// outputError は、dir の CSV からユーザーの SQL を作れるかを確かめる。
+// 誤りを返す。
 func outputError(dir string) error {
 	data, _, err := source.Read(dir)
 	if err != nil {

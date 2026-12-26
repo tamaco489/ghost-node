@@ -87,9 +87,10 @@ struct DonationRequest {
 
 std::variant<Guild, http::Error> read_guild(db::Transaction& transaction,
                                             std::int64_t id) {
-  // READ COMMITTED では、文ごとに見える時点が変わる。ギルドの行とメンバーを
-  // 別の文で読むと、間に加入が確定したとき、member_count とメンバーの数が
-  // ずれる。1 つの文なら 1 つの時点で読め、行もロックしない。
+  // READ COMMITTED では、文ごとに見える時点が変わる。
+  // ギルドの行とメンバーを別の文で読むと、
+  // 間に加入が確定したとき、member_count とメンバーの数がずれる。
+  // 1 つの文なら 1 つの時点で読め、行もロックしない。
   // LATERAL で先にメンバーを 100 人に絞ってから、名前を結ぶ
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED
   const db::Result result = transaction.execute(
@@ -125,8 +126,8 @@ std::variant<Guild, http::Error> read_guild(db::Transaction& transaction,
 std::variant<Membership, http::Error> join(
     db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
     const sim::Clock& clock, const std::function<void()>& wait_in_lock) {
-  // ロックを取る文では、その行だけを読む。ほかの表を一緒に読むと、待ったあとに、
-  // その表だけ古い値が返る
+  // ロックを取る文では、その行だけを読む。
+  // ほかの表を一緒に読むと、待ったあとに、その表だけ古い値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result guilds = transaction.execute(
       "SELECT capacity, member_count FROM guilds WHERE id = $1 FOR UPDATE",
@@ -169,8 +170,8 @@ std::variant<Membership, http::Error> join(
 std::variant<Donation, http::Error> donate(
     db::Transaction& transaction, std::int64_t id, std::int64_t user_id,
     std::int64_t coins, const std::function<void()>& wait_in_lock) {
-  // ロックの順番は、ギルドの行、ユーザーの行。ロックを取る文では、その行だけを
-  // 読む
+  // ロックの順番は、ギルドの行、ユーザーの行。
+  // ロックを取る文では、その行だけを読む
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
   const db::Result guilds = transaction.execute(
       "SELECT shared_coins FROM guilds WHERE id = $1 FOR UPDATE", {id});
@@ -217,8 +218,8 @@ std::variant<Donation, http::Error> donate(
 }
 
 void restore_guilds(db::Transaction& transaction) {
-  // UPDATE だけでは、行をロックする順番を決められない。番号の順にそろえ、
-  // ほかの処理とのデッドロックを防ぐ
+  // UPDATE だけでは、行をロックする順番を決められない。
+  // 番号の順にそろえ、ほかの処理とのデッドロックを防ぐ
   // DOC: https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS
   transaction.execute("SELECT id FROM guilds ORDER BY id FOR UPDATE", {});
   // すべてのギルドの行をロックしたので、処理中の加入はもうない

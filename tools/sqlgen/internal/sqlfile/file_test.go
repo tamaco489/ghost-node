@@ -89,7 +89,8 @@ func TestReplaceFilesは名前を変えられなければ一時ファイルを�
 func TestWriteAllはFlushの失敗を返す(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.sql")
 	testutil.WriteFile(t, path, "")
-	// 読み取り専用で開くと、バッファーへの書き込みは成功し、Flush で初めて失敗する
+	// 読み取り専用で開くと、バッファーへの書き込みは成功する。
+	// Flush で初めて失敗する
 	file, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)

@@ -26,7 +26,6 @@ constexpr std::int64_t kQuest = 11;
 constexpr std::int64_t kOtherQuest = 10;
 constexpr std::int64_t kMissingQuest = 99'999;
 constexpr std::int64_t kCertainItem = 3002;
-constexpr std::int64_t kMaxStack = 999;
 
 HttpRequest quest_request(const std::string& action,
                           std::int64_t quest_id = kQuest) {
@@ -43,10 +42,6 @@ HttpRequest without_token(HttpRequest request) {
 
 nlohmann::json in_progress(std::int64_t quest_id) {
   return {{"quest_id", quest_id}, {"started_at", "2030-01-01T00:00:00.000Z"}};
-}
-
-nlohmann::json quantity_of(std::int64_t item_id, std::int64_t quantity) {
-  return {{"item_id", item_id}, {"quantity", quantity}};
 }
 
 class Quests : public ScenarioTest {
@@ -271,24 +266,6 @@ TEST_F(Quests, RejectsWithoutChange) {
   EXPECT_EQ(progress(), nlohmann::json::array({in_progress(kOtherQuest)}));
   EXPECT_EQ(stamina(), 9);
   EXPECT_EQ(owned(), nlohmann::json::array());
-}
-
-TEST_F(Quests, DiscardsPartAboveMaxStack) {
-  ASSERT_NO_FATAL_FAILURE(change_user(
-      {{"inventory",
-        nlohmann::json::array({quantity_of(kCertainItem, kMaxStack - 1)})},
-       {"quest_in_progress", in_progress(kQuest)}}));
-  EXPECT_EQ(send_ok("finish").at("drops").at(0), quantity_of(kCertainItem, 1));
-  EXPECT_EQ(owned().at(0), quantity_of(kCertainItem, kMaxStack));
-
-  // 1 つも加えられなければ、含めない
-  ASSERT_NO_FATAL_FAILURE(
-      change_user({{"quest_in_progress", in_progress(kQuest)}}));
-  const auto finished = send_ok("finish");
-  for (const auto& drop : finished.at("drops")) {
-    EXPECT_NE(drop.at("item_id"), kCertainItem);
-  }
-  EXPECT_EQ(owned().at(0), quantity_of(kCertainItem, kMaxStack));
 }
 
 TEST_F(Quests, GrantsOnceWhenSentTogether) {

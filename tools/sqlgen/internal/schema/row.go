@@ -5,7 +5,9 @@ import (
 	"time"
 )
 
-// Row は、表の 1 行。型に直せなかった列は Values に入れない。NULL は nil で入れる。
+// Row は、表の 1 行。
+// 型に直せなかった列は Values に入れない。
+// NULL は nil で入れる。
 // CSV から作らない行は、File と Lines が空になる。
 type Row struct {
 	File   string         // 読んだ CSV のファイル名

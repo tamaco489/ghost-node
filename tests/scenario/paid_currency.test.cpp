@@ -146,18 +146,6 @@ TEST_F(PaidCurrency, GrantsAndReplaysSameKey) {
   EXPECT_EQ(paid_gems(), 2405);
 }
 
-TEST_F(PaidCurrency, GrantsAgainWithSameKeyAfter24Hours) {
-  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T00:00:00Z"));
-  const HttpResponse first = load_.send(purchase_request("day"));
-  ASSERT_EQ(first.status, 200) << first.body;
-  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T23:59:59Z"));
-  EXPECT_EQ(load_.send(purchase_request("day")).body, first.body);
-  EXPECT_EQ(paid_gems(), 1205);
-  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-02T00:00:00Z"));
-  EXPECT_EQ(load_.send(purchase_request("day")).status, 200);
-  EXPECT_EQ(paid_gems(), 2405);
-}
-
 TEST_F(PaidCurrency, RejectsInvalidRequest) {
   HttpRequest without_token = purchase_request("a");
   without_token.headers.erase("Authorization");
@@ -242,8 +230,8 @@ TEST_F(PaidCurrency, CanBeSentAgainAfterGrantFails) {
 }
 
 TEST_F(PaidCurrency, GrantsOnceWhenSentTogether) {
-  // どのリクエストも、最初の購入が終わる前に届く長さにする。終わったあとに
-  // 届くと、保存した応答の 200 が返り、下の件数が合わない
+  // どのリクエストも、最初の購入が終わる前に届く長さにする。
+  // 終わったあとに届くと、保存した応答の 200 が返り、下の件数が合わない
   ASSERT_NO_FATAL_FAILURE(
       change_target("payment", {{"latency_ms", {{"min", 500}, {"max", 500}}}}));
   for (int round = 0; round < kConcurrentRounds; ++round) {

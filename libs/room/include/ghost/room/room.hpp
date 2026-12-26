@@ -18,14 +18,6 @@ namespace ghost::room {
 // ルームの割り当てを表す、注入の対象の名前。メトリクスの target にも使う。
 inline constexpr std::string_view kAllocatorTarget = "room_allocator";
 
-// 作成の本文の capacity の範囲と既定値。
-inline constexpr std::int32_t kMinCapacity = 2;
-inline constexpr std::int32_t kMaxCapacity = 8;
-inline constexpr std::int32_t kDefaultCapacity = 4;
-
-// 割り当てるゲームサーバーの数。server_address の番号は 1 からこの数まで。
-inline constexpr std::int64_t kGameServers = 16;
-
 struct Member {
   std::int64_t user_id;
   std::string name;
@@ -51,10 +43,6 @@ struct Room {
 // ルームがなければ、404 の room_not_found を返す。
 [[nodiscard]] std::variant<Room, http::Error> read_room(
     db::Transaction& transaction, std::int64_t id);
-
-// user_id のユーザーが、どこかのルームにいるか。行はロックしない。
-[[nodiscard]] bool is_in_room(db::Transaction& transaction,
-                              std::int64_t user_id);
 
 // owner_user_id のユーザーが作ったルームを足し、そのユーザーを参加させる。
 // clock を 1 回だけ読み、作成と参加の日時にする。users の行はロックしない。
@@ -84,7 +72,7 @@ struct Room {
 void restore_rooms(db::Transaction& transaction);
 
 // 割り当てたゲームサーバーの接続先 (例: game-07.example.internal:7777)。
-// number は 1 から kGameServers まで。
+// number は 1 から 16 まで。
 [[nodiscard]] std::string server_address(std::int64_t number);
 
 // トークンのユーザーが、本文の capacity のルームを作る処理を作る。

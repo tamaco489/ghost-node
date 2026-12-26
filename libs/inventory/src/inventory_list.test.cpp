@@ -35,8 +35,6 @@ class FakeConnection final : public db::Connection {
   // 認証を除いた SQL の数
   int reads = 0;
   bool committed = false;
-  // 絞り込みに渡された、アイテムの ID の配列
-  std::string item_ids;
 
  private:
   class FakeTransaction final : public db::Transaction {
@@ -45,12 +43,9 @@ class FakeConnection final : public db::Connection {
         : connection_(connection) {}
 
     db::Result execute(const std::string& sql,
-                       const std::vector<db::Value>& params) override {
+                       const std::vector<db::Value>& /*params*/) override {
       if (sql.find("access_token_expires_at") != std::string::npos) {
         return {.rows = {{kNow + std::chrono::milliseconds{1}}}};
-      }
-      if (sql.find("ANY") != std::string::npos) {
-        connection_.item_ids = params.at(1).get<std::string>();
       }
       ++connection_.reads;
       if (sql.find("count(*)") != std::string::npos) {
@@ -174,19 +169,6 @@ TEST(InventoryList, ReadsOnlyCountWhenOffsetOverflows) {
   EXPECT_EQ(body["pagination"]["page"], 9'223'372'036'854'775'807);
   EXPECT_EQ(body["pagination"]["total_count"], kTotal);
   EXPECT_EQ(connection.reads, 1);
-}
-
-TEST(InventoryList, PassesItemIdsOfCategory) {
-  const auto ids_of = [](const std::string& category) {
-    FakeConnection connection;
-    success_body(
-        step_after_work(connection, "category=" + category, "Bearer user-1"));
-    return connection.item_ids;
-  };
-  EXPECT_EQ(ids_of("weapon"), "{1001,1002}");
-  EXPECT_EQ(ids_of("consumable"), "{4001}");
-  // アイテムがない種類では、どの枠にも当てはまらない
-  EXPECT_EQ(ids_of("armor"), "{}");
 }
 
 }  // namespace

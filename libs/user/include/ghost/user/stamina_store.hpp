@@ -8,11 +8,12 @@
 namespace ghost::user {
 
 // どの関数も、渡されたトランザクションの中で SQL を流すだけで、確定しない。
-// DB の失敗では ghost::db::Error を、そのまま投げる。スタミナの行がなければ、
-// データが壊れているので、std::runtime_error を投げる。
+// DB の失敗では ghost::db::Error を、そのまま投げる。
+// スタミナの行がなければ、データが壊れているので、std::runtime_error を投げる。
 
-// DB の値を、回復を計算せずに読む。行をロックしない。読んだ値をもとに変える
-// ときは、先に auth::lock_user でユーザーの行をロックする。
+// DB の値を、回復を計算せずに読む。行をロックしない。
+// 読んだ値をもとに変えるときは、
+// 先に auth::lock_user でユーザーの行をロックする。
 [[nodiscard]] StoredStamina read_stamina(db::Transaction& transaction,
                                          std::int64_t user_id);
 

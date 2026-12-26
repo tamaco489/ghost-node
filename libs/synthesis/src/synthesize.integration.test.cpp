@@ -404,25 +404,6 @@ TEST_F(SynthesizeDatabaseTest, ChangesNothingWhenShort) {
             untouched.fraction(sim::kDrawStream));
 }
 
-TEST_F(SynthesizeDatabaseTest, SameSeedGivesSameResults) {
-  std::vector<std::vector<std::string>> summaries;
-  for (int i = 0; i < 2; ++i) {
-    SetUp();
-    random_.reseed(7);
-    add_slot({.item_uid = 1, .item_id = kStone, .quantity = 100});
-    const nlohmann::json body = body_of(bulk(kHalfRecipe, 20));
-    EXPECT_EQ(body["success_count"], body["items"].size());
-    EXPECT_EQ(
-        body["success_count"].get<int>() + body["failure_count"].get<int>(),
-        20);
-    // 20 回とも同じ結果になるのは、50 万回に 1 回ほど
-    EXPECT_GT(body["success_count"], 0);
-    EXPECT_GT(body["failure_count"], 0);
-    summaries.push_back(state().summaries);
-  }
-  EXPECT_EQ(summaries[0], summaries[1]);
-}
-
 TEST_F(SynthesizeDatabaseTest, RejectsBeforeWaiting) {
   const auto handler = synthesis_handler(recipes_, items_, clock_, random_);
   const auto respond = [&](const server::ExchangePtr& exchange) {

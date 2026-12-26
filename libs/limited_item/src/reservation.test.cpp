@@ -207,14 +207,11 @@ TEST(ReservationHandler, ChecksTokenThenIdThenItemThenConflict) {
   EXPECT_EQ(expired.response.status, 401);
   EXPECT_EQ(expired.events, Events({"clock", "authenticate"}));
 
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    const auto invalid = run_handler({.has_item = false}, id);
-    EXPECT_EQ(invalid.response.status, 400);
-    EXPECT_EQ(nlohmann::json::parse(invalid.response.body)["error"]["code"],
-              "invalid_parameter");
-    EXPECT_EQ(invalid.events, Events({"clock", "authenticate"}));
-  }
+  const auto invalid_id = run_handler({.has_item = false}, "0");
+  EXPECT_EQ(invalid_id.response.status, 400);
+  EXPECT_EQ(nlohmann::json::parse(invalid_id.response.body)["error"]["code"],
+            "invalid_parameter");
+  EXPECT_EQ(invalid_id.events, Events({"clock", "authenticate"}));
   expect_error(run_handler({.has_item = false}, "7"), 404,
                "limited_item_not_found", "limited item 7 was not found");
   const auto out_of_stock = run_handler({.reserved_count = 10}, "1");

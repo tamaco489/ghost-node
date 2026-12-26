@@ -2,7 +2,9 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -10,15 +12,28 @@
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
+#include "ghost/db/connection.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/login_bonus/state.hpp"
+#include "ghost/master/login_bonus_rewards.hpp"
 #include "ghost/present/presents.hpp"
+#include "ghost/present/reward.hpp"
+#include "ghost/server/handler.hpp"
+#include "ghost/sim/clock.hpp"
 
 namespace ghost::login_bonus {
 namespace {
 
 constexpr std::chrono::days kPresentLifetime{30};
+
+// 受け取った結果。
+struct Received {
+  // 受け取ったあとの連続日数。1 以上
+  std::int32_t consecutive_days;
+  // プレゼントに入れた報酬。その日の分を受け取り済みなら nullopt
+  std::optional<present::Reward> reward;
+};
 
 // 遅延を待つ前に読んだもの。
 struct Waiting {
@@ -60,13 +75,18 @@ http::Response to_response(const Received& received) {
                               {"rewards", std::move(rewards)}});
 }
 
-}  // namespace
-
-std::optional<Received> receive(db::Transaction& transaction,
-                                const master::LoginBonusRewards& rewards,
-                                std::int64_t user_id, const sim::Clock& clock) {
+// user_id のユーザーに、今日 (日本時間) の報酬を、期限が 30 日のプレゼントで
+// 渡す。受け取り済みなら、何も変えない。渡されたトランザクションの中で SQL を
+// 流すだけで、確定しない。
+//
+// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。ユーザーが
+// いなければ auth::unauthorized() を返す。clock は、ロックを取ったあとに 1 回
+// だけ読む。
+std::variant<Received, http::Error> receive(
+    db::Transaction& transaction, const master::LoginBonusRewards& rewards,
+    std::int64_t user_id, const sim::Clock& clock) {
   if (!auth::lock_user(transaction, user_id)) {
-    return std::nullopt;
+    return auth::unauthorized();
   }
   // ロックを待つ間にも日付が変わるので、ロックのあとに読む
   const auto now = clock.now();
@@ -90,6 +110,8 @@ std::optional<Received> receive(db::Transaction& transaction,
   return Received{.consecutive_days = *next, .reward = reward};
 }
 
+}  // namespace
+
 server::Handler receive_handler(const master::LoginBonusRewards& rewards,
                                 const sim::Clock& clock) {
   return [&rewards,
@@ -106,16 +128,22 @@ server::Handler receive_handler(const master::LoginBonusRewards& rewards,
                     server::WorkerGroup::kGeneral,
                     [&rewards, &clock, user_id](db::Connection& connection) {
                       const auto transaction = connection.begin();
-                      auto received =
+                      auto result =
                           receive(*transaction, rewards, user_id, clock);
-                      transaction->commit();
-                      return received;
+                      if (std::holds_alternative<Received>(result)) {
+                        transaction->commit();
+                      }
+                      return result;
                     },
-                    [](const std::optional<Received>& received) {
-                      // 待つ間に、ほかのトランザクションがユーザーを消した
-                      return received
-                                 ? to_response(*received)
-                                 : http::error_response(auth::unauthorized());
+                    [](const std::variant<Received, http::Error>& result)
+                        -> server::Step {
+                      // 待つ間に、ほかのトランザクションがユーザーを消すと、
+                      // エラーになる
+                      if (const auto* error =
+                              std::get_if<http::Error>(&result)) {
+                        return http::error_response(*error);
+                      }
+                      return to_response(std::get<Received>(result));
                     });
               }};
         });

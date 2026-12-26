@@ -76,8 +76,8 @@ struct HandlerResult {
   Events events;
 };
 
-// ワーカーの処理が終わった、次の段まで進める。injection を渡すと、DB の障害を
-// 掛ける。
+// ワーカーの処理が終わった、次の段まで進める。
+// injection を渡すと、DB の障害を掛ける。
 HandlerResult run_worker(std::int64_t user_id, const std::string& id,
                          sim::Injection* injection = nullptr) {
   const FixedClock clock;
@@ -128,11 +128,8 @@ TEST(StatusHandler, ChecksTokenThenIdThenItemWithoutWaiting) {
   };
   expect_error(run_worker(kExpiredUser, "0"), 401, "token_expired",
                {"authenticate"});
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    expect_error(run_worker(kUser, id), 400, "invalid_parameter",
-                 {"authenticate"});
-  }
+  expect_error(run_worker(kUser, "0"), 400, "invalid_parameter",
+               {"authenticate"});
   expect_error(run_worker(kUser, "7"), 404, "limited_item_not_found",
                {"authenticate", "read"});
 }

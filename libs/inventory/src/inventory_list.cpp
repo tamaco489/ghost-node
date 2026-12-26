@@ -19,6 +19,7 @@
 #include "ghost/http/pagination.hpp"
 #include "ghost/http/query.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "slot_row.hpp"
 
 namespace ghost::inventory {
 namespace {

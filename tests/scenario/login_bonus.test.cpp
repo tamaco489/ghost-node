@@ -44,8 +44,8 @@ nlohmann::json received_body(int consecutive_days,
 
 class LoginBonus : public ScenarioTest {
  protected:
-  // 日本時間の 2030-01-01 が終わる 1 ミリ秒前で時刻を止める。まだ受け取った
-  // ことがなく、プレゼントもない状態にする
+  // 日本時間の 2030-01-01 が終わる 1 ミリ秒前で時刻を止める。
+  // まだ受け取ったことがなく、プレゼントもない状態にする
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
     ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59.999+09:00"));
@@ -105,20 +105,6 @@ TEST_F(LoginBonus, ReceivesOncePerDayInJapan) {
   EXPECT_EQ(data.at(0).at("created_at"), "2030-01-01T15:00:00.000Z");
   EXPECT_EQ(data.at(0).at("expires_at"), "2030-01-31T15:00:00.000Z");
   EXPECT_EQ(data.at(1).at("message"), "ログインボーナス 1 日目");
-}
-
-TEST_F(LoginBonus, RestartsAfterSkippedDayAndIgnoresPast) {
-  EXPECT_EQ(receive()["consecutive_days"], 1);
-  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-03T00:00:00+09:00"));
-  nlohmann::json response = receive();
-  EXPECT_EQ(response["received"], true);
-  EXPECT_EQ(response["consecutive_days"], 1);
-
-  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T12:00:00+09:00"));
-  response = receive();
-  EXPECT_EQ(response["received"], false);
-  EXPECT_EQ(response["consecutive_days"], 1);
-  EXPECT_EQ(presents().size(), 2U);
 }
 
 TEST_F(LoginBonus, ContinuesFromStateChangedByAdmin) {

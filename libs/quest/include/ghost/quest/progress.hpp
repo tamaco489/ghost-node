@@ -29,16 +29,6 @@ struct Progress {
 [[nodiscard]] std::optional<Progress> read_progress(
     db::Transaction& transaction, std::int64_t user_id);
 
-// 進行中のクエストを足す。すでにあれば、主キーの重複で ghost::db::Error を
-// 投げる。
-void add_progress(db::Transaction& transaction, std::int64_t user_id,
-                  const Progress& progress);
-
-// user_id のユーザーの進行中のクエストが quest_id なら、消して true を返す。
-// 進行中のものがないか、別のクエストなら、何も変えずに false を返す。
-[[nodiscard]] bool remove_progress(db::Transaction& transaction,
-                                   std::int64_t user_id, std::int64_t quest_id);
-
 // 進行中のクエストを progress に置き換える。nullopt なら消すだけにする。
 // クエストがマスターにあるかは、呼ぶ側が先に確かめる。
 void replace_progress(db::Transaction& transaction, std::int64_t user_id,

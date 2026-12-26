@@ -32,8 +32,9 @@ constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
 
 constexpr std::int64_t kUsers = 100;
-// 同時に加入するスレッドの数。1 本ずつ接続するので、PostgreSQL の既定の
-// max_connections (100) より少なくする
+// 同時に加入するスレッドの数。
+// 1 本ずつ接続するので、
+// PostgreSQL の既定の max_connections (100) より少なくする
 constexpr std::int64_t kJoiners = 50;
 
 class FixedClock final : public sim::Clock {
@@ -61,6 +62,42 @@ std::unique_ptr<db::Connection> connect() {
 std::string code_of(const std::variant<Membership, http::Error>& result) {
   const auto* error = std::get_if<http::Error>(&result);
   return error == nullptr ? "" : error->code;
+}
+
+// count 本のスレッドが、それぞれ接続し、開始をそろえて work を動かす。
+// 接続か work の例外は、その文章をそのスレッドの結果にする
+std::vector<std::string> run_concurrently(
+    std::int64_t count,
+    const std::function<std::string(db::Connection&, std::int64_t)>& work) {
+  std::vector<std::string> results(static_cast<std::size_t>(count));
+  std::latch ready(count);
+  {
+    std::vector<std::jthread> threads;
+    threads.reserve(results.size());
+    for (std::int64_t i = 0; i < count; ++i) {
+      threads.emplace_back([&, i] {
+        std::string& result = results.at(static_cast<std::size_t>(i));
+        std::unique_ptr<db::Connection> connection;
+        try {
+          connection = connect();
+        } catch (const std::exception& error) {
+          result = error.what();
+        }
+        // 失敗しても数え、ほかのスレッドが待ち続けないようにする。
+        // 数えるのはここの 1 回だけにする
+        ready.arrive_and_wait();
+        if (connection == nullptr) {
+          return;
+        }
+        try {
+          result = work(*connection, i);
+        } catch (const std::exception& error) {
+          result = error.what();
+        }
+      });
+    }
+  }
+  return results;
 }
 
 class GuildDatabaseTest : public ::testing::Test {
@@ -104,8 +141,8 @@ class GuildDatabaseTest : public ::testing::Test {
     return join_guild(*connection_, id, user_id);
   }
 
-  // 1 行目の bigint の列を読む。int の列と sum() の結果は、
-  // bigint に変えてから渡す
+  // 1 行目の bigint の列を読む。
+  // int の列と sum() の結果は、bigint に変えてから渡す
   std::int64_t integer(const std::string& sql,
                        const std::vector<db::Value>& params) {
     return run(sql, params).rows.at(0).at(0).get<std::int64_t>();
@@ -204,25 +241,10 @@ TEST_F(GuildDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
 
 // 加入が 1 つの行を取り合っても、人数と行数がずれないか
 TEST_F(GuildDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
-  std::vector<std::string> codes(static_cast<std::size_t>(kJoiners));
-  std::latch ready(kJoiners);
-  {
-    std::vector<std::jthread> threads;
-    threads.reserve(static_cast<std::size_t>(kJoiners));
-    for (std::int64_t i = 0; i < kJoiners; ++i) {
-      threads.emplace_back([&, i] {
-        try {
-          const auto connection = connect();
-          ready.arrive_and_wait();
-          codes.at(static_cast<std::size_t>(i)) =
-              "ok:" + code_of(join_guild(*connection, 1, i + 1));
-        } catch (const std::exception& error) {
-          ready.count_down();
-          codes.at(static_cast<std::size_t>(i)) = error.what();
-        }
+  const auto codes = run_concurrently(
+      kJoiners, [&](db::Connection& connection, std::int64_t i) {
+        return "ok:" + code_of(join_guild(connection, 1, i + 1));
       });
-    }
-  }
   std::map<std::string, int> counts;
   for (const std::string& code : codes) {
     ++counts[code];
@@ -302,30 +324,15 @@ TEST_F(GuildDatabaseTest, ReadsConsistentSnapshotWhileJoining) {
 
 // 1 人が 2 つのギルドに同時に加入しても、成功は 1 つだけか
 TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
-  // 定員に達すると guild_full になり、確かめたいことと分けられないので、
+  // 定員に達すると guild_full になり、確かめたいことと分けられない。
   // ギルド 2 にも全員が入れるようにする
   run("UPDATE guilds SET capacity = 30 WHERE id = 2", {});
   for (std::int64_t user_id = 1; user_id <= 20; ++user_id) {
     SCOPED_TRACE(user_id);
-    std::vector<std::string> codes(2);
-    std::latch ready(2);
-    {
-      std::vector<std::jthread> threads;
-      threads.reserve(2);
-      for (std::int64_t i = 0; i < 2; ++i) {
-        threads.emplace_back([&, i] {
-          try {
-            const auto connection = connect();
-            ready.arrive_and_wait();
-            codes.at(static_cast<std::size_t>(i)) =
-                "ok:" + code_of(join_guild(*connection, i + 1, user_id));
-          } catch (const std::exception& error) {
-            ready.count_down();
-            codes.at(static_cast<std::size_t>(i)) = error.what();
-          }
+    const auto codes =
+        run_concurrently(2, [&](db::Connection& connection, std::int64_t i) {
+          return "ok:" + code_of(join_guild(connection, i + 1, user_id));
         });
-      }
-    }
     EXPECT_EQ(std::multiset<std::string>(codes.begin(), codes.end()),
               (std::multiset<std::string>{"ok:", "ok:already_in_guild"}));
   }

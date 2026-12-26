@@ -21,17 +21,6 @@ struct ScoreRequest {
   std::int64_t score;
 };
 
-// イベントはマスターから探し、DB は使わない。validate で呼ぶので、404 では
-// DB の障害を引かない
-std::variant<const master::Event*, http::Error> find_event(
-    const master::Events& events, std::int64_t id) {
-  const master::Event* event = find_ranking_event(events, id);
-  if (event == nullptr) {
-    return event_not_found(id);
-  }
-  return event;
-}
-
 std::variant<ScoreRequest, http::Error> parse_score(
     const server::Exchange& exchange, const master::Events& events) {
   const auto id = parse_event_id(exchange);

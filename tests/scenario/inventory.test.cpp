@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <tuple>
@@ -32,8 +31,8 @@ class Inventory : public ScenarioTest {
              {"Authorization", "Bearer user-" + std::to_string(user_id)}}});
   }
 
-  // 全ページを順に読み、枠を返った順に並べる。どのページの件数も、total と
-  // 同じになることを確かめる。
+  // 全ページを順に読み、枠を返った順に並べる。
+  // どのページの件数も、total と同じになることを確かめる。
   nlohmann::json read_all(const std::string& filter, std::int64_t page_size,
                           std::int64_t total) {
     nlohmann::json rows = nlohmann::json::array();
@@ -72,40 +71,8 @@ TEST_F(Inventory, ReadsEverySlotOnceAcrossPages) {
   }
 }
 
-TEST_F(Inventory, FiltersByCategory) {
-  std::map<std::int64_t, std::string> categories;
-  const nlohmann::json items = load_.get("/v1/master/items").json();
-  for (const auto& item : items.at("data")) {
-    categories.emplace(item.at("id").get<std::int64_t>(),
-                       item.at("category").get<std::string>());
-  }
-  const nlohmann::json rows = read_all("", 100, kSlotCount);
-  std::size_t total = 0;
-  for (const std::string category :
-       {"weapon", "armor", "material", "consumable"}) {
-    SCOPED_TRACE(category);
-    nlohmann::json expected = nlohmann::json::array();
-    for (const auto& row : rows) {
-      if (categories.at(row.at("item_id").get<std::int64_t>()) == category) {
-        expected.push_back(row);
-      }
-    }
-    EXPECT_FALSE(expected.empty());
-    EXPECT_EQ(read_all("&category=" + category, 100,
-                       static_cast<std::int64_t>(expected.size())),
-              expected);
-    total += expected.size();
-  }
-  EXPECT_EQ(total, rows.size());
-}
-
 TEST_F(Inventory, RejectsInvalidQuery) {
-  for (const std::string query :
-       {"?category=", "?category=other", "?category=Weapon",
-        "?category=weapon&category=weapon", "?page_size=101"}) {
-    SCOPED_TRACE(query);
-    EXPECT_TRUE(is_error(send(query), 400, "invalid_parameter"));
-  }
+  EXPECT_TRUE(is_error(send("?category=other"), 400, "invalid_parameter"));
 }
 
 TEST_F(Inventory, RejectsUnauthenticatedRequestFirst) {

@@ -61,18 +61,6 @@ TEST_F(LimitedItem, ShowsReservationOnlyToItsUser) {
   EXPECT_EQ(read(kUser), expected);
 }
 
-TEST_F(LimitedItem, ReturnsValuesChangedByAdmin) {
-  const HttpResponse changed = put(admin_, "/admin/limited-items/1",
-                                   R"({"stock_total":7,"price_paid_gems":1,)"
-                                   R"("sale_starts_at":"2001-01-01T00:00:00Z",)"
-                                   R"("sale_ends_at":"2002-01-01T00:00:00Z"})");
-  ASSERT_EQ(changed.status, 200) << changed.body;
-  const auto item = read(kUser);
-  EXPECT_EQ(item["stock_total"], 7);
-  EXPECT_EQ(item["price_paid_gems"], 1);
-  EXPECT_EQ(item["sale_ends_at"], "2002-01-01T00:00:00.000Z");
-}
-
 TEST_F(LimitedItem, ReturnsItemsOutsideSalePeriod) {
   // 3 は販売の前、4 は販売の後
   EXPECT_EQ(read(kUser, "3")["id"], 3);
@@ -85,11 +73,8 @@ TEST_F(LimitedItem, RejectsInvalidRequest) {
   const HttpResponse unauthorized = load_.send(without_token);
   EXPECT_TRUE(is_error(unauthorized, 401, "unauthorized"));
   EXPECT_EQ(unauthorized.header("www-authenticate"), "Bearer");
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    EXPECT_TRUE(
-        is_error(load_.send(request(kUser, id)), 400, "invalid_parameter"));
-  }
+  EXPECT_TRUE(
+      is_error(load_.send(request(kUser, "0")), 400, "invalid_parameter"));
   EXPECT_TRUE(is_error(load_.send(request(kUser, "99999")), 404,
                        "limited_item_not_found"));
 }

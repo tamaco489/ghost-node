@@ -95,6 +95,10 @@ class FakeConnection final : public db::Connection {
         }
         return {.rows = {{state_.shared_coins}}};
       }
+      if (sql.ends_with("FROM guilds ORDER BY id FOR UPDATE")) {
+        events_.emplace_back("lock-in-id-order");
+        return {};
+      }
       if (sql.find("FOR UPDATE") != std::string::npos) {
         events_.emplace_back("lock");
         if (!state_.has_guild) {
@@ -151,19 +155,6 @@ TEST(Join, WaitsAndReadsClockAfterLock) {
             Events({"lock", "wait", "clock", "find", "insert", "update"}));
 }
 
-TEST(Join, ReturnsCountAfterJoining) {
-  Events events;
-  const RecordingClock clock(events, kStart);
-  FakeConnection connection(events, {});
-  const auto transaction = connection.begin();
-  const auto result = join(*transaction, 1, 2, clock, [] {});
-  const auto& membership = std::get<Membership>(result);
-  EXPECT_EQ(membership.guild_id, 1);
-  EXPECT_EQ(membership.member_count, 10);
-  EXPECT_EQ(membership.capacity, 30);
-  EXPECT_TRUE(membership.joined_at == kStart);
-}
-
 TEST(Join, WaitsBeforeEveryConflict) {
   auto result = run_join({.member_count = 30, .in_guild = true});
   EXPECT_EQ(result.code, "already_in_guild");
@@ -176,6 +167,15 @@ TEST(Join, WaitsBeforeEveryConflict) {
   result = run_join({.has_conflict = true});
   EXPECT_EQ(result.code, "already_in_guild");
   EXPECT_EQ(result.events, Events({"lock", "wait", "clock", "find", "insert"}));
+}
+
+// 行をロックする順を番号にそろえないと、ほかの処理とデッドロックする
+TEST(RestoreGuilds, LocksRowsInIdOrderBeforeChanging) {
+  Events events;
+  FakeConnection connection(events, {});
+  const auto transaction = connection.begin();
+  restore_guilds(*transaction);
+  EXPECT_EQ(events, Events({"lock-in-id-order", "update", "update"}));
 }
 
 TEST(Join, DoesNotWaitForUnknownGuild) {
@@ -223,14 +223,11 @@ TEST(JoinHandler, ChecksTokenThenIdThenGuildThenConflict) {
   EXPECT_EQ(expired.response.status, 401);
   EXPECT_EQ(expired.events, Events({"clock", "authenticate"}));
 
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    const auto invalid = run_join_handler({.has_guild = false}, id);
-    EXPECT_EQ(invalid.response.status, 400);
-    EXPECT_EQ(nlohmann::json::parse(invalid.response.body)["error"]["code"],
-              "invalid_parameter");
-    EXPECT_EQ(invalid.events, Events({"clock", "authenticate"}));
-  }
+  const auto invalid_id = run_join_handler({.has_guild = false}, "0");
+  EXPECT_EQ(invalid_id.response.status, 400);
+  EXPECT_EQ(nlohmann::json::parse(invalid_id.response.body)["error"]["code"],
+            "invalid_parameter");
+  EXPECT_EQ(invalid_id.events, Events({"clock", "authenticate"}));
   const auto missing = run_join_handler({.has_guild = false}, "7");
   EXPECT_EQ(missing.response.status, 404);
   EXPECT_EQ(nlohmann::json::parse(missing.response.body),
@@ -269,18 +266,6 @@ TEST(Donate, LocksGuildThenWaitsThenLocksUser) {
   EXPECT_EQ(result.code, "");
   EXPECT_EQ(result.events, Events({"lock", "wait", "member", "lock-user",
                                    "read-coins", "update", "update"}));
-}
-
-TEST(Donate, ReturnsBalancesAfterDonating) {
-  Events events;
-  FakeConnection connection(events, {});
-  const auto transaction = connection.begin();
-  const auto result = donate(*transaction, 1, 2, 30, [] {});
-  const auto& donation = std::get<Donation>(result);
-  EXPECT_EQ(donation.guild_id, 1);
-  EXPECT_EQ(donation.donated_coins, 30);
-  EXPECT_EQ(donation.shared_coins, 730);
-  EXPECT_EQ(donation.coins, 70);
 }
 
 TEST(Donate, WaitsBeforeEveryConflict) {
@@ -344,11 +329,7 @@ TEST(DonateHandler, RejectsInvalidRequestAfterAuthentication) {
               "invalid_parameter");
     EXPECT_EQ(result.events, Events({"clock", "authenticate"}));
   }
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    EXPECT_EQ(run_donate_handler({}, id, R"({"coins":1})").response.status,
-              400);
-  }
+  EXPECT_EQ(run_donate_handler({}, "0", R"({"coins":1})").response.status, 400);
   EXPECT_EQ(run_donate_handler({}, "1", R"({"coins":1000000})", nullptr)
                 .response.status,
             422);

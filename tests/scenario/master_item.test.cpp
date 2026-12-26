@@ -39,10 +39,7 @@ TEST_F(MasterItem, ReturnsStaminaRecoveryOfConsumable) {
 
 TEST_F(MasterItem, RejectsInvalidId) {
   HttpClient client = load_client();
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    EXPECT_TRUE(is_error(client.get(kItems + id), 400, "invalid_parameter"));
-  }
+  EXPECT_TRUE(is_error(client.get(kItems + "0"), 400, "invalid_parameter"));
   // 接続は閉じない
   EXPECT_EQ(client.get(kItems + "1001").new_connections, 0);
 }
