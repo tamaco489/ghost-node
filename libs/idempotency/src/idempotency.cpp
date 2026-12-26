@@ -21,12 +21,13 @@ constexpr std::string_view kContentType = "application/json";
 // 登録できなかったキーの記録から、返すものを決める。
 // 呼ぶのは 1 か所で、取り違えると、どの記録とも合わずにテストが失敗する
 std::variant<Registration, http::Error> read_existing(
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+  // NOLINTBEGIN(bugprone-easily-swappable-parameters)
   db::Transaction& transaction,
   std::int64_t user_id,
   const std::string& key,
   const std::string& hash
 ) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   const db::Result result = transaction.execute(
     "SELECT request_hash, status, response_status, response_body "
     "FROM idempotency_keys WHERE user_id = $1 AND key = $2",

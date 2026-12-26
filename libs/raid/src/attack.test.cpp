@@ -169,13 +169,14 @@ constexpr const char* kAttackEndpoint = "POST /v1/raids/{raid_id}/attacks";
 
 // 処理を最後まで進める。injection を渡すと、DB の障害を掛ける。
 // id と body を取り違えると、400 が返って検査が落ちるので、型を分けない
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 HandlerOutcome run_handler(
   const State& state,
   const std::string& id,
   const std::string& body,
   sim::Injection* injection = nullptr
 ) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   Events events;
   const RecordingClock clock(events);
   FakeConnection connection(events, state);

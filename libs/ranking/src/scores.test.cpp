@@ -223,11 +223,12 @@ struct HandlerResult {
 };
 
 // 引数はどちらも文字列だが、テストの中でしか呼ばない
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 server::ExchangePtr make_exchange(
   const std::string& id,
   const std::string& body
 ) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   auto exchange = std::make_shared<server::Exchange>();
   exchange->request.headers = {{"Authorization", "Bearer user-2"}};
   exchange->request.body = body;

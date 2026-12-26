@@ -167,12 +167,13 @@ class SynthesizeDatabaseTest : public ::testing::Test {
   }
 
   // レシピは定数で渡すので、回数と取り違えにくい
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+  // NOLINTBEGIN(bugprone-easily-swappable-parameters)
   http::Response bulk(
     std::int64_t recipe_id,
     int count,
     db::Connection& connection
   ) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
     return run_steps(
       bulk_synthesis_handler(recipes_, items_, clock_, random_)(make_exchange(
         nlohmann::json({{"recipe_id", recipe_id}, {"count", count}}).dump()

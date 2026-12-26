@@ -101,12 +101,13 @@ class PaidCurrencyDatabaseTest : public ::testing::Test {
   }
 
   // 本文とトークンは、ほとんどの呼び出しで省く
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+  // NOLINTBEGIN(bugprone-easily-swappable-parameters)
   static http::Request make_request(
     const std::string& key,
     const std::string& body = kBody,
     const std::string& token = "user-1"
   ) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
     http::Request request;
     request.method = "POST";
     request.path = "/v1/shop/paid-currency/purchases";

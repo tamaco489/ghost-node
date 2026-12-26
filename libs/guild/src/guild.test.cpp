@@ -314,13 +314,14 @@ TEST(Donate, DoesNotWaitForUnknownGuild) {
 }
 
 // ギルドの ID と本文を取り違えると、応答の検査が失敗して気づける
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 HandlerResult run_donate_handler(
   const State& state,
   const std::string& id,
   const std::string& body,
   sim::Injection* injection = nullptr
 ) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   Events events;
   const RecordingClock clock(events, kStart);
   FakeConnection connection(events, state);
