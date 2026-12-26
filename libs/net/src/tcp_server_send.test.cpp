@@ -248,7 +248,9 @@ TEST(TcpServerSentTest, NotifiesWriteFromNotification) {
     ++count;
     if (count == 1) {
       EXPECT_EQ(server.write(id, "2"), WriteResult::kAccepted);
-    } else if (count == 2) {
+      return;
+    }
+    if (count == 2) {
       EXPECT_EQ(server.finish(id, ""), WriteResult::kAccepted);
     }
   };

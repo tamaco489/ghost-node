@@ -65,11 +65,11 @@ void expect_error(const TestRouter& router, const http::Request& request,
   EXPECT_EQ(matched_pattern, pattern);
   if (allow.empty()) {
     EXPECT_TRUE(error.headers.empty());
-  } else {
-    ASSERT_EQ(error.headers.size(), 1U);
-    EXPECT_EQ(error.headers.front().name, "Allow");
-    EXPECT_EQ(error.headers.front().value, allow);
+    return;
   }
+  ASSERT_EQ(error.headers.size(), 1U);
+  EXPECT_EQ(error.headers.front().name, "Allow");
+  EXPECT_EQ(error.headers.front().value, allow);
 }
 
 TEST(RouterTest, MatchesFixedAndVariablePaths) {

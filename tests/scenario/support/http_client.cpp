@@ -72,6 +72,20 @@ std::size_t append_body(char* data, std::size_t size, std::size_t count,
   return size * count;
 }
 
+void set_body(CURL* handle, const HttpRequest& request) {
+  if (request.method == "HEAD") {
+    // 指定しないと、届かない本文を待ち続ける
+    set_option(handle, CURLOPT_NOBODY, 1L);
+    return;
+  }
+  if (!request.body.empty() || request.method == "POST" ||
+      request.method == "PUT") {
+    set_option(handle, CURLOPT_POSTFIELDSIZE_LARGE,
+               static_cast<curl_off_t>(request.body.size()));
+    set_option(handle, CURLOPT_POSTFIELDS, request.body.c_str());
+  }
+}
+
 std::string environment(const char* name) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
   const char* value = std::getenv(name);
@@ -132,16 +146,7 @@ HttpResponse HttpClient::send(const HttpRequest& request) {
   set_option(handle, CURLOPT_REQUEST_TARGET, request.path.c_str());
   set_option(handle, CURLOPT_WRITEFUNCTION, &append_body);
   set_option(handle, CURLOPT_WRITEDATA, static_cast<void*>(&response.body));
-
-  if (request.method == "HEAD") {
-    // 指定しないと、届かない本文を待ち続ける
-    set_option(handle, CURLOPT_NOBODY, 1L);
-  } else if (!request.body.empty() || request.method == "POST" ||
-             request.method == "PUT") {
-    set_option(handle, CURLOPT_POSTFIELDSIZE_LARGE,
-               static_cast<curl_off_t>(request.body.size()));
-    set_option(handle, CURLOPT_POSTFIELDS, request.body.c_str());
-  }
+  set_body(handle, request);
   set_option(handle, CURLOPT_CUSTOMREQUEST, request.method.c_str());
 
   HeaderList headers;

@@ -124,11 +124,11 @@ HandlerResult run_handler(const State& state, const std::string& body,
       EXPECT_EQ(offload->group, server::WorkerGroup::kGeneral);
       server::Step next = offload->work(connection)();
       step = std::move(next);
-    } else {
-      waited = true;
-      server::Step next = std::get<server::Wait>(step.action).next();
-      step = std::move(next);
+      continue;
     }
+    waited = true;
+    server::Step next = std::get<server::Wait>(step.action).next();
+    step = std::move(next);
   }
   return {.response = std::get<http::Response>(step.action),
           .waited = waited,
