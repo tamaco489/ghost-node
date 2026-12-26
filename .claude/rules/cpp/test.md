@@ -11,6 +11,7 @@ paths:
 ## 対象
 
 - GoogleTest のテスト。HTTP のクライアントは libcurl を使う
+- API の定義とサーバーの照合 (`tests/api/`)。Schemathesis をコンテナで動かす
 - 言語の決まりは `.claude/rules/cpp/common.md` も読む
 
 ## 守ること

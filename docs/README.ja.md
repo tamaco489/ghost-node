@@ -41,7 +41,7 @@
 
 ## 使い方
 
-Docker と [just](https://just.systems/)、[.tool-versions](../.tool-versions) に書いたバージョンの Go が要ります。Go は、サーバーを動かす前にデータを入れるときと、シナリオテスト (`just test-scenario`) で使います。最初に `.env.example` を `.env` にコピーし、`POSTGRES_PASSWORD` に値を書きます。
+Docker と [just](https://just.systems/)、[.tool-versions](../.tool-versions) に書いたバージョンの Go が要ります。Go は、PostgreSQL に入れる SQL を生成するために、サーバーを動かす前にデータを入れるとき、シナリオテスト (`just test-scenario`)、API の定義との照合 (`just test-api`)、[一部の確かめるレシピ](./usage/running.ja.md#確かめるレシピの一覧) で使います。最初に `.env.example` を `.env` にコピーし、`POSTGRES_PASSWORD` に値を書きます。
 
 ```sh
 just build        # ビルド
