@@ -130,13 +130,14 @@ class SynthesizeDatabaseTest : public ::testing::Test {
   }
 
   State state(std::int64_t user_id = kUser) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     State state{
       .slots = {},
       .coins = wallet::read_balance(*transaction, user_id).coins,
       .summaries = {}
     };
-    for (const auto& slot : inventory::read_slots(*transaction, user_id)) {
+    for (const inventory::Slot& slot :
+         inventory::read_slots(*transaction, user_id)) {
       state.slots.emplace_back(slot.item_uid, slot.item_id, slot.quantity);
     }
     const db::Result histories = transaction->execute(
@@ -265,7 +266,7 @@ TEST_F(SynthesizeDatabaseTest, ConsumesAndGrantsOnce) {
   );
   EXPECT_EQ(state(kOther), other);
 
-  const auto history =
+  const db::Result history =
     connection_->begin()->execute("SELECT type, created_at FROM histories", {});
   ASSERT_EQ(history.rows.size(), 1U);
   EXPECT_EQ(history.rows[0].at(0).get<std::string>(), "synthesis");
@@ -354,7 +355,7 @@ TEST_F(SynthesizeDatabaseTest, ReturnsSlotAfterEachSuccess) {
   EXPECT_EQ(body["failure_count"], 0);
   EXPECT_EQ(body["coins"], 1000);
   std::vector<std::int64_t> quantities;
-  for (const auto& item : body["items"]) {
+  for (const nlohmann::json& item : body["items"]) {
     EXPECT_EQ(item["item_uid"], 2);
     EXPECT_EQ(item["acquired_at"], "2026-01-01T23:00:00.000Z");
     quantities.push_back(item["quantity"].get<std::int64_t>());
@@ -418,7 +419,8 @@ TEST_F(SynthesizeDatabaseTest, ChangesNothingWhenShort) {
 }
 
 TEST_F(SynthesizeDatabaseTest, RejectsBeforeWaiting) {
-  const auto handler = synthesis_handler(recipes_, items_, clock_, random_);
+  const server::Handler handler =
+    synthesis_handler(recipes_, items_, clock_, random_);
   const auto respond = [&](const server::ExchangePtr& exchange) {
     server::Step step = handler(exchange);
     step = std::get<server::Offload>(step.action).work(*connection_)();
@@ -462,13 +464,13 @@ TEST_F(SynthesizeDatabaseTest, FailureKeepsEverything) {
 
 TEST_F(SynthesizeDatabaseTest, ReadsMaterialsAfterWaitingForLock) {
   add_slot({.item_uid = 1, .item_id = kStone, .quantity = 3});
-  const auto holder = connect();
-  auto locked = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
   locked->execute("UPDATE inventories SET quantity = 2 WHERE item_uid = 1", {});
-  const auto worker = connect();
-  const auto pid = backend_pid(*worker->begin());
-  auto response = std::async(std::launch::async, [&] {
+  const std::unique_ptr<db::Connection> worker = connect();
+  const std::int32_t pid = backend_pid(*worker->begin());
+  std::future<http::Response> response = std::async(std::launch::async, [&] {
     return bulk(kPotionRecipe, 3, *worker);
   });
   EXPECT_TRUE(wait_until_blocked(pid));

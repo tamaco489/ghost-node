@@ -69,7 +69,8 @@ std::string body(
 
 // Error の status と code。読めていれば空。
 std::string failure_of(const std::string& text) {
-  const auto result = parse_receipt(text, make_products());
+  const std::variant<Receipt, http::Error> result =
+    parse_receipt(text, make_products());
   const auto* error = std::get_if<http::Error>(&result);
   return error == nullptr ? ""
                           : std::to_string(error->status) + " " + error->code;
@@ -111,7 +112,8 @@ TEST(ParseReceipt, SplitsAtFirstColon) {
         std::tuple{std::string("gems_600:a:b:"), "google", "gems_600", 600},
         std::tuple{longest, "google", "gems_600", 600}}) {
     SCOPED_TRACE(text);
-    const auto result = parse_receipt(body(text, store), make_products());
+    const std::variant<Receipt, http::Error> result =
+      parse_receipt(body(text, store), make_products());
     ASSERT_TRUE(std::holds_alternative<Receipt>(result));
     const auto& receipt = std::get<Receipt>(result);
     EXPECT_EQ(receipt.store, store);

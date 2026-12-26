@@ -120,7 +120,7 @@ bool LessIgnoreCase::operator()(
 
 std::optional<std::string> HttpResponse::header(std::string_view name) const {
   // 同じ名前が複数あるとき、find はどれを返すか決まっていない
-  const auto found = headers.lower_bound(name);
+  const Headers::const_iterator found = headers.lower_bound(name);
   if (found == headers.end() || headers.key_comp()(name, found->first)) {
     return std::nullopt;
   }

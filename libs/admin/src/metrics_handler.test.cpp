@@ -16,7 +16,8 @@ using std::chrono::milliseconds;
 TEST(MetricsHandler, ReturnsCurrentValuesAsPrometheusText) {
   metrics::Metrics metrics;
   metrics::ConnectionCounts counts;
-  const auto handler = metrics_handler(metrics, [&counts] { return counts; });
+  const server::Handler handler =
+    metrics_handler(metrics, [&counts] { return counts; });
   const auto exchange = std::make_shared<const server::Exchange>();
 
   // 作ったあとに変わった値も、そのつど読む

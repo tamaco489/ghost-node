@@ -74,11 +74,13 @@ TEST(OnTransaction, RespondsErrorWithoutCommit) {
 TEST(ParsePathId, ReadsIdOrRejectsIt) {
   Exchange exchange;
   exchange.parameters = {{"item_id", "12"}};
-  const auto read = parse_path_id(exchange, "item_id");
+  const std::variant<std::int64_t, http::Error> read =
+    parse_path_id(exchange, "item_id");
   EXPECT_EQ(std::get<std::int64_t>(read), 12);
 
   exchange.parameters = {{"item_id", "x"}};
-  const auto rejected = parse_path_id(exchange, "item_id");
+  const std::variant<std::int64_t, http::Error> rejected =
+    parse_path_id(exchange, "item_id");
   const auto* error = std::get_if<http::Error>(&rejected);
   ASSERT_NE(error, nullptr);
   EXPECT_EQ(error->status, 400);

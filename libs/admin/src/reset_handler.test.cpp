@@ -54,7 +54,7 @@ class ResetHandler : public ::testing::Test {
 
   // イベント 1 の結果をキャッシュに入れる。
   void fill_ranking_cache() {
-    const auto found = ranking_cache_.find(1, kFixed);
+    const ranking::TopCache::Lookup found = ranking_cache_.find(1, kFixed);
     ASSERT_NE(found.aggregation, nullptr);
     found.aggregation->complete(
       std::make_shared<const ranking::Top>(
@@ -78,13 +78,14 @@ class ResetHandler : public ::testing::Test {
     if (random_.uniform("a", 0, kMax) == expected.uniform("a", 0, kMax)) {
       names += "random ";
     }
-    const auto settings = injection_.settings();
-    const auto& endpoint = settings->endpoints.at("GET /a");
+    const std::shared_ptr<const sim::InjectionSettings> settings =
+      injection_.settings();
+    const sim::EndpointSettings& endpoint = settings->endpoints.at("GET /a");
     if (endpoint.min_delay == 2ms && endpoint.max_delay == 3ms &&
         endpoint.reset_rate == 0.0) {
       names += "latency ";
     }
-    const auto& target = settings->targets.at("b");
+    const sim::TargetSettings& target = settings->targets.at("b");
     if (target.min_delay == 4ms && target.max_delay == 5ms &&
         target.error_rate == 0.5 && injection_.fail_next("b") == 0) {
       names += "faults ";

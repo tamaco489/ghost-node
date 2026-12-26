@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -97,24 +98,30 @@ TEST(TcpServerTest, RejectsInvalidOptions) {
   };
 
   EXPECT_THROW(
-    create([](auto& o) { o.max_connections = 0; }), std::invalid_argument
+    create([](TcpServerOptions& o) { o.max_connections = 0; }),
+    std::invalid_argument
   );
   EXPECT_THROW(
-    create([](auto& o) { o.max_receive_buffer = 0; }), std::invalid_argument
+    create([](TcpServerOptions& o) { o.max_receive_buffer = 0; }),
+    std::invalid_argument
   );
   EXPECT_THROW(
-    create([](auto& o) { o.max_send_buffer = 0; }), std::invalid_argument
+    create([](TcpServerOptions& o) { o.max_send_buffer = 0; }),
+    std::invalid_argument
   );
   EXPECT_THROW(
-    create([](auto& o) { o.send_timeout = {}; }), std::invalid_argument
+    create([](TcpServerOptions& o) { o.send_timeout = {}; }),
+    std::invalid_argument
   );
   EXPECT_THROW(
-    create([](auto& o) { o.address = "localhost"; }), std::invalid_argument
+    create([](TcpServerOptions& o) { o.address = "localhost"; }),
+    std::invalid_argument
   );
 
   const TcpServer server(loop, make_options(), handler);
   EXPECT_THROW(
-    create([&](auto& o) { o.port = server.port(); }), std::system_error
+    create([&](TcpServerOptions& o) { o.port = server.port(); }),
+    std::system_error
   );
 }
 
@@ -174,7 +181,7 @@ TEST(TcpServerTest, ShutdownClosesIdleAndWaitsForProcessing) {
   ASSERT_TRUE(handler.wait_received(1));
   ASSERT_TRUE(busy.connect(server));
   ASSERT_TRUE(busy.send("work"));
-  const auto busy_id = handler.wait_received(2);
+  const std::optional<ConnectionId> busy_id = handler.wait_received(2);
   ASSERT_TRUE(busy_id);
 
   loop.post([&] { server.begin_shutdown(); });
@@ -309,7 +316,7 @@ TEST(TcpServerTest, PausesAcceptWhenFdsRunOut) {
   Client client;
   {
     const FdLimit limit;
-    const auto start = Clock::now();
+    const Clock::time_point start = Clock::now();
     ASSERT_TRUE(client.connect(server));
     // 空回りすると、3 回の失敗がすぐに起きる
     while (server.stats().accept_paused < 3 && Clock::now() - start < kGuard) {

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -28,7 +29,7 @@ master::Recipe make_recipe() {
 
 // 読めなければ、エラーの code。読めれば `番号x回数`。
 std::string parse(const std::string& text, Kind kind) {
-  const auto parsed = parse_request(text, kind);
+  const std::variant<Request, http::Error> parsed = parse_request(text, kind);
   if (const auto* error = std::get_if<http::Error>(&parsed)) {
     EXPECT_EQ(error->status, 400);
     return error->code;
@@ -44,7 +45,7 @@ std::string shortage(
   std::int64_t count,
   const Owned& owned
 ) {
-  const auto error = find_shortage(recipe, count, owned);
+  const std::optional<http::Error> error = find_shortage(recipe, count, owned);
   if (!error) {
     return "";
   }
@@ -154,7 +155,7 @@ TEST(SynthesisRules, SucceedsWhenRollIsBelowRate) {
 TEST(SynthesisRules, DrawsSameResultsForSameSeed) {
   sim::Random first(7);
   sim::Random second(7);
-  const auto expected = draw(5000, first, 100);
+  const std::vector<bool> expected = draw(5000, first, 100);
   EXPECT_EQ(draw(5000, second, 100), expected);
   // 成功率が 0 や 1 でも引くので、そのあとの結果はずれない
   first.reseed(7);

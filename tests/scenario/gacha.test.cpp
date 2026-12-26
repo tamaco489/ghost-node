@@ -168,8 +168,9 @@ TEST_F(Gacha, SameSeedGivesSameItems) {
         .status,
       204
     );
-    auto items = items_of(load_.send(draw_request(10)));
-    for (const auto& item : items_of(load_.send(draw_request(1)))) {
+    Items items = items_of(load_.send(draw_request(10)));
+    for (const std::pair<std::int64_t, int>& item :
+         items_of(load_.send(draw_request(1)))) {
       items.push_back(item);
     }
     return items;
@@ -219,7 +220,7 @@ TEST_F(Gacha, WaitsOnlyForDrawAndShortage) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 1000ms));
   const auto elapsed =
     [this](const HttpRequest& request, const std::string& outcome) {
-      const auto start = SteadyClock::now();
+      const SteadyClock::time_point start = SteadyClock::now();
       EXPECT_EQ(outcome_of(load_.send(request)), outcome);
       return SteadyClock::now() - start;
     };
@@ -243,9 +244,10 @@ TEST_F(Gacha, WaitsOnlyForDrawAndShortage) {
 TEST_F(Gacha, DelaysDoNotAddUpForSameUser) {
   constexpr int kCount = 8;
   ASSERT_NO_FATAL_FAILURE(set_latency(kDrawEndpoint, 1000ms));
-  const auto start = SteadyClock::now();
-  const auto results = send_together(std::vector(kCount, draw_request(1)));
-  const auto elapsed = SteadyClock::now() - start;
+  const SteadyClock::time_point start = SteadyClock::now();
+  const std::vector<SendResult> results =
+    send_together(std::vector(kCount, draw_request(1)));
+  const SteadyClock::duration elapsed = SteadyClock::now() - start;
   EXPECT_EQ(count_outcomes(results), OutcomeCounts({{"200", kCount}}));
   // ユーザーの行をロックしたまま待つと、1 件ずつ進み、件数 × 1000 ミリ秒掛かる
   EXPECT_GE(elapsed, 1000ms);
@@ -256,9 +258,9 @@ TEST_F(Gacha, DelaysDoNotAddUpForSameUser) {
 
 TEST_F(Gacha, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(load_.send(draw_request(1)).status, 200);
-  const auto elapsed = SteadyClock::now() - start;
+  const SteadyClock::duration elapsed = SteadyClock::now() - start;
   EXPECT_GE(elapsed, 30ms);
   EXPECT_LT(elapsed, 2000ms);
 }
@@ -353,9 +355,9 @@ TEST_F(Gacha, WaitsOnlyForFaultDelayWhenDatabaseFails) {
       .status,
     200
   );
-  auto start = SteadyClock::now();
+  SteadyClock::time_point start = SteadyClock::now();
   EXPECT_TRUE(is_error(load_.send(draw_request(1)), 500, "internal_error"));
-  const auto failed = SteadyClock::now() - start;
+  const SteadyClock::duration failed = SteadyClock::now() - start;
   EXPECT_GE(failed, 300ms);
   EXPECT_LT(failed, 2000ms);
 
@@ -419,7 +421,8 @@ TEST_F(Gacha, DrawsOnceWhenSameKeyIsSentTogether) {
     const std::int64_t histories_before = histories();
     const HttpRequest request =
       draw_request(1, "together-" + std::to_string(round));
-    const auto results = send_together(std::vector(10, request));
+    const std::vector<SendResult> results =
+      send_together(std::vector(10, request));
     const std::string body = load_.send(request).body;
     for (const SendResult& result : results) {
       if (result.response.status == 200) {

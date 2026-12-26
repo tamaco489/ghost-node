@@ -155,8 +155,8 @@ SubmitResult run_submit(
   Calls calls;
   const RecordingClock clock(calls, now);
   FakeConnection connection(calls, state);
-  const auto transaction = connection.begin();
-  const auto result =
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
+  const std::variant<ScoreSubmission, http::Error> result =
     submit_score(*transaction, ranking_event(), 2, score, clock, [&calls] {
       calls.emplace_back("wait");
     });
@@ -183,13 +183,13 @@ Outcome outcome_of(const SubmitResult& result) {
 }
 
 TEST(SubmitScore, InsertsFirstScoreEvenIfZero) {
-  const auto result = run_submit({}, 0, kStart);
+  const SubmitResult result = run_submit({}, 0, kStart);
   EXPECT_EQ(outcome_of(result), Outcome(std::pair{std::int64_t{0}, true}));
   EXPECT_EQ(result.calls, Calls({"lock", "wait", "clock", "find", "insert"}));
 }
 
 TEST(SubmitScore, UpdatesOnlyWhenHigher) {
-  auto result = run_submit({.best_score = 100}, 101, kStart);
+  SubmitResult result = run_submit({.best_score = 100}, 101, kStart);
   EXPECT_EQ(outcome_of(result), Outcome(std::pair{std::int64_t{101}, true}));
   EXPECT_EQ(result.calls, Calls({"lock", "wait", "clock", "find", "update"}));
 
@@ -202,8 +202,8 @@ TEST(SubmitScore, UpdatesOnlyWhenHigher) {
 }
 
 TEST(SubmitScore, WaitsBeforeInactiveConflict) {
-  for (const auto now : {kStart - 1ms, kEnd}) {
-    const auto result = run_submit({}, 10, now);
+  for (const sim::Clock::TimePoint now : {kStart - 1ms, kEnd}) {
+    const SubmitResult result = run_submit({}, 10, now);
     EXPECT_EQ(result.code, "event_not_active");
     EXPECT_EQ(result.calls, Calls({"lock", "wait", "clock"}));
   }
@@ -284,7 +284,7 @@ std::string error_code(const http::Response& response) {
 }
 
 TEST(ScoreHandler, RespondsWithBestScore) {
-  const auto result = run_score_handler({}, "1", R"({"score":42})");
+  const HandlerResult result = run_score_handler({}, "1", R"({"score":42})");
   EXPECT_EQ(result.response.status, 200);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body),
@@ -297,7 +297,7 @@ TEST(ScoreHandler, RespondsWithBestScore) {
     )
   );
 
-  const auto lower =
+  const HandlerResult lower =
     run_score_handler({.best_score = 50}, "1", R"({"score":42})");
   EXPECT_EQ(
     nlohmann::json::parse(lower.response.body),
@@ -306,18 +306,19 @@ TEST(ScoreHandler, RespondsWithBestScore) {
 }
 
 TEST(ScoreHandler, ChecksTokenThenIdThenBodyThenEvent) {
-  const auto expired = run_score_handler({.token_expires_at = kStart}, "0", "");
+  const HandlerResult expired =
+    run_score_handler({.token_expires_at = kStart}, "0", "");
   EXPECT_EQ(expired.response.status, 401);
   EXPECT_EQ(expired.calls, Calls({"clock", "authenticate"}));
 
-  const auto invalid_id = run_score_handler({}, "0", R"({"score":1})");
+  const HandlerResult invalid_id = run_score_handler({}, "0", R"({"score":1})");
   EXPECT_EQ(invalid_id.response.status, 400);
   EXPECT_EQ(error_code(invalid_id.response), "invalid_parameter");
   EXPECT_EQ(invalid_id.calls, Calls({"clock", "authenticate"}));
   for (const std::string body :
        {"", "{}", R"({"score":-1})", R"({"score":1000000000})"}) {
     SCOPED_TRACE(body);
-    const auto invalid = run_score_handler({}, "1", body);
+    const HandlerResult invalid = run_score_handler({}, "1", body);
     EXPECT_EQ(invalid.response.status, 400);
     EXPECT_EQ(error_code(invalid.response), "invalid_parameter");
     EXPECT_EQ(invalid.calls, Calls({"clock", "authenticate"}));
@@ -325,8 +326,9 @@ TEST(ScoreHandler, ChecksTokenThenIdThenBodyThenEvent) {
 }
 
 TEST(ScoreHandler, IgnoresUnknownFields) {
-  const auto expected = run_score_handler({}, "1", R"({"score":42})");
-  const auto actual = run_score_handler({}, "1", R"({"score":42,"extra":1})");
+  const HandlerResult expected = run_score_handler({}, "1", R"({"score":42})");
+  const HandlerResult actual =
+    run_score_handler({}, "1", R"({"score":42,"extra":1})");
   EXPECT_EQ(expected.response.status, 200);
   EXPECT_EQ(actual.response.status, expected.response.status);
   EXPECT_EQ(actual.response.body, expected.response.body);
@@ -344,7 +346,7 @@ TEST(ScoreHandler, ReturnsNotFoundWithoutWaiting) {
   // 2 は種類が raid、3 はマスターにない
   for (const std::string id : {"2", "3"}) {
     SCOPED_TRACE(id);
-    const auto result = run_score_handler({}, id, R"({"score":1})");
+    const HandlerResult result = run_score_handler({}, id, R"({"score":1})");
     EXPECT_EQ(result.response.status, 404);
     EXPECT_EQ(error_code(result.response), "event_not_found");
     EXPECT_EQ(result.calls, Calls({"clock", "authenticate"}));
@@ -367,7 +369,7 @@ TEST(ScoreHandler, ReturnsConflictOutsidePeriod) {
 }
 
 TEST(MyRankHandler, RespondsWithRank) {
-  const auto result = run_rank_handler({.best_score = 70}, "1");
+  const HandlerResult result = run_rank_handler({.best_score = 70}, "1");
   EXPECT_EQ(result.response.status, 200);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body),
@@ -378,7 +380,7 @@ TEST(MyRankHandler, RespondsWithRank) {
 }
 
 TEST(MyRankHandler, RespondsWithNullsWithoutScore) {
-  const auto result = run_rank_handler({}, "1");
+  const HandlerResult result = run_rank_handler({}, "1");
   EXPECT_EQ(result.response.status, 200);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body), nlohmann::json(
@@ -391,14 +393,15 @@ TEST(MyRankHandler, RespondsWithNullsWithoutScore) {
 }
 
 TEST(MyRankHandler, ChecksTokenThenIdThenEvent) {
-  const auto expired = run_rank_handler({.token_expires_at = kStart}, "0");
+  const HandlerResult expired =
+    run_rank_handler({.token_expires_at = kStart}, "0");
   EXPECT_EQ(expired.response.status, 401);
-  const auto invalid_id = run_rank_handler({}, "0");
+  const HandlerResult invalid_id = run_rank_handler({}, "0");
   EXPECT_EQ(invalid_id.response.status, 400);
   EXPECT_EQ(invalid_id.calls, Calls({"clock", "authenticate"}));
   for (const std::string id : {"2", "3"}) {
     SCOPED_TRACE(id);
-    const auto result = run_rank_handler({}, id);
+    const HandlerResult result = run_rank_handler({}, id);
     EXPECT_EQ(result.response.status, 404);
     EXPECT_EQ(error_code(result.response), "event_not_found");
   }

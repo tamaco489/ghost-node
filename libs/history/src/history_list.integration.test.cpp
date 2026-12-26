@@ -85,7 +85,7 @@ class HistoryListDatabaseTest : public ::testing::Test {
       .ids = {},
       .total_count = body.at("pagination").at("total_count").get<std::int64_t>()
     };
-    for (const auto& row : body.at("data")) {
+    for (const nlohmann::json& row : body.at("data")) {
       page.ids.push_back(row.at("id").get<std::int64_t>());
     }
     return page;
@@ -135,7 +135,7 @@ TEST_F(HistoryListDatabaseTest, FiltersByType) {
 }
 
 TEST_F(HistoryListDatabaseTest, ListsAddedEntry) {
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   add_entry(
     *transaction, {.user_id = kUser,
                    .type = EntryType::kSynthesis,

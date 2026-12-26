@@ -24,26 +24,27 @@ std::variant<PageRequest, Error> parse(
   std::string_view query,
   const PageLimits& limits
 ) {
-  auto parameters = parse_query(query);
+  std::variant<QueryParameters, Error> parameters = parse_query(query);
   EXPECT_TRUE(std::holds_alternative<QueryParameters>(parameters));
   return parse_page_request(std::get<QueryParameters>(parameters), limits);
 }
 
 TEST(ParsePageRequestTest, UsesDefaults) {
-  const auto result = parse("", kDefaultLimits);
+  const std::variant<PageRequest, Error> result = parse("", kDefaultLimits);
   ASSERT_TRUE(std::holds_alternative<PageRequest>(result));
   const auto& request = std::get<PageRequest>(result);
   EXPECT_EQ(request.page, 1);
   EXPECT_EQ(request.page_size, 20);
   EXPECT_EQ(request.offset, 0);
 
-  const auto tokens = parse("", kTokenLimits);
+  const std::variant<PageRequest, Error> tokens = parse("", kTokenLimits);
   ASSERT_TRUE(std::holds_alternative<PageRequest>(tokens));
   EXPECT_EQ(std::get<PageRequest>(tokens).page_size, 1000);
 }
 
 TEST(ParsePageRequestTest, ReadsValuesAndComputesOffset) {
-  const auto result = parse("page=3&page_size=50", kDefaultLimits);
+  const std::variant<PageRequest, Error> result =
+    parse("page=3&page_size=50", kDefaultLimits);
   ASSERT_TRUE(std::holds_alternative<PageRequest>(result));
   const auto& request = std::get<PageRequest>(result);
   EXPECT_EQ(request.page, 3);
@@ -58,7 +59,7 @@ TEST(ParsePageRequestTest, AcceptsLimitsOfPageSize) {
          std::tuple{"page_size=10000", kTokenLimits, std::int64_t{10000}},
        }) {
     SCOPED_TRACE(query);
-    const auto result = parse(query, limits);
+    const std::variant<PageRequest, Error> result = parse(query, limits);
     ASSERT_TRUE(std::holds_alternative<PageRequest>(result));
     EXPECT_EQ(std::get<PageRequest>(result).page_size, expected);
   }
@@ -85,18 +86,20 @@ TEST(ParsePageRequestTest, RejectsInvalidValues) {
          "page_size=99999999999999999999",
        }) {
     SCOPED_TRACE(query);
-    const auto result = parse(query, kDefaultLimits);
+    const std::variant<PageRequest, Error> result =
+      parse(query, kDefaultLimits);
     ASSERT_TRUE(std::holds_alternative<Error>(result));
     EXPECT_EQ(std::get<Error>(result).status, 400);
     EXPECT_EQ(std::get<Error>(result).code, "invalid_parameter");
   }
-  const auto over = parse("page_size=10001", kTokenLimits);
+  const std::variant<PageRequest, Error> over =
+    parse("page_size=10001", kTokenLimits);
   ASSERT_TRUE(std::holds_alternative<Error>(over));
   EXPECT_EQ(std::get<Error>(over).code, "invalid_parameter");
 }
 
 TEST(ParsePageRequestTest, ReturnsNoOffsetWhenItOverflows) {
-  const auto result =
+  const std::variant<PageRequest, Error> result =
     parse("page=9223372036854775807&page_size=100", kDefaultLimits);
   ASSERT_TRUE(std::holds_alternative<PageRequest>(result));
   const auto& request = std::get<PageRequest>(result);
@@ -106,7 +109,7 @@ TEST(ParsePageRequestTest, ReturnsNoOffsetWhenItOverflows) {
 
 TEST(ParsePageRequestTest, KeepsLargestOffset) {
   // (page - 1) * 1 が最大の値になる境界
-  const auto result =
+  const std::variant<PageRequest, Error> result =
     parse("page=9223372036854775807&page_size=1", kDefaultLimits);
   ASSERT_TRUE(std::holds_alternative<PageRequest>(result));
   EXPECT_EQ(std::get<PageRequest>(result).offset, 9223372036854775806);
@@ -114,8 +117,9 @@ TEST(ParsePageRequestTest, KeepsLargestOffset) {
 
 TEST(MakePageBodyTest, BuildsDataAndPagination) {
   const PageRequest request{.page = 2, .page_size = 3, .offset = 3};
-  const auto body = make_page_body(nlohmann::json::array({1, 2}), request, 5);
-  const auto expected = nlohmann::json::parse(
+  const nlohmann::json body =
+    make_page_body(nlohmann::json::array({1, 2}), request, 5);
+  const nlohmann::json expected = nlohmann::json::parse(
     R"({"data":[1,2],"pagination":{"page":2,"page_size":3,"total_count":5}})"
   );
   EXPECT_EQ(body, expected);
@@ -123,7 +127,8 @@ TEST(MakePageBodyTest, BuildsDataAndPagination) {
 
 TEST(MakePageBodyTest, KeepsEmptyDataAsArray) {
   const PageRequest request{.page = 1, .page_size = 20, .offset = 0};
-  const auto body = make_page_body(nlohmann::json::array(), request, 0);
+  const nlohmann::json body =
+    make_page_body(nlohmann::json::array(), request, 0);
   EXPECT_TRUE(body.at("data").is_array());
   EXPECT_TRUE(body.at("data").empty());
   EXPECT_EQ(body.at("pagination").at("total_count"), 0);

@@ -150,7 +150,7 @@ TEST_F(LoginBonus, AddsOnePresentWhenSentTogether) {
       kUser, {{"last_login_bonus_date", nullptr},
               {"presents", nlohmann::json::array()}}
     ));
-    const auto results =
+    const std::vector<SendResult> results =
       send_together(std::vector(kSenders, receive_request()));
     ASSERT_EQ(count_outcomes(results), OutcomeCounts({{"200", kSenders}}));
     int received = 0;
@@ -187,14 +187,14 @@ TEST_F(LoginBonus, WaitsOnlyForFirstReceiptFromStartOfDayInJapan) {
   ));
   ASSERT_NO_FATAL_FAILURE(set_latency("POST /v1/login-bonus", 2000ms));
   const auto elapsed = [this](bool received) {
-    const auto start = SteadyClock::now();
+    const SteadyClock::time_point start = SteadyClock::now();
     EXPECT_EQ(receive().at("received"), received);
     return SteadyClock::now() - start;
   };
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59+09:00"));
   EXPECT_LT(elapsed(false), 2000ms);
   ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T00:00:00+09:00"));
-  const auto first = elapsed(true);
+  const SteadyClock::duration first = elapsed(true);
   EXPECT_GE(first, 2000ms);
   // 2 回は待たない
   EXPECT_LT(first, 4000ms);
@@ -204,7 +204,7 @@ TEST_F(LoginBonus, WaitsOnlyForFirstReceiptFromStartOfDayInJapan) {
 
 TEST_F(LoginBonus, WaitsByDefaultForFirstReceipt) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(receive().at("received"), true);
   EXPECT_GE(SteadyClock::now() - start, 80ms);
 }

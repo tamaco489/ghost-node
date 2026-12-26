@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <latch>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -99,7 +100,7 @@ TEST(InjectionTest, EndpointDelayCoversBothEnds) {
   std::array<int, 4> counts{};
   for (int i = 0; i < 1000; ++i) {
     SCOPED_TRACE(i);
-    const auto delay = fixture.endpoint(kItem).delay;
+    const std::chrono::milliseconds delay = fixture.endpoint(kItem).delay;
     ASSERT_GE(delay, 3ms);
     ASSERT_LE(delay, 6ms);
     ++counts.at(static_cast<std::size_t>((delay - 3ms).count()));
@@ -119,7 +120,7 @@ TEST(InjectionTest, CallDelayCoversBothEnds) {
   std::array<std::array<int, 4>, 2> counts{};
   for (int i = 0; i < 1000; ++i) {
     SCOPED_TRACE(i);
-    const auto decision = fixture.call(kStore);
+    const CallDecision decision = fixture.call(kStore);
     ASSERT_NE(decision.result, CallResult::kTimeout);
     ASSERT_GE(decision.delay, 3ms);
     ASSERT_LE(decision.delay, 6ms);
@@ -211,10 +212,10 @@ TEST(InjectionTest, OneDrawIsSplitBetweenErrorAndTimeout) {
   for (int i = 0; i < 1000; ++i) {
     SCOPED_TRACE(i);
     const double drawn = reference.fraction("call_result:external");
-    const auto expected = drawn < 0.3   ? CallResult::kError
-                          : drawn < 0.5 ? CallResult::kTimeout
-                                        : CallResult::kSuccess;
-    const auto decision = fixture.call(kExternal);
+    const CallResult expected = drawn < 0.3   ? CallResult::kError
+                                : drawn < 0.5 ? CallResult::kTimeout
+                                              : CallResult::kSuccess;
+    const CallDecision decision = fixture.call(kExternal);
     ASSERT_EQ(decision.result, expected);
     if (expected == CallResult::kTimeout) {
       ASSERT_EQ(decision.delay, 3s);
@@ -229,7 +230,7 @@ TEST(InjectionTest, OneDrawIsSplitBetweenErrorAndTimeout) {
 
 TEST(InjectionTest, SumOfRatesIsLimitedToOne) {
   Fixture fixture;
-  auto& injection = fixture.injection;
+  Injection& injection = fixture.injection;
   // 10 進で足して 1 になる組は、すべて受け付ける
   for (int i = 0; i <= 1000; ++i) {
     SCOPED_TRACE(i);
@@ -284,7 +285,7 @@ TEST(InjectionTest, FailNextFailsExactlyNextCalls) {
 
 TEST(InjectionTest, ReportsRemainingFailNext) {
   Fixture fixture;
-  auto& injection = fixture.injection;
+  Injection& injection = fixture.injection;
   expect_changed(injection.change_target(kExternal, {.fail_next = 2}));
   EXPECT_EQ(injection.fail_next(kExternal), 2);
   EXPECT_EQ(injection.fail_next(kStore), 0);
@@ -304,7 +305,7 @@ TEST(InjectionTest, FailNextTakesPriorityOverRates) {
   ));
   for (int i = 0; i < 2; ++i) {
     SCOPED_TRACE(i);
-    const auto decision = fixture.call(kExternal);
+    const CallDecision decision = fixture.call(kExternal);
     EXPECT_EQ(decision.result, CallResult::kError);
     EXPECT_GE(decision.delay, 10ms);
     EXPECT_LE(decision.delay, 100ms);
@@ -314,7 +315,8 @@ TEST(InjectionTest, FailNextTakesPriorityOverRates) {
 
 TEST(InjectionTest, FailNextIsSharedWithOlderSettings) {
   Fixture fixture;
-  const auto older = fixture.injection.settings();
+  const std::shared_ptr<const InjectionSettings> older =
+    fixture.injection.settings();
   expect_changed(fixture.injection.change_target(kExternal, {.fail_next = 1}));
   EXPECT_EQ(
     fixture.injection.decide_call(*older, kExternal).result, CallResult::kError
@@ -336,7 +338,7 @@ TEST(InjectionTest, ConcurrentCallsShareFailNext) {
     {
       std::vector<std::jthread> threads;
       threads.reserve(kThreads);
-      for (auto& result : results) {
+      for (std::vector<CallResult>& result : results) {
         threads.emplace_back([&fixture, &start, &result] {
           start.arrive_and_wait();
           result = take_results(fixture, kExternal, kCalls);
@@ -345,7 +347,7 @@ TEST(InjectionTest, ConcurrentCallsShareFailNext) {
     }
     std::ptrdiff_t errors = 0;
     std::ptrdiff_t successes = 0;
-    for (const auto& result : results) {
+    for (const std::vector<CallResult>& result : results) {
       errors += std::ranges::count(result, CallResult::kError);
       successes += std::ranges::count(result, CallResult::kSuccess);
     }
@@ -365,16 +367,16 @@ TEST(InjectionTest, SelectedDelayReachingTimeoutBecomesTimeout) {
     {3000ms, CallResult::kTimeout, 3000ms},
     {60000ms, CallResult::kTimeout, 3000ms},
   };
-  for (const auto& test_case : cases) {
+  for (const Case& test_case : cases) {
     SCOPED_TRACE(test_case.selected.count());
     Fixture fixture;
-    auto& injection = fixture.injection;
+    Injection& injection = fixture.injection;
     expect_changed(injection.change_target(
       kExternal, {.min_delay = test_case.selected,
                   .max_delay = test_case.selected,
                   .fail_next = 2}
     ));
-    const auto decision = fixture.call(kExternal);
+    const CallDecision decision = fixture.call(kExternal);
     EXPECT_EQ(decision.result, test_case.expected);
     EXPECT_EQ(decision.delay, test_case.delay);
 
@@ -394,7 +396,7 @@ TEST(InjectionTest, LongDelayDoesNotTimeOutWithoutTimeout) {
   expect_changed(fixture.injection.change_target(
     kStore, {.min_delay = 60000ms, .max_delay = 60000ms}
   ));
-  const auto decision = fixture.call(kStore);
+  const CallDecision decision = fixture.call(kStore);
   EXPECT_EQ(decision.result, CallResult::kSuccess);
   EXPECT_EQ(decision.delay, 60000ms);
 }
@@ -407,7 +409,7 @@ TEST(InjectionTest, SameSeedGivesSameFailures) {
     );
     return take_results(fixture, kExternal, 200);
   };
-  const auto results = take(42);
+  const std::vector<CallResult> results = take(42);
   EXPECT_EQ(take(42), results);
   EXPECT_NE(take(43), results);
   EXPECT_GT(std::ranges::count(results, CallResult::kError), 0);
@@ -416,7 +418,7 @@ TEST(InjectionTest, SameSeedGivesSameFailures) {
 // 途中で設定を変えても、乱数の列が、1 件につき 1 つずつ進む
 TEST(InjectionTest, ChangesDoNotShiftStreams) {
   Fixture fixture;
-  auto& injection = fixture.injection;
+  Injection& injection = fixture.injection;
   Random reference;
   // 途中で変えない方も、列がずれると結果に出る設定にする
   expect_changed(injection.change_target(
@@ -451,7 +453,7 @@ TEST(InjectionTest, ChangesDoNotShiftStreams) {
     for (int i = 0; i < 3; ++i) {
       static_cast<void>(fixture.call(kExternal));
       static_cast<void>(fixture.endpoint(kList, i));
-      for (const auto* name :
+      for (const char* name :
            {"call_latency:external", "call_result:external", "latency:/items",
             "reset:/items"}) {
         static_cast<void>(reference.fraction(name));
@@ -472,7 +474,7 @@ TEST(InjectionTest, ChangesDoNotShiftStreams) {
               .delay_per_unit = 0ms,
               .reset_rate = 0.5}
     ));
-    const auto call = fixture.call(kExternal);
+    const CallDecision call = fixture.call(kExternal);
     ASSERT_EQ(
       call.delay.count(), reference.uniform("call_latency:external", 0, 999)
     );
@@ -480,14 +482,14 @@ TEST(InjectionTest, ChangesDoNotShiftStreams) {
       call.result == CallResult::kError,
       reference.chance("call_result:external", 0.5)
     );
-    const auto endpoint = fixture.endpoint(kList);
+    const EndpointDecision endpoint = fixture.endpoint(kList);
     ASSERT_EQ(
       endpoint.delay.count(), reference.uniform("latency:/items", 0, 999)
     );
     ASSERT_EQ(endpoint.reset, reference.chance("reset:/items", 0.5));
 
     // ほかのエンドポイントと呼び出し先は、影響を受けない
-    const auto other_call = fixture.call(kStore);
+    const CallDecision other_call = fixture.call(kStore);
     ASSERT_EQ(
       other_call.delay.count(), reference.uniform("call_latency:store", 0, 999)
     );
@@ -495,7 +497,7 @@ TEST(InjectionTest, ChangesDoNotShiftStreams) {
       other_call.result == CallResult::kError,
       reference.chance("call_result:store", 0.5)
     );
-    const auto other_endpoint = fixture.endpoint(kItem);
+    const EndpointDecision other_endpoint = fixture.endpoint(kItem);
     ASSERT_EQ(
       other_endpoint.delay.count(),
       reference.uniform("latency:/items/{id}", 5, 50)
@@ -506,7 +508,7 @@ TEST(InjectionTest, ChangesDoNotShiftStreams) {
 
 TEST(InjectionTest, OmittedItemsAreNotChanged) {
   Fixture fixture;
-  auto& injection = fixture.injection;
+  Injection& injection = fixture.injection;
   expect_changed(injection.change_endpoint(
     kList, {.min_delay = 1ms,
             .max_delay = 9ms,
@@ -515,7 +517,8 @@ TEST(InjectionTest, OmittedItemsAreNotChanged) {
   ));
   expect_changed(injection.change_endpoint(kList, {.max_delay = 8ms}));
   expect_changed(injection.change_endpoint(kList, {}));
-  const auto endpoint = injection.settings()->endpoints.at(std::string(kList));
+  const EndpointSettings endpoint =
+    injection.settings()->endpoints.at(std::string(kList));
   EXPECT_EQ(endpoint.min_delay, 1ms);
   EXPECT_EQ(endpoint.max_delay, 8ms);
   EXPECT_EQ(endpoint.delay_per_unit, 2ms);
@@ -525,7 +528,8 @@ TEST(InjectionTest, OmittedItemsAreNotChanged) {
     kExternal, {.error_rate = 0.5, .timeout_rate = 0.25, .fail_next = 1}
   ));
   expect_changed(injection.change_target(kExternal, {.min_delay = 20ms}));
-  const auto target = injection.settings()->targets.at(std::string(kExternal));
+  const TargetSettings target =
+    injection.settings()->targets.at(std::string(kExternal));
   EXPECT_EQ(target.min_delay, 20ms);
   EXPECT_EQ(target.max_delay, 100ms);
   EXPECT_EQ(target.error_rate, 0.5);
@@ -543,8 +547,8 @@ TEST(InjectionTest, InvalidEndpointChangeChangesNothing) {
   constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
   constexpr double kInfinity = std::numeric_limits<double>::infinity();
   Fixture fixture;
-  auto& injection = fixture.injection;
-  const auto before = injection.settings();
+  Injection& injection = fixture.injection;
+  const std::shared_ptr<const InjectionSettings> before = injection.settings();
   struct Case {
     std::string_view name;
     EndpointChange change;
@@ -593,10 +597,10 @@ TEST(InjectionTest, InvalidTargetChangeChangesNothing) {
   constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
   constexpr double kInfinity = std::numeric_limits<double>::infinity();
   Fixture fixture;
-  auto& injection = fixture.injection;
+  Injection& injection = fixture.injection;
   expect_changed(injection.change_target(kExternal, {.fail_next = 1}));
   expect_changed(injection.change_target(kStore, {.fail_next = 1}));
-  const auto before = injection.settings();
+  const std::shared_ptr<const InjectionSettings> before = injection.settings();
   struct Case {
     std::string_view name;
     TargetChange change;
@@ -629,7 +633,7 @@ TEST(InjectionTest, InvalidTargetChangeChangesNothing) {
   }
   EXPECT_EQ(injection.change_target("unknown", {}), ChangeResult::kUnknownName);
   EXPECT_EQ(injection.settings(), before);
-  for (const auto name : {kExternal, kStore}) {
+  for (const std::string_view name : {kExternal, kStore}) {
     SCOPED_TRACE(name);
     EXPECT_EQ(
       take_results(fixture, name, 2),
@@ -640,7 +644,7 @@ TEST(InjectionTest, InvalidTargetChangeChangesNothing) {
 
 TEST(InjectionTest, RestoresEndpointsAndTargetsSeparately) {
   Fixture fixture;
-  auto& injection = fixture.injection;
+  Injection& injection = fixture.injection;
   const auto change_all = [&injection] {
     expect_changed(
       injection.change_endpoint(kItem, {.max_delay = 60ms, .reset_rate = 0.5})
@@ -652,11 +656,11 @@ TEST(InjectionTest, RestoresEndpointsAndTargetsSeparately) {
     expect_changed(injection.change_target(kStore, {.max_delay = 1ms}));
   };
   const auto expect_state = [&injection](bool endpoints, bool targets) {
-    const auto now = injection.settings();
-    const auto& item = now->endpoints.at(std::string(kItem));
-    const auto& list = now->endpoints.at(std::string(kList));
-    const auto& external = now->targets.at(std::string(kExternal));
-    const auto& store = now->targets.at(std::string(kStore));
+    const std::shared_ptr<const InjectionSettings> now = injection.settings();
+    const EndpointSettings& item = now->endpoints.at(std::string(kItem));
+    const EndpointSettings& list = now->endpoints.at(std::string(kList));
+    const TargetSettings& external = now->targets.at(std::string(kExternal));
+    const TargetSettings& store = now->targets.at(std::string(kStore));
     EXPECT_EQ(item.min_delay, 5ms);
     EXPECT_EQ(item.max_delay, endpoints ? 60ms : 50ms);
     EXPECT_EQ(item.reset_rate, endpoints ? 0.5 : 0.0);
@@ -682,14 +686,14 @@ TEST(InjectionTest, RestoresEndpointsAndTargetsSeparately) {
 
 TEST(InjectionTest, ReceivedSettingsDoNotChange) {
   Fixture fixture;
-  auto& injection = fixture.injection;
-  const auto older = injection.settings();
+  Injection& injection = fixture.injection;
+  const std::shared_ptr<const InjectionSettings> older = injection.settings();
   expect_changed(injection.change_endpoint(
     kItem, {.min_delay = 200ms, .max_delay = 200ms, .reset_rate = 1.0}
   ));
   expect_changed(injection.change_target(kExternal, {.error_rate = 1.0}));
 
-  const auto endpoint = injection.decide_endpoint(*older, kItem, 0);
+  const EndpointDecision endpoint = injection.decide_endpoint(*older, kItem, 0);
   EXPECT_LE(endpoint.delay, 50ms);
   EXPECT_FALSE(endpoint.reset);
   EXPECT_EQ(
@@ -702,7 +706,7 @@ TEST(InjectionTest, ChangesWhileDecidingAreNotMixed) {
   constexpr int kDeciders = 4;
   constexpr int kDecisions = 1000;
   Fixture fixture;
-  auto& injection = fixture.injection;
+  Injection& injection = fixture.injection;
   // 遅延と切断が、必ずこの 2 組のどちらかになる
   const EndpointChange keep{
     .min_delay = 10ms, .max_delay = 10ms, .reset_rate = 0.0
@@ -723,7 +727,7 @@ TEST(InjectionTest, ChangesWhileDecidingAreNotMixed) {
       threads.emplace_back([&fixture, &start, &decided, &count] {
         start.arrive_and_wait();
         for (int i = 0; i < kDecisions; ++i) {
-          const auto decision = fixture.endpoint(kItem);
+          const EndpointDecision decision = fixture.endpoint(kItem);
           if (decision.delay != (decision.reset ? 20ms : 10ms)) {
             ++count;
           }
@@ -735,7 +739,7 @@ TEST(InjectionTest, ChangesWhileDecidingAreNotMixed) {
     threads.emplace_back([&] {
       start.arrive_and_wait();
       do {
-        for (const auto& change : {close, keep}) {
+        for (const EndpointChange& change : {close, keep}) {
           if (injection.change_endpoint(kItem, change) !=
               ChangeResult::kChanged) {
             ++rejected;

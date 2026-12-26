@@ -78,7 +78,7 @@ TEST(EndpointInjection, DrawsOncePerRequestWhetherDelayIsTakenOrNot) {
     SCOPED_TRACE(i);
     EndpointInjection request(source.injection, kEndpoint);
     const int units = i % 3;
-    const auto decision = expected.next(units);
+    const sim::EndpointDecision decision = expected.next(units);
     if (i % 2 == 0) {
       EXPECT_EQ(request.take_delay(units), decision.delay);
     }
@@ -93,7 +93,7 @@ TEST(EndpointInjection, DoesNotDrawAgainWhenDelayIsMisused) {
   for (int i = 0; i < kRequests; ++i) {
     SCOPED_TRACE(i);
     EndpointInjection request(source.injection, kEndpoint);
-    const auto decision = expected.next();
+    const sim::EndpointDecision decision = expected.next();
     EXPECT_THROW(
       static_cast<void>(request.take_delay(-1)), std::invalid_argument
     );
@@ -112,8 +112,8 @@ TEST(EndpointInjection, DrawsDatabaseFaultOnlyWhenTaken) {
     EndpointInjection request(source.injection, kEndpoint);
     EXPECT_FALSE(has_database_error(request));
     if (i % 2 == 0) {
-      const auto decision = expected.next_database();
-      const auto taken = request.take_call(kDatabaseTarget);
+      const sim::CallDecision decision = expected.next_database();
+      const sim::CallDecision taken = request.take_call(kDatabaseTarget);
       EXPECT_EQ(taken.delay, decision.delay);
       EXPECT_EQ(taken.result, decision.result);
       // 2 回目は引かず、覚えた結果も変えない
@@ -138,15 +138,15 @@ TEST(EndpointInjection, DrawsEachTargetOnceAndRemembersFailures) {
   for (int i = 0; i < kRequests; ++i) {
     SCOPED_TRACE(i);
     EndpointInjection request(source.injection, kEndpoint);
-    const auto external = expected.next_external();
-    const auto taken = request.take_call(kExternal);
+    const sim::CallDecision external = expected.next_external();
+    const sim::CallDecision taken = request.take_call(kExternal);
     EXPECT_EQ(taken.delay, external.delay);
     EXPECT_EQ(taken.result, external.result);
     EXPECT_THROW(
       static_cast<void>(request.take_call(kExternal)), std::logic_error
     );
     // 別の呼び出し先は、別に引ける
-    const auto database = expected.next_database();
+    const sim::CallDecision database = expected.next_database();
     EXPECT_EQ(request.take_call(kDatabaseTarget).result, database.result);
     EXPECT_THROW(
       static_cast<void>(request.take_call(kDatabaseTarget)), std::logic_error
@@ -193,7 +193,7 @@ TEST(EndpointInjection, RejectsUnknownTargetWithoutRemembering) {
 TEST(EndpointInjection, ReturnsSuccessWithoutInjection) {
   const Exchange exchange;
   for (int i = 0; i < 2; ++i) {
-    const auto decision = exchange.take_call(kExternal);
+    const sim::CallDecision decision = exchange.take_call(kExternal);
     EXPECT_EQ(decision.result, sim::CallResult::kSuccess);
     EXPECT_EQ(decision.delay, milliseconds::zero());
   }

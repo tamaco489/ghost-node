@@ -111,7 +111,7 @@ TEST(AdjustableClockTest, ReadReturnsLastModeWithTime) {
   using Mode = AdjustableClock::Mode;
 
   const auto expect_read = [&clock](Mode mode, Clock::TimePoint now) {
-    const auto reading = clock.read();
+    const AdjustableClock::Reading reading = clock.read();
     EXPECT_EQ(reading.mode, mode);
     EXPECT_EQ(reading.now, now);
   };
@@ -164,9 +164,9 @@ TEST(AdjustableClockTest, ReadersNeverSeeTimeGoBackWhileSwitchingForward) {
     for (int& count : went_back) {
       threads.emplace_back([&clock, &start, &finished, &count] {
         start.arrive_and_wait();
-        auto previous = clock.now();
+        Clock::TimePoint previous = clock.now();
         for (int n = 0; n < kReads; ++n) {
-          const auto current = clock.now();
+          const Clock::TimePoint current = clock.now();
           if (current < previous) {
             ++count;
           }
@@ -177,7 +177,7 @@ TEST(AdjustableClockTest, ReadersNeverSeeTimeGoBackWhileSwitchingForward) {
     }
     threads.emplace_back([&clock, &start, &finished] {
       start.arrive_and_wait();
-      auto time = kStart;
+      Clock::TimePoint time = kStart;
       do {
         time += 1h;
         clock.set_fixed(time);

@@ -163,9 +163,9 @@ TEST_F(TokenRefresh, WaitsOnlyForResponsesDecidedByDatabase) {
         Case{.body = body_with("refresh-061"), .status = 401, .delayed = false},
         Case{.body = "{}", .status = 400, .delayed = false}}) {
     SCOPED_TRACE(body);
-    const auto start = steady_clock::now();
+    const steady_clock::time_point start = steady_clock::now();
     const HttpResponse response = load_.send(refresh_request(body));
-    const auto elapsed = steady_clock::now() - start;
+    const steady_clock::duration elapsed = steady_clock::now() - start;
     EXPECT_EQ(response.status, status);
     if (delayed) {
       EXPECT_GE(elapsed, kDelay);

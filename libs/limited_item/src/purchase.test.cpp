@@ -185,10 +185,10 @@ PurchaseResult run_purchase(const State& state, sim::Clock::TimePoint now) {
   Events events;
   const RecordingClock clock(events, now);
   FakeConnection connection(events, state);
-  const auto transaction = connection.begin();
-  const auto result = purchase(*transaction, items, 1, 2, clock, [&events] {
-    events.emplace_back("wait");
-  });
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
+  const std::variant<Purchase, http::Error> result = purchase(
+    *transaction, items, 1, 2, clock, [&events] { events.emplace_back("wait"); }
+  );
   const auto* error = std::get_if<http::Error>(&result);
   return {
     .code = error == nullptr ? "" : error->code, .events = std::move(events)
@@ -196,7 +196,7 @@ PurchaseResult run_purchase(const State& state, sim::Clock::TimePoint now) {
 }
 
 TEST(Purchase, WaitsWithStockLockBeforeLockingUser) {
-  const auto result = run_purchase({}, kStart);
+  const PurchaseResult result = run_purchase({}, kStart);
   EXPECT_EQ(result.code, "");
   EXPECT_EQ(
     result.events, Events(
@@ -209,7 +209,7 @@ TEST(Purchase, WaitsWithStockLockBeforeLockingUser) {
 TEST(Purchase, WaitsBeforeEveryRejection) {
   // 重なったら、先に確かめるものを返す
   State state{.is_purchased = true, .paid_gems = kPrice - 1};
-  auto result = run_purchase(state, kEnd);
+  PurchaseResult result = run_purchase(state, kEnd);
   EXPECT_EQ(result.code, "not_on_sale");
   EXPECT_EQ(result.events, Events({"lock stock", "wait", "clock"}));
 
@@ -232,7 +232,7 @@ TEST(Purchase, WaitsBeforeEveryRejection) {
 }
 
 TEST(Purchase, DoesNotWaitForUnknownItem) {
-  const auto result = run_purchase({.has_item = false}, kStart);
+  const PurchaseResult result = run_purchase({.has_item = false}, kStart);
   EXPECT_EQ(result.code, "limited_item_not_found");
   EXPECT_EQ(result.events, Events({"lock stock"}));
 }
@@ -318,7 +318,7 @@ std::string code_of(const HandlerResult& result) {
 }
 
 TEST(PurchaseHandler, RespondsRightAfterCommitWithoutKey) {
-  const auto result = run_handler({}, {});
+  const HandlerResult result = run_handler({}, {});
   EXPECT_EQ(result.response.status, 200);
   EXPECT_EQ(nlohmann::json::parse(result.response.body), purchased_body());
   EXPECT_EQ(
@@ -331,7 +331,7 @@ TEST(PurchaseHandler, RespondsRightAfterCommitWithoutKey) {
 }
 
 TEST(PurchaseHandler, RegistersKeyBeforeWaitingForStock) {
-  const auto result = run_handler({}, {.key = "k"});
+  const HandlerResult result = run_handler({}, {.key = "k"});
   EXPECT_EQ(result.response.status, 200);
   EXPECT_EQ(nlohmann::json::parse(result.response.body), purchased_body());
   EXPECT_EQ(
@@ -345,7 +345,8 @@ TEST(PurchaseHandler, RegistersKeyBeforeWaitingForStock) {
 }
 
 TEST(PurchaseHandler, ReleasesKeyWhenRejected) {
-  const auto result = run_handler({.has_reservation = false}, {.key = "k"});
+  const HandlerResult result =
+    run_handler({.has_reservation = false}, {.key = "k"});
   EXPECT_EQ(result.response.status, 409);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body),
@@ -370,17 +371,18 @@ TEST(PurchaseHandler, ChecksTokenThenIdThenKey) {
        {std::optional<std::string>(), std::optional<std::string>("k")}) {
     SCOPED_TRACE(key.value_or("キーなし"));
     const std::string group = key ? "general" : "contention";
-    const auto unauthorized = run_handler(expired, {.id = "0", .key = key});
+    const HandlerResult unauthorized =
+      run_handler(expired, {.id = "0", .key = key});
     EXPECT_EQ(unauthorized.response.status, 401);
     EXPECT_EQ(unauthorized.events, Events({group, "clock", "authenticate"}));
 
-    const auto invalid = run_handler({}, {.id = "0", .key = key});
+    const HandlerResult invalid = run_handler({}, {.id = "0", .key = key});
     EXPECT_EQ(invalid.response.status, 400);
     EXPECT_EQ(code_of(invalid), "invalid_parameter");
     EXPECT_EQ(invalid.events, Events({group, "clock", "authenticate"}));
   }
   // 空のキーは、キーがないものとして扱わない
-  const auto empty_key = run_handler({}, {.key = ""});
+  const HandlerResult empty_key = run_handler({}, {.key = ""});
   EXPECT_EQ(empty_key.response.status, 400);
   EXPECT_EQ(code_of(empty_key), "invalid_parameter");
   EXPECT_EQ(empty_key.events, Events({"general", "clock", "authenticate"}));
@@ -399,13 +401,13 @@ TEST(PurchaseHandler, FailsBeforeLockOnlyForValidRequests) {
   EXPECT_EQ(run_handler({}, {.key = ""}, &injection).response.status, 400);
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 2);
 
-  const auto without_key = run_handler({}, {}, &injection);
+  const HandlerResult without_key = run_handler({}, {}, &injection);
   EXPECT_EQ(without_key.response.status, 500);
   EXPECT_EQ(
     without_key.events, Events({"contention", "clock", "authenticate"})
   );
   // キーを消すので、同じキーで再送できる
-  const auto with_key = run_handler({}, {.key = "k"}, &injection);
+  const HandlerResult with_key = run_handler({}, {.key = "k"}, &injection);
   EXPECT_EQ(with_key.response.status, 500);
   EXPECT_EQ(
     with_key.events, Events(

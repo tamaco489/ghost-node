@@ -212,7 +212,7 @@ TEST_F(Purchase, SellsOnlyFromStart) {
 TEST_F(Purchase, WaitsByDefault) {
   ASSERT_NO_FATAL_FAILURE(reserve(kUser));
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(load_.send(purchase_request(kUser)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 20ms);
 }
@@ -224,8 +224,8 @@ TEST_F(Purchase, WaitsInLockEvenWhenRejected) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kEndpoint, 100ms, 100ms));
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる。
   // キーの有無で通る処理が違うので、両方を混ぜる
-  const auto start = SteadyClock::now();
-  const auto results = send_together(
+  const SteadyClock::time_point start = SteadyClock::now();
+  const std::vector<SendResult> results = send_together(
     {purchase_request(kUser), with_key(purchase_request(kPoorUser), "a"),
      with_key(purchase_request(kUnreservedUser), "b")}
   );

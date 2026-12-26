@@ -80,7 +80,8 @@ TEST_F(Notices, WaitsForInjectedDelayOnBodyAndNotModified) {
   );
   const auto expect_delayed = [&](const std::string& condition, int status) {
     SCOPED_TRACE(status);
-    const auto start = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point start =
+      std::chrono::steady_clock::now();
     EXPECT_EQ(get_if_none_match(condition).status, status);
     EXPECT_GE(std::chrono::steady_clock::now() - start, kDelay);
   };

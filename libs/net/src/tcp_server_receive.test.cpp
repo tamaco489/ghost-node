@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -55,7 +56,7 @@ TEST(TcpServerTest, HoldsNextDataWhileProcessing) {
   Client client;
   ASSERT_TRUE(client.connect(server));
   ASSERT_TRUE(client.send("ab"));
-  const auto id = handler.wait_received(1);
+  const std::optional<ConnectionId> id = handler.wait_received(1);
   ASSERT_TRUE(id);
 
   ASSERT_TRUE(client.send("c"));
@@ -190,7 +191,7 @@ TEST(TcpServerTest, RedeliversUnusedDataAfterProcessing) {
   Client client;
   ASSERT_TRUE(client.connect(server));
   ASSERT_TRUE(client.send("a"));
-  const auto id = handler.wait_received(1);
+  const std::optional<ConnectionId> id = handler.wait_received(1);
   ASSERT_TRUE(id);
 
   thread.run([&] { server.set_processing(*id, false); });

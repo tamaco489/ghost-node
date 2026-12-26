@@ -26,7 +26,7 @@ constexpr std::int64_t kUser = kFaultsUsers.first;
 // 予約とトークンの更新で状態が変わる人
 constexpr std::int64_t kChangedUser = kFaultsUsers.last;
 
-constexpr auto kDatabaseErrors =
+constexpr const char* kDatabaseErrors =
   R"(ghost_node_fault_injections_total{target="database",kind="error"})";
 
 // サーバーの共通用のワーカーの数。すべてをふさげる数を送るのに使う
@@ -75,7 +75,7 @@ class Faults : public ScenarioTest {
 };
 
 TEST_F(Faults, FailsExactlyNextRequests) {
-  const auto before = database_errors();
+  const std::int64_t before = database_errors();
   EXPECT_EQ(change_database({{"fail_next", 3}}).at("fail_next"), 3);
   for (int left = 2; left >= 0; --left) {
     SCOPED_TRACE(left);
@@ -89,7 +89,7 @@ TEST_F(Faults, FailsExactlyNextRequests) {
 // 認証だけで終わるもの、中身の誤り、DB を使わないもの、
 // 認証そのものの処理、管理 API には掛けない
 TEST_F(Faults, SkipsRequestsThatDoNotReachDatabaseWork) {
-  const auto before = database_errors();
+  const std::int64_t before = database_errors();
   change_database({{"error_rate", 1}, {"fail_next", 5}});
 
   EXPECT_EQ(load_.get("/v1/users/me").status, 401);
@@ -125,7 +125,7 @@ TEST_F(Faults, FailsAtErrorRateAndCountsThem) {
   // 標準偏差は sqrt(1000 * 0.1 * 0.9) = 9.5 件。その 4 倍までを許す
   constexpr int kMean = 100;
   constexpr int kTolerance = 38;
-  const auto before = database_errors();
+  const std::int64_t before = database_errors();
   ASSERT_EQ(put(admin_, "/admin/random", R"({"seed":1})").status, 204);
   change_database({{"error_rate", 0.1}});
 
@@ -153,19 +153,19 @@ TEST_F(Faults, RepeatsFailuresOfSameSeed) {
     );
     return send_profiles(32);
   };
-  const auto first = failures(7);
+  const std::vector<bool> first = failures(7);
   EXPECT_EQ(failures(7), first);
   EXPECT_NE(failures(8), first);
 }
 
 TEST_F(Faults, WaitsBeforeSuccessAndFailure) {
-  constexpr auto kDelay = 300ms;
+  constexpr std::chrono::milliseconds kDelay = 300ms;
   change_database(
     {{"latency_ms", {{"min", 300}, {"max", 300}}}, {"fail_next", 1}}
   );
   for (const int expected : {500, 200}) {
     SCOPED_TRACE(expected);
-    const auto start = SteadyClock::now();
+    const SteadyClock::time_point start = SteadyClock::now();
     EXPECT_EQ(load_.send(profile_request()).status, expected);
     EXPECT_GE(SteadyClock::now() - start, kDelay);
   }
@@ -208,8 +208,8 @@ TEST_F(Faults, FailsReservationBeforeLock) {
   );
   change_database({{"fail_next", 1}});
   // ロックを待つと、lock_timeout でも 500 になる。引いた失敗だと、件数で分かる
-  const auto before = database_errors();
-  const auto start = SteadyClock::now();
+  const std::int64_t before = database_errors();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_TRUE(
     is_error(load_.send(reservation_request("1")), 500, "internal_error")
   );

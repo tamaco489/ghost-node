@@ -111,7 +111,7 @@ TEST(Server, DoesNotDelayResponsesOnKeepAlive) {
   });
   RunningServer server(std::move(load));
   Client client(server->load_port());
-  const auto start = Clock::now();
+  const Clock::time_point start = Clock::now();
   for (int i = 0; i < kRequests; ++i) {
     client.send(request("GET", "/"));
     ASSERT_EQ(client.receive().body, "ok");
@@ -163,12 +163,12 @@ TEST(Server, TurnsFailuresInto500) {
   RunningServer server(std::move(load));
 
   Client client(server->load_port());
-  for (const auto* path :
+  for (const char* path :
        {"/handler", "/unknown", "/work", "/then", "/timer", "/empty-timer",
         "/empty-now", "/empty-work", "/bad-header", "/too-large"}) {
     SCOPED_TRACE(path);
     client.send(request("GET", path));
-    const auto response = client.receive();
+    const Received response = client.receive();
     EXPECT_EQ(response.status, 500);
     EXPECT_EQ(response.body, kInternalErrorBody);
     EXPECT_FALSE(response.closes());
@@ -190,11 +190,11 @@ TEST(Server, KeepsCloseRequestWhenResponseIsReplacedBy500) {
     };
   });
   RunningServer server(std::move(load));
-  for (const auto* path : {"/bad-header", "/too-large"}) {
+  for (const char* path : {"/bad-header", "/too-large"}) {
     SCOPED_TRACE(path);
     Client client(server->load_port());
     client.send(request("GET", path));
-    const auto response = client.receive();
+    const Received response = client.receive();
     EXPECT_EQ(response.status, 500);
     EXPECT_TRUE(response.closes());
     EXPECT_TRUE(client.is_closed_by_peer());
@@ -258,7 +258,7 @@ TEST(Server, OmitsBodyForHead) {
   client.send(
     request("HEAD", "/") + request("HEAD", "/missing") + request("GET", "/")
   );
-  const auto head = client.receive(false);
+  const Received head = client.receive(false);
   EXPECT_EQ(head.status, 200);
   EXPECT_NE(head.head.find("Content-Length: 5\r\n"), std::string::npos);
   EXPECT_EQ(client.receive(false).status, 404);
@@ -289,7 +289,7 @@ TEST(Server, ClosesAfterParseErrorOnly) {
   Client other(server->load_port());
   Client client(server->load_port());
   client.send("GET / HTTP/1.1\r\n\r\n" + request("GET", "/"));
-  const auto response = client.receive();
+  const Received response = client.receive();
   EXPECT_EQ(response.status, 400);
   EXPECT_TRUE(response.closes());
   EXPECT_TRUE(client.is_closed_by_peer());
@@ -376,7 +376,7 @@ TEST(Server, ContinuesAdmittedRequestWhenQueueIsFull) {
       [](db::Connection&) { return std::string("queued"); }, text
     );
   });
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.general_workers.max_queue = 1;
   RunningServer server(std::move(load), {}, options);
   const GateOpener first_step_opener(first_step);
@@ -442,10 +442,10 @@ TEST(Server, LogsDatabaseErrorWithSqlstate) {
   RunningServer server(std::move(load));
 
   Client client(server->load_port());
-  for (const auto* path : {"/deadlock", "/lost"}) {
+  for (const char* path : {"/deadlock", "/lost"}) {
     SCOPED_TRACE(path);
     client.send(request("GET", path));
-    const auto response = client.receive();
+    const Received response = client.receive();
     EXPECT_EQ(response.status, 500);
     EXPECT_EQ(response.body, kInternalErrorBody);
   }
@@ -460,7 +460,7 @@ TEST(Server, LogsDatabaseErrorWithSqlstate) {
 }
 
 TEST(Server, OpensOneConnectionPerWorkerAndClosesThemAll) {
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.general_workers.threads = 3;
   options.contention_workers.threads = 2;
   std::atomic<int> open = 0;
@@ -474,7 +474,7 @@ TEST(Server, OpensOneConnectionPerWorkerAndClosesThemAll) {
 }
 
 TEST(Server, ClosesOpenedConnectionsWhenConnectFails) {
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.general_workers.threads = 3;
   // 待ち受けを先に始めると、使われているポートの std::system_error になる
   const RunningServer other;
@@ -504,7 +504,7 @@ TEST(Server, ClosesOpenedConnectionsWhenConnectFails) {
 
 TEST(Server, ReportsListenFailure) {
   RunningServer server;
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.admin.port = server->load_port();
   metrics::Metrics metrics;
   TestInjection none;

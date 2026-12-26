@@ -176,7 +176,7 @@ TEST_F(DrawDatabaseTest, DrawsItemsDecidedBySeed) {
   const Result result = send({.body = kTen});
   ASSERT_EQ(result.response.status, 200) << result.response.body;
   EXPECT_TRUE(result.waited);
-  const auto body = nlohmann::json::parse(result.response.body);
+  const nlohmann::json body = nlohmann::json::parse(result.response.body);
   EXPECT_EQ(body.at("gacha_id"), 1);
   // 無償の 1000 を使い切り、残りの 2000 を有償から使う
   EXPECT_EQ(
@@ -186,7 +186,7 @@ TEST_F(DrawDatabaseTest, DrawsItemsDecidedBySeed) {
   EXPECT_EQ(paid_gems(), 3000);
   EXPECT_EQ(free_gems(), 0);
 
-  const auto& items = body.at("items");
+  const nlohmann::json& items = body.at("items");
   ASSERT_EQ(items.size(), 10U);
   // シード 42 の列 draw の初めの 5 つは、6893、1570、8192、2822、3022
   EXPECT_EQ(items.at(0).at("item_id"), 1001);
@@ -199,11 +199,11 @@ TEST_F(DrawDatabaseTest, DrawsItemsDecidedBySeed) {
 
   // 応答に書いた枠だけが増えている
   EXPECT_EQ(integer("SELECT count(*) FROM inventories"), 10);
-  for (const auto& item : items) {
+  for (const nlohmann::json& item : items) {
     SCOPED_TRACE(item.dump());
     // item_id、rarity、item_uid だけを返す
     EXPECT_EQ(item.size(), 3U);
-    const auto found = connection_->begin()->execute(
+    const db::Result found = connection_->begin()->execute(
       "SELECT 1 FROM inventories WHERE item_uid = $1 AND item_id = $2 "
       "AND user_id = $3 AND quantity = 1 AND acquired_at = $4",
       {item.at("item_uid").get<std::int64_t>(),
@@ -211,7 +211,7 @@ TEST_F(DrawDatabaseTest, DrawsItemsDecidedBySeed) {
     );
     EXPECT_EQ(found.rows.size(), 1U);
   }
-  const auto histories = connection_->begin()->execute(
+  const db::Result histories = connection_->begin()->execute(
     "SELECT user_id, type, summary, created_at FROM histories", {}
   );
   ASSERT_EQ(histories.rows.size(), 1U);
@@ -273,7 +273,7 @@ TEST_F(DrawDatabaseTest, ChecksPeriodBeforeDelayAndRecordsTimeAfterLock) {
   const server::Step waiting = start({});
   clock_.set_fixed(kEnd + 1h);
   EXPECT_EQ(finish(waiting).response.status, 200);
-  const auto times = connection_->begin()->execute(
+  const db::Result times = connection_->begin()->execute(
     "SELECT i.acquired_at, h.created_at FROM inventories AS i, "
     "histories AS h",
     {}

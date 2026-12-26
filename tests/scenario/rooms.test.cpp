@@ -27,14 +27,14 @@ using SteadyClock = std::chrono::steady_clock;
 const std::string kCreateEndpoint = "POST /v1/rooms";
 const std::string kJoinEndpoint = "POST /v1/rooms/{room_id}/join";
 
-constexpr auto kAllocatorErrors =
+constexpr const char* kAllocatorErrors =
   R"(ghost_node_fault_injections_total{target="room_allocator",kind="error"})";
 
 constexpr std::int64_t kUser = kRoomUsers.first;
 constexpr std::int64_t kSecondUser = kRoomUsers.first + 1;
 constexpr std::int64_t kThirdUser = kRoomUsers.first + 2;
 
-constexpr auto kAcceptedConnections =
+constexpr const char* kAcceptedConnections =
   "ghost_node_http_connections_accepted_total";
 
 // サーバーの共通用のワーカーの数 (16 本) より多い、割り当てを待たせる作成の数
@@ -61,7 +61,7 @@ struct TimedOutcome {
 };
 
 TimedOutcome send_timed(HttpClient& client, const HttpRequest& request) {
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   std::string outcome = outcome_of(client.send(request));
   return {.outcome = std::move(outcome), .elapsed = SteadyClock::now() - start};
 }
@@ -188,7 +188,7 @@ TEST_F(Rooms, RejectsInvalidCreateRequest) {
 }
 
 TEST_F(Rooms, FailsOnceWithoutCreatingWhenAllocationFails) {
-  const auto before = MetricsSnapshot(admin_).value(kAllocatorErrors);
+  const std::int64_t before = MetricsSnapshot(admin_).value(kAllocatorErrors);
   ASSERT_EQ(put_allocator({{"fail_next", 1}}), 200);
   const HttpResponse failed = load_.send(create_request(kUser));
   EXPECT_TRUE(is_error(failed, 503, "room_server_unavailable"));
@@ -245,7 +245,7 @@ TEST_F(Rooms, RejectsUserAlreadyInRoom) {
   ASSERT_EQ(
     put_allocator({{"latency_ms", {{"min", 3000}, {"max", 3000}}}}), 200
   );
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_TRUE(
     is_error(load_.send(create_request(kUser)), 409, "already_in_room")
   );
@@ -263,7 +263,7 @@ TEST_F(Rooms, RejectsUserAlreadyInRoom) {
 
 TEST_F(Rooms, WaitsByDefaultForAllocation) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"faults"}));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(load_client().send(create_request(kUser)).status, 201);
   EXPECT_GE(SteadyClock::now() - start, 100ms);
 }
@@ -289,7 +289,7 @@ TEST_F(Rooms, AddsEndpointDelayWhenUserJoinsDuringAllocation) {
   ASSERT_EQ(
     put_allocator({{"latency_ms", {{"min", 2000}, {"max", 2000}}}}), 200
   );
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   ConcurrentRequests creations(std::vector(2, create_request(kUser)));
   EXPECT_TRUE(wait_until([&] { return creations.completed() > 0; }));
   // 先に返ったほうが待っていれば、2 件とも待っている
@@ -340,7 +340,7 @@ TEST_F(Rooms, WaitsForAllocationWithoutHoldingWorkers) {
   }));
 
   // ワーカーと接続が空いていれば、待ちが終わる前に DB を使う処理も進む
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(load_.send(state_request(kSecondUser, id)).status, 200);
   EXPECT_LT(SteadyClock::now() - start, 2500ms);
   EXPECT_EQ(pending.completed(), 0);
@@ -355,7 +355,7 @@ TEST_F(Rooms, WaitsByDefaultWhenJoining) {
   const std::string id = create(kUser, 4);
   ASSERT_FALSE(id.empty());
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(load_.send(join_request(kSecondUser, id)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 5ms);
 }
@@ -365,7 +365,7 @@ TEST_F(Rooms, WaitsInLockEvenWhenFull) {
   ASSERT_FALSE(id.empty());
   ASSERT_NO_FATAL_FAILURE(set_latency(kJoinEndpoint, 100ms, 100ms));
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(
     count_outcomes(send_together(
       {join_request(kSecondUser, id), join_request(kThirdUser, id),

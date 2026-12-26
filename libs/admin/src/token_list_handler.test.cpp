@@ -82,7 +82,7 @@ TEST_F(TokenListHandlerTest, ReturnsEmptyDataBeyondLastPage) {
     first_step("page=9223372036854775807&page_size=10000"), connection
   );
   ASSERT_EQ(response.status, 200);
-  const auto body = nlohmann::json::parse(response.body);
+  const nlohmann::json body = nlohmann::json::parse(response.body);
   EXPECT_TRUE(body.at("data").empty());
   EXPECT_EQ(body.at("pagination").at("total_count"), 5);
   EXPECT_EQ(connection.statements.size(), 2U);

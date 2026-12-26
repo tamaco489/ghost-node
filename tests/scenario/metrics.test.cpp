@@ -10,11 +10,11 @@ namespace {
 
 using Metrics = ScenarioTest;
 
-constexpr auto kHealthRequests =
+constexpr const char* kHealthRequests =
   R"(ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="200"})";
-constexpr auto kUnmatchedRequests =
+constexpr const char* kUnmatchedRequests =
   R"(ghost_node_http_requests_total{method="GET",endpoint="unmatched",status="404"})";
-constexpr auto kAcceptedConnections =
+constexpr const char* kAcceptedConnections =
   "ghost_node_http_connections_accepted_total";
 
 TEST_F(Metrics, CountsRequestsAndConnectionsOnLoadPort) {

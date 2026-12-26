@@ -48,7 +48,7 @@ void expect_match(
   std::string_view pattern,
   const PathParameters& parameters
 ) {
-  const auto result = router.match(request);
+  const RouteResult<std::string> result = router.match(request);
   ASSERT_TRUE(std::holds_alternative<RouteMatch<std::string>>(result));
   const auto& match = std::get<RouteMatch<std::string>>(result);
   EXPECT_EQ(*match.handler, std::format("{} {}", request.method, pattern));
@@ -65,7 +65,7 @@ void expect_error(
   std::string_view allow = "",
   std::string_view pattern = ""
 ) {
-  const auto result = router.match(request);
+  const RouteResult<std::string> result = router.match(request);
   ASSERT_TRUE(std::holds_alternative<RouteError>(result));
   const auto& [error, matched_pattern] = std::get<RouteError>(result);
   EXPECT_EQ(error.status, status);
@@ -82,7 +82,7 @@ void expect_error(
 }
 
 TEST(RouterTest, MatchesFixedAndVariablePaths) {
-  const auto router = make_router(
+  const TestRouter router = make_router(
     {{"GET", "/"},
      {"GET", "/items"},
      {"POST", "/items"},
@@ -102,7 +102,7 @@ TEST(RouterTest, MatchesFixedAndVariablePaths) {
 }
 
 TEST(RouterTest, MatchesVariableWithNonNumericValue) {
-  const auto router = make_router({{"GET", "/items/{id}"}});
+  const TestRouter router = make_router({{"GET", "/items/{id}"}});
   for (const std::string value : {"abc", "-1", "1.5", "15x", "{id}", "+"}) {
     SCOPED_TRACE(value);
     expect_match(
@@ -113,7 +113,7 @@ TEST(RouterTest, MatchesVariableWithNonNumericValue) {
 }
 
 TEST(RouterTest, DecodesOnlyVariablesAfterSplitting) {
-  const auto router =
+  const TestRouter router =
     make_router({{"GET", "/items/{id}"}, {"GET", "/a%20b/{id}"}});
   expect_match(
     router, make_request("GET", "/items/a%2Fb%2fc"), "/items/{id}",
@@ -143,7 +143,7 @@ TEST(RouterTest, DecodesOnlyVariablesAfterSplitting) {
 }
 
 TEST(RouterTest, DistinguishesEmptySegmentsAndTrailingSlash) {
-  const auto router = make_router(
+  const TestRouter router = make_router(
     {{"GET", "/items"},
      {"GET", "/items/{id}"},
      {"GET", "/items/{id}/parts"},
@@ -160,7 +160,7 @@ TEST(RouterTest, DistinguishesEmptySegmentsAndTrailingSlash) {
 }
 
 TEST(RouterTest, PrefersRouteRegisteredFirst) {
-  const auto fixed_first =
+  const TestRouter fixed_first =
     make_router({{"GET", "/items/new"}, {"GET", "/items/{id}"}});
   expect_match(
     fixed_first, make_request("GET", "/items/new"), "/items/new", {}
@@ -169,7 +169,7 @@ TEST(RouterTest, PrefersRouteRegisteredFirst) {
     fixed_first, make_request("GET", "/items/1"), "/items/{id}", {{"id", "1"}}
   );
 
-  const auto variable_first =
+  const TestRouter variable_first =
     make_router({{"GET", "/items/{id}"}, {"GET", "/items/new"}});
   expect_match(
     variable_first, make_request("GET", "/items/new"), "/items/{id}",
@@ -178,7 +178,7 @@ TEST(RouterTest, PrefersRouteRegisteredFirst) {
 }
 
 TEST(RouterTest, SkipsRouteWithDifferentMethod) {
-  const auto router =
+  const TestRouter router =
     make_router({{"GET", "/items/new"}, {"DELETE", "/items/{id}"}});
   expect_match(
     router, make_request("DELETE", "/items/new"), "/items/{id}", {{"id", "new"}}
@@ -186,7 +186,7 @@ TEST(RouterTest, SkipsRouteWithDifferentMethod) {
 }
 
 TEST(RouterTest, ReturnsErrorsInDecidedOrder) {
-  const auto router = make_router({{"GET", "/items/{id}"}});
+  const TestRouter router = make_router({{"GET", "/items/{id}"}});
   // 壊れた `%` は、ほかのどれと重なっても先になる
   for (const std::string_view path :
        {"/items/%", "/items/%4", "/items/%zz", "/none/%", "/%zz/1"}) {
@@ -219,7 +219,7 @@ TEST(RouterTest, ReturnsErrorsInDecidedOrder) {
 }
 
 TEST(RouterTest, ListsAllowedMethodsOfEveryMatchingRouteOnce) {
-  const auto router = make_router(
+  const TestRouter router = make_router(
     {{"GET", "/items/new"},
      {"PUT", "/other"},
      {"GET", "/items/{id}"},
@@ -238,7 +238,7 @@ TEST(RouterTest, ListsAllowedMethodsOfEveryMatchingRouteOnce) {
 }
 
 TEST(RouterTest, RejectsDuplicateRoutes) {
-  auto router = make_router({{"GET", "/items/{id}"}, {"GET", "/items"}});
+  TestRouter router = make_router({{"GET", "/items/{id}"}, {"GET", "/items"}});
   for (const std::string_view pattern :
        {"/items", "/items/{id}", "/items/{name}"}) {
     SCOPED_TRACE(pattern);
@@ -275,10 +275,11 @@ TEST(RouterTest, RejectsInvalidRoutes) {
 }
 
 TEST(RouterTest, KeepsMatchAfterRequestIsGone) {
-  const auto router = make_router({{"GET", "/items/{id}"}});
+  const TestRouter router = make_router({{"GET", "/items/{id}"}});
   // SSO に収まらない長さにして、解放した領域を指していれば ASan が見つける
   const std::string value(100, 'a');
-  const auto result = router.match(make_request("GET", "/items/" + value));
+  const RouteResult<std::string> result =
+    router.match(make_request("GET", "/items/" + value));
   ASSERT_TRUE(std::holds_alternative<RouteMatch<std::string>>(result));
   const auto& match = std::get<RouteMatch<std::string>>(result);
   EXPECT_EQ(match.parameters.at("id"), value);
@@ -286,11 +287,11 @@ TEST(RouterTest, KeepsMatchAfterRequestIsGone) {
 }
 
 TEST(RouterTest, ListsRoutesInOrderOfRegistration) {
-  const auto router = make_router(
+  const TestRouter router = make_router(
     {{"POST", "/items"}, {"GET", "/items/{id}"}, {"GET", "/items"}}
   );
   std::vector<std::pair<std::string, std::string>> names;
-  for (const auto& route : router.routes()) {
+  for (const RouteTable::RouteName& route : router.routes()) {
     names.emplace_back(route.method, route.pattern);
   }
   EXPECT_EQ(
@@ -303,7 +304,8 @@ TEST(RouterTest, ListsRoutesInOrderOfRegistration) {
 TEST(RouterTest, AcceptsCallableAndMoveOnlyHandlers) {
   Router<std::function<int(int)>> callable;
   callable.add("GET", "/items", [](int x) { return x + 1; });
-  const auto result = callable.match(make_request("GET", "/items"));
+  const RouteResult<std::function<int(int)>> result =
+    callable.match(make_request("GET", "/items"));
   using Match = RouteMatch<std::function<int(int)>>;
   ASSERT_TRUE(std::holds_alternative<Match>(result));
   EXPECT_EQ((*std::get<Match>(result).handler)(1), 2);
@@ -311,7 +313,8 @@ TEST(RouterTest, AcceptsCallableAndMoveOnlyHandlers) {
   Router<std::unique_ptr<int>> move_only;
   move_only.add("GET", "/a", std::make_unique<int>(1));
   move_only.add("GET", "/b", std::make_unique<int>(2));
-  const auto second = move_only.match(make_request("GET", "/b"));
+  const RouteResult<std::unique_ptr<int>> second =
+    move_only.match(make_request("GET", "/b"));
   using MoveOnlyMatch = RouteMatch<std::unique_ptr<int>>;
   ASSERT_TRUE(std::holds_alternative<MoveOnlyMatch>(second));
   EXPECT_EQ(**std::get<MoveOnlyMatch>(second).handler, 2);

@@ -223,7 +223,7 @@ class DatabaseFaultTest : public AuthenticatedWorkerTest {
 
   // on_authenticated_worker の 1 件のリクエストを、最後まで進める。
   http::Response send(const std::string& authorization = "Bearer user-123") {
-    const auto exchange = make_exchange(authorization);
+    const server::ExchangePtr exchange = make_exchange(authorization);
     return finish(on_authenticated_worker(
       server::WorkerGroup::kContention, exchange, clocks_.back(), validate(),
       work(), [this](std::string value) {
@@ -238,7 +238,7 @@ class DatabaseFaultTest : public AuthenticatedWorkerTest {
     const std::function<server::Step(const server::ExchangePtr&)>& then,
     const std::string& authorization = "Bearer user-123"
   ) {
-    const auto exchange = make_exchange(authorization);
+    const server::ExchangePtr exchange = make_exchange(authorization);
     return finish(on_authenticated_precheck(
       server::WorkerGroup::kContention, exchange, clocks_.back(), validate(),
       work(), [this, exchange, then](const std::string& value) {
@@ -342,7 +342,7 @@ const Events kWithoutDelay = {"worker", "begin", "sql",    "validate",
                               "work",   "sql",   "commit", "then"};
 
 TEST_F(DatabaseFaultTest, KeepsOneTransactionWithoutDelay) {
-  const auto response = send();
+  const http::Response response = send();
   EXPECT_EQ(response.status, 200);
   EXPECT_EQ(response.body, "done");
   EXPECT_EQ(events_, kWithoutDelay);
@@ -467,13 +467,14 @@ TEST_F(DatabaseFaultTest, PrecheckLetsThenDrawForNextTransaction) {
   );
   const auto draw =
     [this](const server::ExchangePtr& exchange) -> server::Step {
-    const auto fault = exchange->take_database_fault();
+    const sim::CallDecision fault = exchange->take_database_fault();
     return server::Wait{
       .delay = fault.delay, .next = [this, fault] {
         return server::on_worker(
           server::WorkerGroup::kContention,
           [this, fault](db::Connection& connection) -> WorkResult {
-            const auto transaction = connection.begin();
+            const std::unique_ptr<db::Transaction> transaction =
+              connection.begin();
             if (fault.result != sim::CallResult::kSuccess) {
               return http::internal_error();
             }

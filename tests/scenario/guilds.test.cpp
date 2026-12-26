@@ -183,7 +183,7 @@ TEST_F(Guilds, ReturnsInternalErrorWhenJoinFails) {
 
 TEST_F(Guilds, WaitsByDefaultWhenJoining) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"latency"}));
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(load_client().send(join_request(kUser)).status, 200);
   EXPECT_GE(SteadyClock::now() - start, 10ms);
 }
@@ -192,7 +192,7 @@ TEST_F(Guilds, WaitsInLockEvenWhenFull) {
   ASSERT_NO_FATAL_FAILURE(set_latency(kJoinEndpoint, 100ms, 100ms));
   database_.execute("UPDATE guilds SET capacity = 1 WHERE id = 1");
   // ロックの外で待つと、3 人が同時に待ち、1 人分の長さで終わる
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_EQ(
     count_outcomes(send_together(
       {join_request(kUser), join_request(kOtherUser),
@@ -244,7 +244,7 @@ TEST_F(Guilds, JoinsOnlyOneGuildWhenSameUserJoinsTwoConcurrently) {
   for (int round = 0; round < kConcurrentRounds; ++round) {
     SCOPED_TRACE(round);
     ASSERT_NO_FATAL_FAILURE(reset_state({"guilds"}));
-    const auto results = send_together(requests);
+    const std::vector<SendResult> results = send_together(requests);
     for (std::size_t i = 0; i < results.size(); i += 2) {
       SCOPED_TRACE(i);
       EXPECT_EQ(

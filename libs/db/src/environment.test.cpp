@@ -23,7 +23,7 @@ Variables make_variables() {
 
 ConnectionOptions read(const Variables& variables) {
   return connection_options_from([&](const char* name) -> const char* {
-    const auto found = variables.find(name);
+    const Variables::const_iterator found = variables.find(name);
     return found == variables.end() ? nullptr : found->second.c_str();
   });
 }
@@ -66,7 +66,7 @@ TEST(ConnectionOptionsFrom, NamesAllMissingVariables) {
 
 TEST(ConnectionOptionsFrom, RejectsInvalidPortWithoutShowingIt) {
   Variables variables = make_variables();
-  for (const auto* port :
+  for (const char* port :
        {"0", "65536", "-1", "+5432", " 5432", "5432 ", "54x", "port"}) {
     SCOPED_TRACE(port);
     variables["GHOST_DB_PORT"] = port;

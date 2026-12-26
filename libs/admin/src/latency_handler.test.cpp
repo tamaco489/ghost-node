@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -38,7 +39,8 @@ class LatencyHandler : public ::testing::Test {
     const std::string& code
   ) const {
     SCOPED_TRACE(body);
-    const auto before = injection_.settings();
+    const std::shared_ptr<const sim::InjectionSettings> before =
+      injection_.settings();
     const http::Response response = send(body);
     EXPECT_EQ(response.status, status);
     EXPECT_EQ(error_code(response), code);
@@ -68,8 +70,9 @@ TEST_F(LatencyHandler, ChangesSettingsAndReturnsThem) {
      {"per_unit_ms", nullptr},
      {"reset_rate", 0.25}}
   );
-  const auto settings = injection_.settings();
-  const auto& plain = settings->endpoints.at("GET /plain");
+  const std::shared_ptr<const sim::InjectionSettings> settings =
+    injection_.settings();
+  const sim::EndpointSettings& plain = settings->endpoints.at("GET /plain");
   EXPECT_EQ(plain.min_delay, milliseconds{1});
   EXPECT_EQ(plain.max_delay, milliseconds{60000});
   EXPECT_EQ(plain.reset_rate, 0.25);

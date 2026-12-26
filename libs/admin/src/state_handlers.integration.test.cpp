@@ -179,7 +179,7 @@ TEST_F(StateHandlersDatabaseTest, ChangesLimitedItem) {
 }
 
 TEST_F(StateHandlersDatabaseTest, RejectsLimitedItemWithoutChange) {
-  const auto before = json_of(put_item("1", "{}"));
+  const nlohmann::json before = json_of(put_item("1", "{}"));
   EXPECT_EQ(before["reserved_count"], 2);
   expect_error(put_item("2", "{}"), 404, "limited_item_not_found");
   expect_error(
@@ -210,7 +210,7 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
     {"limited_items",
      nlohmann::json::array({{{"limited_item_id", 1}, {"status", "reserved"}}})}
   };
-  const auto other = json_of(put_user("2", "{}"));
+  const nlohmann::json other = json_of(put_user("2", "{}"));
   EXPECT_EQ(json_of(put_user("1", "{}")), expected);
 
   expected["access_token_expires_at"] = "2030-01-01T00:00:00.123Z";
@@ -241,8 +241,8 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenExpirationsOfUser) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenWalletAndStaminaOfUser) {
-  auto expected = json_of(put_user("1", "{}"));
-  const auto other = json_of(put_user("2", "{}"));
+  nlohmann::json expected = json_of(put_user("1", "{}"));
+  const nlohmann::json other = json_of(put_user("2", "{}"));
 
   // 省いた項目が 0 になっても気付けるように、残す値は 0 にしない
   expected["wallet"]["free_gems"] = 8;
@@ -271,15 +271,15 @@ TEST_F(StateHandlersDatabaseTest, ChangesOnlyGivenWalletAndStaminaOfUser) {
 
 TEST_F(StateHandlersDatabaseTest, ReplacesInventoryOfOnlyThatUser) {
   json_of(put_user("2", R"({"inventory":[{"item_id":4001,"quantity":5}]})"));
-  const auto other = json_of(put_user("2", "{}"));
+  const nlohmann::json other = json_of(put_user("2", "{}"));
   json_of(put_user("1", R"({"inventory":[{"item_id":4001,"quantity":7}]})"));
 
   // 重ねられないアイテムは、2 つ書ける
-  const auto changed = json_of(put_user(
+  const nlohmann::json changed = json_of(put_user(
     "1", R"({"inventory":[{"item_id":4001,"quantity":99},)"
          R"({"item_id":1001,"quantity":1},{"item_id":1001,"quantity":1}]})"
   ));
-  const auto& slots = changed["inventory"];
+  const nlohmann::json& slots = changed["inventory"];
   ASSERT_EQ(slots.size(), 3U) << changed;
   // 返す順は、所持品の一覧と同じ
   EXPECT_EQ(slots[0]["item_id"], 1001);
@@ -299,7 +299,7 @@ TEST_F(StateHandlersDatabaseTest, ReplacesInventoryOfOnlyThatUser) {
 
 TEST_F(StateHandlersDatabaseTest, RejectsUnknownItemWithoutChange) {
   json_of(put_user("1", R"({"inventory":[{"item_id":4001,"quantity":7}]})"));
-  const auto before = json_of(put_user("1", "{}"));
+  const nlohmann::json before = json_of(put_user("1", "{}"));
   const std::string body =
     R"({"wallet":{"coins":9},"inventory":[{"item_id":1001,"quantity":1},)"
     R"({"item_id":9999,"quantity":1}]})";
@@ -313,7 +313,7 @@ TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
   const std::string coins =
     R"({"reward":{"type":"coins","item_id":null,"quantity":1000000000}})";
   json_of(put_user("2", R"({"presents":[)" + coins + "]}"));
-  const auto other = json_of(put_user("2", "{}"));
+  const nlohmann::json other = json_of(put_user("2", "{}"));
   json_of(put_user("1", R"({"presents":[)" + coins + "," + coins + "]}"));
   // 受け取ったものも消す
   run(
@@ -321,7 +321,7 @@ TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
     {kStart}
   );
 
-  const auto changed = json_of(put_user(
+  const nlohmann::json changed = json_of(put_user(
     "1", R"({"presents":[{"reward":{"type":"item","item_id":1001,)"
          R"("quantity":100},"message":"","created_at":"2030-01-01T00:00:00Z",)"
          R"("expires_at":"2029-01-01T00:00:00Z"},)"
@@ -362,8 +362,8 @@ TEST_F(StateHandlersDatabaseTest, ReplacesPresentsOfOnlyThatUser) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ChangesLoginBonusOfOnlyThatUser) {
-  auto expected = json_of(put_user("1", "{}"));
-  const auto other = json_of(put_user("2", "{}"));
+  nlohmann::json expected = json_of(put_user("1", "{}"));
+  const nlohmann::json other = json_of(put_user("2", "{}"));
   EXPECT_EQ(other["last_login_bonus_date"], "2026-01-01");
   EXPECT_EQ(other["login_bonus_consecutive_days"], 2);
 
@@ -400,7 +400,7 @@ TEST_F(StateHandlersDatabaseTest, RejectsLoginBonusDateWithoutDays) {
   const std::string both =
     R"({"wallet":{"coins":9},"last_login_bonus_date":"2026-01-02",)"
     R"("login_bonus_consecutive_days":0})";
-  const auto before = json_of(put_user("1", "{}"));
+  const nlohmann::json before = json_of(put_user("1", "{}"));
   expect_error(put_user("1", both), 400, "invalid_parameter");
   EXPECT_EQ(json_of(put_user("1", "{}")), before);
   // ユーザーがいないことを、先に返す
@@ -418,7 +418,7 @@ TEST_F(StateHandlersDatabaseTest, RejectsLoginBonusDateWithoutDays) {
   expect_error(put_user("1", with_unknown_item(1)), 422, "unknown_reference");
 
   // 書かなかった日付は、今の値で確かめる
-  const auto other = json_of(put_user("2", "{}"));
+  const nlohmann::json other = json_of(put_user("2", "{}"));
   expect_error(
     put_user(
       "2", R"({"wallet":{"coins":9},)"
@@ -436,9 +436,9 @@ TEST_F(StateHandlersDatabaseTest, ReplacesQuestInProgressOfOnlyThatUser) {
                {{"quest_id", quest_id}, {"started_at", started_at}}}}
     ).dump();
   };
-  auto expected = json_of(put_user("1", "{}"));
+  nlohmann::json expected = json_of(put_user("1", "{}"));
   json_of(put_user("2", body(10, "2026-01-01T00:00:00Z")));
-  const auto other = json_of(put_user("2", "{}"));
+  const nlohmann::json other = json_of(put_user("2", "{}"));
 
   // 2 回目は、進行中のものを置き換える
   json_of(put_user("1", body(10, "2026-01-01T00:00:00Z")));
@@ -474,7 +474,7 @@ TEST_F(StateHandlersDatabaseTest, WritesNeitherQuestNorLoginBonusIfOneFails) {
               {"login_bonus_consecutive_days", days}}
     ).dump();
   };
-  auto expected = json_of(put_user("1", "{}"));
+  nlohmann::json expected = json_of(put_user("1", "{}"));
   expect_error(put_user("1", body(10, 0)), 400, "invalid_parameter");
   expect_error(put_user("1", body(11, 3)), 422, "unknown_reference");
   // どちらも誤りなら、ログインボーナスを先に返す
@@ -492,13 +492,13 @@ TEST_F(StateHandlersDatabaseTest, WritesNeitherQuestNorLoginBonusIfOneFails) {
 TEST_F(StateHandlersDatabaseTest, ChangesLimitedItemsOfOnlyThatUser) {
   add_limited_item_2();
   const auto counts = [this](const std::string& id) {
-    const auto item = json_of(put_item(id, "{}"));
+    const nlohmann::json item = json_of(put_item(id, "{}"));
     return std::vector<int>{
       item["reserved_count"].get<int>(), item["sold_count"].get<int>()
     };
   };
-  auto expected = json_of(put_user("1", "{}"));
-  const auto other = json_of(put_user("2", "{}"));
+  nlohmann::json expected = json_of(put_user("1", "{}"));
+  const nlohmann::json other = json_of(put_user("2", "{}"));
 
   // 書いた順ではなく、番号の順に返す
   expected["limited_items"] = nlohmann::json::array(
@@ -540,8 +540,8 @@ TEST_F(StateHandlersDatabaseTest, RejectsLimitedItemsWithoutChange) {
     "UPDATE limited_item_stocks SET stock_total = 1 "
     "WHERE limited_item_id = 1"
   );
-  const auto before = json_of(put_user("1", "{}"));
-  const auto item = json_of(put_item("2", "{}"));
+  const nlohmann::json before = json_of(put_user("1", "{}"));
+  const nlohmann::json item = json_of(put_item("2", "{}"));
 
   const std::string changes = R"({"wallet":{"coins":9},"limited_items":[)"
                               R"({"limited_item_id":2,"status":"reserved"},)"
@@ -560,7 +560,7 @@ TEST_F(StateHandlersDatabaseTest, RejectsLimitedItemsWithoutChange) {
 }
 
 TEST_F(StateHandlersDatabaseTest, MissingRowChangesNothing) {
-  const auto before = json_of(put_user("1", "{}"));
+  const nlohmann::json before = json_of(put_user("1", "{}"));
   run(*connection_, "DELETE FROM staminas WHERE user_id = 1");
   EXPECT_THROW(put_user("1", R"({"wallet":{"coins":9}})"), std::runtime_error);
   run(
@@ -573,7 +573,7 @@ TEST_F(StateHandlersDatabaseTest, MissingRowChangesNothing) {
 
 TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
   adjustable_clock_.set_fixed(kStart);
-  const auto handler = token_list_handler(adjustable_clock_);
+  const server::Handler handler = token_list_handler(adjustable_clock_);
   const auto get = [&](const std::string& query) {
     auto exchange = std::make_shared<server::Exchange>();
     exchange->request.query = query;
@@ -593,7 +593,7 @@ TEST_F(StateHandlersDatabaseTest, ListsTokensByExpiry) {
   EXPECT_EQ(get("status=valid")["data"].at(0)["access_token"], "user-2");
   EXPECT_EQ(get("")["pagination"]["total_count"], 2);
 
-  const auto second = get("page=2&page_size=1");
+  const nlohmann::json second = get("page=2&page_size=1");
   ASSERT_EQ(second["data"].size(), 1U);
   EXPECT_EQ(second["data"].at(0)["user_id"], 2);
   EXPECT_TRUE(get("page=3&page_size=1")["data"].empty());
@@ -632,7 +632,7 @@ TEST_F(StateHandlersDatabaseTest, ResetClearsIdempotencyKeysOnlyWhenChosen) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetRestoresLimitedItems) {
-  auto expected = json_of(put_item("1", "{}"));
+  nlohmann::json expected = json_of(put_item("1", "{}"));
   expected.update({{"reserved_count", 0}, {"remaining", 10}});
   json_of(put_item(
     "1", R"({"stock_total":5,"price_paid_gems":1,)"
@@ -645,7 +645,7 @@ TEST_F(StateHandlersDatabaseTest, ResetRestoresLimitedItems) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
-  const auto before = json_of(put_item("1", "{}"));
+  const nlohmann::json before = json_of(put_item("1", "{}"));
   for (const std::string body : {R"({"targets":["friend_requests"]})", ""}) {
     SCOPED_TRACE(body);
     run(
@@ -666,7 +666,7 @@ TEST_F(StateHandlersDatabaseTest, ResetDeletesFriendRequests) {
 }
 
 TEST_F(StateHandlersDatabaseTest, ResetDeletesReceipts) {
-  auto expected = json_of(put_user("1", "{}"));
+  nlohmann::json expected = json_of(put_user("1", "{}"));
   for (const std::string body : {R"({"targets":["receipts"]})", ""}) {
     SCOPED_TRACE(body);
     if (body.empty()) {

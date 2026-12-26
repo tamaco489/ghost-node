@@ -23,7 +23,7 @@ using std::chrono::steady_clock;
 
 const std::string kHealth = "GET /v1/health";
 const std::string kItem = "GET /v1/master/items/{item_id}";
-constexpr auto kItemPath = "/v1/master/items/1001";
+constexpr const char* kItemPath = "/v1/master/items/1001";
 
 struct Timed {
   int status;
@@ -31,7 +31,7 @@ struct Timed {
 };
 
 Timed timed_get(HttpClient& client, const std::string& path) {
-  const auto start = steady_clock::now();
+  const steady_clock::time_point start = steady_clock::now();
   const int status = client.get(path).status;
   return {.status = status, .elapsed = steady_clock::now() - start};
 }
@@ -136,9 +136,9 @@ TEST_F(AdminSettings, LimitsDelayOfEndpoints) {
 }
 
 TEST_F(AdminSettings, ResetsConnectionAndCountsIt) {
-  constexpr auto kClosed =
+  constexpr const char* kClosed =
     R"(ghost_node_http_requests_total{method="GET",endpoint="/v1/health",status="499"})";
-  constexpr auto kResets =
+  constexpr const char* kResets =
     R"(ghost_node_fault_injections_total{target="connection",kind="reset"})";
   constexpr int kRequests = 3;
   ASSERT_NO_FATAL_FAILURE(change_latency_and_check(kHealth, 0, 1));
@@ -173,7 +173,7 @@ TEST_F(AdminSettings, RepeatsResultsOfSameSeed) {
     }
     return results;
   };
-  const auto first = resets(7);
+  const std::vector<bool> first = resets(7);
   EXPECT_EQ(resets(7), first);
   EXPECT_NE(resets(8), first);
 }
@@ -394,7 +394,7 @@ TEST_F(AdminSettings, ReadingStateKeepsFailNextAndRandomStreams) {
     }
     return results;
   };
-  const auto first = resets(0);
+  const std::vector<bool> first = resets(0);
   EXPECT_EQ(resets(3), first);
 }
 

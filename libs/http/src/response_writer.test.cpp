@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 
@@ -110,8 +111,8 @@ TEST(ResponseWriterTest, KeepsStatusLineValidForUnknownStatus) {
 TEST(ResponseWriterTest, UpdatesDateEverySecond) {
   ResponseWriter writer;
   const auto date_at = [&writer](system_clock::time_point now) {
-    const auto output = writer.serialize({}, now);
-    const auto start = output.find("Date: ") + 6;
+    const std::string output = writer.serialize({}, now);
+    const std::size_t start = output.find("Date: ") + 6;
     return output.substr(start, output.find("\r\n", start) - start);
   };
   EXPECT_EQ(date_at(kNow), "Sun, 06 Nov 1994 08:49:37 GMT");

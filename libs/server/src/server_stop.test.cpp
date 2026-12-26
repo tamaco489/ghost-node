@@ -55,8 +55,8 @@ TEST(ServerStop, AnswersInFlightRequestsAndClosesIdleConnections) {
   EXPECT_TRUE(idle.is_closed_by_peer());
   EXPECT_TRUE(idle_admin.is_closed_by_peer());
   gate.open();
-  for (auto* client : {&worker, &timer}) {
-    const auto response = client->receive();
+  for (Client* client : {&worker, &timer}) {
+    const Received response = client->receive();
     EXPECT_EQ(response.body, "done");
     EXPECT_TRUE(response.closes());
     EXPECT_TRUE(client->is_closed_by_peer());
@@ -136,7 +136,7 @@ TEST(ServerStop, GivesUpAfterTimeoutWhileWorkerIsRunning) {
                   return text("late");
                 }};
   });
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.stop_timeout = milliseconds{100};
   RunningServer server(std::move(load), {}, options);
   const GateOpener opener(gate);
@@ -150,16 +150,16 @@ TEST(ServerStop, GivesUpAfterTimeoutWhileWorkerIsRunning) {
   timer.send(request("GET", "/timer"));
   ASSERT_TRUE(arrived.wait());
 
-  const auto start = Clock::now();
+  const Clock::time_point start = Clock::now();
   server.stop();
-  const auto elapsed = Clock::now() - start;
+  const Clock::duration elapsed = Clock::now() - start;
   EXPECT_GE(elapsed, options.stop_timeout);
   EXPECT_LT(elapsed, kGuard / 2);
   EXPECT_TRUE(server->has_running_work());
 
   // 動いている処理が終わっても、キューで待っていた処理は始まらない
   gate.open();
-  const auto limit = Clock::now() + kGuard;
+  const Clock::time_point limit = Clock::now() + kGuard;
   while (server->has_running_work() && Clock::now() < limit) {
     std::this_thread::yield();
   }

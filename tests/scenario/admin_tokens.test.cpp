@@ -32,10 +32,10 @@ class AdminTokens : public ScenarioTest {
   nlohmann::json read_all(const std::string& status) {
     nlohmann::json ids = nlohmann::json::array();
     for (std::int64_t page = 1;; ++page) {
-      const auto body = list(
+      const nlohmann::json body = list(
         "status=" + status + "&page_size=10000&page=" + std::to_string(page)
       );
-      for (const auto& token : body.at("data")) {
+      for (const nlohmann::json& token : body.at("data")) {
         ids.push_back(token.at("user_id"));
       }
       if (body.at("data").empty() ||
@@ -51,7 +51,7 @@ class AdminTokens : public ScenarioTest {
   }
 
   static bool contains(const nlohmann::json& ids, std::int64_t id) {
-    for (const auto& value : ids) {
+    for (const nlohmann::json& value : ids) {
       if (value.get<std::int64_t>() == id) {
         return true;
       }
@@ -69,10 +69,11 @@ class AdminTokens : public ScenarioTest {
 };
 
 TEST_F(AdminTokens, ReturnsTokensInOrder) {
-  const auto body = list("page_size=3");
+  const nlohmann::json body = list("page_size=3");
   ASSERT_EQ(body.at("data").size(), 3U);
   for (std::int64_t i = 0; i < 3; ++i) {
-    const auto& token = body.at("data").at(static_cast<std::size_t>(i));
+    const nlohmann::json& token =
+      body.at("data").at(static_cast<std::size_t>(i));
     const std::string id = std::to_string(i + 1);
     EXPECT_EQ(token.at("user_id"), i + 1);
     EXPECT_EQ(token.at("access_token"), "user-" + id);
@@ -89,7 +90,7 @@ TEST_F(AdminTokens, ReturnsTokensInOrder) {
 }
 
 TEST_F(AdminTokens, ReadsEveryUserOnceAcrossPages) {
-  const auto ids = read_all("all");
+  const nlohmann::json ids = read_all("all");
   ASSERT_FALSE(ids.empty());
   for (std::size_t i = 0; i < ids.size(); ++i) {
     ASSERT_EQ(ids.at(i).get<std::int64_t>(), static_cast<std::int64_t>(i) + 1);
@@ -97,8 +98,9 @@ TEST_F(AdminTokens, ReadsEveryUserOnceAcrossPages) {
 }
 
 TEST_F(AdminTokens, ReturnsEmptyDataBeyondLastPage) {
-  const auto total = list("page_size=1").at("pagination").at("total_count");
-  const auto body = list(
+  const nlohmann::json total =
+    list("page_size=1").at("pagination").at("total_count");
+  const nlohmann::json body = list(
     "page=" + std::to_string(total.get<std::int64_t>() + 1) + "&page_size=1"
   );
   EXPECT_TRUE(body.at("data").empty());

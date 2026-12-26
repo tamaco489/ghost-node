@@ -188,7 +188,7 @@ TEST(ServerSuspend, StopWaitsForSuspendedRequestOfDisconnectedClient) {
 TEST(ServerSuspend, IgnoresWakeAfterStopTimeoutAndDestruction) {
   WakeBox box;
   std::atomic<int> resumed = 0;
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.stop_timeout = milliseconds{50};
   {
     Server::Router load;

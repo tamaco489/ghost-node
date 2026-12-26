@@ -24,9 +24,9 @@ using SteadyClock = std::chrono::steady_clock;
 
 constexpr std::int64_t kUser = kPaidCurrencyUsers.first;
 
-constexpr auto kPaymentErrors =
+constexpr const char* kPaymentErrors =
   R"(ghost_node_fault_injections_total{target="payment",kind="error"})";
-constexpr auto kPaymentTimeouts =
+constexpr const char* kPaymentTimeouts =
   R"(ghost_node_fault_injections_total{target="payment",kind="timeout"})";
 
 HttpRequest get_request(const std::string& path) {
@@ -168,8 +168,8 @@ TEST_F(PaidCurrency, PaymentFailureIsCountedAndCanBeSentAgain) {
   ASSERT_NO_FATAL_FAILURE(change_target(
     "payment", {{"latency_ms", {{"min", 200}, {"max", 200}}}, {"fail_next", 1}}
   ));
-  const auto before = MetricsSnapshot(admin_).value(kPaymentErrors);
-  const auto start = SteadyClock::now();
+  const std::int64_t before = MetricsSnapshot(admin_).value(kPaymentErrors);
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_TRUE(
     is_error(load_.send(purchase_request("a")), 502, "payment_gateway_error")
   );
@@ -187,7 +187,7 @@ TEST_F(PaidCurrency, TimesOutAfterThreeSeconds) {
     {{"latency_ms", {{"min", 60000}, {"max", 60000}}}, {"fail_next", 1}}
   ));
   const MetricsSnapshot before(admin_);
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   EXPECT_TRUE(
     is_error(load_.send(purchase_request("a")), 504, "payment_gateway_timeout")
   );
@@ -260,7 +260,7 @@ TEST_F(PaidCurrency, GrantsOnceWhenSentTogether) {
 TEST_F(PaidCurrency, WaitsByDefaultForPayment) {
   ASSERT_NO_FATAL_FAILURE(reset_state({"faults"}));
   // 既定では、失敗とタイムアウトも起きる。どの結果でも 200 ミリ秒は待つ
-  const auto start = SteadyClock::now();
+  const SteadyClock::time_point start = SteadyClock::now();
   const int status = load_.send(purchase_request("a")).status;
   EXPECT_GE(SteadyClock::now() - start, 200ms);
   EXPECT_TRUE(status == 200 || status == 502 || status == 504) << status;

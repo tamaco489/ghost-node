@@ -277,7 +277,7 @@ class DelayedServer {
  private:
   static server::ServerOptions options() {
     server::ServerOptions options;
-    for (auto* port : {&options.load, &options.admin}) {
+    for (net::TcpServerOptions* port : {&options.load, &options.admin}) {
       port->address = "127.0.0.1";
       port->port = 0;
     }
@@ -302,7 +302,7 @@ class DelayedServer {
 TEST(ItemDelay, DelaysFoundItem) {
   constexpr milliseconds kDelay{200};
   const DelayedServer server(kDelay);
-  const auto start = Clock::now();
+  const Clock::time_point start = Clock::now();
   EXPECT_EQ(server.get("/items/1001"), "HTTP/1.1 200 OK");
   EXPECT_GE(Clock::now() - start, kDelay);
 }

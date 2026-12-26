@@ -76,7 +76,7 @@ class RoomDatabaseTest : public ::testing::Test {
     std::int64_t owner,
     std::int32_t capacity
   ) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     return finish(
       *transaction, create_room(*transaction, owner, capacity, kAddress, clock_)
     );
@@ -84,7 +84,7 @@ class RoomDatabaseTest : public ::testing::Test {
 
   // 作ったルームの番号を返す
   std::int64_t create_id(std::int64_t owner, std::int32_t capacity) {
-    const auto result = create(owner, capacity);
+    const std::variant<Room, http::Error> result = create(owner, capacity);
     if (const auto* room = std::get_if<Room>(&result)) {
       return room->id;
     }
@@ -98,7 +98,7 @@ class RoomDatabaseTest : public ::testing::Test {
     std::int64_t user_id,
     const std::function<void()>& wait_in_lock = [] {}
   ) {
-    const auto transaction = connection.begin();
+    const std::unique_ptr<db::Transaction> transaction = connection.begin();
     return finish(
       *transaction, join(*transaction, id, user_id, clock_, wait_in_lock)
     );
@@ -139,7 +139,7 @@ class RoomDatabaseTest : public ::testing::Test {
 };
 
 TEST_F(RoomDatabaseTest, CreatesJoinsAndReadsState) {
-  const auto created = create(7, 3);
+  const std::variant<Room, http::Error> created = create(7, 3);
   const auto& room = std::get<Room>(created);
   EXPECT_GT(room.id, 0);
   EXPECT_EQ(room.owner_user_id, 7);
@@ -151,7 +151,7 @@ TEST_F(RoomDatabaseTest, CreatesJoinsAndReadsState) {
   EXPECT_EQ(room.members.at(0).name, "user-7");
   EXPECT_EQ(member_count(room.id), 1);
 
-  const auto joined = join_room(room.id, 3);
+  const std::variant<Room, http::Error> joined = join_room(room.id, 3);
   ASSERT_EQ(code_of(joined), "");
   // 同じ日時なので、user_id の昇順
   ASSERT_EQ(std::get<Room>(joined).members.size(), 2U);
@@ -159,7 +159,7 @@ TEST_F(RoomDatabaseTest, CreatesJoinsAndReadsState) {
   EXPECT_EQ(member_rows(room.id), 2);
   EXPECT_EQ(member_count(room.id), 2);
 
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   const auto state = std::get<Room>(read_room(*transaction, room.id));
   EXPECT_EQ(state.owner_user_id, 7);
   ASSERT_EQ(state.members.size(), 2U);
@@ -179,7 +179,7 @@ TEST_F(RoomDatabaseTest, ListsMembersByJoinedAtThenUserId) {
     "FROM generate_series(2, 5) AS i",
     {id, kStart}
   );
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   const auto room = std::get<Room>(read_room(*transaction, id));
   std::vector<std::int64_t> users;
   users.reserve(room.members.size());
@@ -211,18 +211,19 @@ TEST_F(RoomDatabaseTest, RejectsWithoutChange) {
 
 TEST_F(RoomDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
   const std::int64_t id = create_id(1, 4);
-  const auto other = connect();
+  const std::unique_ptr<db::Connection> other = connect();
   std::string sqlstate;
-  const auto result = join_room(*connection_, id, 2, [&] {
-    const auto transaction = other->begin();
-    try {
-      transaction->execute(
-        "SELECT 1 FROM rooms WHERE id = $1 FOR UPDATE NOWAIT", {id}
-      );
-    } catch (const db::Error& error) {
-      sqlstate = error.sqlstate();
-    }
-  });
+  const std::variant<Room, http::Error> result =
+    join_room(*connection_, id, 2, [&] {
+      const std::unique_ptr<db::Transaction> transaction = other->begin();
+      try {
+        transaction->execute(
+          "SELECT 1 FROM rooms WHERE id = $1 FOR UPDATE NOWAIT", {id}
+        );
+      } catch (const db::Error& error) {
+        sqlstate = error.sqlstate();
+      }
+    });
   EXPECT_EQ(code_of(result), "");
   // lock_not_available
   EXPECT_EQ(sqlstate, "55P03");
@@ -231,7 +232,7 @@ TEST_F(RoomDatabaseTest, HoldsLockWhileWaitingAndThenReadsClock) {
 // 参加が 1 つの行を取り合っても、定員を超えず、人数と行数がずれないか
 TEST_F(RoomDatabaseTest, FillsOnlyUpToCapacityWhenJoinedConcurrently) {
   const std::int64_t id = create_id(kUsers, 8);
-  const auto codes =
+  const std::vector<std::string> codes =
     run_concurrently(kJoiners, [&](db::Connection& connection, std::int64_t i) {
       return "ok:" + code_of(join_room(connection, id, i + 1));
     });
@@ -253,10 +254,10 @@ TEST_F(RoomDatabaseTest, EntersOnlyOneRoomWhenJoinedAndCreatedConcurrently) {
   const std::int64_t second = create_id(kUsers, 8);
   for (std::int64_t user_id = 1; user_id <= 6; ++user_id) {
     SCOPED_TRACE(user_id);
-    const auto codes =
+    const std::vector<std::string> codes =
       run_concurrently(3, [&](db::Connection& connection, std::int64_t i) {
-        const auto transaction = connection.begin();
-        auto result =
+        const std::unique_ptr<db::Transaction> transaction = connection.begin();
+        std::variant<Room, http::Error> result =
           i == 2
             ? create_room(*transaction, user_id, 4, kAddress, clock_)
             : join(*transaction, i == 0 ? first : second, user_id, clock_, [] {
@@ -294,7 +295,7 @@ TEST_F(RoomDatabaseTest, ClearsRooms) {
   ASSERT_EQ(code_of(join_room(id, 2)), "");
   ASSERT_EQ(code_of(create(3, 2)), "");
   {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     clear_rooms(*transaction);
     transaction->commit();
   }
@@ -323,7 +324,7 @@ TEST_F(RoomDatabaseTest, HandlesRequests) {
       std::make_shared<server::EndpointInjection>(injection, "rooms");
     return run_steps(handler(exchange), *connection_);
   };
-  const auto create_room_handler = create_handler(clock_, random);
+  const server::Handler create_room_handler = create_handler(clock_, random);
   const auto post_room = [&](std::int64_t user_id, std::string body) {
     server::Exchange request;
     request.request.body = std::move(body);
@@ -343,15 +344,15 @@ TEST_F(RoomDatabaseTest, HandlesRequests) {
     injection.change_target(kAllocatorTarget, {.fail_next = 1}),
     sim::ChangeResult::kChanged
   );
-  const auto unavailable = post_room(1, "");
+  const http::Response unavailable = post_room(1, "");
   EXPECT_EQ(unavailable.status, 503);
   EXPECT_EQ(rooms(), 0);
   EXPECT_EQ(integer("SELECT count(*) FROM room_members", {}), 0);
 
-  const auto created = post_room(1, R"({"capacity":2})");
+  const http::Response created = post_room(1, R"({"capacity":2})");
   ASSERT_EQ(created.status, 201) << created.body;
-  const auto body = nlohmann::json::parse(created.body);
-  const auto id = std::to_string(body["id"].get<std::int64_t>());
+  const nlohmann::json body = nlohmann::json::parse(created.body);
+  const std::string id = std::to_string(body["id"].get<std::int64_t>());
   EXPECT_EQ(body["capacity"], 2);
   EXPECT_EQ(body["owner_user_id"], 1);
   EXPECT_TRUE(body["server_address"].get<std::string>().starts_with("game-"));
@@ -359,13 +360,13 @@ TEST_F(RoomDatabaseTest, HandlesRequests) {
 
   EXPECT_EQ(post_room(1, "").status, 409);
   EXPECT_EQ(to_room(join_handler(clock_), 2, id).status, 200);
-  const auto full = to_room(join_handler(clock_), 3, id);
+  const http::Response full = to_room(join_handler(clock_), 3, id);
   EXPECT_EQ(full.status, 409);
   EXPECT_EQ(nlohmann::json::parse(full.body)["error"]["code"], "room_full");
 
-  const auto state = to_room(room_handler(clock_), 3, id);
+  const http::Response state = to_room(room_handler(clock_), 3, id);
   ASSERT_EQ(state.status, 200);
-  auto expected = body;
+  nlohmann::json expected = body;
   expected["members"].push_back(
     {{"user_id", 2},
      {"name", "user-2"},

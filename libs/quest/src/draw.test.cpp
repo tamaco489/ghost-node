@@ -12,6 +12,9 @@ namespace {
 
 constexpr int kTimes = 10'000;
 
+// 抽選の結果。アイテムの番号と個数。
+using Draws = std::vector<std::tuple<std::int64_t, std::int32_t>>;
+
 master::QuestDrop drop(
   std::int64_t item_id,
   std::int32_t probability,
@@ -26,12 +29,9 @@ master::QuestDrop drop(
 }
 
 // 比べられる形にする。
-std::vector<std::tuple<std::int64_t, std::int32_t>> draw(
-  const std::vector<master::QuestDrop>& drops,
-  sim::Random& random
-) {
-  std::vector<std::tuple<std::int64_t, std::int32_t>> result;
-  const auto items = draw_items(drops, random);
+Draws draw(const std::vector<master::QuestDrop>& drops, sim::Random& random) {
+  Draws result;
+  const std::vector<DrawnItem> items = draw_items(drops, random);
   result.reserve(items.size());
   for (const DrawnItem& item : items) {
     result.emplace_back(item.item_id, item.quantity);
@@ -44,9 +44,7 @@ TEST(QuestDraw, FollowsCertainProbabilities) {
   const std::vector<master::QuestDrop> drops = {
     drop(1, 0, 3), drop(2, 10'000, 1), drop(3, 0, 1), drop(4, 10'000, 1)
   };
-  const std::vector<std::tuple<std::int64_t, std::int32_t>> expected = {
-    {2, 1}, {4, 1}
-  };
+  const Draws expected = {{2, 1}, {4, 1}};
   for (int i = 0; i < kTimes; ++i) {
     ASSERT_EQ(draw(drops, random), expected) << i;
   }
@@ -81,14 +79,14 @@ TEST(QuestDraw, RepeatsWithSameSeed) {
   };
   sim::Random random(7);
   const auto draw_all = [&] {
-    std::vector<std::vector<std::tuple<std::int64_t, std::int32_t>>> results;
+    std::vector<Draws> results;
     results.reserve(20);
     for (int i = 0; i < 20; ++i) {
       results.push_back(draw(drops, random));
     }
     return results;
   };
-  const auto first = draw_all();
+  const std::vector<Draws> first = draw_all();
   EXPECT_NE(draw_all(), first);
   random.reseed(7);
   EXPECT_EQ(draw_all(), first);
@@ -106,8 +104,8 @@ TEST(QuestDraw, MissDoesNotShiftLaterResults) {
   sim::Random hitting(3);
   for (int i = 0; i < 20; ++i) {
     SCOPED_TRACE(i);
-    const auto missed = draw(miss, missing);
-    const auto both = draw(hit, hitting);
+    const Draws missed = draw(miss, missing);
+    const Draws both = draw(hit, hitting);
     ASSERT_EQ(missed.size(), 1U);
     ASSERT_EQ(both.size(), 2U);
     EXPECT_EQ(missed.at(0), both.at(1));

@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -71,8 +72,9 @@ class ReceiptDatabaseTest : public ::testing::Test {
   void SetUp() override { prepare(*connection_); }
 
   std::string use(std::int64_t user_id, const Receipt& receipt) {
-    const auto transaction = connection_->begin();
-    const auto result = use_receipt(*transaction, user_id, receipt, clock_);
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    const std::variant<wallet::Balance, http::Error> result =
+      use_receipt(*transaction, user_id, receipt, clock_);
     transaction->commit();
     return outcome_of(result);
   }
@@ -94,7 +96,8 @@ class ReceiptDatabaseTest : public ::testing::Test {
 TEST_F(ReceiptDatabaseTest, GrantsOnceAndRecords) {
   EXPECT_FALSE(find_used(*connection_->begin(), receipt_));
   EXPECT_EQ(use(1, receipt_), "125");
-  const auto used = find_used(*connection_->begin(), receipt_);
+  const std::optional<http::Error> used =
+    find_used(*connection_->begin(), receipt_);
   if (!used) {
     FAIL() << "使用済みになっていない";
   }
@@ -134,7 +137,7 @@ TEST_F(ReceiptDatabaseTest, RejectsMissingUserWithoutRecord) {
 
 TEST_F(ReceiptDatabaseTest, ClearsRecordsAndKeepsGems) {
   ASSERT_EQ(use(1, receipt_), "125");
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   clear_receipts(*transaction);
   transaction->commit();
   EXPECT_EQ(use(1, receipt_), "245");
@@ -145,12 +148,12 @@ TEST_F(ReceiptDatabaseTest, WaitsForSameReceiptOfOtherUser) {
   for (const bool commits : {true, false}) {
     SCOPED_TRACE(commits);
     prepare(*connection_);
-    auto first = connection_->begin();
+    std::unique_ptr<db::Transaction> first = connection_->begin();
     ASSERT_EQ(outcome_of(use_receipt(*first, 1, receipt_, clock_)), "125");
 
-    const auto waiting = connect();
-    const auto second = waiting->begin();
-    const auto pid = backend_pid(*second);
+    const std::unique_ptr<db::Connection> waiting = connect();
+    const std::unique_ptr<db::Transaction> second = waiting->begin();
+    const std::int32_t pid = backend_pid(*second);
     std::string outcome;
     std::jthread thread([&] {
       try {
@@ -253,7 +256,7 @@ class ReceiptHandlerDatabaseTest : public ::testing::Test {
   server::Handler handler_;
 };
 
-constexpr auto kBody = R"({"store":"apple","receipt":"gems_120:a"})";
+constexpr const char* kBody = R"({"store":"apple","receipt":"gems_120:a"})";
 
 void expect_error(const Outcome& outcome, int status, const std::string& code) {
   EXPECT_EQ(outcome.response.status, status);

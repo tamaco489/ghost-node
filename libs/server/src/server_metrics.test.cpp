@@ -26,16 +26,16 @@ namespace {
 using std::chrono::milliseconds;
 
 // ラベルごとの、時間の合計。
-std::map<std::string, std::chrono::duration<double>> duration_sums(
-  const std::string& metrics
-) {
+using DurationSums = std::map<std::string, std::chrono::duration<double>>;
+
+DurationSums duration_sums(const std::string& metrics) {
   constexpr std::string_view kName =
     "\nghost_node_http_request_duration_seconds_sum{";
-  std::map<std::string, std::chrono::duration<double>> sums;
-  for (auto at = metrics.find(kName); at != std::string::npos;
+  DurationSums sums;
+  for (std::size_t at = metrics.find(kName); at != std::string::npos;
        at = metrics.find(kName, at + 1)) {
-    const auto begin = at + kName.size();
-    const auto end = metrics.find("} ", begin);
+    const std::size_t begin = at + kName.size();
+    const std::size_t end = metrics.find("} ", begin);
     sums[metrics.substr(begin, end - begin)] =
       std::chrono::duration<double>(std::stod(metrics.substr(end + 2)));
   }
@@ -50,7 +50,7 @@ Handler respond_with_large_body() {
 }
 
 ServerOptions make_large_response_options() {
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.load.max_send_buffer = 2 * kLargeBody;
   return options;
 }
@@ -154,12 +154,12 @@ TEST(ServerMetrics, CountsDisconnectWhileProcessingAs499) {
     timer_started.release();
     return wait_on_timer(timer_done);
   });
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.general_workers.threads = 2;
   RunningServer server(std::move(load), {}, options);
   const GateOpener opener(gate);
 
-  for (const auto& leave :
+  for (const std::function<void(Client&)>& leave :
        {std::function<void(Client&)>([](Client& client) { client.close(); }),
         std::function<void(Client&)>([](Client& client) { client.reset(); })}) {
     Client worker(server->load_port());
@@ -196,7 +196,7 @@ TEST(ServerMetrics, DoesNotCount499WhenClientLeavesAfterResponse) {
   RunningServer server(std::move(load));
   constexpr int kRepeat = 20;
   for (int i = 0; i < kRepeat; ++i) {
-    for (const auto* path : {"/", "/timer"}) {
+    for (const char* path : {"/", "/timer"}) {
       Client with_fin(server->load_port());
       with_fin.send(request("GET", path));
       EXPECT_EQ(with_fin.receive().body, "ok");
@@ -221,7 +221,7 @@ TEST(ServerMetrics, CountsDisconnectWhileSendingAs499) {
   Server::Router load;
   load.add("GET", "/large", respond_with_large_body());
   RunningServer server(std::move(load), {}, make_large_response_options());
-  for (const auto leave : {&Client::close, &Client::reset}) {
+  for (void (Client::* const leave)() : {&Client::close, &Client::reset}) {
     Client client(server->load_port(), ReceiveBuffer::kSmall);
     // 2 件目は、1 件目を書き終えないので、解析しない
     client.send(request("GET", "/large") + request("GET", "/large"));
@@ -257,7 +257,7 @@ TEST(ServerMetrics, Counts499WhenFinArrivesWithRequest) {
   ASSERT_TRUE(malformed.shutdown_write());
   {
     const std::jthread thread([&server] { server.run(); });
-    const auto limit = Clock::now() + kGuard;
+    const Clock::time_point limit = Clock::now() + kGuard;
     while ((server.load_connections().accepted < 2 ||
             server.load_connections().open > 0) &&
            Clock::now() < limit) {
@@ -279,7 +279,7 @@ TEST(ServerMetrics, Counts499WhenFinArrivesWithRequest) {
 TEST(ServerMetrics, Counts499WhenServerClosesBeforeResponseIsSent) {
   Server::Router load;
   load.add("GET", "/large", respond_with_large_body());
-  auto options = make_large_response_options();
+  ServerOptions options = make_large_response_options();
   options.load.send_timeout = milliseconds{50};
   {
     RunningServer server(std::move(load), {}, options);
@@ -316,7 +316,7 @@ TEST(ServerMetrics, Counts499WhenServerClosesBeforeResponseIsSent) {
 }
 
 TEST(ServerMetrics, DoesNotCountIncompleteRequest) {
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.load.receive_timeout = milliseconds{50};
   RunningServer server({}, {}, options);
   Client timed_out(server->load_port());
@@ -344,7 +344,7 @@ TEST(ServerMetrics, MeasuresFromFirstByteToLastByte) {
   Client other(server->load_port());
   // 別の接続の応答を待って、時間を進める
   const auto pass_time = [&] {
-    const auto start = Clock::now();
+    const Clock::time_point start = Clock::now();
     other.send(request("GET", "/delay"));
     EXPECT_EQ(other.receive().status, 200);
     return Clock::now() - start;
@@ -353,7 +353,7 @@ TEST(ServerMetrics, MeasuresFromFirstByteToLastByte) {
   Client slow_reader(server->load_port(), ReceiveBuffer::kSmall);
   slow_reader.send(request("GET", "/large"));
   EXPECT_TRUE(slow_reader.wait_readable()) << "応答が届き始めない";
-  const auto unread = pass_time();
+  const Clock::duration unread = pass_time();
   EXPECT_EQ(slow_reader.receive().body.size(), kLargeBody);
 
   // 100 Continue が届けば、ヘッダーは読まれている。
@@ -363,11 +363,11 @@ TEST(ServerMetrics, MeasuresFromFirstByteToLastByte) {
     request("POST", "/body", "Content-Length: 4\r\nExpect: 100-continue\r\n")
   );
   EXPECT_EQ(slow_sender.receive().status, 100);
-  const auto unsent = pass_time();
+  const Clock::duration unsent = pass_time();
   slow_sender.send("body");
   EXPECT_EQ(slow_sender.receive().body, "ok");
 
-  const auto metrics = server.stop_and_read_metrics();
+  const std::string metrics = server.stop_and_read_metrics();
   EXPECT_EQ(
     request_counts(metrics), (Counts{
                                {labels("GET", "/large", 200), 1},
@@ -375,7 +375,7 @@ TEST(ServerMetrics, MeasuresFromFirstByteToLastByte) {
                                {labels("GET", "/delay", 200), 2}
                              })
   );
-  const auto sums = duration_sums(metrics);
+  const DurationSums sums = duration_sums(metrics);
   EXPECT_GE(sums.at(labels("GET", "/large", 200)), unread);
   EXPECT_GE(sums.at(labels("POST", "/body", 200)), unsent);
   EXPECT_GE(sums.at(labels("GET", "/delay", 200)), 2 * kDelay);
@@ -394,13 +394,13 @@ TEST(ServerMetrics, StartsNextRequestAfterPreviousResponse) {
   EXPECT_EQ(client.receive().status, 200);
   EXPECT_EQ(client.receive().status, 200);
 
-  const auto sums = duration_sums(server.stop_and_read_metrics());
+  const DurationSums sums = duration_sums(server.stop_and_read_metrics());
   EXPECT_GE(sums.at(labels("GET", "/slow", 200)), kDelay);
   EXPECT_LT(sums.at(labels("GET", "/fast", 200)), kDelay);
 }
 
 TEST(ServerMetrics, CountsOnlyRejectedForConnectionOverLimit) {
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.load.max_connections = 1;
   RunningServer server({}, {}, options);
   Client first(server->load_port());
@@ -413,7 +413,7 @@ TEST(ServerMetrics, CountsOnlyRejectedForConnectionOverLimit) {
   admin.send(request("GET", "/"));
   EXPECT_EQ(admin.receive().status, 404);
 
-  const auto connections = server->load_connections();
+  const metrics::ConnectionCounts connections = server->load_connections();
   EXPECT_EQ(connections.open, 1U);
   EXPECT_EQ(connections.accepted, 1U);
   EXPECT_EQ(connections.rejected, 2U);

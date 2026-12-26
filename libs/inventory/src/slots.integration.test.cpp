@@ -7,6 +7,7 @@
 #include <future>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -101,8 +102,8 @@ std::string code_of(const http::Response& response) {
 }
 
 TEST_F(SlotsDatabaseTest, FindsOnlyOwnSlot) {
-  const auto transaction = connection_->begin();
-  const auto slot = find_slot(*transaction, kUser, 1);
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+  const std::optional<Slot> slot = find_slot(*transaction, kUser, 1);
   if (!slot) {
     FAIL() << "自分の枠がない";
   }
@@ -120,8 +121,8 @@ TEST_F(SlotsDatabaseTest, FindsOnlyOwnSlot) {
 
 TEST_F(SlotsDatabaseTest, TakesFromSlotUntilItIsGone) {
   const auto take = [this](std::int32_t quantity) {
-    const auto transaction = connection_->begin();
-    const auto slot = find_slot(*transaction, kUser, 1);
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+    const std::optional<Slot> slot = find_slot(*transaction, kUser, 1);
     const std::int32_t left =
       take_from_slot(*transaction, slot.value(), quantity);
     transaction->commit();
@@ -139,7 +140,7 @@ TEST_F(SlotsDatabaseTest, TakesFromSlotUntilItIsGone) {
 }
 
 TEST_F(SlotsDatabaseTest, FailsToTakeFromMissingSlot) {
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   for (const std::int32_t quantity : {1, 2}) {
     SCOPED_TRACE(quantity);
     EXPECT_THROW(
@@ -162,8 +163,8 @@ TEST_F(SlotsDatabaseTest, TakesFromOldestSlotsFirst) {
     "(5, $1, 4001, 5, $2), (4, $1, 4001, 5, $3)",
     {kUser, kNow + 1999us, kNow}
   );
-  const auto transaction = connection_->begin();
-  const auto slots = read_oldest_slots(*transaction, kUser, 4001);
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
+  const std::vector<Slot> slots = read_oldest_slots(*transaction, kUser, 4001);
   std::vector<std::int64_t> item_uids;
   item_uids.reserve(slots.size());
   for (const Slot& slot : slots) {
@@ -187,7 +188,7 @@ TEST_F(SlotsDatabaseTest, TakesFromOldestSlotsFirst) {
 
 TEST_F(SlotsDatabaseTest, ReplacesSlotsInGivenOrder) {
   const auto replace = [this](const std::vector<NewSlot>& slots) {
-    const auto transaction = connection_->begin();
+    const std::unique_ptr<db::Transaction> transaction = connection_->begin();
     replace_slots(*transaction, kUser, slots, kNow);
     transaction->commit();
   };
@@ -233,12 +234,12 @@ TEST_F(SlotsDatabaseTest, DoesNotDiscardSlotOfOtherUser) {
 
 // 枠を読んでから減らす処理の途中で、枠が消えないように
 TEST_F(SlotsDatabaseTest, WaitsForLockOfUserBeforeDiscard) {
-  const auto holder = connect();
-  auto locked = holder->begin();
+  const std::unique_ptr<db::Connection> holder = connect();
+  std::unique_ptr<db::Transaction> locked = holder->begin();
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
-  const auto worker = connect();
-  const auto pid = backend_pid(*worker->begin());
-  auto discarded = std::async(std::launch::async, [&] {
+  const std::unique_ptr<db::Connection> worker = connect();
+  const std::int32_t pid = backend_pid(*worker->begin());
+  std::future<int> discarded = std::async(std::launch::async, [&] {
     return discard("1", *worker).status;
   });
   EXPECT_TRUE(wait_until_blocked(pid));
@@ -258,25 +259,25 @@ TEST_F(SlotsDatabaseTest, GrantReturnsSlotsAfterChange) {
     "(4001, '水薬', 'consumable', 1, 99, 10)"
   );
   const master::Items items(*connection_);
-  const auto transaction = connection_->begin();
+  const std::unique_ptr<db::Transaction> transaction = connection_->begin();
   const auto grant = [&](std::int64_t item_id, std::int64_t quantity) {
     return grant_item(
       *transaction, kUser, item_id, *items.find(item_id), quantity, kNow
     );
   };
-  const auto swords = grant(kSword, 2);
+  const Granted swords = grant(kSword, 2);
   EXPECT_EQ(swords.added, 2);
   ASSERT_EQ(swords.slots.size(), 2U);
   EXPECT_LT(swords.slots[0].item_uid, swords.slots[1].item_uid);
 
-  const auto created = grant(kPotion, 98);
+  const Granted created = grant(kPotion, 98);
   EXPECT_EQ(created.added, 98);
-  const auto full = grant(kPotion, 2);
+  const Granted full = grant(kPotion, 2);
   EXPECT_EQ(full.added, 1);
   ASSERT_EQ(full.slots.size(), 1U);
   EXPECT_EQ(full.slots[0].item_uid, created.slots.at(0).item_uid);
   EXPECT_EQ(full.slots[0].quantity, 99);
-  const auto none = grant(kPotion, 1);
+  const Granted none = grant(kPotion, 1);
   EXPECT_EQ(none.added, 0);
   ASSERT_EQ(none.slots.size(), 1U);
   EXPECT_EQ(none.slots[0].quantity, 99);

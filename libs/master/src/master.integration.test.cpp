@@ -7,6 +7,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "ghost/db/connection.hpp"
 #include "ghost/master/events.hpp"
@@ -201,7 +202,7 @@ TEST_F(MasterListsDatabaseTest, ReadsLoginBonusRewardsInOrderOfDay) {
     "(1, 'coins', NULL, 10)"
   );
   const LoginBonusRewards master(*connection_);
-  const auto& rewards = master.rewards();
+  const std::vector<LoginBonusReward>& rewards = master.rewards();
   ASSERT_EQ(rewards.size(), kLoginBonusCycleDays);
   for (std::size_t i = 0; i < rewards.size(); ++i) {
     SCOPED_TRACE(i);

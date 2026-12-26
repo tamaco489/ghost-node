@@ -9,7 +9,7 @@ namespace ghost::http {
 namespace {
 
 TEST(JsonResponseTest, SetsStatusContentTypeAndBody) {
-  const auto response = json_response(201, {{"id", 1}, {"name", "a\"\n"}});
+  const Response response = json_response(201, {{"id", 1}, {"name", "a\"\n"}});
   EXPECT_EQ(response.status, 201);
   EXPECT_EQ(response.content_type, "application/json");
   EXPECT_EQ(response.body, R"({"id":1,"name":"a\"\n"})");

@@ -13,7 +13,7 @@ namespace {
 
 std::vector<std::int64_t> draw(sim::Random& random) {
   std::vector<std::int64_t> values(5);
-  for (auto& value : values) {
+  for (std::int64_t& value : values) {
     value = random.uniform("a", 0, 1'000'000);
   }
   return values;
@@ -21,13 +21,13 @@ std::vector<std::int64_t> draw(sim::Random& random) {
 
 TEST(RandomHandler, RestartsFromGivenSeed) {
   sim::Random random;
-  const auto handler = random_handler(random);
+  const server::Handler handler = random_handler(random);
   for (const std::uint64_t seed :
        {std::uint64_t{0}, std::uint64_t{7},
         std::uint64_t{9'007'199'254'740'991}}) {
     SCOPED_TRACE(seed);
     sim::Random expected(seed);
-    const auto values = draw(expected);
+    const std::vector<std::int64_t> values = draw(expected);
     // 2 回目も、列の途中からではなく、初めからになる
     for (int i = 0; i < 2; ++i) {
       const http::Response response =
@@ -42,7 +42,7 @@ TEST(RandomHandler, RestartsFromGivenSeed) {
 TEST(RandomHandler, RejectsInvalidBodyWithoutChange) {
   sim::Random random(1);
   sim::Random expected(1);
-  const auto handler = random_handler(random);
+  const server::Handler handler = random_handler(random);
   for (const std::string body :
        {"", "{}", R"({"seed":-1})", R"({"seed":9007199254740992})",
         R"({"seed":1,"x":2})"}) {

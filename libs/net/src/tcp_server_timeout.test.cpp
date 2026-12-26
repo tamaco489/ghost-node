@@ -28,7 +28,7 @@ TEST(TcpServerTest, ClosesIdleConnection) {
   TcpServer server(loop, options, handler);
   const LoopThread thread(loop);
   Client client;
-  const auto start = Clock::now();
+  const Clock::time_point start = Clock::now();
   ASSERT_TRUE(client.connect(server));
 
   EXPECT_EQ(client.wait_end(), 0);
@@ -109,7 +109,7 @@ TEST(TcpServerTest, ClosesConnectionThatDoesNotFinishSendingData) {
   const LoopThread thread(loop);
   Client client;
   ASSERT_TRUE(client.connect(server));
-  const auto start = Clock::now();
+  const Clock::time_point start = Clock::now();
 
   // 少しずつ届いても、期限は延びない。延びると、送り続ける限り閉じられない
   while (client.send("a") && Clock::now() - start < kGuard &&
@@ -136,7 +136,7 @@ TEST(TcpServerTest, ClosesConnectionThatDoesNotReadResponse) {
   const LoopThread thread(loop);
   Client client(kSmallBuffer);
   ASSERT_TRUE(client.connect(server));
-  const auto start = Clock::now();
+  const Clock::time_point start = Clock::now();
   ASSERT_TRUE(client.send("a"));
 
   EXPECT_EQ(handler.wait_closed(), CloseReason::kSendTimeout);
@@ -156,7 +156,7 @@ TEST(TcpServerTest, AppliesReceiveTimeoutToPartialDataWithNothingLeft) {
   const LoopThread thread(loop);
   Client client;
   ASSERT_TRUE(client.connect(server));
-  const auto start = Clock::now();
+  const Clock::time_point start = Clock::now();
 
   // 使った分があっても、期限は延びない
   while (client.send("a") && Clock::now() - start < kGuard &&

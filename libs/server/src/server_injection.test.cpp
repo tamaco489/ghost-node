@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -33,7 +34,7 @@ int fault_count(
   // NOLINTEND(bugprone-easily-swappable-parameters)
   const std::string name = "\nghost_node_fault_injections_total{target=\"" +
                            target + "\",kind=\"" + kind + "\"} ";
-  const auto at = metrics.find(name);
+  const std::size_t at = metrics.find(name);
   return at == std::string::npos ? 0
                                  : std::stoi(metrics.substr(at + name.size()));
 }
@@ -45,7 +46,7 @@ int reset_count(const std::string& metrics) {
 
 // 選ばれた遅延をループのタイマーで待ち、その長さを返す。
 Step wait_and_respond(const ExchangePtr& exchange) {
-  const auto delay = exchange->take_delay();
+  const std::chrono::milliseconds delay = exchange->take_delay();
   return Wait{.delay = delay, .next = [delay] {
                 return text(std::to_string(delay.count()));
               }};
@@ -66,8 +67,9 @@ TEST(ServerInjection, WaitsForSelectedDelay) {
   constexpr int kRequests = 10;
   for (int i = 0; i < kRequests; ++i) {
     SCOPED_TRACE(i);
-    const auto delay = expected.next("GET /items/{id}").delay;
-    const auto start = Clock::now();
+    const std::chrono::milliseconds delay =
+      expected.next("GET /items/{id}").delay;
+    const Clock::time_point start = Clock::now();
     client.send(request("GET", "/items/" + std::to_string(i)));
     EXPECT_EQ(client.receive().body, std::to_string(delay.count()));
     EXPECT_GE(Clock::now() - start, delay);
@@ -94,13 +96,13 @@ TEST(ServerInjection, ContinuesAtOnceWhenDelayIsZero) {
   );
   // すべて届いてから、サーバーを動かす
   std::array<std::unique_ptr<Client>, 4> clients;
-  for (auto& client : clients) {
+  for (std::unique_ptr<Client>& client : clients) {
     client = std::make_unique<Client>(server.load_port());
     client->send(request("GET", "/"));
   }
   {
     const std::jthread thread([&server] { server.run(); });
-    for (auto& client : clients) {
+    for (std::unique_ptr<Client>& client : clients) {
       EXPECT_EQ(client->receive().body, "ok");
     }
     server.request_stop();
@@ -148,7 +150,7 @@ TEST(ServerInjection, AnswersOthersWhileWaiting) {
     return wait_and_respond(exchange);
   });
   load.add("GET", "/fast", wait_and_respond);
-  auto options = make_options();
+  ServerOptions options = make_options();
   // 長い遅延の終わりを待たずに止める
   options.stop_timeout = milliseconds{1};
   RunningServer server(std::move(load), {}, options);
@@ -205,7 +207,7 @@ TEST(ServerInjection, ResetsWithoutResponseAfterFinishingWork) {
   EXPECT_EQ(client.receive().body, "ok");
   EXPECT_EQ(started, kRequests + 1);
   EXPECT_EQ(finished, kRequests + 1);
-  const auto metrics = server.stop_and_read_metrics();
+  const std::string metrics = server.stop_and_read_metrics();
   EXPECT_EQ(
     request_counts(metrics),
     (Counts{{labels("GET", "/", 499), kRequests}, {labels("GET", "/", 200), 1}})
@@ -321,7 +323,7 @@ TEST(ServerInjection, DrawsOncePerRequestOnEveryPath) {
   }
 
   // 切断した件数が、2 つのメトリクスで合う
-  const auto metrics = server.stop_and_read_metrics();
+  const std::string metrics = server.stop_and_read_metrics();
   int closed = 0;
   for (const auto& [label, count] : request_counts(metrics)) {
     if (label.ends_with("status=\"499\"")) {
@@ -354,7 +356,7 @@ TEST(ServerInjection, DrawsOncePerRequestWhenQueueIsFull) {
   });
   TestInjection expected(make_endpoint_specs(load));
   expected.change("GET /full", kHalfReset);
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.general_workers.max_queue = 1;
   RunningServer server(std::move(load), {}, options);
   server.change("GET /full", kHalfReset);
@@ -411,12 +413,12 @@ TEST(ServerInjection, CountsResetWhenClientLeavesFirst) {
   Server::Router load;
   load.add("GET", "/reset", wait_at(gate));
   load.add("GET", "/plain", wait_at(gate));
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.general_workers.threads = 2;
   RunningServer server(std::move(load), {}, options);
   const GateOpener opener(gate);
   server.change("GET /reset", {.reset_rate = 1.0});
-  for (const auto* path : {"/reset", "/plain"}) {
+  for (const char* path : {"/reset", "/plain"}) {
     Client client(server->load_port());
     client.send(request("GET", path));
     ASSERT_TRUE(gate.wait_entered());
@@ -425,7 +427,7 @@ TEST(ServerInjection, CountsResetWhenClientLeavesFirst) {
   ASSERT_TRUE(server.wait_no_connections());
   gate.open();
 
-  const auto metrics = server.stop_and_read_metrics();
+  const std::string metrics = server.stop_and_read_metrics();
   EXPECT_EQ(
     request_counts(metrics),
     (Counts{
@@ -451,13 +453,13 @@ TEST(ServerInjection, ResetsRequestsFinishedWhileStopping) {
   server->request_stop();
   // アイドルの接続が閉じれば、停止は始まっている
   EXPECT_TRUE(idle.is_closed_by_peer());
-  const auto start = Clock::now();
+  const Clock::time_point start = Clock::now();
   gate.open();
   EXPECT_TRUE(client.is_closed_by_peer());
   server.join();
   // 処理中の数が残っていると、止める期限まで待つ
   EXPECT_LT(Clock::now() - start, kGuard / 2);
-  const auto metrics = server.stop_and_read_metrics();
+  const std::string metrics = server.stop_and_read_metrics();
   EXPECT_EQ(
     request_counts(metrics),
     (Counts{{labels("GET", "unmatched", 404), 1}, {labels("GET", "/", 499), 1}})
@@ -521,7 +523,7 @@ TEST(ServerInjection, CountsDatabaseErrorsOfRequestsThatTakeThem) {
   Client last(server->load_port());
   last.send(request("GET", "/"));
   EXPECT_EQ(last.receive().status, 200);
-  const auto metrics = server.stop_and_read_metrics();
+  const std::string metrics = server.stop_and_read_metrics();
   EXPECT_EQ(fault_count(metrics, "database", "error"), 3);
   EXPECT_EQ(reset_count(metrics), 1);
 }
@@ -529,8 +531,8 @@ TEST(ServerInjection, CountsDatabaseErrorsOfRequestsThatTakeThem) {
 TEST(ServerInjection, CountsFailedCallsByTargetAndKind) {
   Server::Router load;
   load.add("GET", "/", [](const ExchangePtr& exchange) -> Step {
-    const auto call = exchange->take_call(kExternalTarget);
-    const auto database = exchange->take_database_fault();
+    const sim::CallDecision call = exchange->take_call(kExternalTarget);
+    const sim::CallDecision database = exchange->take_database_fault();
     return http::Response{
       .status = call.result == sim::CallResult::kSuccess &&
                     database.result == sim::CallResult::kSuccess
@@ -550,7 +552,7 @@ TEST(ServerInjection, CountsFailedCallsByTargetAndKind) {
   client.send(request("GET", "/"));
   EXPECT_EQ(client.receive().status, 503);
 
-  const auto metrics = server.stop_and_read_metrics();
+  const std::string metrics = server.stop_and_read_metrics();
   EXPECT_EQ(fault_count(metrics, std::string(kExternalTarget), "error"), 2);
   EXPECT_EQ(fault_count(metrics, std::string(kExternalTarget), "timeout"), 1);
   EXPECT_EQ(fault_count(metrics, "database", "error"), 1);

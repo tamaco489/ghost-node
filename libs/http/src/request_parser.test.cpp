@@ -60,7 +60,7 @@ class Receiver {
       EXPECT_EQ(unused_, "");
       if (const auto* error = std::get_if<ParseError>(&result)) {
         EXPECT_FALSE(parser_.in_progress());
-        const auto text = describe(*error);
+        const std::string text = describe(*error);
         if (results_.empty() || results_.back() != text) {
           results_.push_back(text);
         }
@@ -97,7 +97,7 @@ std::vector<std::string> parse_by_byte(std::string_view input) {
 // 1 件だけ取り出せたリクエストを返す。違えば、テストを失敗にして空を返す。
 Request parse_one(std::string_view input) {
   RequestParser parser;
-  auto result = parser.parse(input).result;
+  ParseResult result = parser.parse(input).result;
   if (auto* request = std::get_if<Request>(&result)) {
     return std::move(*request);
   }
@@ -130,18 +130,18 @@ std::string with_target(std::string_view target) {
 
 // リクエスト行からヘッダーの終わりまでが、ちょうど size バイトになる。
 std::string with_long_target(std::size_t size) {
-  const auto base = with_target("/").size();
+  const std::size_t base = with_target("/").size();
   return with_target("/" + std::string(size - base, 'x'));
 }
 
 std::string with_long_header(std::size_t size) {
-  const auto base = with_headers("X: \r\n").size();
+  const std::size_t base = with_headers("X: \r\n").size();
   return with_headers("X: " + std::string(size - base, 'x') + "\r\n");
 }
 
 TEST(RequestParserTest, ParsesAllParts) {
   const std::string body("a\r\n\0\r\nb", 8);
-  const auto request = parse_one(
+  const Request request = parse_one(
     "POST /a/b%20c?x=1&y=?2 HTTP/1.1\r\n"
     "Host: example.com:18080\r\n"
     "X-Empty:\r\n"
@@ -197,9 +197,9 @@ TEST(RequestParserTest, ResultDoesNotDependOnSplit) {
 
 // [0, bound) の値を、偏らないように返す。
 std::size_t below(std::mt19937_64& random, std::size_t bound) {
-  const auto limit = random.max() - random.max() % bound;
+  const std::uint64_t limit = random.max() - random.max() % bound;
   while (true) {
-    const auto value = random();
+    const std::uint64_t value = random();
     if (value < limit) {
       return static_cast<std::size_t>(value % bound);
     }
@@ -229,9 +229,10 @@ std::string random_input(std::mt19937_64& random) {
   // 正しいリクエストを多くして、2 件目より後ろも確かめる
   constexpr std::size_t kValidParts = 3;
   std::string input;
-  const auto count = 1 + below(random, 5);
+  const std::size_t count = 1 + below(random, 5);
   for (std::size_t i = 0; i < count; ++i) {
-    const auto bound = below(random, 3) == 0 ? kParts.size() : kValidParts;
+    const std::size_t bound =
+      below(random, 3) == 0 ? kParts.size() : kValidParts;
     input += kParts[below(random, bound)];
   }
   if (below(random, 3) == 0) {
@@ -247,20 +248,20 @@ TEST(RequestParserTest, RandomInputDoesNotDependOnSplit) {
   std::map<std::string, int> kinds;
   for (int round = 0; round < kRounds; ++round) {
     SCOPED_TRACE(round);
-    const auto input = random_input(random);
-    const auto expected = parse(input);
+    const std::string input = random_input(random);
+    const std::vector<std::string> expected = parse(input);
 
     Receiver receiver;
     // 細かい分割と粗い分割の両方を作る
-    const auto max_size = std::size_t{1} << below(random, 13);
+    const std::size_t max_size = std::size_t{1} << below(random, 13);
     for (std::size_t start = 0; start < input.size();) {
-      const auto size = 1 + below(random, max_size);
+      const std::size_t size = 1 + below(random, max_size);
       receiver.receive(std::string_view(input).substr(start, size));
       start += size;
     }
     ASSERT_EQ(receiver.results(), expected) << testing::PrintToString(input);
 
-    for (const auto& result : expected) {
+    for (const std::string& result : expected) {
       const bool is_error = result.starts_with("error|");
       ++kinds[is_error ? result : result.substr(0, result.find('|'))];
     }
@@ -282,9 +283,9 @@ TEST(RequestParserTest, ConsumesOnlyOneRequest) {
   std::string input = first + second;
   RequestParser parser;
 
-  const auto first_output = parser.parse(input);
+  const ParseOutput first_output = parser.parse(input);
   EXPECT_EQ(first_output.consumed, first.size());
-  const auto second_output =
+  const ParseOutput second_output =
     parser.parse(std::string_view(input).substr(first_output.consumed));
   EXPECT_EQ(second_output.consumed, second.size());
 
@@ -328,7 +329,7 @@ constexpr std::size_t kMemoryTolerance = 1024;
 
 TEST(RequestParserMemoryTest, HoldsNothingAfterError) {
   const std::string bytes(kMaxHeadSize, 'x');
-  const auto before = __sanitizer_get_current_allocated_bytes();
+  const std::size_t before = __sanitizer_get_current_allocated_bytes();
   RequestParser parser;
   // 読みかけの行と、読み終えたヘッダーを持たせてから、エラーにする
   static_cast<void>(parser.parse("GET / HTTP/1.1\r\nX: "));
@@ -338,7 +339,7 @@ TEST(RequestParserMemoryTest, HoldsNothingAfterError) {
   EXPECT_GT(__sanitizer_get_current_allocated_bytes(), before + 16000);
   static_cast<void>(parser.parse("\n"));
   for (int i = 0; i < 100; ++i) {
-    const auto output = parser.parse(bytes);
+    const ParseOutput output = parser.parse(bytes);
     EXPECT_EQ(output.consumed, bytes.size());
     EXPECT_TRUE(std::holds_alternative<ParseError>(output.result));
   }
@@ -349,12 +350,12 @@ TEST(RequestParserMemoryTest, HoldsNothingAfterError) {
 
 TEST(RequestParserMemoryTest, HoldsNothingAfterClose) {
   const std::string bytes(kMaxHeadSize, 'x');
-  const auto closing = with_headers("Connection: close\r\n");
-  const auto before = __sanitizer_get_current_allocated_bytes();
+  const std::string closing = with_headers("Connection: close\r\n");
+  const std::size_t before = __sanitizer_get_current_allocated_bytes();
   RequestParser parser;
   static_cast<void>(parser.parse(closing));
   for (int i = 0; i < 100; ++i) {
-    const auto output = parser.parse(bytes);
+    const ParseOutput output = parser.parse(bytes);
     EXPECT_EQ(output.consumed, bytes.size());
     EXPECT_TRUE(std::holds_alternative<NeedMore>(output.result));
   }
@@ -364,17 +365,18 @@ TEST(RequestParserMemoryTest, HoldsNothingAfterClose) {
 }
 
 TEST(RequestParserMemoryTest, DoesNotGrowWithKeepAlive) {
-  const auto input =
+  const std::string input =
     with_headers("Content-Length: 5000\r\n") + std::string(5000, 'x');
   RequestParser parser;
   const auto parse_split = [&] {
     static_cast<void>(parser.parse(std::string_view(input).substr(0, 30)));
     static_cast<void>(parser.parse(std::string_view(input).substr(30, 1000)));
-    const auto output = parser.parse(std::string_view(input).substr(1030));
+    const ParseOutput output =
+      parser.parse(std::string_view(input).substr(1030));
     EXPECT_TRUE(std::holds_alternative<Request>(output.result));
   };
   parse_split();
-  const auto before = __sanitizer_get_current_allocated_bytes();
+  const std::size_t before = __sanitizer_get_current_allocated_bytes();
   for (int i = 0; i < 1000; ++i) {
     parse_split();
   }
@@ -406,7 +408,7 @@ TEST(RequestParserTest, AcceptsTargetForms) {
   };
   for (const auto& [target, expected] : cases) {
     SCOPED_TRACE(target);
-    const auto request = parse_one(with_target(target));
+    const Request request = parse_one(with_target(target));
     EXPECT_EQ(request.path + "|" + request.query, expected);
   }
   EXPECT_EQ(parse_one("OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n").path, "*");
@@ -456,7 +458,7 @@ TEST(RequestParserTest, RejectsInvalidHeaderLine) {
 }
 
 TEST(RequestParserTest, AcceptsTabAndNonAsciiInHeaderValue) {
-  const auto request = parse_one(with_headers("X: a\tb\xe3\x81\x82\r\n"));
+  const Request request = parse_one(with_headers("X: a\tb\xe3\x81\x82\r\n"));
   ASSERT_NE(request.find_header("X"), nullptr);
   EXPECT_EQ(*request.find_header("X"), "a\tb\xe3\x81\x82");
 }
@@ -532,7 +534,7 @@ TEST(RequestParserTest, RejectsTransferEncoding) {
 
 TEST(RequestParserTest, LimitsBodySize) {
   const std::string body(kMaxBodySize, 'x');
-  const auto head =
+  const std::string head =
     with_headers("Content-Length: " + std::to_string(kMaxBodySize) + "\r\n");
   EXPECT_EQ(parse_one(head + body).body, body);
 
@@ -550,16 +552,16 @@ TEST(RequestParserTest, LimitsBodySize) {
 }
 
 TEST(RequestParserTest, ReadsLargestBodyByteByByte) {
-  const auto input =
+  const std::string input =
     with_headers("Content-Length: " + std::to_string(kMaxBodySize) + "\r\n") +
     std::string(kMaxBodySize, 'x');
-  const auto results = parse_by_byte(input);
+  const std::vector<std::string> results = parse_by_byte(input);
   ASSERT_EQ(results.size(), 1U);
   EXPECT_TRUE(results[0].ends_with("|" + std::string(kMaxBodySize, 'x')));
 }
 
 TEST(RequestParserTest, LimitsHeadSizeByRequestLine) {
-  const auto largest = with_long_target(kMaxHeadSize);
+  const std::string largest = with_long_target(kMaxHeadSize);
   ASSERT_EQ(largest.size(), kMaxHeadSize);
   EXPECT_EQ(parse(largest).size(), 1U);
   EXPECT_EQ(parse(largest), parse_by_byte(largest));
@@ -571,7 +573,7 @@ TEST(RequestParserTest, LimitsHeadSizeByRequestLine) {
 }
 
 TEST(RequestParserTest, LimitsHeadSizeByHeaders) {
-  const auto largest = with_long_header(kMaxHeadSize);
+  const std::string largest = with_long_header(kMaxHeadSize);
   ASSERT_EQ(largest.size(), kMaxHeadSize);
   EXPECT_EQ(parse(largest), parse_by_byte(largest));
   EXPECT_EQ(parse_one(largest).method, "POST");
@@ -612,7 +614,7 @@ TEST(RequestParserTest, ReturnsErrorFoundFirst) {
 }
 
 TEST(RequestParserTest, HeadSizeIsCountedPerRequest) {
-  const auto largest = with_long_header(kMaxHeadSize);
+  const std::string largest = with_long_header(kMaxHeadSize);
   ASSERT_EQ(parse(largest + largest).size(), 2U);
   EXPECT_EQ(parse(largest + largest)[1], parse(largest)[0]);
 }
@@ -638,15 +640,15 @@ TEST(RequestParserTest, DetectsConnectionClose) {
 }
 
 TEST(RequestParserTest, IgnoresInputAfterClose) {
-  const auto closing = with_headers("Connection: close\r\n");
-  const auto later = with_target("/later");
+  const std::string closing = with_headers("Connection: close\r\n");
+  const std::string later = with_target("/later");
   RequestParser parser;
-  const auto output = parser.parse(closing + later);
+  const ParseOutput output = parser.parse(closing + later);
   EXPECT_TRUE(std::holds_alternative<Request>(output.result));
   EXPECT_EQ(output.consumed, closing.size());
   for (int i = 0; i < 3; ++i) {
     SCOPED_TRACE(i);
-    const auto ignored = parser.parse(later);
+    const ParseOutput ignored = parser.parse(later);
     EXPECT_TRUE(std::holds_alternative<NeedMore>(ignored.result));
     EXPECT_EQ(ignored.consumed, later.size());
     EXPECT_FALSE(parser.in_progress());
@@ -654,12 +656,12 @@ TEST(RequestParserTest, IgnoresInputAfterClose) {
 }
 
 TEST(RequestParserTest, IgnoresInputAfterError) {
-  const auto input =
+  const std::string input =
     with_headers("Transfer-Encoding: chunked\r\n") + with_target("/later");
   RequestParser parser;
   for (int i = 0; i < 3; ++i) {
     SCOPED_TRACE(i);
-    const auto output = parser.parse(input);
+    const ParseOutput output = parser.parse(input);
     ASSERT_TRUE(std::holds_alternative<ParseError>(output.result));
     EXPECT_EQ(std::get<ParseError>(output.result).status, 411);
     EXPECT_EQ(output.consumed, input.size());
@@ -668,25 +670,25 @@ TEST(RequestParserTest, IgnoresInputAfterError) {
 }
 
 TEST(RequestParserTest, ReportsExpectContinueBeforeBody) {
-  const auto head =
+  const std::string head =
     with_headers("Expect: 100-Continue\r\nContent-Length: 2\r\n");
   for (const std::string body : {"", "ab"}) {
     SCOPED_TRACE(body);
     RequestParser parser;
-    const auto expect = parser.parse(head + body);
+    const ParseOutput expect = parser.parse(head + body);
     EXPECT_EQ(expect.consumed, head.size());
     ASSERT_TRUE(std::holds_alternative<ExpectContinue>(expect.result));
-    const auto& request = std::get<ExpectContinue>(expect.result).head;
+    const Request& request = std::get<ExpectContinue>(expect.result).head;
     EXPECT_EQ(request.method, "POST");
     EXPECT_EQ(request.path, "/");
     EXPECT_NE(request.find_header("Content-Length"), nullptr);
 
-    const auto empty = parser.parse("");
+    const ParseOutput empty = parser.parse("");
     EXPECT_EQ(empty.consumed, 0U);
     EXPECT_TRUE(std::holds_alternative<NeedMore>(empty.result));
     EXPECT_TRUE(parser.in_progress());
 
-    const auto last = parser.parse("abc");
+    const ParseOutput last = parser.parse("abc");
     EXPECT_EQ(last.consumed, 2U);
     ASSERT_TRUE(std::holds_alternative<Request>(last.result));
     EXPECT_EQ(std::get<Request>(last.result).body, "ab");

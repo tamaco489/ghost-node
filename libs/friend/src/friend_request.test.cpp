@@ -144,7 +144,7 @@ HandlerResult run_handler(
 }
 
 TEST(FriendRequestHandler, WaitsAfterCommitAndResponds) {
-  const auto result = run_handler({}, kBody);
+  const HandlerResult result = run_handler({}, kBody);
   EXPECT_EQ(result.response.status, 201);
   EXPECT_EQ(
     nlohmann::json::parse(result.response.body),
@@ -207,7 +207,7 @@ TEST(FriendRequestHandler, ChecksInOrderAndWaitsExceptForMissingTarget) {
   };
   for (const Case& expected : cases) {
     SCOPED_TRACE(expected.code);
-    const auto result = run_handler(expected.state, kBody);
+    const HandlerResult result = run_handler(expected.state, kBody);
     EXPECT_EQ(result.response.status, expected.status);
     EXPECT_EQ(
       nlohmann::json::parse(result.response.body),
@@ -226,7 +226,7 @@ TEST(FriendRequestHandler, RejectsInvalidTargetBeforeLock) {
         // 自分
         R"({"target_user_id":1})"}) {
     SCOPED_TRACE(body);
-    const auto result = run_handler({}, body);
+    const HandlerResult result = run_handler({}, body);
     EXPECT_EQ(result.response.status, 400);
     EXPECT_EQ(
       nlohmann::json::parse(result.response.body)["error"]["code"],
@@ -240,7 +240,7 @@ TEST(FriendRequestHandler, RejectsInvalidTargetBeforeLock) {
 TEST(FriendRequestHandler, ChecksTokenBeforeBody) {
   for (const std::string body : {"", R"({"target_user_id":1})"}) {
     SCOPED_TRACE(body);
-    const auto result = run_handler({.token_expires_at = kNow}, body);
+    const HandlerResult result = run_handler({.token_expires_at = kNow}, body);
     EXPECT_EQ(result.response.status, 401);
     EXPECT_EQ(result.events, Events({"authenticate"}));
   }
@@ -265,7 +265,7 @@ TEST(FriendRequestHandler, FailsBeforeLockOnlyForValidRequests) {
     401
   );
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
-  const auto failed = run_handler({}, kBody, &injection);
+  const HandlerResult failed = run_handler({}, kBody, &injection);
   EXPECT_EQ(failed.response.status, 500);
   EXPECT_EQ(
     nlohmann::json::parse(failed.response.body)["error"]["code"],
@@ -274,7 +274,7 @@ TEST(FriendRequestHandler, FailsBeforeLockOnlyForValidRequests) {
   EXPECT_FALSE(failed.waited);
   EXPECT_EQ(failed.events, Events({"authenticate"}));
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 0);
-  const auto succeeded = run_handler({}, kBody, &injection);
+  const HandlerResult succeeded = run_handler({}, kBody, &injection);
   EXPECT_EQ(succeeded.response.status, 201);
   EXPECT_EQ(
     succeeded.events, Events(

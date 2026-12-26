@@ -61,7 +61,7 @@ Handler increment(WorkerGroup group) {
       group,
       [exchange](db::Connection& connection) {
         const std::int64_t id = std::stoll(exchange->parameters.at("id"));
-        const auto transaction = connection.begin();
+        const std::unique_ptr<db::Transaction> transaction = connection.begin();
         transaction->execute(
           "SELECT id FROM counters WHERE id = $1 FOR UPDATE", {id}
         );
@@ -97,14 +97,14 @@ class ServerDatabase : public ::testing::Test {
 
   // id が 1 の行をロックする。壊すと外れる。
   std::unique_ptr<db::Transaction> lock_row() {
-    auto transaction = locker_->begin();
+    std::unique_ptr<db::Transaction> transaction = locker_->begin();
     transaction->execute("SELECT id FROM counters WHERE id = 1 FOR UPDATE", {});
     return transaction;
   }
 
   // sql の結果が expected になるまで待つ。ならなければ false を返す。
   [[nodiscard]] bool wait_for(const std::string& sql, std::int64_t expected) {
-    const auto limit = Clock::now() + kGuard;
+    const Clock::time_point limit = Clock::now() + kGuard;
     while (Clock::now() < limit) {
       if (read_number(run(*connection_, sql)) == expected) {
         return true;
@@ -131,9 +131,9 @@ TEST_F(ServerDatabase, RunsSqlWithParameters) {
   load.add("POST", "/counters/{id}", increment(WorkerGroup::kGeneral));
   RunningServer server(std::move(load), {}, make_options(), connect);
   Client client(server->load_port());
-  for (const auto* expected : {"1", "2"}) {
+  for (const char* expected : {"1", "2"}) {
     client.send(request("POST", "/counters/1"));
-    const auto response = client.receive();
+    const Received response = client.receive();
     EXPECT_EQ(response.status, 200);
     EXPECT_EQ(response.body, expected);
   }
@@ -148,7 +148,7 @@ TEST_F(ServerDatabase, OpensAllConnectionsAtStartAndClosesThem) {
     "SELECT backend_start FROM pg_stat_activity "
     "WHERE pid = pg_backend_pid())";
   const ServerOptions defaults;
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.general_workers = defaults.general_workers;
   options.contention_workers = defaults.contention_workers;
   // 一般と競合のワーカーが 16 本ずつと、管理用のワーカーが 1 本
@@ -187,7 +187,7 @@ TEST_F(ServerDatabase, FailsOnceAndReconnectsAfterConnectionIsLost) {
   client.send(request("GET", "/pid"));
   EXPECT_EQ(client.receive().status, 500);
   client.send(request("GET", "/pid"));
-  const auto response = client.receive();
+  const Received response = client.receive();
   EXPECT_EQ(response.status, 200);
   EXPECT_NE(response.body, first);
 }
@@ -199,7 +199,8 @@ TEST_F(ServerDatabase, RollsBackAndKeepsNoStateWhenWorkThrows) {
       return on_worker(
         WorkerGroup::kGeneral,
         [last](db::Connection& connection) -> std::int64_t {
-          const auto transaction = connection.begin();
+          const std::unique_ptr<db::Transaction> transaction =
+            connection.begin();
           transaction->execute("SET LOCAL lock_timeout = '1ms'", {});
           transaction->execute("UPDATE counters SET value = 100", {});
           if (!last.empty()) {
@@ -226,7 +227,7 @@ TEST_F(ServerDatabase, RollsBackAndKeepsNoStateWhenWorkThrows) {
   RunningServer server(std::move(load), {}, make_options(), connect);
   Client client(server->load_port());
   int expected = 0;
-  for (const auto* path : {"/throws", "/bad-sql"}) {
+  for (const char* path : {"/throws", "/bad-sql"}) {
     SCOPED_TRACE(path);
     client.send(request("POST", path));
     EXPECT_EQ(client.receive().status, 500);
@@ -244,11 +245,11 @@ TEST_F(ServerDatabase, KeepsOtherGroupsRunningWhileContentionWaitsForLock) {
   load.add("GET", "/general", query(WorkerGroup::kGeneral, "SELECT 2::bigint"));
   Server::Router admin;
   admin.add("GET", "/admin", query(WorkerGroup::kAdmin, "SELECT 3::bigint"));
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.contention_workers.threads = kContentionWorkers;
   RunningServer server(std::move(load), std::move(admin), options, connect);
 
-  auto lock = lock_row();
+  std::unique_ptr<db::Transaction> lock = lock_row();
   // 1 件はキューで待つ
   constexpr std::size_t kRequests = kContentionWorkers + 1;
   std::deque<Client> waiting;
@@ -277,7 +278,7 @@ TEST_F(ServerDatabase, CommitsAfterClientDisconnects) {
   Server::Router load;
   load.add("POST", "/counters/{id}", increment(WorkerGroup::kGeneral));
   RunningServer server(std::move(load), {}, make_options(), connect);
-  auto lock = lock_row();
+  std::unique_ptr<db::Transaction> lock = lock_row();
   {
     Client client(server->load_port());
     client.send(request("POST", "/counters/1"));
@@ -297,10 +298,10 @@ TEST_F(ServerDatabase, CommitsAfterClientDisconnects) {
 TEST_F(ServerDatabase, StopGivesUpWhileSqlIsRunning) {
   Server::Router load;
   load.add("POST", "/counters/{id}", increment(WorkerGroup::kGeneral));
-  auto options = make_options();
+  ServerOptions options = make_options();
   options.stop_timeout = milliseconds{100};
   RunningServer server(std::move(load), {}, options, connect);
-  auto lock = lock_row();
+  std::unique_ptr<db::Transaction> lock = lock_row();
   Client client(server->load_port());
   client.send(request("POST", "/counters/1"));
   ASSERT_TRUE(wait_blocked(1));
@@ -308,7 +309,7 @@ TEST_F(ServerDatabase, StopGivesUpWhileSqlIsRunning) {
   server.stop();
   EXPECT_TRUE(server->has_running_work());
   lock.reset();
-  const auto limit = Clock::now() + kGuard;
+  const Clock::time_point limit = Clock::now() + kGuard;
   while (server->has_running_work() && Clock::now() < limit) {
     std::this_thread::yield();
   }
