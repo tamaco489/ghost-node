@@ -23,6 +23,7 @@ source scripts/ci-lib.sh
 # ci: ci-cpp の selection
 # go: ci-go の lint、test、generate
 # lint: ci-lint の lint
+# api: ci-lint の api
 cpp=false
 unit=false
 integration=false
@@ -32,6 +33,7 @@ server_check=false
 ci=false
 go=false
 lint=false
+api=false
 
 # 変えたモジュール (空白区切り)。tested_modules は、テストだけを変えたもの
 modules=""
@@ -57,6 +59,7 @@ select_all() {
   ci=true
   go=true
   lint=true
+  api=true
 }
 
 select_all_tests() {
@@ -114,6 +117,7 @@ select_tests() {
 # ジョブや、ジョブが読むファイルを足したら、この一覧を見直す。case の * は / にも当たる
 select_for() {
   select_lint "$1"
+  select_api "$1"
 
   # ci-cpp と ci-go のどのジョブも読まない
   case "$1" in
@@ -121,6 +125,7 @@ select_for() {
     .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) return 0 ;;
     .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/install-lint-tools.sh) return 0 ;;
+    scripts/api-check.sh | scripts/api-check-keys.py | scripts/api-check-requirements.txt) return 0 ;;
   esac
 
   # 選び方と、justfile を読めるかの確認
@@ -180,8 +185,29 @@ select_lint() {
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
     Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js) ;;
+    scripts/api-check-keys.py | scripts/api-check-requirements.txt) ;;
     .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     *) lint=true ;;
+  esac
+}
+
+# API の定義の検査が読むかもしれないファイルなら、api を true にする
+select_api() {
+  case "$1" in
+    docs/api/*.openapi.yaml) api=true ;;
+    *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
+    libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
+    .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
+    Dockerfile | .dockerignore | compose.yaml | verify.just) ;;
+    .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
+    .github/actionlint.yaml | .github/workflows/claude-*.yaml) ;;
+    .github/workflows/ci-cpp.yaml | .github/workflows/ci-go.yaml) ;;
+    scripts/verify-*.sh | scripts/verify-*.js | scripts/db-*.sh | scripts/test-*.sh) ;;
+    scripts/build.sh | scripts/format.sh | scripts/tidy.sh | scripts/toolchain-run.sh) ;;
+    scripts/heavy.sh | scripts/server-check.sh) ;;
+    scripts/ci-changes-test.sh | scripts/ci-replay.sh | scripts/ci-tidy.sh) ;;
+    scripts/ci-toolchain-image.sh | scripts/install-golangci-lint.sh | scripts/install-lint-tools.sh) ;;
+    *) api=true ;;
   esac
 }
 
@@ -286,7 +312,8 @@ image=$image
 server_check=$server_check
 ci=$ci
 go=$go
-lint=$lint"
+lint=$lint
+api=$api"
 echo "結果:"
 echo "$result"
 echo "$result" >> "$GITHUB_OUTPUT"
@@ -317,6 +344,7 @@ summary_row() {
   summary_row "ジョブの選び方" "$ci" ""
   summary_row "Go" "$go" ""
   summary_row "シェルと workflow の静的解析" "$lint" ""
+  summary_row "API の定義の形式" "$api" ""
   if [ -n "$reasons" ]; then
     echo
     echo "テストを絞らずに、すべて動かす原因:"

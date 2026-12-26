@@ -54,6 +54,10 @@ _verify-connections: _server-up
 verify-metrics:
     scripts/heavy.sh scripts/verify-metrics.sh
 
+# サーバーをビルドして起動し、oha で測った百分位と待ち時間の数え落としが、設定した遅延と /metrics の平均の時間から計算した期待値と合うかを確かめる (先に just db-load all でデータを入れておく。起動のあと 6 分半ほど、測り直すと最大で 9 分ほどかかり、測る間はほかの重い処理を動かさない)
+verify-expected-values:
+    scripts/heavy.sh scripts/verify-expected-values.sh
+
 # 使い捨ての PostgreSQL とサーバーを起動し、シードと時刻を固定して同じ順に送ると、抽選の結果が同じになるかを確かめる (手元の Go も使う。既定の遅延で送るのは 6 回のうち 1 回だけで、残りは短い遅延にする)
 verify-same-seed:
     scripts/heavy.sh scripts/verify-same-seed.sh

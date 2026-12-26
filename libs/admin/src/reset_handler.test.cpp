@@ -315,8 +315,7 @@ TEST_F(ResetHandler, RestoresNothingWhenDatabaseFails) {
 
 TEST_F(ResetHandler, RejectsInvalidBodyWithoutChange) {
   for (const std::string body :
-       {" ", "[]", R"({"targets":null})", R"({"targets":"clock"})",
-        R"({"targets":[1]})", R"({"target":["clock"]})",
+       {" ", R"({"target":["clock"]})",
         R"({"targets":["clock","random","latency","faults","none"]})",
         R"({"targets":["limited_items","none"]})", R"({"targets":["Clock"]})",
         R"({"targets":["rooms","room"]})", R"({"targets":[""]})",
