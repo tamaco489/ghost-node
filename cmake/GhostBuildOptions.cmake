@@ -1,4 +1,5 @@
-# 警告とサニタイザーの設定。GhostModule.cmake と GhostUnitTest.cmake の関数がリンクする。
+# 警告とサニタイザーの設定。
+# GhostModule.cmake と GhostUnitTest.cmake の関数がリンクする。
 
 set(GHOST_SANITIZERS
     ""
