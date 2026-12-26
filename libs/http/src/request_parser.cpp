@@ -192,8 +192,8 @@ void RequestParser::fail_too_large_head() {
 }
 
 void RequestParser::parse_line(std::string_view line) {
-  // LF だけの改行は断る。前段と行の区切りが食い違うと、リクエストの区切りも
-  // ずれる
+  // LF だけの改行は断る。
+  // 前段と行の区切りが食い違うと、リクエストの区切りもずれる。
   // DOC: https://www.rfc-editor.org/rfc/rfc9112.html#section-2.2
   if (!line.ends_with("\r\n")) {
     return fail(400, "bad_request");

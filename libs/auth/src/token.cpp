@@ -22,8 +22,8 @@ std::optional<std::int64_t> parse_token(std::string_view token,
 }  // namespace
 
 std::optional<std::int64_t> parse_authorization(std::string_view value) {
-  // 認証方式の名前は大文字と小文字を区別せず、トークンとの間には 1 つ以上の
-  // スペースが入る
+  // 認証方式の名前は、大文字と小文字を区別しない。
+  // トークンとの間には、1 つ以上のスペースが入る。
   // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-11.1
   // DOC: https://www.rfc-editor.org/rfc/rfc9110.html#section-11.4
   constexpr std::string_view kScheme = "bearer";
