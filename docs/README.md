@@ -8,9 +8,6 @@ An HTTP server written in C++ that serves as a target for load testing tools.
 
 Its behavior is known in advance. Putting load on it and comparing the results with what the tool reports shows whether the load testing tool measures correctly.
 
-> [!NOTE]
-> This project is under development. The only endpoints are the ones in the API documents.
-
 ## Goals
 
 - **Act as a yardstick for measurements**: provide endpoints with four characteristics (fast, slow, failing, and contended) and check that the measured values match the expected ones
