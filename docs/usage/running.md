@@ -177,4 +177,5 @@ It starts a separate, disposable PostgreSQL and server, so the running server an
 ```sh
 gh workflow run ci-same-seed.yaml
 gh run download <run ID> --name same-seed-X64 --dir tmp/same-seed-x64
+cmp tmp/logs/verify-same-seed/<local date and time>/result.tsv tmp/same-seed-x64/<date and time>/result.tsv
 ```

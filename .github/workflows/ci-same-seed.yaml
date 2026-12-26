@@ -39,7 +39,8 @@ jobs:
         id: verify
         run: just verify-same-seed
 
-      # 不合格のときは result.tsv がないので、理由を書いた summary.md だけを残す
+      # 不合格のときは result.tsv がないので、理由を書いた summary.md だけを残す。
+      # 時間切れと取り消しでは何も残らないので、ログを見る
       # DOC: https://github.com/actions/upload-artifact/tree/v7.0.2
       - name: Upload the results
         if: ${{ !cancelled() && steps.verify.outcome != 'skipped' }}

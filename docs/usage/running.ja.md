@@ -177,4 +177,5 @@ just verify-connections
 ```sh
 gh workflow run ci-same-seed.yaml
 gh run download <実行の ID> --name same-seed-X64 --dir tmp/same-seed-x64
+cmp tmp/logs/verify-same-seed/<手元の日時>/result.tsv tmp/same-seed-x64/<日時>/result.tsv
 ```
