@@ -23,7 +23,7 @@
 # 使い方: scripts/verify-payment-timeout.sh
 set -euo pipefail
 
-# admin、fail、fetch_metrics、reset_settings、sample_load、stats、write_conditions を使う。リポジトリの直下に移る
+# admin、fail、fetch_metrics、reset_settings、sample_load、show、stats、write_conditions を使う。リポジトリの直下に移る
 # shellcheck source=scripts/verify-latency.sh
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
@@ -68,18 +68,18 @@ readonly accepted_metric=ghost_node_http_connections_accepted_total
 readonly purchase_504_bucket="ghost_node_http_request_duration_seconds_bucket{method=\"POST\",endpoint=\"$purchase_path\",status=\"504\",le="
 readonly error_metric='ghost_node_fault_injections_total{target="payment",kind="error"}'
 
-# 比べた値を表に足し、合わなければ不合格にする。$1: 確認、$2: 期待、$3: 実際、$4: ok か ng
-check() {
-  if [ "$4" = ok ]; then
-    echo "| $1 | $2 | $3 | 合格 |" >> "$dir/checks.txt"
-  else
-    echo "| $1 | $2 | $3 | 不合格 |" >> "$dir/checks.txt"
+# 比べた値を表に足し、合わなければ不合格にする。$1: 確認、$2: 期待、$3: 実際、$4: 合えば true
+record() {
+  local result=合格
+  if [ "$4" != true ]; then
+    result=不合格
     fail "$1: 期待 ${2}、実際 $3"
   fi
+  echo "| $1 | $2 | $3 | $result |" >> "$dir/checks.txt"
 }
 
 check_equal() {
-  check "$1" "$2" "$3" "$([ "$2" = "$3" ] && echo ok || echo ng)"
+  record "$1" "$2" "$3" "$([ "$2" = "$3" ] && echo true || echo false)"
 }
 
 # /metrics のファイル $1 から、系列 $2 の値を出す。1 回も数えていない系列は出ないので、0 とみなす
@@ -171,10 +171,10 @@ send_purchases() {
 }
 
 # 負荷用のポートの接続が $1 本以上になるまで待つ。k6 の起動を含めて 10 秒ほどでそろわなければ
-# all_open を ng にする
+# all_open を false にする
 wait_for_connections() {
   local deadline=$((SECONDS + 10))
-  all_open=ok
+  all_open=true
   while [ "$SECONDS" -lt "$deadline" ]; do
     fetch_metrics "$dir/open.prom"
     if [ "$(metric "$dir/open.prom" ghost_node_http_connections)" -ge "$1" ]; then
@@ -182,7 +182,7 @@ wait_for_connections() {
     fi
     sleep 0.02
   done
-  all_open=ng
+  all_open=false
 }
 
 # 待たない間の GET を測ってから、$burst_count 件を同時に送り、待つ間の GET を測る。$1: 測定の名前
@@ -213,7 +213,7 @@ run_burst() {
   sleep 0.2
   fetch_metrics "$dir/$1.after.prom"
 
-  check "$1 の接続" "$burst_count 本が同時に開く" "$([ "$all_open" = ok ] && echo 開いた || echo そろわない)" "$all_open"
+  record "$1 の接続" "$burst_count 本が同時に開く" "$([ "$all_open" = true ] && echo 開いた || echo そろわない)" "$all_open"
   # 1 件でも終わっていれば、待つ間だけを測ったことにならない
   check_equal "$1 の、GET を測り終えたときに終わっていた購入" 0 "$(increase "$1" waiting "$timeout_metric")"
   judge_connections "$1-idle" 1
@@ -238,10 +238,10 @@ judge_clock() {
     { now[NR] = $1; uptime[NR] = $2 }
     END {
       drift = ((now[2] - now[1]) - (uptime[2] - uptime[1])) * 1000
-      printf "%.1f %s\n", drift, (NR == 2 && drift <= slack && drift >= -slack ? "ok" : "ng")
+      printf "%.1f %s\n", drift, (NR == 2 && drift <= slack && drift >= -slack ? "true" : "false")
     }' "$dir/$1.clock.txt")"
-  check "$1 を測る間の、現在時刻と起動からの時間の進み方の差" "±${clock_slack_ms}ms" \
-    "${drift}ms$([ "$result" = ok ] || echo "。時計が動いたので測れない")" "$result"
+  record "$1 を測る間の、現在時刻と起動からの時間の進み方の差" "±${clock_slack_ms}ms" \
+    "${drift}ms$([ "$result" = true ] || echo "。時計が動いたので測れない")" "$result"
 }
 
 # $1 の $2 件の 504 を、サーバーが $3 秒以下で返していないかを確かめる。$3 は /metrics の区切りにある値にする
@@ -260,12 +260,12 @@ judge_timeouts() {
   matched="$(awk '$2 == 504 && $4 == "payment_gateway_timeout" { n++ } END { printf "%d", n }' "$dir/$1.raw.txt")"
   check_equal "$1 の 504 (payment_gateway_timeout) の件数" "$2" "$matched"
   if [ ! -s "$dir/$1.txt" ]; then
-    check "$1 の時間" "${3}〜${high}ms" 測れない ng
+    record "$1 の時間" "${3}〜${high}ms" 測れない false
     return
   fi
   read -r _ min _ _ max _ <<< "$(stats "$dir/$1.txt")"
   outside="$(awk -v low="$3" -v high="$high" '$2 < low || $2 > high { n++ } END { printf "%d", n }' "$dir/$1.txt")"
-  check "$1 の時間" "${3}〜${high}ms" "${min}〜${max}ms (外れたのは $outside 件)" "$([ "$outside" = 0 ] && echo ok || echo ng)"
+  record "$1 の時間" "${3}〜${high}ms" "${min}〜${max}ms (外れたのは $outside 件)" "$([ "$outside" = 0 ] && echo true || echo false)"
 }
 
 # $1 の前後の /metrics の、タイムアウトの差が $2 件で、失敗の差が 0 件かを確かめる
@@ -291,9 +291,9 @@ judge_probe() {
   read -r _ _ idle_p50 idle_p99 idle_max _ <<< "$(stats "$dir/$1-idle.txt")"
   read -r _ _ waiting_p50 waiting_p99 waiting_max _ <<< "$(stats "$dir/$1-waiting.txt")"
   while read -r name slack idle waiting; do
-    check "GET $2 の $name の差 (待つ間 − 待たない間)" "${slack}ms 以下" \
+    record "GET $2 の $name の差 (待つ間 − 待たない間)" "${slack}ms 以下" \
       "$(awk -v a="$waiting" -v b="$idle" 'BEGIN { printf "%.3fms", a - b }')" \
-      "$(awk -v a="$waiting" -v b="$idle" -v slack="$slack" 'BEGIN { print (a - b <= slack ? "ok" : "ng") }')"
+      "$(awk -v a="$waiting" -v b="$idle" -v slack="$slack" 'BEGIN { print (a - b <= slack ? "true" : "false") }')"
   done << END
 p50 $probe_p50_slack_ms $idle_p50 $waiting_p50
 p99 $probe_p99_slack_ms $idle_p99 $waiting_p99
@@ -318,9 +318,9 @@ judge_resend() {
     gems="$(paid_gems)"
     check_equal "$name のあとの残高" "$((gems_before + product_gems))" "$gems"
   done
-  check "resend-2 の本文" "resend-1 と同じ" \
+  record "resend-2 の本文" "resend-1 と同じ" \
     "$(cmp -s "$dir/resend-1.body.json" "$dir/resend-2.body.json" && echo 同じ || echo 違う)" \
-    "$(cmp -s "$dir/resend-1.body.json" "$dir/resend-2.body.json" && echo ok || echo ng)"
+    "$(cmp -s "$dir/resend-1.body.json" "$dir/resend-2.body.json" && echo true || echo false)"
 }
 
 # まとめを書く。$1: 判定。続き: 購入の測定の名前
@@ -395,12 +395,6 @@ require_tools_removed() {
   fi
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
-show() {
-  (echo "$1" 2> /dev/null) || true
-}
-
 restore_all() {
   local status=$? pid deadline
   # 片付けの途中で止められると、設定と残高とコンテナが残る。出力を tee に渡していると、Ctrl-C で tee も終わり、
@@ -444,8 +438,24 @@ restore_all() {
   exit "$status"
 }
 
+# 判定を verdict に、合格なら true を passed に入れる。上にあるものほど優先する
+# $1: 途中で重い処理があったとき (なければ空)
+decide_verdict() {
+  passed=false
+  if [ -s "$dir/failures.txt" ]; then
+    verdict=不合格
+    return
+  fi
+  if [ -n "$1" ]; then
+    verdict="合格にしない"
+    return
+  fi
+  passed=true
+  verdict=合格
+}
+
 main() {
-  local i open name verdict busy_when passed=false
+  local i open name verdict busy_when passed
   local names=(single)
 
   if [ "$#" -ne 0 ]; then
@@ -544,14 +554,7 @@ main() {
 
   # 始める前に見つけたときは確かめないので、ここに残るのは、始めたあとのものだけ
   busy_when="$(awk -F ' [|] ' '/ あり [|]$/ { sub(/^[|] /, "", $1); printf "%s%s", (n++ ? "、" : ""), $1 }' "$dir/load.txt")"
-  if [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy_when" ]; then
-    verdict="合格にしない"
-  else
-    passed=true
-    verdict=合格
-  fi
+  decide_verdict "$busy_when"
   if [ -n "$busy_when" ]; then
     verdict="${verdict}。途中で重い処理があったので、やり直しが要る ($busy_when)"
   fi

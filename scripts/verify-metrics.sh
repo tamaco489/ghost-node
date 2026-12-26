@@ -735,6 +735,19 @@ start_server() {
   network="$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$server" | head -n 1)"
 }
 
+# 判定を出す。上にあるものほど優先する
+decide_verdict() {
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  if [ -n "$busy" ]; then
+    echo "合格にしない。途中で重い処理が始まったので、測り直しが要る"
+    return
+  fi
+  echo 合格
+}
+
 main() {
   local verdict
   if [ "$#" -ne 0 ]; then
@@ -779,13 +792,7 @@ main() {
   verify_broken_percent
   sample_load 終わり
 
-  if [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy" ]; then
-    verdict="合格にしない。途中で重い処理が始まったので、測り直しが要る"
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict)"
   write_summary "$verdict" > "$dir/summary.md"
   cat "$dir/summary.md"
   echo

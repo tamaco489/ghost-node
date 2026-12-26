@@ -292,97 +292,105 @@ extract_requests() {
       }' "$1"
 }
 
+# 1 件ごとの値の並びを、段階の条件 $stage と合わせて集計する jq の式
+summary_filter() {
+  cat << 'JQ'
+def median: sort | (.[(length - 1) / 2 | floor] + .[length / 2 | floor]) / 2;
+def percentile($p): sort | .[([length * $p / 100 | ceil, 1] | max) - 1];
+# 終わった時刻の並びから、間隔の中央値を出す
+def width: sort | [.[1:], .[:-1]] | transpose | map(.[0] - .[1]) | median;
+def spans: (map(.end - .ms) | min) as $start | {
+  start: $start, end: (map(.end) | max),
+  max: (map(.ms) | max), mean: (map(.ms) | add / length),
+  # 送る時刻がばらついても、待ち行列が空かなければ変わらない
+  mean_from_first: (map(.end - $start) | add / length),
+  spread: (map(.end - .ms) | max - min),
+  width: (map(.end) | width)
+};
+# 条件の外れを、文章で並べる。1 つでもあれば、合格にしない
+def problems($posts; $clears; $probes):
+  ($stage | if .mode == "sustained" then .count else .vus * .count end) as $expected
+  | (if $stage.api == "reservation" then 201 else 200 end) as $success
+  | (select(($posts | length) != $expected)
+      | "送った件数が足りない: \($posts | length) 件 (\($expected) 件のはず)"),
+    (select($stage.mode != "sustained" and ($posts | group_by(.round) | map(length)) != [range($stage.count) | $stage.vus])
+      | "件数が \($stage.vus) 件ではない回がある"),
+    ($posts | map(select((.status == $success and .code == "ok" or ($stage.short and .code == "out_of_stock")) | not))
+      | group_by([.status, .code])[] | "想定外の応答か送信の失敗: \(.[0].status) \(.[0].code) が \(length) 件"),
+    (select($stage.short)
+      | $posts | group_by(.round)[] | {round: .[0].round, ok: map(select(.status == $success)) | length, ng: map(select(.code == "out_of_stock" and .status == 409)) | length}
+      | select(.ok != $stage.stock or .ng != $stage.vus - $stage.stock)
+      | "\(.round) 回目の 201 が \(.ok) 件、409 (out_of_stock) が \(.ng) 件 (\($stage.stock) 件と \($stage.vus - $stage.stock) 件のはず)"),
+    ($posts + $probes | map(select(.connecting > 0)) | select(length > 0) | "測る間に接続を張り直した: \(length) 件"),
+    (select($stage.api == "reservation" and $stage.mode != "sustained")
+      | ($clears | map(select(.status == 200)) | length) as $cleared
+      | select($cleared != $stage.count * $stage.items or ($clears | length) != $cleared)
+      | "予約の記録を消す呼び出しの成功が \($cleared) 件 (\($stage.count * $stage.items) 件のはず)"),
+    ($probes | map(select(.status != 200)) | select(length > 0) | "GET の 200 ではない応答: \(length) 件");
+# 送る時刻の乱れ。重い処理が割り込んだときにも起きる
+def late: map(select(.late)) | select(length > 0) | "前の回と重なったか、送る時刻に遅れた: \(length) 件";
+def by_kind($kind): map(select(.kind == $kind));
+# 続けて送った段階の値
+def sustained_values($posts):
+  # 終わった間隔の平均。最初の 1 件の、ロックを取る前の時間を含めない
+  ($posts | map(.end) | (max - min) / (length - 1)) as $step
+  # 待つ処理がまれに遅れて起きると、平均だけが上がり、中央値はほとんど変わらない。平均と最大の理屈の
+  # 値は間隔の和なので平均の d から、段の幅の理屈の値は中央値の d から出す
+  | ($posts | map(.end) | width) as $width
+  | {step: $step, d: ($step - $stage.latency), width: $width, width_d: ($width - $stage.latency)};
+# 一緒に送った GET の時間。予約の回 $rounds の中に入るものと、どの回とも重ならないものに分ける
+def probe_values($probes; $rounds):
+  ($probes | map(.start = .end - .ms | select(.start >= $rounds[0].start))
+    | map(. as $probe | .overlap = any($rounds[]; .start < $probe.end and $probe.start < .end)
+      | .inside = any($rounds[]; .start <= $probe.start and $probe.end <= .end))) as $marked
+  | {
+      busy: ($marked | map(select(.inside).ms) | {count: length, p50: (percentile(50)? // null), p99: (percentile(99)? // null)}),
+      idle: ($marked | map(select(.overlap | not).ms) | {count: length, p50: (percentile(50)? // null), p99: (percentile(99)? // null)})
+    };
+# 同時に送った段階の値
+def burst_values($posts; $probes):
+  ($posts | map(select(.round > 0)) | group_by(.round) | map(spans)) as $rounds
+  | ($rounds | {
+      max: (map(.max) | median), mean: (map(.mean) | median),
+      mean_from_first: (map(.mean_from_first) | median), width: (map(.width) | median),
+      spread: (map(.spread) | median), makespan: (map(.end - .start) | median),
+      step_min: (map(.end - .start) | min / $stage.vus), step_max: (map(.end - .start) | max / $stage.vus)
+    })
+  # 着いた順に進むと、最後に終わるのは遅く送った人になり、max は、送る時刻がばらついた分だけ短くなる。
+  # 判定には、最初の送信から最後の応答までの makespan を使い、max は記録だけにする
+  | .step = .makespan / $stage.vus
+  | .rps = $stage.vus * 1000 / .makespan
+  # いちばん速い回の件数/秒。時刻は 1µs より細かい所が計算で丸められるので、時間を 1µs にそろえてから割る
+  | .rps_max = $stage.vus * 1000 / ($rounds | map(.end - .start) | min | . * 1000 | round / 1000)
+  | .per_item = [range(1; $stage.items + 1) as $item
+      | $posts | map(select(.round > 0 and .item == $item)) | group_by(.round)
+      | {count: (.[0] | length), makespan: (map((map(.end) | max) - (map(.end - .ms) | min)) | median)}
+      | .step = .makespan / .count]
+  | if $stage.mode == "probe" then .probe = probe_values($probes; $rounds) else . end;
+by_kind("post") as $posts
+| by_kind("probe") as $probes
+| [problems($posts; by_kind("clear"); $probes)] as $problems
+| [late] as $late
+# 件数が合わないと計算できないので、値を出さない
+| (if $problems != [] or $late != [] then {}
+  elif $stage.mode == "sustained" then sustained_values($posts)
+  else burst_values($posts; $probes) end) as $values
+| $problems
+  + [select($values.d != null and $values.d <= 0) | "1 件あたりの時間が遅延より短い (\($values.step)ms)。1 件ずつ進んでいない"]
+  + [select($values.probe != null and ([$values.probe[].count] | min) < 100) | "GET の標本が 100 件に足りない"]
+| $stage + {
+    problems: .,
+    timing: ($late + [select($values.spread != null and $values.spread > $stage.vus * $stage.latency / 2)
+      | "送る時刻のばらつきが大きく、同時に送れていない (\($values.spread)ms)"]),
+    values: $values
+  }
+JQ
+}
+
 # 1 件ごとの値 $1 を集計し、段階の条件 $2 (JSON) と合わせて 1 行の JSON にする
 # 1 回目 (round が 0) は、DB の接続ごとの準備を含むので、件数とステータスだけを確かめ、値には使わない
 summarize() {
-  jq --slurp --compact-output --argjson stage "$2" '
-    def median: sort | (.[(length - 1) / 2 | floor] + .[length / 2 | floor]) / 2;
-    def percentile($p): sort | .[([length * $p / 100 | ceil, 1] | max) - 1];
-    # 終わった時刻の並びから、間隔の中央値を出す
-    def width: sort | [.[1:], .[:-1]] | transpose | map(.[0] - .[1]) | median;
-    def spans: (map(.end - .ms) | min) as $start | {
-      start: $start, end: (map(.end) | max),
-      max: (map(.ms) | max), mean: (map(.ms) | add / length),
-      # 送る時刻がばらついても、待ち行列が空かなければ変わらない
-      mean_from_first: (map(.end - $start) | add / length),
-      spread: (map(.end - .ms) | max - min),
-      width: (map(.end) | width)
-    };
-    # 条件の外れを、文章で並べる。1 つでもあれば、合格にしない
-    def problems($posts; $clears; $probes):
-      ($stage | if .mode == "sustained" then .count else .vus * .count end) as $expected
-      | (if $stage.api == "reservation" then 201 else 200 end) as $success
-      | (if ($posts | length) != $expected then
-          "送った件数が足りない: \($posts | length) 件 (\($expected) 件のはず)" else empty end),
-        (if $stage.mode != "sustained" and ($posts | group_by(.round) | map(length)) != [range($stage.count) | $stage.vus] then
-          "件数が \($stage.vus) 件ではない回がある" else empty end),
-        ($posts | map(select((.status == $success and .code == "ok" or ($stage.short and .code == "out_of_stock")) | not))
-          | group_by([.status, .code])[] | "想定外の応答か送信の失敗: \(.[0].status) \(.[0].code) が \(length) 件"),
-        (if $stage.short then
-          ($posts | group_by(.round)[] | {round: .[0].round, ok: map(select(.status == $success)) | length, ng: map(select(.code == "out_of_stock" and .status == 409)) | length}
-            | select(.ok != $stage.stock or .ng != $stage.vus - $stage.stock)
-            | "\(.round) 回目の 201 が \(.ok) 件、409 (out_of_stock) が \(.ng) 件 (\($stage.stock) 件と \($stage.vus - $stage.stock) 件のはず)")
-          else empty end),
-        ($posts + $probes | map(select(.connecting > 0)) | if length > 0 then "測る間に接続を張り直した: \(length) 件" else empty end),
-        (if $stage.api == "reservation" and $stage.mode != "sustained" then
-          ($clears | map(select(.status == 200)) | length) as $cleared
-          | if $cleared != $stage.count * $stage.items or ($clears | length) != $cleared then
-              "予約の記録を消す呼び出しの成功が \($cleared) 件 (\($stage.count * $stage.items) 件のはず)" else empty end
-          else empty end),
-        ($probes | map(select(.status != 200)) | if length > 0 then "GET の 200 ではない応答: \(length) 件" else empty end);
-    # 送る時刻の乱れ。重い処理が割り込んだときにも起きる
-    def late: map(select(.late)) | if length > 0 then "前の回と重なったか、送る時刻に遅れた: \(length) 件" else empty end;
-    def by_kind($kind): map(select(.kind == $kind));
-    by_kind("post") as $posts
-    | by_kind("probe") as $probes
-    | [problems($posts; by_kind("clear"); $probes)] as $problems
-    | [late] as $late
-    # 件数が合わないと計算できないので、値を出さない
-    | (if $problems != [] or $late != [] then {}
-      elif $stage.mode == "sustained" then
-        # 終わった間隔の平均。最初の 1 件の、ロックを取る前の時間を含めない
-        ($posts | map(.end) | (max - min) / (length - 1)) as $step
-        # 待つ処理がまれに遅れて起きると、平均だけが上がり、中央値はほとんど変わらない。平均と最大の理屈の
-        # 値は間隔の和なので平均の d から、段の幅の理屈の値は中央値の d から出す
-        | ($posts | map(.end) | width) as $width
-        | {step: $step, d: ($step - $stage.latency), width: $width, width_d: ($width - $stage.latency)}
-      else
-        ($posts | map(select(.round > 0)) | group_by(.round) | map(spans)) as $rounds
-        | ($rounds | {
-            max: (map(.max) | median), mean: (map(.mean) | median),
-            mean_from_first: (map(.mean_from_first) | median), width: (map(.width) | median),
-            spread: (map(.spread) | median), makespan: (map(.end - .start) | median),
-            step_min: (map(.end - .start) | min / $stage.vus), step_max: (map(.end - .start) | max / $stage.vus)
-          })
-        # 着いた順に進むと、最後に終わるのは遅く送った人になり、max は、送る時刻がばらついた分だけ短くなる。
-        # 判定には、最初の送信から最後の応答までの makespan を使い、max は記録だけにする
-        | .step = .makespan / $stage.vus
-        | .rps = $stage.vus * 1000 / .makespan
-        # いちばん速い回の件数/秒。時刻は 1µs より細かい所が計算で丸められるので、時間を 1µs にそろえてから割る
-        | .rps_max = $stage.vus * 1000 / ($rounds | map(.end - .start) | min | . * 1000 | round / 1000)
-        | .per_item = [range(1; $stage.items + 1) as $item
-            | $posts | map(select(.round > 0 and .item == $item)) | group_by(.round)
-            | {count: (.[0] | length), makespan: (map((map(.end) | max) - (map(.end - .ms) | min)) | median)}
-            | .step = .makespan / .count]
-        | if $stage.mode == "probe" then
-            ($probes | map(.start = .end - .ms | select(.start >= $rounds[0].start))
-              | map(. as $probe | .overlap = any($rounds[]; .start < $probe.end and $probe.start < .end)
-                | .inside = any($rounds[]; .start <= $probe.start and $probe.end <= .end))) as $marked
-            | .probe = {
-                busy: ($marked | map(select(.inside).ms) | {count: length, p50: (percentile(50)? // null), p99: (percentile(99)? // null)}),
-                idle: ($marked | map(select(.overlap | not).ms) | {count: length, p50: (percentile(50)? // null), p99: (percentile(99)? // null)})
-              }
-          else . end
-      end) as $values
-    | $problems
-      + (if $values.d != null and $values.d <= 0 then ["1 件あたりの時間が遅延より短い (\($values.step)ms)。1 件ずつ進んでいない"] else [] end)
-      + (if $values.probe != null and ([$values.probe[].count] | min) < 100 then ["GET の標本が 100 件に足りない"] else [] end)
-    | $stage + {
-        problems: .,
-        timing: ($late + (if $values.spread != null and $values.spread > $stage.vus * $stage.latency / 2 then
-          ["送る時刻のばらつきが大きく、同時に送れていない (\($values.spread)ms)"] else [] end)),
-        values: $values
-      }' "$1"
+  jq --slurp --compact-output --argjson stage "$2" "$(summary_filter)" "$1"
 }
 
 # 段階 1 つ (stages の 1 行) を測り、rows.jsonl に 1 行足す。$1: first か retry。続き: stages の列
@@ -503,103 +511,104 @@ measure() {
   fi
 }
 
-# rows.jsonl の形のファイル $2 を読み、下の関数を使った jq の式 $1 の値を出す
+# 測ったすべての段階 (rows.jsonl) から判定を出すための、jq の関数の一覧
+judge_functions() {
+  cat << 'JQ'
+# 小数の桁を 3 つまでにする
+def ms: . * 1000 | round / 1000;
+# 段階 1 つの値。測り直したら、あとの値を使う。割り込みか、送るときの問題があれば null
+def values($name):
+  map(select(.name == $name)) | last
+  | if . == null or .disturbed or .problems + .timing != [] then null else .values end;
+def missing: {ok: false, detail: "使える値がそろわない"};
+# 値が使えない条件 condition に当たらないときだけ、判定 judgement を出す
+def judge_unless(condition; judgement): if condition then missing else judgement end;
+# $a が $b から許す割合の中にあるか
+def near($a; $b): ($a / $b - 1 | fabs) * 100 <= $tolerance;
+def ratio($a; $b): "\(($a / $b - 1) * 1000 | round / 10)%";
+def judge_even($api):
+  [values("\($api)-10", "\($api)-50", "\($api)-100")]
+  | judge_unless(any(. == null);
+      map(.step) as $steps | ($steps | add / length) as $center
+      | {ok: all($steps[]; near(.; $center)),
+         detail: "最初の送信から最後の応答まで ÷ N は、10、50、100 件で \($steps | map("\(ms)ms") | join("、"))。平均 \($center | ms)ms からのずれは \($steps | map(ratio(.; $center)) | join("、"))"});
+# {n, value, theory} の並びが、すべて理屈の値に近いか
+def judge_theory($compared; $unit):
+  {ok: all($compared[]; (.value / .theory - 1 | fabs) * 100 <= $theory_tolerance),
+   detail: ($compared | map("\(.n) 件の\($unit)は \(.value | ms)ms (理屈の値 \(.theory | ms)ms、\(ratio(.value; .theory)))") | join("、"))};
+# 段の幅は、送る人数によらず 1 段になる。中央値なので、続けて送ったときの間隔も中央値で比べる
+def judge_width($api):
+  . as $rows | values("\($api)-d").width as $step
+  | [10, 50, 100 | . as $n | $rows | values("\($api)-\($n)") | {n: $n, value: .width?, theory: $step}]
+  | judge_unless(any(.value == null or .theory == null); judge_theory(.; "段の幅"));
+# 10 件では、最初の 1 件がロックを取る前の時間の割合が大きいので、記録だけにする
+def judge_total($api; $key; $unit):
+  . as $rows | values("\($api)-d").step as $step
+  | [50, 100 | . as $n | $rows | values("\($api)-\($n)") | {n: $n, value: .[$key]?, theory: null}]
+  | judge_unless($step == null or any(.value == null);
+      map(.theory = (if $key == "mean_from_first" then (.n + 1) / 2 else .n end) * $step) | judge_theory(.; $unit));
+# 同時に送るすべての段階で、いちばん速い回の件数/秒が、遅延だけで決まる上限を超えないか。
+# 件数を割る時間は、最初の送信から最後の応答まで。送信と応答の時刻は、どちらも k6 のコンテナの同じ時計で
+# 読む。N 件に N 回の待ちが入る区間なので、最初の応答から測るなど、端の扱いを変えると待ちが 1 回分減り、
+# N が小さいほど値が大きく変わる (N = 10 では 1 割)。
+# 正しいサーバーは超えない。ロックの中の待ちは、設定した遅延より短くならず、同じ行では重ならない。
+# 409 の在庫切れもロックの中で待ち、待たない応答 (400、401、404) があれば、値を使わない。
+# 送信の時刻は、応答を読んだあとの処理の分だけ遅く見えるが、N 件分の d のほうがはるかに長い。
+# そのため、許す幅は付けない。測る間に k6 のコンテナの時計が巻き戻ったときだけは、超えて見えうる
+def judge_rate($api):
+  . as $rows
+  | [$names | split("\n")[] | select(startswith("\($api)-") and (endswith("-d") | not)) | . as $name
+      | ($rows | map(select(.name == $name)) | last) as $row
+      | {name: $name, value: ($rows | values($name).rps_max?), limit: (if $row == null then null else 1000 / $row.latency * $row.items end)}]
+  | judge_unless(any(.value == null);
+      {ok: all(.[]; .value <= .limit),
+       detail: (map("\(.name) は \(.value | ms) (上限 \(.limit | ms))") | join("、"))});
+def judge_added($api):
+  [values("\($api)-100", "\($api)-added")]
+  | judge_unless(any(. == null);
+      (.[1].step - .[0].step) as $added
+      | {ok: ($added - 10 | fabs <= $added_tolerance), detail: "1 段は \($added | ms)ms 増えた"});
+def judge_items:
+  [values("reservation-50", "reservation-items")]
+  | judge_unless(any(. == null);
+      .[0].step as $single | .[1].per_item as $items
+      | {ok: (($items | map(.count)) == [50, 50] and all($items[]; near(.step; $single))),
+         detail: "最初の送信から最後の応答まで ÷ 50 は、アイテムごとに \($items | map("\(.step | ms)ms") | join("、"))。1 つのアイテムに 50 件のときは \($single | ms)ms"});
+def judge_probe:
+  values("reservation-probe").probe
+  | judge_unless(. == null;
+      {ok: (.busy.p50 - .idle.p50 <= $probe_slack and .busy.p99 - .idle.p99 < 10),
+       detail: "予約を送る間は p50 \(.busy.p50 | ms)ms、p99 \(.busy.p99 | ms)ms (\(.busy.count) 件)。送らない間は p50 \(.idle.p50 | ms)ms、p99 \(.idle.p99 | ms)ms (\(.idle.count) 件)"});
+def judge_stock:
+  [values("reservation-100", "reservation-stock")]
+  | judge_unless(any(. == null);
+      {ok: near(.[1].makespan; .[0].makespan),
+       detail: "すべての回で 201 と 409 が 50 件ずつ。最初の送信から最後の応答までは \(.[1].makespan | ms)ms で、在庫が足りるときは \(.[0].makespan | ms)ms (\(ratio(.[1].makespan; .[0].makespan)))"});
+def judgements:
+  . as $rows
+  | (("reservation", "score", "raid") as $api
+      | ({name: "\($api): N を変えても 1 段がそろう"} + ($rows | judge_even($api))),
+        ({name: "\($api): 段の幅が、遅延 + d に近い"} + ($rows | judge_width($api))),
+        ({name: "\($api): 平均が、理屈の値に近い"} + ($rows | judge_total($api; "mean_from_first"; "最初に送った時刻からの平均"))),
+        ({name: "\($api): 最大が、理屈の値に近い"} + ($rows | judge_total($api; "makespan"; "最初の送信から最後の応答まで"))),
+        ({name: "\($api): 遅延を 10ms 増やすと 1 段が 10ms 増える"} + ($rows | judge_added($api))),
+        ({name: "\($api): いちばん速い回の件数/秒が、1000 ÷ 遅延 × アイテムの数を超えない"} + ($rows | judge_rate($api)))),
+    ({name: "2 つの限定アイテムが独立している"} + judge_items),
+    ({name: "GET /v1/users/me の時間が変わらない"} + judge_probe),
+    ({name: "在庫が 50 でも最大が変わらない"} + judge_stock);
+# 測り直しが要るか、値を使えない段階
+def unusable:
+  . as $rows | $names | split("\n")[] | . as $name | select($rows | values($name) == null);
+JQ
+}
+
+# rows.jsonl の形のファイル $2 を読み、judge_functions の関数を使った jq の式 $1 の値を出す
 query() {
   jq --slurp --raw-output \
     --argjson tolerance "$tolerance_percent" --argjson theory_tolerance "$theory_percent" \
     --argjson added_tolerance "$added_tolerance_ms" \
-    --argjson probe_slack "$probe_slack_ms" --arg names "$(awk '{ print $1 }' <<< "$stages")" '
-    # 小数の桁を 3 つまでにする
-    def ms: . * 1000 | round / 1000;
-    # 段階 1 つの値。測り直したら、あとの値を使う。割り込みか、送るときの問題があれば null
-    def values($name):
-      map(select(.name == $name)) | last
-      | if . == null or .disturbed or .problems + .timing != [] then null else .values end;
-    def missing: {ok: false, detail: "使える値がそろわない"};
-    # $a が $b から許す割合の中にあるか
-    def near($a; $b): ($a / $b - 1 | fabs) * 100 <= $tolerance;
-    def ratio($a; $b): "\(($a / $b - 1) * 1000 | round / 10)%";
-    def judge_even($api):
-      [values("\($api)-10", "\($api)-50", "\($api)-100")]
-      | if any(. == null) then missing else
-          map(.step) as $steps | ($steps | add / length) as $center
-          | {ok: all($steps[]; near(.; $center)),
-             detail: "最初の送信から最後の応答まで ÷ N は、10、50、100 件で \($steps | map("\(ms)ms") | join("、"))。平均 \($center | ms)ms からのずれは \($steps | map(ratio(.; $center)) | join("、"))"}
-        end;
-    # {n, value, theory} の並びが、すべて理屈の値に近いか
-    def judge_theory($compared; $unit):
-      {ok: all($compared[]; (.value / .theory - 1 | fabs) * 100 <= $theory_tolerance),
-       detail: ($compared | map("\(.n) 件の\($unit)は \(.value | ms)ms (理屈の値 \(.theory | ms)ms、\(ratio(.value; .theory)))") | join("、"))};
-    # 段の幅は、送る人数によらず 1 段になる。中央値なので、続けて送ったときの間隔も中央値で比べる
-    def judge_width($api):
-      . as $rows | values("\($api)-d").width as $step
-      | [10, 50, 100 | . as $n | $rows | values("\($api)-\($n)") | {n: $n, value: .width?, theory: $step}]
-      | if any(.value == null or .theory == null) then missing else judge_theory(.; "段の幅") end;
-    # 10 件では、最初の 1 件がロックを取る前の時間の割合が大きいので、記録だけにする
-    def judge_total($api; $key; $unit):
-      . as $rows | values("\($api)-d").step as $step
-      | [50, 100 | . as $n | $rows | values("\($api)-\($n)") | {n: $n, value: .[$key]?, theory: null}]
-      | if $step == null or any(.value == null) then missing else
-          map(.theory = (if $key == "mean_from_first" then (.n + 1) / 2 else .n end) * $step) | judge_theory(.; $unit)
-        end;
-    # 同時に送るすべての段階で、いちばん速い回の件数/秒が、遅延だけで決まる上限を超えないか。
-    # 件数を割る時間は、最初の送信から最後の応答まで。送信と応答の時刻は、どちらも k6 のコンテナの同じ時計で
-    # 読む。N 件に N 回の待ちが入る区間なので、最初の応答から測るなど、端の扱いを変えると待ちが 1 回分減り、
-    # N が小さいほど値が大きく変わる (N = 10 では 1 割)。
-    # 正しいサーバーは超えない。ロックの中の待ちは、設定した遅延より短くならず、同じ行では重ならない。
-    # 409 の在庫切れもロックの中で待ち、待たない応答 (400、401、404) があれば、値を使わない。
-    # 送信の時刻は、応答を読んだあとの処理の分だけ遅く見えるが、N 件分の d のほうがはるかに長い。
-    # そのため、許す幅は付けない。測る間に k6 のコンテナの時計が巻き戻ったときだけは、超えて見えうる
-    def judge_rate($api):
-      . as $rows
-      | [$names | split("\n")[] | select(startswith("\($api)-") and (endswith("-d") | not)) | . as $name
-          | ($rows | map(select(.name == $name)) | last) as $row
-          | {name: $name, value: ($rows | values($name).rps_max?), limit: (if $row == null then null else 1000 / $row.latency * $row.items end)}]
-      | if any(.value == null) then missing else
-          {ok: all(.[]; .value <= .limit),
-           detail: (map("\(.name) は \(.value | ms) (上限 \(.limit | ms))") | join("、"))}
-        end;
-    def judge_added($api):
-      [values("\($api)-100", "\($api)-added")]
-      | if any(. == null) then missing else
-          (.[1].step - .[0].step) as $added
-          | {ok: ($added - 10 | fabs <= $added_tolerance), detail: "1 段は \($added | ms)ms 増えた"}
-        end;
-    def judge_items:
-      [values("reservation-50", "reservation-items")]
-      | if any(. == null) then missing else
-          .[0].step as $single | .[1].per_item as $items
-          | {ok: (($items | map(.count)) == [50, 50] and all($items[]; near(.step; $single))),
-             detail: "最初の送信から最後の応答まで ÷ 50 は、アイテムごとに \($items | map("\(.step | ms)ms") | join("、"))。1 つのアイテムに 50 件のときは \($single | ms)ms"}
-        end;
-    def judge_probe:
-      values("reservation-probe").probe
-      | if . == null then missing else
-          {ok: (.busy.p50 - .idle.p50 <= $probe_slack and .busy.p99 - .idle.p99 < 10),
-           detail: "予約を送る間は p50 \(.busy.p50 | ms)ms、p99 \(.busy.p99 | ms)ms (\(.busy.count) 件)。送らない間は p50 \(.idle.p50 | ms)ms、p99 \(.idle.p99 | ms)ms (\(.idle.count) 件)"}
-        end;
-    def judge_stock:
-      [values("reservation-100", "reservation-stock")]
-      | if any(. == null) then missing else
-          {ok: near(.[1].makespan; .[0].makespan),
-           detail: "すべての回で 201 と 409 が 50 件ずつ。最初の送信から最後の応答までは \(.[1].makespan | ms)ms で、在庫が足りるときは \(.[0].makespan | ms)ms (\(ratio(.[1].makespan; .[0].makespan)))"}
-        end;
-    def judgements:
-      . as $rows
-      | (("reservation", "score", "raid") as $api
-          | ({name: "\($api): N を変えても 1 段がそろう"} + ($rows | judge_even($api))),
-            ({name: "\($api): 段の幅が、遅延 + d に近い"} + ($rows | judge_width($api))),
-            ({name: "\($api): 平均が、理屈の値に近い"} + ($rows | judge_total($api; "mean_from_first"; "最初に送った時刻からの平均"))),
-            ({name: "\($api): 最大が、理屈の値に近い"} + ($rows | judge_total($api; "makespan"; "最初の送信から最後の応答まで"))),
-            ({name: "\($api): 遅延を 10ms 増やすと 1 段が 10ms 増える"} + ($rows | judge_added($api))),
-            ({name: "\($api): いちばん速い回の件数/秒が、1000 ÷ 遅延 × アイテムの数を超えない"} + ($rows | judge_rate($api)))),
-        ({name: "2 つの限定アイテムが独立している"} + judge_items),
-        ({name: "GET /v1/users/me の時間が変わらない"} + judge_probe),
-        ({name: "在庫が 50 でも最大が変わらない"} + judge_stock);
-    # 測り直しが要るか、値を使えない段階
-    def unusable:
-      . as $rows | $names | split("\n")[] | . as $name | select($rows | values($name) == null);
-    '"$1" "$2"
+    --argjson probe_slack "$probe_slack_ms" --arg names "$(awk '{ print $1 }' <<< "$stages")" \
+    "$(judge_functions)"$'\n'"$1" "$2"
 }
 
 # 個人の情報 (ホスト名、ユーザー名、IP) と、ほかのコンテナの名前は書かない
@@ -742,6 +751,19 @@ cleanup() {
   exit "$status"
 }
 
+# 判定を出す。上にあるものほど優先する
+decide_verdict() {
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  if [ -n "${VERIFY_CONTENTION_ROUNDS:-}" ]; then
+    echo "繰り返しの回数を変えたので、判定しない"
+    return
+  fi
+  echo 合格
+}
+
 main() {
   local name columns retries judgement verdict
   if [ "$#" -ne 0 ]; then
@@ -800,13 +822,7 @@ main() {
     [ -z "$judgement" ] || fail "$judgement"
   done <<< "$(jq --raw-output 'select(.ok | not) | "「\(.name)」を満たさない。\(.detail)"' "$dir/judgements.jsonl")"
 
-  if [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "${VERIFY_CONTENTION_ROUNDS:-}" ]; then
-    verdict="繰り返しの回数を変えたので、判定しない"
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict)"
   write_summary "$verdict" > "$dir/summary.md"
   cat "$dir/summary.md"
   echo

@@ -13,10 +13,17 @@
 # 環境変数 VERIFY_LATENCY_COUNT で、すべての測定の件数を変えられる。このスクリプトの動きを見る
 # ためのもので、変えたときは合格にせず、必ず 1 で終わる。
 # 使い方: scripts/verify-latency.sh
+#
+# 次の 6 本が、このファイルを source で読み、測らずに関数だけを使う。関数、変数、出力の形を変える前に、
+# それぞれが使うものを見る。source の上のコメントに、使う関数を並べてある。
+#   verify-default-latency.sh、verify-fault-rate.sh、verify-payment-timeout.sh、verify-per-unit-latency.sh、
+#   verify-ranking-latency.sh、verify-same-seed.sh
+# main と decide_verdict は、6 本のそれぞれが、自分のものに置き換える。
+# readonly の名前は、読んだ側の local でも使えない (bash 3.2 では、代入で失敗する)。一般的な名前を付けない。
 set -euo pipefail
 
-readonly endpoint='GET /v1/master/items/{item_id}'
-readonly metric_labels='{method="GET",endpoint="/v1/master/items/{item_id}",status="200"'
+readonly measured_endpoint='GET /v1/master/items/{item_id}'
+readonly measured_labels='{method="GET",endpoint="/v1/master/items/{item_id}",status="200"'
 # 1 区間の件数の合格の範囲。101 通りから一様に選ぶので、1000 件なら 1 区間は平均 99 件になる
 readonly bin_min=72
 readonly bin_max=128
@@ -49,7 +56,7 @@ reset_settings() {
 }
 
 set_latency() {
-  admin PUT /admin/latency "{\"endpoint\":\"$endpoint\",\"min_ms\":$1,\"max_ms\":$2}" 200
+  admin PUT /admin/latency "{\"endpoint\":\"$measured_endpoint\",\"min_ms\":$1,\"max_ms\":$2}" 200
 }
 
 set_seed() {
@@ -189,7 +196,7 @@ judge_metrics() {
   local sent curl_mean count mean result
   read -r sent _ _ _ _ curl_mean <<< "$(stats "$dir/$1.txt")"
   # 「le 件数の差」の行と、count と sum の差の行にする。前になかった系列は 0 とみなす
-  awk -v labels="$metric_labels" '
+  awk -v labels="$measured_labels" '
     index($0, "ghost_node_http_request_duration_seconds_") != 1 || index($0, labels) == 0 { next }
     {
       key = $0
@@ -222,6 +229,8 @@ judge_metrics() {
 }
 
 # 個人の情報 (ホスト名、ユーザー名、IP) と、ほかのコンテナの名前は書かない
+# 「送る場所」の行は verify-fault-rate.sh と verify-payment-timeout.sh が、「curl」の行は
+# verify-payment-timeout.sh が、行の見出しで見つけて書き換える。見出しを変えたら、一緒に直す
 write_conditions() {
   local header=libs/server/include/ghost/server/server.hpp changes
   changes="$(git status --porcelain | awk '{ printf "%s%s", (NR > 1 ? "、" : ""), $NF }')"
@@ -322,9 +331,33 @@ cleanup() {
   exit "$status"
 }
 
+# 判定を verdict に、合格なら true を passed に入れる。上にあるものほど優先する
+# $1: 途中で重い処理があったとき (なければ空)、$2: 50〜150ms で測った回数
+decide_verdict() {
+  passed=false
+  if [ -s "$dir/failures.txt" ]; then
+    verdict=不合格
+    return
+  fi
+  if [ -n "$1" ]; then
+    verdict="合格にしない"
+    return
+  fi
+  if [ -n "${VERIFY_LATENCY_COUNT:-}" ]; then
+    verdict="件数を変えたので、判定しない"
+    return
+  fi
+  passed=true
+  if [ "$2" -gt 2 ]; then
+    verdict="合格 (シード 1 の分布が外れ、シード 2 で測り直した)"
+    return
+  fi
+  verdict=合格
+}
+
 main() {
-  local count_none=1000 count_fixed=200 count_range=1000 first_bins_ok verdict
-  local none_p50 none_max fixed_p50 name busy_when passed=false
+  local count_none=1000 count_fixed=200 count_range=1000 first_bins_ok verdict passed
+  local none_p50 none_max fixed_p50 name busy_when
   local runs=(range-seed1-a range-seed1-b)
 
   if [ "$#" -ne 0 ]; then
@@ -409,19 +442,7 @@ main() {
 
   # 始める前に見つけたときは測らないので、ここに残るのは、始めたあとのものだけ
   busy_when="$(awk -F ' [|] ' '/ あり [|]$/ { sub(/^[|] /, "", $1); printf "%s%s", (n++ ? "、" : ""), $1 }' "$dir/load.txt")"
-  if [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy_when" ]; then
-    verdict="合格にしない"
-  elif [ -n "${VERIFY_LATENCY_COUNT:-}" ]; then
-    verdict="件数を変えたので、判定しない"
-  elif [ "${#runs[@]}" -gt 2 ]; then
-    passed=true
-    verdict="合格 (シード 1 の分布が外れ、シード 2 で測り直した)"
-  else
-    passed=true
-    verdict=合格
-  fi
+  decide_verdict "$busy_when" "${#runs[@]}"
   if [ -n "$busy_when" ]; then
     verdict="${verdict}。途中で重い処理があったので、測り直しが要る ($busy_when)"
   fi

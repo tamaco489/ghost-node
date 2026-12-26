@@ -350,8 +350,24 @@ write_summary() {
   }' "$dir/burst-result.txt"
 }
 
+# 判定を verdict に、合格なら true を passed に入れる。上にあるものほど優先する
+# $1: 途中で重い処理があったとき (なければ空)
+decide_verdict() {
+  passed=false
+  if [ -s "$dir/failures.txt" ]; then
+    verdict=不合格
+    return
+  fi
+  if [ -n "$1" ]; then
+    verdict="合格にしない"
+    return
+  fi
+  passed=true
+  verdict=合格
+}
+
 main() {
-  local i first_at last_at clock offset error offset_after error_after late busy_when verdict passed=false
+  local i first_at last_at clock offset error offset_after error_after late busy_when verdict passed
   if [ "$#" -ne 0 ]; then
     echo "使い方: scripts/verify-ranking-latency.sh" >&2
     exit 1
@@ -424,14 +440,7 @@ main() {
 
   # 始める前に見つけたときは測らないので、ここに残るのは、始めたあとのものだけ
   busy_when="$(awk -F ' [|] ' '/ あり [|]$/ { sub(/^[|] /, "", $1); printf "%s%s", (n++ ? "、" : ""), $1 }' "$dir/load.txt")"
-  if [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy_when" ]; then
-    verdict="合格にしない"
-  else
-    passed=true
-    verdict=合格
-  fi
+  decide_verdict "$busy_when"
   if [ -n "$busy_when" ]; then
     verdict="${verdict}。途中で重い処理があったので、測り直しが要る ($busy_when)"
   fi

@@ -17,33 +17,9 @@
 # 使い方: scripts/verify-db-load.sh
 set -euo pipefail
 
-if [ "$#" -ne 0 ]; then
-  echo "使い方: scripts/verify-db-load.sh" >&2
-  exit 1
-fi
-
-cd "$(dirname "$0")/.."
-
 # 超えたら、データを減らすことを考える目安
 readonly max_load_seconds=60
 readonly max_sql_bytes=500000000
-
-# 実行ごとに変え、手元の DB や、同時に動かしたほかのテストと重ならないようにする
-project="ghost-node-verify-db-load-$(openssl rand -hex 6)"
-readonly project
-# この実行だけで使い捨てる値。プロセスの一覧に出ないように、環境変数で渡す
-POSTGRES_PASSWORD="$(openssl rand -hex 16)"
-export POSTGRES_PASSWORD
-
-started_at="$(date '+%Y-%m-%d %H:%M:%S %z')"
-dir="$PWD/tmp/logs/verify-db-load/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$dir"
-# 1 行も書かないことがあるので、先に作る
-touch "$dir/checks.txt" "$dir/failures.txt" "$dir/loads.txt"
-# Docker から見える場所に置く。.tool-versions は、上のディレクトリのものが使われる
-work="$(mktemp -d "$PWD/tmp/verify-db-load.XXXXXX")"
-copy="$work/repo"
-compose_started=false
 
 compose() {
   # --env-file: .env を読ませない
@@ -467,118 +443,184 @@ cleanup() {
   show "記録: ${dir#"$PWD/"}"
   exit "$status"
 }
-trap cleanup EXIT
-# 書かないと、Ctrl-C で止めたときに、終了コードが 0 になることがある
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
-load_before="$(machine_load)"
-make_copy
-compose_started=true
-compose up --detach --wait --wait-timeout 120 db
-db="$(compose ps --quiet db)"
-postgres_version="$(query -c 'SHOW server_version')"
+# 判定を出す
+decide_verdict() {
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  echo 合格
+}
+
+# 写しを作り、使い捨ての DB を起動する
+start_db() {
+  load_before="$(machine_load)"
+  make_copy
+  compose_started=true
+  compose up --detach --wait --wait-timeout 120 db
+  db="$(compose ps --quiet db)"
+  postgres_version="$(query -c 'SHOW server_version')"
+}
 
 # 1. all を 2 回続ける
-for name in all-1 all-2; do
-  load_ok "$name" all
-  snapshot "$name"
-  (cd "$copy/db/generated" && shasum -a 256 master.sql shared.sql users.sql) > "$dir/$name.sha256"
-  # db-load.sh が渡す loaded_at は秒単位なので、次の投入が同じ秒にならないように空ける
-  sleep 1
-done
-(cd "$copy/db/generated" && wc -c master.sql shared.sql users.sql) |
-  awk '$2 != "total" { print $1, $2 }' > "$dir/all-1.sizes.txt"
+# 続きの確認が比べる、初期状態のマスターのバージョンと件数を、initial_version と initial_counts に入れる
+verify_repeat() {
+  local name expected actual reason
+  for name in all-1 all-2; do
+    load_ok "$name" all
+    snapshot "$name"
+    (cd "$copy/db/generated" && shasum -a 256 master.sql shared.sql users.sql) > "$dir/$name.sha256"
+    # db-load.sh が渡す loaded_at は秒単位なので、次の投入が同じ秒にならないように空ける
+    sleep 1
+  done
+  (cd "$copy/db/generated" && wc -c master.sql shared.sql users.sql) |
+    awk '$2 != "total" { print $1, $2 }' > "$dir/all-1.sizes.txt"
 
-# 読み落とした表があると、違いを見つけられない
-expected="$(defined_tables "$copy"/db/schema/*.sql)"
-actual="$(awk '{ print $1 }' "$dir/all-1.tables.txt" | LC_ALL=C sort | paste -s -d ' ' -)"
-if [ "$actual" != "$expected" ]; then
-  die "DB の表が、db/schema/ の定義と違う (DB: ${actual}、定義: $expected)"
-fi
-check_changed "all を 2 回続けると、表が一致する" all-1 all-2 ""
-reason=""
-cmp -s "$dir/all-1.sha256" "$dir/all-2.sha256" || reason="SHA-256 が違う"
-record "all を 2 回続けると、生成した SQL が一致する" "master.sql、shared.sql、users.sql の SHA-256" "$reason"
-check_reloaded "all を 2 回続けると、マスターの投入の日時 (loaded_at) が変わる" all-1 all-2
-initial_version="$(query -c 'SELECT version FROM master_meta')"
-initial_counts="$(shared_counts)"
+  # 読み落とした表があると、違いを見つけられない
+  expected="$(defined_tables "$copy"/db/schema/*.sql)"
+  actual="$(awk '{ print $1 }' "$dir/all-1.tables.txt" | LC_ALL=C sort | paste -s -d ' ' -)"
+  if [ "$actual" != "$expected" ]; then
+    die "DB の表が、db/schema/ の定義と違う (DB: ${actual}、定義: $expected)"
+  fi
+  check_changed "all を 2 回続けると、表が一致する" all-1 all-2 ""
+  reason=""
+  cmp -s "$dir/all-1.sha256" "$dir/all-2.sha256" || reason="SHA-256 が違う"
+  record "all を 2 回続けると、生成した SQL が一致する" "master.sql、shared.sql、users.sql の SHA-256" "$reason"
+  check_reloaded "all を 2 回続けると、マスターの投入の日時 (loaded_at) が変わる" all-1 all-2
+  initial_version="$(query -c 'SELECT version FROM master_meta')"
+  initial_counts="$(shared_counts)"
+}
 
-# 2. 初期状態のままだと、失敗したはずの投入が確定しても中身が同じになり、見つけられないので、先に変える
-dirty_user_tables="$(without_fixed_tables "$(defined_tables "$copy/db/schema/users.sql")")"
-dirty_shared_tables="$(without_fixed_tables "$(defined_tables "$copy/db/schema/shared.sql")")"
-dirty_tables="$(tr ' ' '\n' <<< "$dirty_user_tables $dirty_shared_tables" | LC_ALL=C sort | paste -s -d ' ' -)"
-dirty_users
-dirty_shared
-snapshot changed
-changed_counts="$(shared_counts)"
-check_changed "準備: ユーザーと共有の表を変える" all-1 changed "$dirty_tables"
+# 2. ユーザーと共有の表を変えてから、失敗する投入で DB が変わらないことを確かめる
+# 初期状態のままだと、失敗したはずの投入が確定しても中身が同じになり、見つけられないので、先に変える
+# 続きの確認が使う、変えた表の名前と件数を、dirty_user_tables、dirty_shared_tables、dirty_tables、
+# changed_counts に入れる
+verify_failures() {
+  local quest_id
+  dirty_user_tables="$(without_fixed_tables "$(defined_tables "$copy/db/schema/users.sql")")"
+  dirty_shared_tables="$(without_fixed_tables "$(defined_tables "$copy/db/schema/shared.sql")")"
+  dirty_tables="$(tr ' ' '\n' <<< "$dirty_user_tables $dirty_shared_tables" | LC_ALL=C sort | paste -s -d ' ' -)"
+  dirty_users
+  dirty_shared
+  snapshot changed
+  changed_counts="$(shared_counts)"
+  check_changed "準備: ユーザーと共有の表を変える" all-1 changed "$dirty_tables"
 
-edit db/master/items.csv "\$s/\$/,余分な列/"
-check_failed_load broken-csv "壊れた CSV で失敗し、DB が変わらない" all "列の数が 6 ではない: 7"
-restore db/master/items.csv
+  edit db/master/items.csv "\$s/\$/,余分な列/"
+  check_failed_load broken-csv "壊れた CSV で失敗し、DB が変わらない" all "列の数が 6 ではない: 7"
+  restore db/master/items.csv
 
-# ranking_scores への写しは、すべての表を作り直して入れたあとの、最後の書き込みになる
-edit db/schema/shared.sql '/chk_ranking_scores_best_score/s/BETWEEN 0 AND 999999999/BETWEEN 0 AND 0/'
-check_failed_load broken-sql "最後の写しの SQL で失敗し、DB が変わらない" all chk_ranking_scores_best_score
-restore db/schema/shared.sql
+  # ranking_scores への写しは、すべての表を作り直して入れたあとの、最後の書き込みになる
+  edit db/schema/shared.sql '/chk_ranking_scores_best_score/s/BETWEEN 0 AND 999999999/BETWEEN 0 AND 0/'
+  check_failed_load broken-sql "最後の写しの SQL で失敗し、DB が変わらない" all chk_ranking_scores_best_score
+  restore db/schema/shared.sql
 
-# 進行中の人がいるクエスト。CSV の検査は通るように、落ちるアイテムの行も消す
-quest_id="$(query -c 'SELECT max(quest_id) FROM quest_progress')"
-edit db/master/quests.csv "/^$quest_id,/d"
-edit db/master/quest_drops.csv "/^$quest_id,/d"
-check_failed_load missing-quest "進行中のクエストを消したマスターで失敗し、DB が変わらない" master \
-  "quest_progress の quest_id が quests にない"
-restore db/master/quests.csv
-restore db/master/quest_drops.csv
+  # 進行中の人がいるクエスト。CSV の検査は通るように、落ちるアイテムの行も消す
+  quest_id="$(query -c 'SELECT max(quest_id) FROM quest_progress')"
+  edit db/master/quests.csv "/^$quest_id,/d"
+  edit db/master/quest_drops.csv "/^$quest_id,/d"
+  check_failed_load missing-quest "進行中のクエストを消したマスターで失敗し、DB が変わらない" master \
+    "quest_progress の quest_id が quests にない"
+  restore db/master/quests.csv
+  restore db/master/quest_drops.csv
 
-compose up --detach --no-deps --no-recreate server
-check_failed_load server-running "サーバーの起動中は失敗し、DB が変わらない" all "サーバーのコンテナ"
-compose kill server
-# --volumes がないと、イメージの宣言で作られた名前のないボリュームが残る
-compose rm --force --volumes server
+  compose up --detach --no-deps --no-recreate server
+  check_failed_load server-running "サーバーの起動中は失敗し、DB が変わらない" all "サーバーのコンテナ"
+  compose kill server
+  # --volumes がないと、イメージの宣言で作られた名前のないボリュームが残る
+  compose rm --force --volumes server
+}
 
 # 3. master は、共有の表だけを初期状態に戻す。マスターは同じ CSV なので変わらない
-load_ok master master
-snapshot master
-check_changed "master のあと、共有の表だけが変わる (ユーザーの通貨と所持品は変わらない)" changed master "$dirty_shared_tables"
-check_changed "master のあと、マスターと共有の表が初期状態に戻る" all-1 master "$dirty_user_tables"
-counts="$(shared_counts)"
-reason=""
-if [ "$counts" != "$initial_counts" ] || [ "$counts" = "$changed_counts" ]; then
-  reason="初期状態 ($initial_counts) に戻らない"
-fi
-record "master のあと、予約と加入の記録が消え、在庫が戻る" "前: $changed_counts → 後: $counts" "$reason"
+verify_master() {
+  local counts reason
+  load_ok master master
+  snapshot master
+  check_changed "master のあと、共有の表だけが変わる (ユーザーの通貨と所持品は変わらない)" changed master "$dirty_shared_tables"
+  check_changed "master のあと、マスターと共有の表が初期状態に戻る" all-1 master "$dirty_user_tables"
+  counts="$(shared_counts)"
+  reason=""
+  if [ "$counts" != "$initial_counts" ] || [ "$counts" = "$changed_counts" ]; then
+    reason="初期状態 ($initial_counts) に戻らない"
+  fi
+  record "master のあと、予約と加入の記録が消え、在庫が戻る" "前: $changed_counts → 後: $counts" "$reason"
+}
 
 # 4. users は、ユーザーと共有の表を初期状態に戻す。ユーザーの表は、2 で変えたまま残っている
-dirty_shared
-snapshot changed-again
-check_changed "準備: 共有の表をもう一度変える" all-1 changed-again "$dirty_tables"
-load_ok users users
-snapshot users
-check_changed "users のあと、すべての表が、生成した直後の状態に戻る" all-1 users ""
+verify_users() {
+  dirty_shared
+  snapshot changed-again
+  check_changed "準備: 共有の表をもう一度変える" all-1 changed-again "$dirty_tables"
+  load_ok users users
+  snapshot users
+  check_changed "users のあと、すべての表が、生成した直後の状態に戻る" all-1 users ""
+}
 
 # 5. CSV を 1 文字変える
-edit db/master/items.csv 's/^1001,鉄の剣,/1001,鉄の斧,/'
-load_ok changed-csv master
-snapshot changed-csv
-version="$(query -c 'SELECT version FROM master_meta')"
-reason=""
-if [ "$version" = "$initial_version" ]; then
-  reason="バージョンが変わらない"
-fi
-record "CSV を 1 文字変えると、マスターのバージョンが変わる" "$initial_version → $version" "$reason"
-check_changed "CSV を 1 文字変えると、その表とバージョンだけが変わる" all-1 changed-csv "items master_meta"
+verify_version() {
+  local version reason
+  edit db/master/items.csv 's/^1001,鉄の剣,/1001,鉄の斧,/'
+  load_ok changed-csv master
+  snapshot changed-csv
+  version="$(query -c 'SELECT version FROM master_meta')"
+  reason=""
+  if [ "$version" = "$initial_version" ]; then
+    reason="バージョンが変わらない"
+  fi
+  record "CSV を 1 文字変えると、マスターのバージョンが変わる" "$initial_version → $version" "$reason"
+  check_changed "CSV を 1 文字変えると、その表とバージョンだけが変わる" all-1 changed-csv "items master_meta"
+}
 
-if [ -s "$dir/failures.txt" ]; then
-  verdict=不合格
-else
-  verdict=合格
-fi
-write_summary "$verdict" > "$dir/summary.md"
-echo
-cat "$dir/summary.md"
-echo
-if [ "$verdict" != 合格 ]; then
-  exit 1
+main() {
+  local verdict
+  if [ "$#" -ne 0 ]; then
+    echo "使い方: scripts/verify-db-load.sh" >&2
+    exit 1
+  fi
+
+  # 実行ごとに変え、手元の DB や、同時に動かしたほかのテストと重ならないようにする
+  project="ghost-node-verify-db-load-$(openssl rand -hex 6)"
+  readonly project
+  # この実行だけで使い捨てる値。プロセスの一覧に出ないように、環境変数で渡す
+  POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+  export POSTGRES_PASSWORD
+
+  started_at="$(date '+%Y-%m-%d %H:%M:%S %z')"
+  dir="$PWD/tmp/logs/verify-db-load/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$dir"
+  # 1 行も書かないことがあるので、先に作る
+  touch "$dir/checks.txt" "$dir/failures.txt" "$dir/loads.txt"
+  # Docker から見える場所に置く。.tool-versions は、上のディレクトリのものが使われる
+  work="$(mktemp -d "$PWD/tmp/verify-db-load.XXXXXX")"
+  copy="$work/repo"
+  compose_started=false
+
+  trap cleanup EXIT
+  # 書かないと、Ctrl-C で止めたときに、終了コードが 0 になることがある
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  start_db
+  verify_repeat
+  verify_failures
+  verify_master
+  verify_users
+  verify_version
+
+  verdict="$(decide_verdict)"
+  write_summary "$verdict" > "$dir/summary.md"
+  echo
+  cat "$dir/summary.md"
+  echo
+  if [ "$verdict" != 合格 ]; then
+    exit 1
+  fi
+}
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# source で読むと、確かめずに関数だけを使える
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
 fi

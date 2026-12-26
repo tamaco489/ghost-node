@@ -53,6 +53,16 @@ readonly overload_mean_limit_ms=105
 # 送った件数が /metrics にそろうまで待つ上限 (秒)
 readonly count_timeout=10
 
+# 数え落としの確認で送る件数、1 秒に送る件数、接続の数。simulate_switch は、ここから計算する
+# 期待値の 1400ms と 1900ms、slow_min と slow_max は、この値から決めた数なので、変えたら計算し直す
+readonly omission_count=6000
+readonly omission_rate=100
+readonly omission_connections=10
+# 限界を超えたときの確認で送る件数、1 秒に送る件数、接続の数。期待値も、ここから計算する
+readonly overload_count=6000
+readonly overload_rate=200
+readonly overload_connections=10
+
 # 数え落としの確認で、遅延を変えるまでの時間と、変えておく時間 (秒)
 readonly switch_after=20
 readonly switch_seconds=2
@@ -361,22 +371,25 @@ switch_latency() {
 # 計算する。$2: 変えてから、次のリクエストの予定までの時間 (秒)。10ms ごとに送るので、0〜0.01
 # 届いた順に、いちばん早く空く接続で送る。送ったときの遅延を、最後まで使う
 simulate_switch() {
-  awk -v seconds="$1" -v phase="$2" 'BEGIN {
-    on = 20 - phase
-    for (i = 0; i < 6000; i++) {
-      planned = i / 100; first = 0
-      for (c = 1; c < 10; c++) if (free[c] < free[first]) first = c
+  awk -v seconds="$1" -v phase="$2" -v after="$switch_after" -v total="$omission_count" \
+    -v rate="$omission_rate" -v connections="$omission_connections" 'BEGIN {
+    on = after - phase
+    for (i = 0; i < total; i++) {
+      planned = i / rate; first = 0
+      for (c = 1; c < connections; c++) if (free[c] < free[first]) first = c
       sent = (free[first] > planned ? free[first] : planned)
       slow = (sent >= on && sent < on + seconds)
       count += slow
       free[first] = sent + (slow ? 1 : 0.01)
       printf "%.3f %d\n", (free[first] - planned) * 1000, count
     }
-  }' | LC_ALL=C sort -n | awk '
+  }' | LC_ALL=C sort -n | awk -v total="$omission_count" '
+    # 百分位の位置は、measured_ms のコメントと同じ。NR は 1 から数えるので、1 を足す
+    BEGIN { p99_row = int(total * 99 / 100) + 1; p999_row = int(total * 999 / 1000) + 1 }
     # 1000ms 待った件数の累計は、並べ替えたあとの最大を使う
     { if ($2 > count) count = $2 }
-    NR == 5941 { p99 = $1 }
-    NR == 5995 { p999 = $1 }
+    NR == p99_row { p99 = $1 }
+    NR == p999_row { p999 = $1 }
     END { printf "%.0f %.0f %d\n", p99, p999, count }'
 }
 
@@ -405,14 +418,14 @@ judge_switch() {
 # だけに出る。送った時刻から測ると、遅いのは 6000 件のうち 20 件だけなので、p99 は 10ms ほどになる
 verify_omission() {
   set_item_latency 10 10
-  start_stage omission-corrected 6000 10 -q 100 --latency-correction
+  start_stage omission-corrected "$omission_count" "$omission_connections" -q "$omission_rate" --latency-correction
   switch_latency
   finish_stage
   judge_switch
   judge p99 1400 1400
   judge p99.9 1900 1900
 
-  start_stage omission-uncorrected 6000 10 -q 100
+  start_stage omission-uncorrected "$omission_count" "$omission_connections" -q "$omission_rate"
   switch_latency
   finish_stage
   judge_switch
@@ -433,7 +446,7 @@ measure_overload() {
   overload_decided=false
   # 1 回目に見つけた重い処理は、ほかの測定にも重なったかもしれないので、測り直しても合格にしない
   for attempt in "$name" "$name-retry"; do
-    start_stage "$attempt" 6000 10 -q 200 "$@"
+    start_stage "$attempt" "$overload_count" "$overload_connections" -q "$overload_rate" "$@"
     finish_stage
     mean="$(item_mean_ms "$stage.before.prom" "$stage.after.prom")"
     verdict="$(awk -v mean="$mean" -v low="$overload_latency_ms" -v high="$overload_mean_limit_ms" \
@@ -453,9 +466,10 @@ measure_overload() {
     leave_undecided "$name は、測り直しても /metrics の 1 件の平均が ${overload_mean_limit_ms}ms を超えたので、oha の合否は決められない: 2 回目は ${mean}ms"
     return
   fi
-  read -r overload_p50 overload_p99 overload_total <<< "$(awk -v ms="$mean" 'BEGIN {
-    step = ms / 10 - 1000 / 200
-    printf "%.1f %.1f %.1f\n", 3000 * step, 5940 * step, 6000 * ms / 10
+  read -r overload_p50 overload_p99 overload_total <<< "$(awk -v ms="$mean" -v total="$overload_count" -v rate="$overload_rate" \
+    -v connections="$overload_connections" 'BEGIN {
+    step = ms / connections - 1000 / rate
+    printf "%.1f %.1f %.1f\n", total * 50 / 100 * step, total * 99 / 100 * step, total * ms / connections
   }')"
   overload_decided=true
 }
@@ -568,7 +582,7 @@ write_summary() {
   echo
   echo "- 1 件ずつ送ったときの /metrics の時間は、\`just verify-latency\` が curl の値と比べている。並列に送ったときに、/metrics と oha が同じ向きに同じだけ間違えていると、見つけられない。"
   echo "- 平均が ${overload_latency_ms}〜${overload_mean_limit_ms}ms なら、サーバーと環境のどちらが遅いのかは分けずに合格にする。限界を超えて送ったときだけサーバーが少し遅くなっても、この範囲の中なら見つけられない。"
-  echo "- \`overload-corrected\` の p50 は、前半の 3000 件の速さで決まるが、期待値は 6000 件の平均から計算している。p50 だけが外れ、p99 と \`total\` が合うなら、測る途中で 1 件の時間が変わった疑いがある。この記録だけでは、oha の誤りと見分けられない。"
+  echo "- \`overload-corrected\` の p50 は、前半の $((overload_count / 2)) 件の速さで決まるが、期待値は $overload_count 件の平均から計算している。p50 だけが外れ、p99 と \`total\` が合うなら、測る途中で 1 件の時間が変わった疑いがある。この記録だけでは、oha の誤りと見分けられない。"
   printf '\n| 測定 | 項目 | 期待値 | 合格の範囲 | 測った値 | 判定 |\n| --- | --- | --- | --- | --- | --- |\n'
   cat "$dir/judge-table.txt"
   printf '\n## 限界を超えて送った間の、/metrics の 1 件の平均 (ms)\n\n'
@@ -665,6 +679,23 @@ start_server() {
   network="$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$server" | head -n 1)"
 }
 
+# 判定を出す。上にあるものほど優先する
+decide_verdict() {
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  if [ -s "$dir/undecided.txt" ]; then
+    echo "合格にしない。oha の合否を決められない測定がある"
+    return
+  fi
+  if [ "$disturbed" = true ]; then
+    echo "合格にしない。途中で重い処理が始まったので、測り直しが要る"
+    return
+  fi
+  echo 合格
+}
+
 main() {
   local verdict
   if [ "$#" -ne 0 ]; then
@@ -702,15 +733,7 @@ main() {
   verify_overload
   reset_settings
 
-  if [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -s "$dir/undecided.txt" ]; then
-    verdict="合格にしない。oha の合否を決められない測定がある"
-  elif [ "$disturbed" = true ]; then
-    verdict="合格にしない。途中で重い処理が始まったので、測り直しが要る"
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict)"
   write_summary "$verdict" > "$dir/summary.md"
   cat "$dir/summary.md"
   echo

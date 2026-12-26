@@ -26,7 +26,7 @@
 # 使い方: scripts/verify-default-latency.sh
 set -euo pipefail
 
-# admin、stats、sample_load、write_conditions、fail を使う
+# admin、stats、sample_load、show、write_conditions、fail を使う
 # shellcheck source=scripts/verify-latency.sh disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
@@ -281,6 +281,10 @@ prepare() {
       match_body '"id":([0-9]+)'
       room_id="$matched"
       ;;
+    *)
+      echo "知らない API: $1" >&2
+      exit 1
+      ;;
   esac
 }
 
@@ -305,6 +309,10 @@ send_kind() {
     guild_join) send "$measured_user" --data '' "$base/guilds/1/join" ;;
     guild_donation) send "$measured_user" --data '{"coins":100}' "$base/guilds/1/donations" ;;
     room_join) send "$measured_user" --data '' "$base/rooms/$room_id/join" ;;
+    *)
+      echo "知らない API: $1" >&2
+      exit 1
+      ;;
   esac
 }
 
@@ -381,6 +389,10 @@ summarize_response() {
       add_field room '"id":([0-9]+)'
       add_field member "\"user_id\":($measured_user)[,}]"
       expected="200 room=$room_id member=$measured_user"
+      ;;
+    *)
+      echo "知らない API: $1" >&2
+      exit 1
       ;;
   esac
 }
@@ -702,10 +714,21 @@ write_report() {
   echo "- 1 回目だけ上限を超えた応答の、遅れの理由"
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
-show() {
-  (echo "$1" 2> /dev/null) || true
+# 判定を出す。上にあるものほど優先する。$1: 終了コード
+decide_verdict() {
+  if [ "$finished" = false ]; then
+    echo "途中で終わった (終了コード $1)。確かめていない項目がある"
+    return
+  fi
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  if [ -n "$busy_when" ]; then
+    echo 合格にしない
+    return
+  fi
+  echo 合格
 }
 
 cleanup_project() {
@@ -751,15 +774,7 @@ cleanup_project() {
     [ "$status" -ne 0 ] || status=1
   fi
 
-  if [ "$finished" = false ]; then
-    verdict="途中で終わった (終了コード $status)。確かめていない項目がある"
-  elif [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy_when" ]; then
-    verdict=合格にしない
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict "$status")"
   if [ -n "$retried" ]; then
     verdict="$verdict (上限だけを超えたので測り直した: $retried)"
   fi

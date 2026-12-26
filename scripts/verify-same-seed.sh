@@ -22,7 +22,7 @@
 # 使い方: scripts/verify-same-seed.sh
 set -euo pipefail
 
-# admin と fail を使う
+# admin、fail、show を使う
 # shellcheck source=scripts/verify-latency.sh disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
@@ -501,10 +501,17 @@ write_result() {
   cat "$dir/$first.tsv"
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
-show() {
-  (echo "$1" 2> /dev/null) || true
+# 判定を出す。上にあるものほど優先する。$1: 終了コード
+decide_verdict() {
+  if [ "$finished" = false ]; then
+    echo "途中で終わった (終了コード $1)。確かめていない項目がある"
+    return
+  fi
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  echo 合格
 }
 
 cleanup_project() {
@@ -549,13 +556,7 @@ cleanup_project() {
     [ "$status" -ne 0 ] || status=1
   fi
 
-  if [ "$finished" = false ]; then
-    verdict="途中で終わった (終了コード $status)。確かめていない項目がある"
-  elif [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict "$status")"
   if [ "$removed" = false ]; then
     verdict="$verdict (片付けに失敗した)"
   fi

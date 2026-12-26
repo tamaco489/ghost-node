@@ -22,14 +22,15 @@
 # 使い方: scripts/verify-fault-rate.sh
 set -euo pipefail
 
-# admin、set_seed、fetch_metrics、sample_load、write_conditions、fail を使う
+# admin、set_seed、fetch_metrics、sample_load、show、write_conditions、fail を使う
 # shellcheck source=scripts/verify-latency.sh disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
-requests=10000
-parallel_workers=8
-fail_next_count=500
-fail_next_requests=1000
+# 1 回に送る件数。main で verify_target に渡す範囲と上限は、この件数で計算した値なので、変えたら計算し直す
+readonly requests=10000
+readonly parallel_workers=8
+readonly fail_next_count=500
+readonly fail_next_requests=1000
 # 順に送るときは最初の 1 人、並行に送るときは 1 本に 1 人を使う。1〜1000 番のトークンは期限内
 readonly first_user=101
 readonly product_id=gems_120
@@ -91,8 +92,8 @@ snapshot() {
     UNION ALL SELECT 'store', 0, count(*) FROM receipts" > "$1"
 }
 
-# targets を省くと、DB の記録も消える
-restore_settings() {
+# verify-latency.sh の reset_settings と違い、障害の設定も戻す。targets を省くと、DB の記録も消える
+reset_injection() {
   admin POST /admin/reset '{"targets":["clock","random","latency","faults"]}' 204
 }
 
@@ -105,7 +106,7 @@ configure() {
   if [ "$1" = payment ]; then
     timeout_rate=",\"timeout_rate\":${5:-0}"
   fi
-  restore_settings
+  reset_injection
   admin PUT /admin/faults "{\"target\":\"$1\",\"latency_ms\":{\"min\":0,\"max\":0},\"error_rate\":$2$timeout_rate,\"fail_next\":$3}" 200
   echo "$(cat "$dir/admin-response.txt") シード $4" >> "$dir/settings.txt"
   set_seed "$4"
@@ -437,10 +438,21 @@ write_report() {
   echo "- \`room_allocator\` の失敗"
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
-show() {
-  (echo "$1" 2> /dev/null) || true
+# 判定を出す。上にあるものほど優先する。$1: 終了コード
+decide_verdict() {
+  if [ "$finished" = false ]; then
+    echo "途中で終わった (終了コード $1)。確かめていない項目がある"
+    return
+  fi
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  if [ -n "$retried" ]; then
+    echo "合格 (シード 1 の件数が外れ、シード 2 でやり直した: $retried)"
+    return
+  fi
+  echo 合格
 }
 
 cleanup_project() {
@@ -486,15 +498,7 @@ cleanup_project() {
     [ "$status" -ne 0 ] || status=1
   fi
 
-  if [ "$finished" = false ]; then
-    verdict="途中で終わった (終了コード $status)。確かめていない項目がある"
-  elif [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$retried" ]; then
-    verdict="合格 (シード 1 の件数が外れ、シード 2 でやり直した: $retried)"
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict "$status")"
   if [ "$removed" = false ]; then
     verdict="$verdict (片付けに失敗した)"
   fi
@@ -581,7 +585,7 @@ YAML
   verify_target database 0.1 910 1090 90 7
   verify_payment_timeout 0.005 29 71
 
-  restore_settings
+  reset_injection
   sample_load 終わり
   finished=true
   if [ -s "$dir/failures.txt" ]; then

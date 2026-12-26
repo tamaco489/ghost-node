@@ -189,8 +189,24 @@ cleanup() {
   exit "$status"
 }
 
+# 判定を verdict に、合格なら true を passed に入れる。上にあるものほど優先する
+# $1: 終わりに見つけた重い処理 (なければ空)
+decide_verdict() {
+  passed=false
+  if [ -s "$dir/failures.txt" ]; then
+    verdict=不合格
+    return
+  fi
+  if [ -n "$1" ]; then
+    verdict="合格にしない"
+    return
+  fi
+  passed=true
+  verdict=合格
+}
+
 main() {
-  local server network client_status=0 verdict passed=false
+  local server network client_status=0 verdict passed
   if [ "$#" -ne 0 ]; then
     echo "使い方: scripts/verify-connections.sh" >&2
     exit 1
@@ -237,20 +253,15 @@ main() {
   wait "$client" || client_status=$?
   client=""
 
+  # 送る側は、値が合わなくても 0 で終わるので、表の行の「不合格」を読む。verify-connections-client.sh の
+  # row の形か言葉を変えたら、ここも直す。直さないと、不合格を見落とし、合格になる
   awk '/ 不合格 [|]$/' "$dir/client.txt" | sed 's/^| //; s/ | 不合格 |$//; s/ | /: 期待 /; s/ | /、実際 /' > "$dir/failures.txt"
   if [ "$client_status" -ne 0 ]; then
     echo "送る側が途中で終わった (終了コード ${client_status})。残りは確かめていない" >> "$dir/failures.txt"
   fi
   sample_load 終わり
 
-  if [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy" ]; then
-    verdict="合格にしない"
-  else
-    passed=true
-    verdict=合格
-  fi
+  decide_verdict "$busy"
   if [ -n "$busy" ]; then
     verdict="${verdict}。終わりに重い処理があったので、やり直しが要る"
   fi

@@ -22,7 +22,7 @@
 # 使い方: scripts/verify-per-unit-latency.sh
 set -euo pipefail
 
-# admin、stats、sample_load、write_conditions、fail を使う
+# admin、stats、sample_load、show、write_conditions、fail を使う
 # shellcheck source=scripts/verify-latency.sh disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")/verify-latency.sh"
 
@@ -92,8 +92,8 @@ endpoint_of() {
   esac
 }
 
-# targets を省くと、DB の記録も消える
-restore_settings() {
+# verify-latency.sh の reset_settings と違い、障害の設定も戻す。targets を省くと、DB の記録も消える
+reset_injection() {
   admin POST /admin/reset '{"targets":["clock","random","latency","faults"]}' 204
 }
 
@@ -109,21 +109,21 @@ check_defaults() {
 
 # 既定の設定に戻し、遅延が既定になったかを確かめる。$1: 測定の名前
 use_defaults() {
-  restore_settings
+  reset_injection
   check_defaults "$1"
 }
 
 # 種類 $1 の遅延を、比例しない分 $2 と、1 件あたり $3 に変える。min_ms と max_ms は省けない
 put_delay() {
-  local changed_endpoint
-  changed_endpoint="$(endpoint_of "$1")"
-  admin PUT /admin/latency "{\"endpoint\":\"$changed_endpoint\",\"min_ms\":$2,\"max_ms\":$2,\"per_unit_ms\":$3}" 200
+  local endpoint
+  endpoint="$(endpoint_of "$1")"
+  admin PUT /admin/latency "{\"endpoint\":\"$endpoint\",\"min_ms\":$2,\"max_ms\":$2,\"per_unit_ms\":$3}" 200
 }
 
 # 既定の設定に戻してから、種類 $2 の per_unit_ms を $4 に変える。$1: 測定の名前、$3: 比例しない分
 # 注入を 0 にするとき以外は、比例しない分に、既定と同じ値を書く
 use_unit_delay() {
-  restore_settings
+  reset_injection
   put_delay "$2" "$3" "$4"
   echo "$1: $(cat "$dir/admin-response.txt")" >> "$dir/settings.txt"
 }
@@ -603,10 +603,21 @@ write_report() {
   echo "- 既定の設定だけに乗る、${pair_tolerance_ms}ms 未満の遅れ (少し超えるものも、ばらつきで見落とす件数がある)"
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
-show() {
-  (echo "$1" 2> /dev/null) || true
+# 判定を出す。上にあるものほど優先する。$1: 終了コード
+decide_verdict() {
+  if [ "$finished" = false ]; then
+    echo "途中で終わった (終了コード $1)。確かめていない項目がある"
+    return
+  fi
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  if [ -n "$busy_when" ]; then
+    echo 合格にしない
+    return
+  fi
+  echo 合格
 }
 
 cleanup_project() {
@@ -652,15 +663,7 @@ cleanup_project() {
     [ "$status" -ne 0 ] || status=1
   fi
 
-  if [ "$finished" = false ]; then
-    verdict="途中で終わった (終了コード $status)。確かめていない項目がある"
-  elif [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  elif [ -n "$busy_when" ]; then
-    verdict=合格にしない
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict "$status")"
   if [ -n "$busy_when" ]; then
     verdict="${verdict}。途中で重い処理があったので、測り直しが要る ($busy_when)"
   fi
