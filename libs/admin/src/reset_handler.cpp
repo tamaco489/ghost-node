@@ -42,7 +42,7 @@ struct Targets {
 
 struct TargetName {
   std::string_view name;
-  bool Targets::*selected;
+  bool Targets::* selected;
 };
 
 // targets に書ける名前。並びは、エラーの文章に出す順
@@ -62,7 +62,7 @@ constexpr std::array kTargetNames = {
 };
 
 struct TableReset {
-  bool Targets::*selected;
+  bool Targets::* selected;
   void (*restore)(db::Transaction& transaction);
 };
 
