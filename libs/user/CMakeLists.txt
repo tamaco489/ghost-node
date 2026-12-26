@@ -32,4 +32,5 @@ ghost_add_integration_test(
   src/stamina.integration.test.cpp
   LIBS
   ghost::db
-  ghost::http)
+  ghost::http
+  ghost::test_support)

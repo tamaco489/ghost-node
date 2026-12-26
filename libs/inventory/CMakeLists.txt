@@ -14,4 +14,5 @@ ghost_add_unit_test(inventory SOURCES src/inventory_list.test.cpp)
 
 ghost_add_integration_test(
   inventory SOURCES src/inventory_list.integration.test.cpp
-                    src/slots.integration.test.cpp LIBS ghost::auth)
+                    src/slots.integration.test.cpp LIBS ghost::auth
+                    ghost::test_support)
