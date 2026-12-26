@@ -322,13 +322,13 @@ TEST_F(RoomDatabaseTest, EntersOnlyOneRoomWhenJoinedAndCreatedConcurrently) {
             0);
 }
 
-TEST_F(RoomDatabaseTest, RestoresRooms) {
+TEST_F(RoomDatabaseTest, ClearsRooms) {
   const std::int64_t id = create_id(1, 4);
   ASSERT_EQ(code_of(join_room(id, 2)), "");
   ASSERT_EQ(code_of(create(3, 2)), "");
   {
     const auto transaction = connection_->begin();
-    restore_rooms(*transaction);
+    clear_rooms(*transaction);
     transaction->commit();
   }
   EXPECT_EQ(rooms(), 0);
