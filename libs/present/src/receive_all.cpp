@@ -1,23 +1,45 @@
 #include "ghost/present/receive_all.hpp"
 
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
+#include "ghost/db/connection.hpp"
 #include "ghost/db/id_array.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"
+#include "ghost/master/items.hpp"
 #include "ghost/present/presents.hpp"
+#include "ghost/present/reward.hpp"
+#include "ghost/server/handler.hpp"
+#include "ghost/sim/clock.hpp"
 #include "ghost/wallet/balance.hpp"
+#include "present_row.hpp"
 
 namespace ghost::present {
 namespace {
+
+// 1 回で受け取る件数の上限。
+constexpr std::int64_t kMaxReceived = 100;
+
+// 受け取った結果。
+struct Received {
+  std::int64_t received_count;
+  // まだ受け取っていない件数。期限が切れたものは数えない
+  std::int64_t remaining_count;
+  // 実際に加えた数を、種類とアイテムごとに合計したもの。1 つも加えなかった
+  // ものは入れない。coins、free_gems、item (item_id の昇順) の順に並べる
+  std::vector<Reward> rewards;
+};
 
 // 遅延を待つ前に読んだもの。
 struct Waiting {
@@ -126,14 +148,22 @@ http::Response to_response(const Received& received) {
                               {"rewards", std::move(rewards)}});
 }
 
-}  // namespace
-
-std::optional<Received> receive_all(db::Transaction& transaction,
-                                    const master::Items& items,
-                                    std::int64_t user_id,
-                                    const sim::Clock& clock) {
+// user_id のユーザーの受け取っていないプレゼントを、古い順 (created_at、id の
+// 昇順) に kMaxReceived 件まで受け取り、所持品と通貨に加える。期限が切れた
+// ものは受け取らない。渡されたトランザクションの中で SQL を流すだけで、確定
+// しない。
+//
+// アイテムの max_stack を超える分は切り捨て、プレゼントは受け取り済みにする。
+//
+// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。ユーザーが
+// いなければ auth::unauthorized() を返す。clock は、ロックを取ったあとに 1 回
+// だけ読む。アイテムがマスターになければ std::runtime_error を投げる。
+std::variant<Received, http::Error> receive_all(db::Transaction& transaction,
+                                                const master::Items& items,
+                                                std::int64_t user_id,
+                                                const sim::Clock& clock) {
   if (!auth::lock_user(transaction, user_id)) {
-    return std::nullopt;
+    return auth::unauthorized();
   }
   // ロックを待つ間にも期限が切れるので、ロックのあとに読む
   const auto now = clock.now();
@@ -155,18 +185,11 @@ std::optional<Received> receive_all(db::Transaction& transaction,
     received.rewards = give(transaction, items, user_id, sum(presents), now);
     mark_received(transaction, presents, now);
   }
-  received.remaining_count =
-      transaction
-          .execute(
-              "SELECT count(*) FROM presents WHERE user_id = $1 "
-              "AND received_at IS NULL "
-              "AND (expires_at IS NULL OR expires_at > $2)",
-              {user_id, now})
-          .rows.at(0)
-          .at(0)
-          .get<std::int64_t>();
+  received.remaining_count = count_unexpired(transaction, user_id, now);
   return received;
 }
+
+}  // namespace
 
 server::Handler receive_all_handler(const master::Items& items,
                                     const sim::Clock& clock) {
@@ -182,16 +205,22 @@ server::Handler receive_all_handler(const master::Items& items,
                     server::WorkerGroup::kGeneral,
                     [&items, &clock, user_id](db::Connection& connection) {
                       const auto transaction = connection.begin();
-                      auto received =
+                      auto result =
                           receive_all(*transaction, items, user_id, clock);
-                      transaction->commit();
-                      return received;
+                      if (std::holds_alternative<Received>(result)) {
+                        transaction->commit();
+                      }
+                      return result;
                     },
-                    [](const std::optional<Received>& received) {
-                      // 待つ間に、ほかのトランザクションがユーザーを消した
-                      return received
-                                 ? to_response(*received)
-                                 : http::error_response(auth::unauthorized());
+                    [](const std::variant<Received, http::Error>& result)
+                        -> server::Step {
+                      // 待つ間に、ほかのトランザクションがユーザーを消すと、
+                      // エラーになる
+                      if (const auto* error =
+                              std::get_if<http::Error>(&result)) {
+                        return http::error_response(*error);
+                      }
+                      return to_response(std::get<Received>(result));
                     });
               }};
         });

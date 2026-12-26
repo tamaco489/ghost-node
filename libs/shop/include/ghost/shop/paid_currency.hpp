@@ -40,11 +40,11 @@ struct GrantedPurchase {
   wallet::Balance balance;
 };
 
-// 有償ジェムを足し、購入の記録と履歴を書く。渡されたトランザクションの中で
-// SQL を流すだけで、確定しない。
+// 有償ジェムを足し、購入の記録と履歴を書く。
+// 渡されたトランザクションの中で SQL を流すだけで、確定しない。
 //
-// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。clock は、
-// ロックを取ったあとに 1 回だけ読む。
+// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。
+// clock は、ロックを取ったあとに 1 回だけ読む。
 //
 // ユーザーがいなければ、何も変えずに 401 の unauthorized を返す。
 [[nodiscard]] std::variant<GrantedPurchase, http::Error> grant_purchase(

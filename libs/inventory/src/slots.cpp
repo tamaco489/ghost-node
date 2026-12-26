@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "ghost/db/id_array.hpp"
+#include "slot_row.hpp"
 
 namespace ghost::inventory {
 namespace {
@@ -30,11 +31,7 @@ Granted grant_separately(db::Transaction& transaction, std::int64_t user_id,
       "SELECT $1, $2, 1, $4 FROM generate_series(1, $3::bigint) "
       "RETURNING item_uid, item_id, quantity, acquired_at",
       {user_id, item_id, quantity, now});
-  Granted granted{.added = quantity, .slots = {}};
-  granted.slots.reserve(inserted.rows.size());
-  for (const db::Row& row : inserted.rows) {
-    granted.slots.push_back(to_slot(row));
-  }
+  Granted granted{.added = quantity, .slots = to_slots(inserted)};
   // RETURNING の順は決まっていない
   std::ranges::sort(granted.slots, {}, &Slot::item_uid);
   return granted;
@@ -168,14 +165,6 @@ std::int64_t total_quantity(const std::vector<Slot>& slots) {
     total += slot.quantity;
   }
   return total;
-}
-
-bool delete_slot(db::Transaction& transaction, std::int64_t user_id,
-                 std::int64_t item_uid) {
-  const db::Result deleted = transaction.execute(
-      "DELETE FROM inventories WHERE item_uid = $1 AND user_id = $2",
-      {item_uid, user_id});
-  return deleted.affected_rows == 1;
 }
 
 void replace_slots(db::Transaction& transaction, std::int64_t user_id,

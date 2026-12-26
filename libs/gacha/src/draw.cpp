@@ -1,19 +1,31 @@
 #include "ghost/gacha/draw.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
+#include "ghost/db/connection.hpp"
 #include "ghost/history/history_entry.hpp"
+#include "ghost/http/error.hpp"
 #include "ghost/http/id.hpp"
 #include "ghost/http/json_body.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/idempotency/idempotency.hpp"
+#include "ghost/inventory/slots.hpp"
+#include "ghost/master/gachas.hpp"
+#include "ghost/master/items.hpp"
+#include "ghost/server/handler.hpp"
+#include "ghost/sim/clock.hpp"
+#include "ghost/sim/random.hpp"
+#include "ghost/wallet/balance.hpp"
 #include "rules.hpp"
 
 namespace ghost::gacha {
@@ -39,6 +51,22 @@ struct Accepted {
 using Decision = std::variant<Accepted, http::Response>;
 
 using Outcome = std::variant<http::Response, http::Error>;
+
+struct DrawnItem {
+  // 付与したあとの、所持品の枠
+  inventory::Slot slot;
+  // 1〜5
+  std::int32_t rarity;
+};
+
+// 引いた結果。
+struct Drawn {
+  std::int64_t gacha_id;
+  // 引いた順
+  std::vector<DrawnItem> items;
+  // 引いたあとの残高
+  wallet::Balance balance;
+};
 
 std::variant<Request, http::Error> parse_request(
     const server::Exchange& exchange) {
@@ -122,9 +150,24 @@ Outcome run(db::Connection& connection,
   return outcome;
 }
 
-}  // namespace
-
-std::variant<Drawn, http::Error> draw(
+// user_id のユーザーのジェムを使って、gacha を count 回引く。
+// 出たアイテムの付与と、履歴の書き込みまで行う。
+// 渡されたトランザクションの中で SQL を流すだけで、確定しない。
+// count は 1 か 10 にする。
+//
+// ジェムは無償のものから使い、足りない分だけ有償のものを使う。
+//
+// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。
+// clock は、ロックを取ったあとに 1 回だけ読み、付与と履歴の日時にする。
+// 開催期間は確かめないので、呼ぶ側が先に確かめる。
+// random は、ジェムが足りるときだけ、列 sim::kDrawStream から count 回引く。
+//
+// 次のときは、何も変えずに Error を返す。上から順に確かめる。
+// - ユーザーがいない: 401 の unauthorized
+// - ジェムが足りない: 422 の insufficient_gems
+//
+// 出たアイテムがマスターになければ std::runtime_error を投げる。
+[[nodiscard]] std::variant<Drawn, http::Error> draw(
     db::Transaction& transaction, std::int64_t user_id,
     const master::Gacha& gacha, std::int64_t count, const master::Items& items,
     const sim::Clock& clock, sim::Random& random) {
@@ -168,6 +211,8 @@ std::variant<Drawn, http::Error> draw(
                       .created_at = now});
   return drawn;
 }
+
+}  // namespace
 
 server::Handler draw_handler(const master::Gachas& gachas,
                              const master::Items& items,
