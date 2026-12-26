@@ -94,8 +94,9 @@ TEST(Server, RunsWorkOnWorkerAndTheRestOnLoop) {
   EXPECT_EQ(handler_thread, timer_thread);
 }
 
-// 応答ごとに、数十 ms の遅れが混ざらないことを確かめる。応答は 1 回で書くので、
-// TCP_NODELAY がなくても通る。オプションの有無は、net のテストで確かめる。
+// 応答ごとに、数十 ms の遅れが混ざらないことを確かめる。
+// 応答は 1 回で書くので、TCP_NODELAY がなくても通る。
+// オプションの有無は、net のテストで確かめる。
 TEST(Server, DoesNotDelayResponsesOnKeepAlive) {
   constexpr int kRequests = 100;
   Server::Router load;
@@ -366,16 +367,16 @@ TEST(Server, ContinuesAdmittedRequestWhenQueueIsFull) {
   Client running(server->load_port());
   running.send(request("GET", "/busy"));
   ASSERT_TRUE(busy.wait_entered());
-  // キューに入るのは queueing のすぐあとで、同じループのスレッドで行う 2 つ目の
-  // 処理の投入より先になる
+  // キューに入るのは queueing のすぐあとで、
+  // 同じループのスレッドで行う 2 つ目の処理の投入より先になる
   Client queued(server->load_port());
   queued.send(request("GET", "/queued"));
   ASSERT_TRUE(queueing.try_acquire_for(kGuard));
 
   first_step.open();
   ASSERT_TRUE(continuing.try_acquire_for(kGuard));
-  // 投入は continuing のすぐあとに、同じループのスレッドで行う。ほかの応答が
-  // 返れば、投入は終わっている
+  // 投入は continuing のすぐあとに、同じループのスレッドで行う。
+  // ほかの応答が返れば、投入は終わっている
   Client other(server->load_port());
   other.send(request("GET", "/missing"));
   EXPECT_EQ(other.receive().status, 404);

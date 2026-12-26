@@ -165,8 +165,7 @@ TEST_F(Faults, WaitsBeforeSuccessAndFailure) {
 }
 
 // 時間ではなく順番で確かめる。
-// ワーカーの数より多くのリクエストが遅延を待っている間に、
-// ほかの処理が終わるか
+// ワーカーの数より多くのリクエストが遅延を待っている間に、ほかの処理が終わるか
 TEST_F(Faults, DoesNotHoldWorkersWhileWaiting) {
   constexpr int kPending = kGeneralWorkers + 4;
   // 引いた数を、残りの回数で調べる

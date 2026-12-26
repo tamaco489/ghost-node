@@ -77,8 +77,7 @@ func bothDirections(a, b int64) []friendship {
 // 使った分を remaining から引く。
 func fullUserFriendships(remaining []int64) []friendship {
 	// 相手の札を 1 枚ずつ先に使う。
-	// 相手をテストに使う人から選ぶと、
-	// その人からの申請が「すでにフレンド」になる
+	// 相手をテストに使う人から選ぶと、その人からの申請が「すでにフレンド」になる
 	remaining[fullFriendUserID] = 0
 	var friendships []friendship
 	friendCount := 0

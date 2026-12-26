@@ -68,8 +68,8 @@ TEST(ServerInjection, WaitsForSelectedDelay) {
   }
 }
 
-// 遅延が 0 なら、ハンドラーから戻ったその場で続きに進む。タイマーを挟むと、
-// 同じ回に届いた別の接続のハンドラーが、続きより先に動く。
+// 遅延が 0 なら、ハンドラーから戻ったその場で続きに進む。
+// タイマーを挟むと、同じ回に届いた別の接続のハンドラーが、続きより先に動く。
 TEST(ServerInjection, ContinuesAtOnceWhenDelayIsZero) {
   std::string order;
   Server::Router load;
@@ -198,8 +198,9 @@ constexpr sim::EndpointChange kHalfReset{.min_delay = milliseconds{0},
                                          .max_delay = milliseconds{1},
                                          .reset_rate = 0.5};
 
-// path に続けて送り、切れた順番が、1 件に 1 回ずつ引いたときと同じかを
-// 確かめる。1 件でも 2 回引くか、引かないと、そのあとの順番がずれる。
+// path に続けて送り、切れた順番が、
+// 1 件に 1 回ずつ引いたときと同じかを確かめる。
+// 1 件でも 2 回引くか、引かないと、そのあとの順番がずれる。
 // 切れた数を返す。
 int expect_one_draw_per_request(std::uint16_t port, TestInjection& expected,
                                 const std::string& path, int status) {

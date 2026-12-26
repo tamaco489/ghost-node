@@ -51,8 +51,7 @@ struct Purchase {
 // 購入を試みた 200、409、422 で待ち、400、401、404 では待たない。
 //
 // Idempotency-Key があれば、再送で二重に買わないようにする。
-// 前回の応答と、キーの 400、409、422 は、
-// 在庫の行のロックも遅延も待たずに返す。
+// 前回の応答と、キーの 400、409、422 は、在庫の行のロックも遅延も待たずに返す。
 //
 // items と clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler purchase_handler(const master::Items& items,
