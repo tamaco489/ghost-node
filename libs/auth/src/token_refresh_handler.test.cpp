@@ -115,8 +115,7 @@ TEST_F(TokenRefreshHandlerTest, RejectsInvalidBodyWithoutWorker) {
 }
 
 TEST_F(TokenRefreshHandlerTest, RejectsMalformedTokenWithoutWorker) {
-  for (const std::string token :
-       {"refresh-0"}) {
+  for (const std::string token : {"refresh-0"}) {
     SCOPED_TRACE(token);
     const server::Step step =
         start(nlohmann::json({{"refresh_token", token}}).dump());

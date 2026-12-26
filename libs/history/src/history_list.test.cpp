@@ -113,9 +113,8 @@ TEST(HistoryList, WaitsAfterCommitAndReturnsPage) {
 }
 
 TEST(HistoryList, RejectsInvalidQueryWithoutReading) {
-  for (const std::string query :
-       {"type=", "type=other", "type=Gacha", "type=gacha&type=gacha",
-        "page_size=101"}) {
+  for (const std::string query : {"type=", "type=other", "type=Gacha",
+                                  "type=gacha&type=gacha", "page_size=101"}) {
     SCOPED_TRACE(query);
     FakeConnection connection;
     ASSERT_NO_FATAL_FAILURE(

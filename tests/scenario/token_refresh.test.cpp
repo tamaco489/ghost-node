@@ -114,8 +114,7 @@ TEST_F(TokenRefresh, IgnoresUnknownFields) {
 }
 
 TEST_F(TokenRefresh, RejectsInvalidBody) {
-  for (const std::string body :
-       {"", "{}"}) {
+  for (const std::string body : {"", "{}"}) {
     SCOPED_TRACE(body);
     EXPECT_TRUE(
         is_error(load_.send(refresh_request(body)), 400, "invalid_parameter"));
