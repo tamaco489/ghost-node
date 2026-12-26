@@ -5,7 +5,6 @@
 #include <atomic>
 #include <cstddef>
 #include <deque>
-#include <latch>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -43,17 +42,21 @@ TEST(WorkerPool, RunsJobsOnAllThreadsWithTheirOwnConnections) {
   std::mutex mutex;
   // スレッドと、そこで受け取った接続の組
   std::set<std::pair<std::thread::id, const db::Connection*>> used;
+  std::atomic<bool> all_ran_together = true;
   // スレッドが触り終える前に壊さないように、pool より先に宣言する
-  std::deque<std::latch> latches;
+  std::deque<TimedLatch> latches;
   WorkerPool pool(make_connections(kThreads), kThreads);
   for (int round = 0; round < kRounds; ++round) {
-    std::latch& all_running = latches.emplace_back(kThreads);
-    std::latch& done = latches.emplace_back(kThreads);
+    TimedLatch& all_running = latches.emplace_back(kThreads);
+    TimedLatch& done = latches.emplace_back(kThreads);
     for (int i = 0; i < kThreads; ++i) {
       ASSERT_TRUE(pool.try_submit(
           [&](db::Connection& connection) -> Delivery {
-            // 同時に動かなければ、ここで止まる
-            all_running.arrive_and_wait();
+            // 同時に動かなければ、そろわない
+            all_running.count_down();
+            if (!all_running.wait()) {
+              all_ran_together = false;
+            }
             {
               const std::scoped_lock lock(mutex);
               used.emplace(std::this_thread::get_id(), &connection);
@@ -62,9 +65,10 @@ TEST(WorkerPool, RunsJobsOnAllThreadsWithTheirOwnConnections) {
           },
           Admission::kFirst));
     }
-    done.wait();
+    ASSERT_TRUE(done.wait());
   }
 
+  EXPECT_TRUE(all_ran_together);
   // 何回動かしても、組は増えない
   EXPECT_EQ(used.size(), kThreads);
   std::set<const db::Connection*> connections;
@@ -75,7 +79,7 @@ TEST(WorkerPool, RunsJobsOnAllThreadsWithTheirOwnConnections) {
 }
 
 TEST(WorkerPool, DeliversAfterJobIsOver) {
-  std::latch delivered(1);
+  TimedLatch delivered(1);
   bool running = true;
   long uses = 0;
   auto held = std::make_shared<int>(0);
@@ -90,14 +94,14 @@ TEST(WorkerPool, DeliversAfterJobIsOver) {
         };
       },
       Admission::kFirst));
-  delivered.wait();
+  ASSERT_TRUE(delivered.wait());
   EXPECT_FALSE(running) << "結果を渡すときに、まだ動いているように見える";
   EXPECT_EQ(uses, 0) << "結果を渡すときに、処理が持っているものが残っている";
 }
 
 TEST(WorkerPool, RejectsJobWhenQueueIsFull) {
   Gate gate;
-  std::latch queued_ran(2);
+  TimedLatch queued_ran(2);
   WorkerPool pool(make_connections(1), 2);
   const GateOpener opener(gate);
   ASSERT_TRUE(pool.try_submit(wait_at(gate), Admission::kFirst));
@@ -113,12 +117,12 @@ TEST(WorkerPool, RejectsJobWhenQueueIsFull) {
   EXPECT_FALSE(pool.try_submit(count_down, Admission::kFirst));
 
   gate.open();
-  queued_ran.wait();
+  EXPECT_TRUE(queued_ran.wait());
 }
 
 TEST(WorkerPool, AcceptsContinuationWhenQueueIsFull) {
   Gate gate;
-  std::latch queued_ran(2);
+  TimedLatch queued_ran(2);
   WorkerPool pool(make_connections(1), 1);
   const GateOpener opener(gate);
   ASSERT_TRUE(pool.try_submit(wait_at(gate), Admission::kFirst));
@@ -133,7 +137,7 @@ TEST(WorkerPool, AcceptsContinuationWhenQueueIsFull) {
   EXPECT_FALSE(pool.try_submit(count_down, Admission::kFirst));
 
   gate.open();
-  queued_ran.wait();
+  EXPECT_TRUE(queued_ran.wait());
 }
 
 TEST(WorkerPool, StopDiscardsQueuedJobsAndKeepsRunningOne) {

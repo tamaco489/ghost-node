@@ -7,7 +7,6 @@
 #include <format>
 #include <optional>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "test_items.hpp"
@@ -26,20 +25,8 @@ server::Step first_step(const std::string& id, const std::string& body) {
                       clock)(make_exchange(body, {{"user_id", id}}));
 }
 
-void expect_rejected(const std::string& id, const std::string& body) {
-  SCOPED_TRACE(id + " " + body);
-  const server::Step step = first_step(id, body);
-  // DB を使わずに返す
-  const auto* response = std::get_if<http::Response>(&step.action);
-  ASSERT_NE(response, nullptr);
-  EXPECT_EQ(response->status, 400);
-  EXPECT_EQ(error_code(*response), "invalid_parameter");
-}
-
 TEST(UserHandler, RejectsInvalidRequest) {
-  for (const std::string id : {"0"}) {
-    ASSERT_NO_FATAL_FAILURE(expect_rejected(id, "{}"));
-  }
+  expect_rejected(first_step("0", "{}"));
   const std::string too_much_stamina =
       R"({"stamina":{"current":1000000001,)"
       R"("updated_at":"2026-01-01T00:00:00Z"}})";
@@ -71,7 +58,8 @@ TEST(UserHandler, RejectsInvalidRequest) {
           too_much_stamina,
           R"({"stamina":{"current":1,"updated_at":"9000-01-01T00:00:00Z"}})",
           unknown_stamina_field}) {
-    ASSERT_NO_FATAL_FAILURE(expect_rejected("1", body));
+    SCOPED_TRACE(body);
+    expect_rejected(first_step("1", body));
   }
 }
 
@@ -100,7 +88,7 @@ TEST(UserHandler, RejectsInvalidPresents) {
            present(coins, R"(,"expires_at":"9000-01-01T00:00:00Z")"),
        }) {
     SCOPED_TRACE(body);
-    expect_rejected("1", body);
+    expect_rejected(first_step("1", body));
   }
 }
 
@@ -115,7 +103,7 @@ TEST(UserHandler, RejectsInvalidLoginBonus) {
            R"({"login_bonus_consecutive_days":1000000001})",
        }) {
     SCOPED_TRACE(body);
-    expect_rejected("1", body);
+    expect_rejected(first_step("1", body));
   }
 }
 
@@ -128,7 +116,8 @@ TEST(UserHandler, RejectsInvalidQuestInProgress) {
            R"({"quest_id":10,"started_at":"2026-01-01T00:00:00Z","x":1})",
        }) {
     SCOPED_TRACE(value);
-    expect_rejected("1", std::format(R"({{"quest_in_progress":{}}})", value));
+    expect_rejected(
+        first_step("1", std::format(R"({{"quest_in_progress":{}}})", value)));
   }
 }
 
@@ -148,7 +137,8 @@ TEST(UserHandler, RejectsInvalidLimitedItems) {
            repeated,
        }) {
     SCOPED_TRACE(value);
-    expect_rejected("1", std::format(R"({{"limited_items":{}}})", value));
+    expect_rejected(
+        first_step("1", std::format(R"({{"limited_items":{}}})", value)));
   }
 }
 
