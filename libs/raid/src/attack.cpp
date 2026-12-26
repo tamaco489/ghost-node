@@ -42,6 +42,20 @@ http::Response to_response(const AttackResult& result) {
                                    {"defeated", result.defeated}});
 }
 
+// 攻撃のあとの残り HP を書く。残り HP が 0 なら、討伐も記録する
+void save_hp(db::Transaction& transaction, const AttackResult& result,
+             std::int64_t user_id, sim::Clock::TimePoint now) {
+  if (result.defeated) {
+    transaction.execute(
+        "UPDATE raids SET current_hp = 0, status = 'defeated', "
+        "defeated_at = $2, defeated_by_user_id = $3 WHERE id = $1",
+        {result.raid_id, now, user_id});
+    return;
+  }
+  transaction.execute("UPDATE raids SET current_hp = $2 WHERE id = $1",
+                      {result.raid_id, result.current_hp});
+}
+
 }  // namespace
 
 // id、user_id、damage を取り違えると、
@@ -76,19 +90,12 @@ std::variant<AttackResult, http::Error> attack(
       "INSERT INTO raid_attacks (raid_id, user_id, damage_dealt, attacked_at) "
       "VALUES ($1, $2, $3, $4)",
       {id, user_id, dealt, now});
-  if (remaining == 0) {
-    transaction.execute(
-        "UPDATE raids SET current_hp = 0, status = 'defeated', "
-        "defeated_at = $2, defeated_by_user_id = $3 WHERE id = $1",
-        {id, now, user_id});
-  } else {
-    transaction.execute("UPDATE raids SET current_hp = $2 WHERE id = $1",
-                        {id, remaining});
-  }
-  return AttackResult{.raid_id = id,
-                      .damage_dealt = dealt,
-                      .current_hp = remaining,
-                      .defeated = remaining == 0};
+  const AttackResult result{.raid_id = id,
+                            .damage_dealt = dealt,
+                            .current_hp = remaining,
+                            .defeated = remaining == 0};
+  save_hp(transaction, result, user_id, now);
+  return result;
 }
 
 server::Handler attack_handler(const sim::Clock& clock) {
