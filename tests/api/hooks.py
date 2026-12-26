@@ -43,7 +43,8 @@ EXISTING_IDS = {
 }
 MAX_ID = 9223372036854775807
 
-# パスに含まれる文字列と、先に初期化する共有の状態。ランキングは 1 万行を書き直すので戻さない。
+# パスに含まれる文字列と、先に初期化する共有の状態。
+# ランキングは 1 万行を書き直すので戻さない。
 # 自己ベストは残るが、応答の形は変わらない
 SHARED_STATES = {
     "/limited-items/": "limited_items",
@@ -224,20 +225,26 @@ def before_call(context, case, kwargs):
     label = case.operation.label
     if not max_stacks:
         prepare_server(case.operation.schema)
-    # エンドポイントの最初の 1 件と、前のリクエストが状態を変えたかもしれないときに準備する。
-    # 変わったまま送ると、定義に合わない値を誤って受け取っても、前の成功のせいで 404、409、422 になり、
-    # 断ったものとみなされる。知らないクエリを付けたものや、Content-Type だけを変えたものも、
-    # 成功して状態を変えることがあるので、定義に合う値かどうかでは決めない
+    # 準備するのは、次のときだけ。
+    # エンドポイントの最初の 1 件。
+    # 前のリクエストが状態を変えたかもしれないとき。
+    # 変わったまま送ると、定義に合わない値を誤って受け取ることがある。
+    # そのときも、前の成功のせいで 404、409、422 になり、断ったものとみなされる。
+    # 知らないクエリを付けたものや、Content-Type だけを変えたものも、
+    # 成功して状態を変えることがある。
+    # そのため、定義に合う値かどうかでは決めない
     is_first = label != prepared_label
     if is_first or state_changed:
         current_ids.clear()
         current_ids.update(prepare_load(label) if " /v1/" in label else prepare_admin(label, is_first))
         prepared_label = label
     # 応答がないと after_call は呼ばれないので、先に印を付け、断られたときに消す。
-    # 405 を見るために、エンドポイントと違うメソッドで送ることもあるので、送るメソッドで決める
+    # 405 を見るために、エンドポイントと違うメソッドで送ることもある。
+    # そのため、送るメソッドで決める
     state_changed = case.method.upper() != "GET"
-    # 定義に合う ID のうち、奇数は実在するものに置き換えて成功の応答を見る。偶数はそのまま送り、
-    # ないときの応答を見る。最大値は、範囲の端を確かめるので置き換えない
+    # 定義に合う ID のうち、奇数は実在するものに置き換えて成功の応答を見る。
+    # 偶数はそのまま送り、ないときの応答を見る。
+    # 最大値は、範囲の端を確かめるので置き換えない
     if case.meta is None or case.meta.is_negative_at(ParameterLocation.PATH):
         return
     for name, value in case.path_parameters.items():
