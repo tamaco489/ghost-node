@@ -2,8 +2,9 @@
 # ビルドの道具が入ったコンテナの中で、コマンドを実行する。
 # リポジトリをマウントするので、ビルドの出力は手元の build/ に残る。
 # 呼び出し元は、次のレシピとスクリプト。
-#   justfile の test-unit、test-unit-tsan、fmt-check、verify-range-for
-#   local.just の build、fmt、tidy
+#   just/test.just の test-unit、test-unit-tsan
+#   just/cpp.just の fmt-check、verify-range-for
+#   just/local.just の build、fmt、tidy
 #   scripts/test-db.sh
 #   scripts/test-scenario.sh
 #   scripts/test-api.sh

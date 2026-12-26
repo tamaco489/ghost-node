@@ -4,11 +4,13 @@
 # 余計に動くときも、足りないときも失敗にする。
 # 使い捨ての git リポジトリで動かし、ビルドはしない。
 # ジョブ、レシピ、スクリプト、共有のファイルを足したら、下の表にも 1 行足す。
-# scripts/ と .github/workflows/ のファイルには、それだけを変える行が要る。
+# scripts/、.github/workflows/、just/ のファイルには、それだけを変える行が要る。
 # なければ失敗にする。
-# PR の CI が呼ぶレシピが justfile にあることも確かめる。
-# local.just と verify.just に、設定がないことも確かめる。
-# justfile の ci-changes-test から呼ぶ。
+# レシピのファイルについて、次のことも確かめる。
+#   PR の CI が呼ぶレシピが、just/ の領域のファイルだけで動く
+#   justfile には、import の一覧、設定、default、up、down だけがある
+#   just/ のすべてのファイルを justfile が読み込み、設定は justfile だけにある
+# just/lint.just の ci-changes-test から呼ぶ。
 # 使い方: scripts/ci-changes-test.sh
 set -euo pipefail
 
@@ -49,16 +51,16 @@ mkdir -p libs/test_support/src libs/test_support/include/ghost/test_support
 echo "// test_support" > libs/test_support/src/database.cpp
 printf 'if(BUILD_TESTING)\n  add_subdirectory(test_support)\nendif()\n' >> libs/CMakeLists.txt
 touch tests/scenario/{main,health.test}.cpp tests/scenario/support/client.cpp
-# 今あるスクリプトと workflow は、中身を空にして置く。
+# 今あるスクリプト、workflow、レシピのファイルは、中身を空にして置く。
 # ないと、変えたときに、足したファイルとして数える
-listed="$(git -C "$source_dir" ls-files --cached --others --exclude-standard -- scripts .github/workflows)"
+listed="$(git -C "$source_dir" ls-files --cached --others --exclude-standard -- scripts .github/workflows just)"
 while IFS= read -r path; do
   mkdir -p "$(dirname "$path")"
   touch "$path"
 done <<< "$listed"
 # 消す行だけが使う、仮のファイル。
 # 今あるファイルを使うと、それを本当に消したときに、行が合わなくなる
-touch scripts/{tidy-gone,verify-gone}.sh scripts/verify-gone.js .github/workflows/claude-gone.yaml
+touch scripts/{tidy-gone,verify-gone}.sh scripts/verify-gone.js .github/workflows/claude-gone.yaml just/gone.just
 
 # ヘッダー $1 を作り、残りのファイルに「#include "$2"」を足す
 add_header() {
@@ -217,6 +219,8 @@ every_but_yaml="${every% yaml}"
 # CI の動かし方だけを変えたときに、動くことだけを確かめるテストと .cpp
 smoke="unit=metrics:test integration=db:test tsan=metrics:test"
 smoke_tidy="libs/metrics/src/metrics.cpp"
+# justfile と、PR の CI が呼ぶレシピのファイルを変えたとき
+recipe="cpp $smoke image server_check ci go lint api yaml"
 scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/support/client.cpp"
 
 # 期待の表。次の順に書く。
@@ -334,17 +338,31 @@ check ".clang-format" "cpp yaml" "なし" .clang-format
 # レシピ、スクリプト、workflow
 check "検証用のスクリプトと機能" "cpp unit=friend integration=friend image lint" "libs/friend/src/friend.cpp" \
   scripts/verify-new.sh libs/friend/src/friend.cpp
-check "検証用のレシピ" "ci" "なし" verify.just
-check "PR の CI が呼ばないレシピ" "ci" "なし" local.just
+check "検証用のレシピ" "ci" "なし" just/verify.just
+check "PR の CI が呼ばないレシピ" "ci" "なし" just/local.just
 check "PR の CI が呼ばないレシピと機能" "cpp unit=friend integration=friend image ci" "libs/friend/src/friend.cpp" \
-  local.just libs/friend/src/friend.cpp
-check "レシピを justfile から移す" "cpp $smoke image server_check ci go lint api yaml" "$smoke_tidy" justfile local.just
+  just/local.just libs/friend/src/friend.cpp
+check "PR の CI が呼ぶレシピを、手元用に移す" "$recipe" "$smoke_tidy" just/cpp.just just/local.just
+check "PR の CI が呼ぶレシピと機能" "cpp unit=all integration=all tsan=all image server_check ci go lint api yaml" "すべて" \
+  just/test.just libs/friend/src/friend.cpp
+check "C++ のレシピ" "$recipe" "$smoke_tidy" just/cpp.just
+check "テストのレシピ" "$recipe" "$smoke_tidy" just/test.just
+check "Go のレシピ" "$recipe" "$smoke_tidy" just/go.just
+check "API の定義のレシピ" "$recipe" "$smoke_tidy" just/api.just
+check "検査のレシピ" "$recipe" "$smoke_tidy" just/lint.just
+check "データベースのレシピ" "$recipe" "$smoke_tidy" just/db.just
+check "サーバーのレシピ" "$recipe" "$smoke_tidy" just/server.just
+# 一覧にない名前では、すべてを動かす
+check "知らないレシピのファイル" "$every" "すべて" just/new.just
+check "レシピのファイルを消す" "$every" "すべて" -just/gone.just justfile
+check "レシピのファイルの名前を変える" "$every" "すべて" -just/db.just just/data.just justfile
+check "手元用のレシピのファイルの名前を変える" "$every" "すべて" -just/local.just just/mac.just justfile
 check "k6 の台本 (決済のタイムアウト)" "" "なし" scripts/verify-payment-timeout.js
 check "検証用のスクリプト" "lint" "なし" scripts/verify-latency.sh
 check "k6 の台本 (競合)" "" "なし" scripts/verify-contention.js
 check "範囲 for の寿命の検査を確かめるコード" "cpp" "なし" scripts/verify-range-for.cpp
 check "範囲 for の寿命の検査を確かめるスクリプト" "cpp lint" "なし" scripts/verify-range-for.sh
-check "justfile" "cpp $smoke image server_check ci go lint api yaml" "$smoke_tidy" justfile
+check "justfile" "$recipe" "$smoke_tidy" justfile
 
 check "ジョブを選ぶスクリプト" "ci lint" "なし" scripts/ci-changes.sh
 check "共通の関数" "cpp ci lint" "$smoke_tidy" scripts/ci-lib.sh
@@ -545,7 +563,7 @@ GITHUB_EVENT_NAME=push check "ほかの検査が読む文書の push" "lint yaml
   docs/README.md .claude/hooks/reviewer-readonly.py .github/ISSUE_TEMPLATE/config.yml
 GITHUB_EVENT_NAME=push check "API の定義だけの push" "$every" "すべて" docs/api/load.openapi.yaml
 GITHUB_EVENT_NAME=push check "文書と機能の push" "$every" "すべて" docs/README.md libs/friend/src/friend.cpp
-GITHUB_EVENT_NAME=push check "文書とレシピの push" "$every" "すべて" docs/README.md local.just
+GITHUB_EVENT_NAME=push check "文書とレシピの push" "$every" "すべて" docs/README.md just/local.just
 GITHUB_EVENT_NAME=push check "変えたファイルがない push" "$every" "すべて"
 GITHUB_EVENT_NAME=workflow_dispatch check "ほかのイベント" "$every" "すべて" docs/README.md
 
@@ -569,7 +587,7 @@ git update-ref --no-deref HEAD "$base"
 compare "マージコミットではない" "$every" "すべて"
 
 # workflow $1 の、PR でも動くステップが呼ぶレシピを、1 行に 1 つ出す。
-# justfile を渡すと、レシピの本体から just で呼ぶものを出す。
+# レシピのファイルを渡すと、レシピの本体から just で呼ぶものを出す。
 # main への push だけで動くと分かるジョブとステップは除く。
 # 条件を読み取れないものは、PR でも動くとみなす
 list_pull_request_recipes() {
@@ -594,10 +612,16 @@ list_pull_request_recipes() {
   ' "$1"
 }
 
-# PR の CI が呼ぶレシピは、ほかの .just に依存せずに、justfile にあること。
-# justfile のレシピが、本体から just で呼ぶものも同じ。
-# local.just と verify.just だけの変更では、それを呼ぶジョブが動かないため
-grep -v '^import ' "$source_dir/justfile" > "$work/pull-request.just"
+# just/local.just と just/verify.just を除いた写しを作る。
+# justfile からは、import と設定の行だけを写す。
+# default、up、down は、除いたファイルのレシピに依存するので入れない。
+# この 2 つのファイルだけの変更では、PR の CI の重いジョブが動かない。
+# そのため、PR の CI が呼ぶレシピは、この写しだけで動かなければならない
+pull_request="$work/pull-request"
+mkdir -p "$pull_request/just"
+grep -E '^(import|set|export|unexport)[[:space:]]' "$source_dir/justfile" |
+  grep -vE "^import 'just/(local|verify)\.just'" > "$pull_request/justfile"
+
 recipes=""
 while IFS= read -r path; do
   if grep --quiet '^  pull_request:' "$source_dir/$path"; then
@@ -608,23 +632,57 @@ if [ -z "${recipes//$'\n'/}" ]; then
   failed=$((failed + 1))
   echo "NG: PR の CI が呼ぶレシピを、workflow から読み取れない" >&2
 fi
-recipes="$recipes$(list_pull_request_recipes "$work/pull-request.just")"
-for recipe in $recipes; do
+
+# just/ のファイルを写し、本体から just で呼ぶレシピも集める。
+# 読み込んだファイルの設定は、すべてのレシピに効く。
+# PR の CI が呼ぶレシピの動きも変わるので、justfile にだけ書く。
+# import と mod も、直下を見れば構成が分かるように、justfile にだけ書く
+while IFS= read -r path; do
   total=$((total + 1))
-  if ! just --justfile "$work/pull-request.just" --show "$recipe" > "$work/log" 2>&1; then
+  if grep -E '^(set|export|unexport|import\??|mod\??)[[:space:]]' "$source_dir/$path" > "$work/log"; then
     failed=$((failed + 1))
-    echo "NG: PR の CI か justfile のレシピが呼ぶ $recipe が、justfile だけでは動かない" >&2
+    echo "NG: $path に設定か import がある。justfile に書く" >&2
     cat "$work/log" >&2
   fi
-done
+  case "$path" in
+    just/local.just | just/verify.just) continue ;;
+  esac
+  mkdir -p "$(dirname "$pull_request/$path")"
+  cp "$source_dir/$path" "$pull_request/$path"
+  recipes="$recipes$(list_pull_request_recipes "$source_dir/$path")"$'\n'
+done < <(grep '^just/' <<< "$listed")
 
-# 読み込んだファイルの設定は、すべてのレシピに効く。
-# PR の CI が呼ぶレシピの動きも変わるので、justfile にだけ書く
-for name in local.just verify.just; do
+# just/ のファイルと、justfile が読み込むファイルが同じこと
+total=$((total + 1))
+if ! diff <(grep '^just/' <<< "$listed" | sort) \
+  <(sed -n "s/^import '\(.*\)'\$/\1/p" "$source_dir/justfile" | sort) > "$work/log"; then
+  failed=$((failed + 1))
+  echo "NG: just/ のファイル (<) と、justfile が読み込むファイル (>) が違う" >&2
+  cat "$work/log" >&2
+fi
+
+# ほかのレシピがあると、下の確認から漏れる
+total=$((total + 1))
+if grep -vE "^(import '|(set|export|unexport)[[:space:]]|(default|up|down):|\[|#|[[:space:]]|\$)" \
+  "$source_dir/justfile" > "$work/log"; then
+  failed=$((failed + 1))
+  echo "NG: justfile に、import、設定、default、up、down のほかのものがある。just/ に書く" >&2
+  cat "$work/log" >&2
+fi
+
+# 依存先がないと、1 つのレシピのためにすべてが読めなくなるので、先に確かめる
+total=$((total + 1))
+if ! just --justfile "$pull_request/justfile" --summary > "$work/log" 2>&1; then
+  failed=$((failed + 1))
+  echo "NG: 領域のファイルが、just/local.just、just/verify.just、justfile のレシピに依存しているか、読めない" >&2
+  cat "$work/log" >&2
+  recipes=""
+fi
+for recipe in $recipes; do
   total=$((total + 1))
-  if grep -E '^(set|export|unexport)[[:space:]]' "$source_dir/$name" > "$work/log"; then
+  if ! just --justfile "$pull_request/justfile" --show "$recipe" > "$work/log" 2>&1; then
     failed=$((failed + 1))
-    echo "NG: $name に設定がある。justfile に書く" >&2
+    echo "NG: PR の CI か領域のファイルが呼ぶ $recipe が、領域のファイルにない" >&2
     cat "$work/log" >&2
   fi
 done

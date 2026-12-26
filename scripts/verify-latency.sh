@@ -16,7 +16,7 @@
 # DB は変えない。
 # 生の値とまとめ (summary.md) は tmp/logs/verify-latency/<日時>/ に残す。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを測る。
-# verify.just の verify-latency から呼ぶ。
+# just/verify.just の verify-latency から呼ぶ。
 # 環境変数 VERIFY_LATENCY_COUNT で、すべての測定の件数を変えられる。
 # このスクリプトの動きを見るためのもの。
 # 変えたときは合格にせず、必ず 1 で終わる。

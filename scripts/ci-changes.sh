@@ -193,16 +193,17 @@ select_for() {
     .yamllint.yaml | scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) return 0 ;;
   esac
 
-  # 選び方と、justfile を読めるかの確認
+  # 選び方と、レシピのファイルを読めるかの確認
   case "$1" in
-    # local.just と verify.just には、PR の CI が呼ばないレシピだけを置く。
+    # just/ のこの 2 つには、PR の CI が呼ばないレシピだけを置く。
     # ci-same-seed.yaml は、手動でだけ動く
     scripts/ci-changes.sh | scripts/ci-changes-test.sh | scripts/ci-replay.sh | \
-      local.just | verify.just | .github/workflows/ci-lint.yaml | .github/workflows/ci-same-seed.yaml)
+      just/local.just | just/verify.just | \
+      .github/workflows/ci-lint.yaml | .github/workflows/ci-same-seed.yaml)
       ci=true
       return 0
       ;;
-    scripts/ci-*.sh | scripts/install-just.sh | justfile) ci=true ;;
+    scripts/ci-*.sh | scripts/install-just.sh | justfile | just/*) ci=true ;;
     .github/workflows/ci-*.yaml | .github/workflows/actions.lock) ci=true ;;
   esac
 
@@ -263,7 +264,8 @@ select_shell_lint() {
   case "$1" in
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
-    Dockerfile | .dockerignore | compose.yaml | local.just | verify.just | scripts/verify-*.js | scripts/verify-*.cpp) ;;
+    Dockerfile | .dockerignore | compose.yaml | just/local.just | just/verify.just) ;;
+    scripts/verify-*.js | scripts/verify-*.cpp) ;;
     scripts/api-check-*.py | scripts/api-check-requirements.txt) ;;
     .yamllint.yaml | scripts/yaml-lint-requirements.txt) ;;
     *) lint=true ;;
@@ -286,7 +288,7 @@ select_api() {
   case "$1" in
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
     .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
-    Dockerfile | .dockerignore | compose.yaml | local.just | verify.just) ;;
+    Dockerfile | .dockerignore | compose.yaml | just/local.just | just/verify.just) ;;
     .github/actionlint.yaml | .github/workflows/claude-*.yaml) ;;
     .github/workflows/ci-cpp.yaml | .github/workflows/ci-go.yaml | .github/workflows/ci-same-seed.yaml) ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/db-*.sh | scripts/test-*.sh) ;;
@@ -309,7 +311,8 @@ select_yaml() {
     # .yamllint.yaml と workflow も当たる
     *.yaml | *.yml | *.clang-format | *.clang-tidy) yaml=true ;;
     scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) yaml=true ;;
-    scripts/install-just.sh | justfile) yaml=true ;;
+    just/local.just | just/verify.just) ;;
+    scripts/install-just.sh | justfile | just/*) yaml=true ;;
   esac
 }
 

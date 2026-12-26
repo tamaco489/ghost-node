@@ -27,7 +27,7 @@
 # 失敗したら、サーバーと PostgreSQL のログを出す。
 # 成功でも失敗でも、終わったら、作ったコンテナとネットワークを消す。
 # ここで作ったもの以外は消さない。
-# local.just の test-scenario と test-scenario-tsan から呼ぶ。
+# just/local.just の test-scenario と test-scenario-tsan から呼ぶ。
 # 使い方: scripts/test-scenario.sh <プリセット>
 set -euo pipefail
 

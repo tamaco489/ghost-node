@@ -7,7 +7,7 @@
 # 使い捨ての Python のコンテナに、ハッシュで固定した依存を毎回入れる。
 # そのため、ネットワークが要る。
 # 固定したものの変え方は .claude/rules/deps/update.md にある。
-# justfile の api-check から呼ぶ。.github/workflows/ci-lint.yaml が使う。
+# just/api.just の api-check から呼ぶ。.github/workflows/ci-lint.yaml が使う。
 # 使い方: scripts/api-check.sh
 set -euo pipefail
 

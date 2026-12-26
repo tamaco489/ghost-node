@@ -33,7 +33,7 @@
 # 結果とまとめ (summary.md) は tmp/logs/verify-payment-timeout/<日時>/ に残す。
 # Mac で動かす。k6 の出力を読むのに jq が要る。
 # 直接呼ぶと、サーバーをビルドし直さず、動いているものを確かめる。
-# verify.just の verify-payment-timeout から呼ぶ。
+# just/verify.just の verify-payment-timeout から呼ぶ。
 # 使い方: scripts/verify-payment-timeout.sh
 set -euo pipefail
 

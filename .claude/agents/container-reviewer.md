@@ -15,7 +15,7 @@ color: red
 
 - `.claude/rules/container/docker.md`
 - `scripts/db-*.sh` を直すとき: `.claude/rules/db/load.md`
-- スクリプトと `justfile` を直すとき: `.claude/rules/code/justfile.md`
+- スクリプト、`justfile`、`just/` を直すとき: `.claude/rules/code/justfile.md`
 - イメージのバージョンを変えるとき: `.claude/rules/deps/update.md`
 
 そのあと、渡された目的と完了の条件、差分の全体、変わったコードの呼び出し元と呼び出し先を読む。

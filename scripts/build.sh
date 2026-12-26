@@ -4,7 +4,7 @@
 # --modules は、libs/ のモジュールと、その依存だけをビルドする。
 # 空なら、すべてをビルドする。モジュールのテストはビルドしない。
 # ビルドの道具が入ったコンテナの中で呼ぶ。
-# 呼び出し元は、local.just の build と、次のスクリプト。
+# 呼び出し元は、just/local.just の build と、次のスクリプト。
 #   scripts/test-labeled.sh
 #   scripts/test-scenario.sh
 #   scripts/test-api.sh

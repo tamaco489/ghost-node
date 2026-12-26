@@ -1,13 +1,13 @@
 ---
 name: cpp-reviewer
-description: C++ のサーバーとテスト、テーブルの定義、C++ の検査の設定、ビルドとテストのスクリプト、確かめるスクリプト (scripts/verify-*.sh、scripts/verify-*.js、scripts/verify-*.cpp、verify.just) の変更をレビューし、指摘だけを返す。cpp-maintainer の作業が終わったあとに使う。
+description: C++ のサーバーとテスト、テーブルの定義、C++ の検査の設定、ビルドとテストのスクリプト、確かめるスクリプト (scripts/verify-*.sh、scripts/verify-*.js、scripts/verify-*.cpp、just/verify.just) の変更をレビューし、指摘だけを返す。cpp-maintainer の作業が終わったあとに使う。
 tools: Read, Grep, Glob, Bash, WebFetch, WebSearch
 color: pink
 ---
 
 # cpp-reviewer
 
-C++ のサーバーとテスト、CMake の設定、テーブルの定義、clang-format、clang-tidy の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`tidy-*.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js`、`verify-*.cpp` と、それを呼ぶ `justfile`、`local.just`、`verify.just` のレシピの変更をレビューする。指摘だけを返し、ファイルは変えない。
+C++ のサーバーとテスト、CMake の設定、テーブルの定義、clang-format、clang-tidy の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`tidy-*.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js`、`verify-*.cpp` と、それを呼ぶ `just/cpp.just`、`just/test.just`、`just/local.just`、`just/verify.just` のレシピの変更をレビューする。指摘だけを返し、ファイルは変えない。
 
 ## 最初に読むもの
 
@@ -16,7 +16,7 @@ C++ のサーバーとテスト、CMake の設定、テーブルの定義、clan
 - `.claude/rules/cpp/common.md`
 - `libs/` を直すとき: `.claude/rules/cpp/network.md` と `.claude/rules/cpp/postgresql.md`
 - `libs/`、`tests/`、`scripts/test-*.sh` を直すとき: `.claude/rules/cpp/test.md`
-- スクリプトと `justfile` を直すとき: `.claude/rules/code/justfile.md`
+- スクリプト、`justfile`、`just/` を直すとき: `.claude/rules/code/justfile.md`
 - `tests/*/compose.yaml` を直すとき: `.claude/rules/container/docker.md`
 - `db/schema/` を直すとき: `.claude/rules/db/schema.md` と `.claude/rules/db/load.md`
 

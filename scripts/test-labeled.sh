@@ -10,7 +10,7 @@
 #   グラフにないモジュールを渡したとき
 #   グラフを読めないとき
 # ビルドの道具が入ったコンテナの中で呼ぶ。
-# unit は、justfile の test-unit と test-unit-tsan から呼ぶ。
+# unit は、just/test.just の test-unit と test-unit-tsan から呼ぶ。
 # integration は、scripts/test-db.sh から呼ぶ。
 # integration は DB が要るので、手元では just test-db を使う。
 # 使い方: scripts/test-labeled.sh <プリセット> <ラベル> ["<モジュール> ..."]

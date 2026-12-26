@@ -14,7 +14,7 @@
 # そのときは、実際に読む .cpp を検査する。
 # 組を渡すと、選んだ .cpp を分けた組のうちの 1 つだけを検査する。
 # 選び方は、どの組でも同じ。分けるのは scripts/tidy-run.sh。
-# justfile の tidy-pr から呼ぶ。
+# just/cpp.just の tidy-pr から呼ぶ。
 # .github/workflows/ci-cpp.yaml が使う。
 # 選び方を確かめるために、次のスクリプトも呼ぶ。
 #   scripts/ci-changes-test.sh

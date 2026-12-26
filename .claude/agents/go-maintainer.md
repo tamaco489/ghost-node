@@ -11,7 +11,7 @@ SQL を生成する Go のツールの実装と修正を担当する。進め方
 
 ## 担当
 
-- 担当する: `tools/sqlgen/`、`db/master/`、golangci-lint の設定と、Go の検査の `justfile` のレシピ
+- 担当する: `tools/sqlgen/`、`db/master/`、golangci-lint の設定と、Go の検査のレシピ (`just/go.just`)
 - 担当しない: `db/schema/` (`cpp-maintainer`)、`scripts/db-*.sh` (`container-maintainer`)、workflow (`gha-ci-maintainer`)
 - 担当する作業に必要なら、ほかの領域のファイルも直す。先にその領域の規約を読む
 

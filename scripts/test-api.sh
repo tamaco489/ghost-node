@@ -18,7 +18,7 @@
 #   server.log             サーバーのログ
 # エンドポイントを渡すと、それだけを流す。
 # 不合格の再現と、直したあとの確認に使う。
-# local.just の test-api から呼ぶ。
+# just/local.just の test-api から呼ぶ。
 # 使い方: scripts/test-api.sh ["<メソッド> <パス>"]
 set -euo pipefail
 

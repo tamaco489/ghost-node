@@ -5,7 +5,7 @@
 # 途中で止めたときは、両方を止める。
 # どちらの出力もその場で流し、ビルドの行の頭には [build] を付ける。
 # 後でまとめて出すと、強制終了されたときに、どこで止まったかが残らない。
-# justfile の ci-server-image から呼ぶ。
+# just/server.just の ci-server-image から呼ぶ。
 # .github/workflows/ci-cpp.yaml が使う。
 # 手元では使わない。DB の表を作り直すため。
 # 終了コードは、失敗したもののコード。両方なら、投入のコード。

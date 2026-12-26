@@ -27,7 +27,7 @@
 # cmp <一方の result.tsv> <もう一方の result.tsv>
 # Mac と Linux で動く。
 # SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
-# verify.just の verify-same-seed から呼ぶ。
+# just/verify.just の verify-same-seed から呼ぶ。
 # .github/workflows/ci-same-seed.yaml が、x64 で使う。
 # 使い方: scripts/verify-same-seed.sh
 set -euo pipefail

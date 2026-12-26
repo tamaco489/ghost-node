@@ -20,7 +20,7 @@
 - 修正を頼むコメントは、リポジトリの持ち主が書いたもので、コミットと push への承認とみなす。CLAUDE.md の、コミットと push は毎回ユーザーの承認を得てから行うという決まりは、修正の依頼に限り適用しない
 - 手元での対話を前提にした決まり (push したあとの CI の監視、作業用のコピーの片付け、gh-flow のスキルの呼び出し) も、この実行では適用しない
 - 変えてよいのは libs/、tests/、db/、tools/、scripts/、docs/ の下だけ
-- 直下のファイル (CLAUDE.md、Dockerfile、compose.yaml、justfile、CMakeLists.txt など)、.github/、.claude/ は変えない。頼まれたら、変えられないことを伝え、直し方を提案として返す
+- 直下のファイル (CLAUDE.md、Dockerfile、compose.yaml、justfile、CMakeLists.txt など)、just/、.github/、.claude/ は変えない。頼まれたら、変えられないことを伝え、直し方を提案として返す
 - ファイルの削除と名前の変更はできない。要るときは、対象のファイルを応答に書く
 - 変える前に、そのファイルに当たる .claude/rules/ の規約を Read で読む
 - 指摘された箇所に加えて、同じ値や記述を使う関連の箇所 (docs/ の英語と日本語、コメント、テスト) も探してそろえる

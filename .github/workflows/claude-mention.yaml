@@ -138,7 +138,8 @@ jobs:
       #     Edit の規則が効かず、編集を許していない場所のファイルも消せるため
       #   - 編集の許可は 6 つのディレクトリだけにする。
       #     Edit の規則は、Write など編集する道具すべてに効く
-      #     - .github/、.claude/、CLAUDE.md、直下のファイルは禁止にも重ねて書く
+      #     - .github/、.claude/、just/、CLAUDE.md、直下のファイルは、
+      #       禁止にも重ねて書く
       #     - /*.* は、直下の名前に . を含むものに当たる。
       #       例は、CMakeLists.txt と compose.yaml。
       #       拡張子のないものは名前で書く
@@ -160,7 +161,7 @@ jobs:
             --permission-mode default
             --allowedTools "Edit(/libs/**),Edit(/tests/**),Edit(/db/**),Edit(/tools/**),Edit(/scripts/**),Edit(/docs/**)"
             --disallowedTools "Edit(/.github/**),Edit(/**/.claude/**),Edit(/**/CLAUDE.md),Edit(/.git/**)"
-            --disallowedTools "Edit(/*.*),Edit(/Dockerfile),Edit(/justfile),Edit(/LICENSE)"
+            --disallowedTools "Edit(/*.*),Edit(/Dockerfile),Edit(/justfile),Edit(/just/**),Edit(/LICENSE)"
             --disallowedTools "Read(/.git/config)"
             --disallowedTools "Bash(git rm:*),Bash(git -c*),Bash(git *--output*),Bash(git add -A*),Bash(git add --all*),Bash(git add .)"
             --append-system-prompt-file .github/claude/mention-fix/system-prompt.md

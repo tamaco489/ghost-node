@@ -81,6 +81,10 @@ is_document() {
 is_ci_runner() {
   case "$1" in
     justfile | .github/workflows/actions.lock) return 0 ;;
+    # PR の CI が呼ぶレシピ。
+    # just/* とは書かない。知らないファイルでは、すべてを動かすため
+    just/cpp.just | just/test.just | just/go.just | just/api.just) return 0 ;;
+    just/lint.just | just/db.just | just/server.just) return 0 ;;
     scripts/build.sh | scripts/heavy.sh) return 0 ;;
     scripts/ci-toolchain-image.sh | scripts/install-just.sh) return 0 ;;
     # 選び方は、期待の表で確かめる
@@ -99,7 +103,7 @@ cpp_lint_ignores() {
     .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     .github/workflows/ci-go.yaml | .golangci.yaml | .tool-versions) return 0 ;;
     db/* | tools/* | compose.yaml | tests/scenario/compose.yaml | tests/api/* | .dockerignore) return 0 ;;
-    local.just | verify.just) return 0 ;;
+    just/local.just | just/verify.just) return 0 ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp) return 0 ;;
     scripts/db-*.sh | scripts/server-check.sh | scripts/ci-server-image.sh) return 0 ;;
     scripts/build.sh | scripts/test-*.sh | scripts/install-golangci-lint.sh) return 0 ;;

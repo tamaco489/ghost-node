@@ -1,5 +1,5 @@
 # OpenAPI の定義をブラウザーで読むための Swagger UI。
-# local.just の api-docs-up と api-docs-down から使う。
+# just/local.just の api-docs-up と api-docs-down から使う。
 # 送信のボタンを出さない。
 # サーバーは CORS のヘッダーを返さず、画面から送っても応答を読めないため
 name: ghost-node-api-docs
