@@ -36,6 +36,55 @@ void log_connection_failure(std::string_view reason) {
   std::cerr << "接続の処理に失敗したので閉じる: " + std::string(reason) + "\n";
 }
 
+// start が run に渡すもの。
+struct Prepared {
+  ExchangePtr exchange;
+  // 最初に動かす処理
+  Next first;
+  // 解析できなかったリクエストか
+  bool unparsed;
+};
+
+// 登録した処理を動かす準備。injection が nullptr なら、何も注入しない。
+Prepared prepare_match(http::Request request, router::RouteMatch<Handler> match,
+                       sim::Injection* injection) {
+  auto exchange = std::make_shared<Exchange>();
+  exchange->request = std::move(request);
+  exchange->pattern = std::move(match.pattern);
+  exchange->parameters = std::move(match.parameters);
+  if (injection != nullptr) {
+    exchange->injection = std::make_shared<EndpointInjection>(
+        *injection, endpoint_name(exchange->request.method, exchange->pattern));
+  }
+  return {.exchange = exchange,
+          .first = [handler = match.handler,
+                    exchange] { return (*handler)(exchange); },
+          .unparsed = false};
+}
+
+// ルートに合わなかったので、処理を動かさずにエラーを返す準備。
+Prepared prepare_error(http::Request request, router::RouteError error) {
+  auto exchange = std::make_shared<Exchange>();
+  exchange->request = std::move(request);
+  exchange->pattern = std::move(error.pattern);
+  return {.exchange = std::move(exchange),
+          .first = [response =
+                        http::error_response(error.error)] { return response; },
+          // ルートの検索が 400 を返すのは、パスの % が壊れているときだけ
+          .unparsed = error.error.status == 400};
+}
+
+// ルートを選び、最初に動かす処理を決める。
+Prepared prepare(const Server::Router& router, http::Request request,
+                 sim::Injection* injection) {
+  auto matched = router.match(request);
+  if (auto* match = std::get_if<router::RouteMatch<Handler>>(&matched)) {
+    return prepare_match(std::move(request), std::move(*match), injection);
+  }
+  return prepare_error(std::move(request),
+                       std::move(std::get<router::RouteError>(matched)));
+}
+
 }  // namespace
 
 std::string endpoint_name(std::string_view method, std::string_view pattern) {
@@ -109,20 +158,23 @@ net::ReceiveResult HttpServer::receive(net::ConnectionId id,
   const TimePoint received_at = connection.received_at.value_or(Clock::now());
   connection.received_at.reset();
   auto [consumed, result] = connection.parser.parse(data);
+  if (auto* request = std::get_if<http::Request>(&result)) {
+    // 処理がここで終わっても、残りは戻ったあとに TcpServer が渡し直す。
+    // この中で続きを読まないので、続けて届いた件数だけ再帰することはない
+    start(id, std::move(*request), received_at);
+    return {.used = consumed, .partial = false};
+  }
+  if (const auto* error = std::get_if<http::ParseError>(&result)) {
+    send_response({id, std::make_shared<const Exchange>(), received_at},
+                  http::error_response(http::to_error(*error)));
+    return {.used = consumed, .partial = false};
+  }
+  // ここから下は、リクエストがまだ終わりまで届いていないとき
   if (std::holds_alternative<http::ExpectContinue>(result)) {
     if (tcp_.write(id, http::kContinueResponse) ==
         net::WriteResult::kTooLarge) {
       throw std::length_error("送信バッファーの上限が小さすぎる");
     }
-  } else if (auto* request = std::get_if<http::Request>(&result)) {
-    // 処理がここで終わっても、残りは戻ったあとに TcpServer が渡し直す。
-    // この中で続きを読まないので、続けて届いた件数だけ再帰することはない
-    start(id, std::move(*request), received_at);
-    return {.used = consumed, .partial = false};
-  } else if (const auto* error = std::get_if<http::ParseError>(&result)) {
-    send_response({id, std::make_shared<const Exchange>(), received_at},
-                  http::error_response(http::to_error(*error)));
-    return {.used = consumed, .partial = false};
   }
   const bool partial = connection.parser.in_progress();
   if (partial) {
@@ -133,29 +185,8 @@ net::ReceiveResult HttpServer::receive(net::ConnectionId id,
 
 void HttpServer::start(net::ConnectionId id, http::Request request,
                        TimePoint received_at) {
-  auto matched = router_.match(request);
-  auto exchange = std::make_shared<Exchange>();
-  exchange->request = std::move(request);
-  Next first;
-  bool unparsed = false;
-  if (auto* found = std::get_if<router::RouteMatch<Handler>>(&matched)) {
-    exchange->pattern = std::move(found->pattern);
-    exchange->parameters = std::move(found->parameters);
-    if (injection_ != nullptr) {
-      exchange->injection = std::make_shared<EndpointInjection>(
-          *injection_,
-          endpoint_name(exchange->request.method, exchange->pattern));
-    }
-    first = [handler = found->handler, exchange] {
-      return (*handler)(exchange);
-    };
-  } else {
-    auto& error = std::get<router::RouteError>(matched);
-    exchange->pattern = std::move(error.pattern);
-    // ルートの検索が 400 を返すのは、パスの % が壊れているときだけ
-    unparsed = error.error.status == 400;
-    first = [response = http::error_response(error.error)] { return response; };
-  }
+  auto [exchange, first, unparsed] =
+      prepare(router_, std::move(request), injection_);
   tcp_.set_processing(id, true);
   // このあとは、必ず complete で減らす
   ++in_flight_;
@@ -281,12 +312,17 @@ void HttpServer::complete(const InFlight& in_flight, http::Response response) {
                       : metrics::FaultKind::kError);
     }
   }
+  respond_unless_reset(in_flight, std::move(response));
+  notify_if_drained();
+}
+
+void HttpServer::respond_unless_reset(const InFlight& in_flight,
+                                      http::Response response) {
   if (is_reset(in_flight)) {
     reset(in_flight);
-  } else {
-    send_response(in_flight, std::move(response));
+    return;
   }
-  notify_if_drained();
+  send_response(in_flight, std::move(response));
 }
 
 void HttpServer::count_fault(const InFlight& in_flight, std::string_view target,

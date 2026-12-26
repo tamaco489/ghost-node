@@ -75,7 +75,9 @@ function(ghost_check_level target)
     if("${dependency_level}" STREQUAL "")
       message(SEND_ERROR "${target} (段 ${level}) が、段のない ${dependency} に依存している。"
                          "cmake/GhostModule.cmake の関数で作る")
-    elseif(NOT dependency_level LESS level)
+      continue()
+    endif()
+    if(NOT dependency_level LESS level)
       message(SEND_ERROR "${target} (段 ${level}) が ${dependency} (段 ${dependency_level}) "
                          "に依存している。依存してよいのは、段が自分より小さいモジュールだけ")
     endif()

@@ -74,7 +74,7 @@ class WorkerPool {
 };
 
 // WorkerGroup ごとの接続。添え字は WorkerGroup の値。
-using WorkerConnections = std::array<Connections, 3>;
+using WorkerConnections = std::array<Connections, kWorkerGroupCount>;
 
 // ワーカーの数だけ接続を開く。途中で失敗したら、開いた分を閉じて例外を伝える。
 [[nodiscard]] WorkerConnections open_connections(
@@ -92,7 +92,7 @@ class WorkerGroups {
 
  private:
   // 添え字は WorkerGroup の値
-  std::array<WorkerPool, 3> pools_;
+  std::array<WorkerPool, kWorkerGroupCount> pools_;
 };
 
 }  // namespace ghost::server

@@ -55,11 +55,15 @@ void EventLoop::Impl::run() {
       if (id == kWakeWatch) {
         drain_counter(wake_fd_);
         woken = true;
-      } else if (id == kTimerWatch) {
+        continue;
+      }
+      if (id == kTimerWatch) {
         drain_counter(timer_fd_);
         armed_ = Clock::time_point::max();
-      } else if (const auto found = handlers_.find(id);
-                 found != handlers_.end()) {
+        continue;
+      }
+      const auto found = handlers_.find(id);
+      if (found != handlers_.end()) {
         found->second->on_io(id, event.events);
       }
     }

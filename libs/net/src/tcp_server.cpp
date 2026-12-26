@@ -369,9 +369,11 @@ class TcpServer::Impl final : public IoHandler {
       return WriteResult::kTooLarge;
     }
     connection.sent_at.reset();
-    std::size_t sent = 0;
-    if (connection.unsent_size() == 0 &&
-        !send_some(connection.fd, data, sent)) {
+    // 送信待ちがあれば、今は書かずに、その後ろに足す
+    const auto sent = connection.unsent_size() == 0
+                          ? send_some(connection.fd, data)
+                          : std::optional<std::size_t>{0};
+    if (!sent) {
       // 上の層の呼び出しの途中なので、閉じるのも知らせるのもあとにする
       connection.send_failed = true;
       schedule_advance(connection);
@@ -379,7 +381,7 @@ class TcpServer::Impl final : public IoHandler {
     }
     connection.unsent.erase(0, connection.sent);
     connection.sent = 0;
-    connection.unsent.append(data.substr(sent));
+    connection.unsent.append(data.substr(*sent));
     if (connection.unsent_size() == 0) {
       connection.sent_at = EventLoop::Clock::now();
       // on_receive の途中なら、戻ったあとに deliver が知らせる
@@ -392,13 +394,13 @@ class TcpServer::Impl final : public IoHandler {
 
   // 覚えておいた分の続きを書く。続けられなければ false を返す。
   static bool flush(Connection& connection) {
-    std::size_t sent = 0;
-    if (!send_some(connection.fd,
-                   std::string_view(connection.unsent).substr(connection.sent),
-                   sent)) {
+    const auto sent =
+        send_some(connection.fd,
+                  std::string_view(connection.unsent).substr(connection.sent));
+    if (!sent) {
       return false;
     }
-    connection.sent += sent;
+    connection.sent += *sent;
     if (connection.unsent_size() == 0) {
       connection.unsent.clear();
       connection.sent = 0;
@@ -407,25 +409,29 @@ class TcpServer::Impl final : public IoHandler {
     return true;
   }
 
-  // 今書ける分を kWriteChunk まで書き、書いた量を sent に入れる。残りは、
+  // 今書ける分を kWriteChunk まで書き、書いた量を返す。残りは、
   // 書けるという通知を待って続ける。
-  // 続けられなければ false を返す。
-  static bool send_some(const UniqueFd& fd, std::string_view data,
-                        std::size_t& sent) {
+  // 続けられなければ nullopt を返す。
+  static std::optional<std::size_t> send_some(const UniqueFd& fd,
+                                              std::string_view data) {
     data = data.substr(0, kWriteChunk);
+    std::size_t sent = 0;
     while (sent < data.size()) {
       // DOC: https://man7.org/linux/man-pages/man2/send.2.html
       const ssize_t size = ::send(fd.get(), data.data() + sent,
                                   data.size() - sent, MSG_NOSIGNAL);
       if (size >= 0) {
         sent += static_cast<std::size_t>(size);
-      } else if (errno == EAGAIN) {
-        return true;
-      } else if (errno != EINTR) {
-        return false;
+        continue;
+      }
+      if (errno == EAGAIN) {
+        return sent;
+      }
+      if (errno != EINTR) {
+        return std::nullopt;
       }
     }
-    return true;
+    return sent;
   }
 
   // 接続の状態が変わったあとに呼び、監視する通知と期限を合わせる。

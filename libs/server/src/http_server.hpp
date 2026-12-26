@@ -110,6 +110,8 @@ class HttpServer final : private net::ConnectionHandler {
   // 注入した失敗を数える。
   void count_fault(const InFlight& in_flight, std::string_view target,
                    metrics::FaultKind kind);
+  // 注入した切断に当たれば接続を閉じ、当たらなければ応答を書く。
+  void respond_unless_reset(const InFlight& in_flight, http::Response response);
   // 注入した切断に当たったか。
   static bool is_reset(const InFlight& in_flight);
   // 応答を書かずに接続を閉じ、注入した切断として数える。

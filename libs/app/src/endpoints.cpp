@@ -10,6 +10,15 @@ namespace ghost::app {
 
 using std::chrono::milliseconds;
 
+namespace {
+
+// 行をロックしたまま待つ遅延の上限。
+// 16 本のワーカーが 1 つの行に並んでも、ロックを待つ上限 (lock_timeout) の
+// 5 秒に収まる長さにする
+constexpr milliseconds kRowLockDelayLimit{200};
+
+}  // namespace
+
 sim::Injection::EndpointSpecs endpoint_specs() {
   return {
       // {} は、既定では何も注入しない。遅延の上限は sim::kMaxDelay
@@ -59,41 +68,40 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       {"GET /v1/users/me/stamina", {}},
       {"POST /v1/auth/token/refresh", {}},
       {"GET /v1/limited-items/{limited_item_id}", {}},
-      // 在庫の行をロックしたまま待つ。16 本のワーカーが 1 つの行に並んでも、
-      // ロックを待つ上限 (lock_timeout) の 5 秒に収まる長さまでにする
+      // 在庫の行をロックしたまま待つ
       {"POST /v1/limited-items/{limited_item_id}/reservations",
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
-        .delay_limit = milliseconds{200}}},
-      // 在庫の行をロックしたまま待つ。上限の理由は予約と同じ
+        .delay_limit = kRowLockDelayLimit}},
+      // 在庫の行をロックしたまま待つ
       {"POST /v1/limited-items/{limited_item_id}/purchases",
        {.defaults = {.min_delay = milliseconds{20},
                      .max_delay = milliseconds{20}},
-        .delay_limit = milliseconds{200}}},
+        .delay_limit = kRowLockDelayLimit}},
       {"GET /v1/guilds/{guild_id}", {}},
-      // ギルドの行をロックしたまま待つ。予約と同じ上限にする
+      // ギルドの行をロックしたまま待つ
       {"POST /v1/guilds/{guild_id}/join",
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
-        .delay_limit = milliseconds{200}}},
+        .delay_limit = kRowLockDelayLimit}},
       // ギルドの行をロックしたまま待つ。多数のユーザーが共有のコインの 1 行を
       // 取り合うので、加入より短い既定にする
       {"POST /v1/guilds/{guild_id}/donations",
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
-        .delay_limit = milliseconds{200}}},
+        .delay_limit = kRowLockDelayLimit}},
       {"POST /v1/friends/requests", {}},
       {"GET /v1/raids/{raid_id}", {}},
-      // 予約と同じく、レイドの行をロックしたまま待つ
+      // レイドの行をロックしたまま待つ
       {"POST /v1/raids/{raid_id}/attacks",
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
-        .delay_limit = milliseconds{200}}},
-      // イベントの行をロックしたまま待つ。上限の理由は予約と同じ
+        .delay_limit = kRowLockDelayLimit}},
+      // イベントの行をロックしたまま待つ
       {"POST /v1/rankings/{event_id}/scores",
        {.defaults = {.min_delay = milliseconds{3},
                      .max_delay = milliseconds{3}},
-        .delay_limit = milliseconds{200}}},
+        .delay_limit = kRowLockDelayLimit}},
       // 集計し直す 1 件だけが待つ。キャッシュを返すときは引かない
       {"GET /v1/rankings/{event_id}",
        {.defaults = {.min_delay = milliseconds{300},
@@ -104,11 +112,11 @@ sim::Injection::EndpointSpecs endpoint_specs() {
       // 割り当ての遅延は、呼び出し先の room_allocator で待つ
       {"POST /v1/rooms", {}},
       {"GET /v1/rooms/{room_id}", {}},
-      // ルームの行をロックしたまま待つ。予約と同じ上限にする
+      // ルームの行をロックしたまま待つ
       {"POST /v1/rooms/{room_id}/join",
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},
-        .delay_limit = milliseconds{200}}},
+        .delay_limit = kRowLockDelayLimit}},
       // 決済代行の応答の時間は、target_specs の payment で決める
       {"POST /v1/shop/paid-currency/purchases", {}},
       // ストアの応答の時間は、target_specs の store で決める

@@ -127,24 +127,15 @@ struct Master {
 // ワーカーの接続とは別の接続で読み、読み終えたら閉じる。
 Master load_master(const ghost::db::ConnectionOptions& database) {
   const auto connection = ghost::db::connect(database);
-  ghost::master::Version version(*connection);
-  ghost::master::Items items(*connection);
-  ghost::master::Quests quests(*connection);
-  ghost::master::Recipes recipes(*connection);
-  ghost::master::Events events(*connection);
-  ghost::master::Gachas gachas(*connection);
-  ghost::master::LoginBonusRewards login_bonus_rewards(*connection);
-  ghost::notice::Notices notices(*connection);
-  ghost::shop::Products products(*connection);
-  return {.version = std::move(version),
-          .items = std::move(items),
-          .quests = std::move(quests),
-          .recipes = std::move(recipes),
-          .events = std::move(events),
-          .gachas = std::move(gachas),
-          .login_bonus_rewards = std::move(login_bonus_rewards),
-          .notices = std::move(notices),
-          .products = std::move(products)};
+  return {.version = ghost::master::Version(*connection),
+          .items = ghost::master::Items(*connection),
+          .quests = ghost::master::Quests(*connection),
+          .recipes = ghost::master::Recipes(*connection),
+          .events = ghost::master::Events(*connection),
+          .gachas = ghost::master::Gachas(*connection),
+          .login_bonus_rewards = ghost::master::LoginBonusRewards(*connection),
+          .notices = ghost::notice::Notices(*connection),
+          .products = ghost::shop::Products(*connection)};
 }
 
 // 負荷用のルート。

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -21,6 +22,9 @@ namespace ghost::server {
 // ワーカーの組。スレッドとキューを組ごとに分けるので、1 つの組がすべて
 // 待っていても、ほかの組の処理は進む。
 enum class WorkerGroup : std::uint8_t { kGeneral, kContention, kAdmin };
+
+// WorkerGroup の値の数。組を足したら、ここも変える。
+inline constexpr std::size_t kWorkerGroupCount = 3;
 
 // DB の障害を表す、注入の対象の名前。メトリクスの target にも使う。
 inline constexpr std::string_view kDatabaseTarget = "database";
