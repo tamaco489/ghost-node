@@ -6,7 +6,6 @@
 
 #include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
-#include "ghost/master/no_data.hpp"
 #include "ghost/sim/clock.hpp"
 #include "ghost/sim/truncate.hpp"
 
@@ -27,7 +26,7 @@ db::Result read_meta(db::Connection& connection) {
 Version::Version(db::Connection& connection) {
   const db::Result result = read_meta(connection);
   if (result.rows.empty()) {
-    throw_no_data("マスターの情報 (master_meta) が 1 行もない");
+    db::throw_no_data("マスターの情報 (master_meta) が 1 行もない");
   }
   const db::Row& row = result.rows.at(0);
   version_ = row.at(0).get<std::string>();

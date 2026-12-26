@@ -1,7 +1,6 @@
 #include "ghost/master/recipes.hpp"
 
 #include "ghost/db/loaded_table.hpp"
-#include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
@@ -33,7 +32,7 @@ Rows read_rows(db::Connection& connection) {
 Recipes::Recipes(db::Connection& connection) {
   const Rows rows = read_rows(connection);
   if (rows.recipes.rows.empty()) {
-    throw_no_data("レシピのマスター (recipes) が 1 件もない");
+    db::throw_no_data("レシピのマスター (recipes) が 1 件もない");
   }
   recipes_.reserve(rows.recipes.rows.size());
   for (const db::Row& row : rows.recipes.rows) {

@@ -117,26 +117,24 @@ server::Step respond(Result result, Then& then) {
 //
 // clock は参照を持ち続けるので、Server より長く生かす。
 //
-// 使い方 (行ロックを持ったまま待つときは、work の中で待つ):
+// 使い方:
 //
 //   return auth::on_authenticated_worker(
 //       server::WorkerGroup::kGeneral, exchange, clock,
-//       [exchange](const auth::Authenticated&)
-//           -> std::variant<std::int64_t, http::Error> {
-//         const auto id = http::parse_id(exchange->parameters.at("item_id"));
-//         if (!id) {
-//           return http::invalid_id("item_id");
-//         }
-//         return *id;
+//       [exchange](const auth::Authenticated& /*caller*/) {
+//         return server::parse_path_id(*exchange, "item_id");
 //       },
 //       [](db::Transaction& transaction, const auth::Authenticated& caller,
 //          std::int64_t id) -> std::variant<Item, http::Error> {
 //         return find_item(transaction, caller.user_id, id);
 //       },
-//       [exchange](Item item) {
-//         return server::Wait{.delay = exchange->take_delay(),
-//                             .next = [item] { return to_response(item); }};
+//       [exchange](const Item& item) {
+//         return server::respond_after_delay(exchange, to_response(item));
 //       });
+//
+// 行のロックを持ったまま待つときは、work の中で、
+// server::wait_in_row_lock(exchange) が返す関数を呼ぶ。
+// そのときは、then で respond_after_delay を使わない。
 template <typename Validate, typename Work, typename Then>
 [[nodiscard]] server::Offload on_authenticated_worker(
     server::WorkerGroup group, server::ExchangePtr exchange,
@@ -240,19 +238,16 @@ template <typename Work, typename Then>
 //         const auto fault = exchange->take_database_fault();
 //         return server::Wait{
 //             .delay = fault.delay, .next = [registered, fault] {
-//               return server::on_worker(
+//               return server::on_transaction(
 //                   server::WorkerGroup::kGeneral,
-//                   [registered, fault](db::Connection& connection)
+//                   [registered, fault](db::Transaction& transaction)
 //                       -> std::variant<Grant, http::Error> {
-//                     const auto transaction = connection.begin();
 //                     if (fault.result != sim::CallResult::kSuccess) {
 //                       return http::internal_error();
 //                     }
-//                     Grant grant = add_grant(*transaction, registered);
-//                     transaction->commit();
-//                     return grant;
+//                     return add_grant(transaction, registered);
 //                   },
-//                   to_response);
+//                   [](const Grant& grant) { return to_response(grant); });
 //             }};
 //       });
 template <typename Validate, typename Work, typename Then>
