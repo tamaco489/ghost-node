@@ -46,7 +46,7 @@ if grep -E '(^|: )(fatal )?error: ' "$work/errors" >&2; then
   failed=1
   echo "NG: 確かめるコードがコンパイルできない" >&2
 fi
-expected="$(grep -n '// NG$' "$cases" | cut -d: -f1)"
+expected="$(grep -n '// NG$' "$cases" | cut -d : -f 1)"
 actual="$(sed -n 's/^.*verify-range-for\.cpp:\([0-9]*\):[0-9]*: note: "root" binds here$/\1/p' "$work/matches" | sort -n -u)"
 if [ "$actual" != "$expected" ]; then
   failed=1
