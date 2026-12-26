@@ -26,7 +26,7 @@ function(ghost_add_library module)
   ghost_parse_module_arguments()
   add_library(ghost_${module} STATIC ${arg_SOURCES})
   add_library(ghost::${module} ALIAS ghost_${module})
-  set_target_properties(ghost_${module} PROPERTIES GHOST_LEVEL ${arg_LEVEL})
+  set_property(TARGET ghost_${module} PROPERTY GHOST_LEVEL ${arg_LEVEL})
   target_include_directories(
     ghost_${module}
     PUBLIC include
@@ -40,7 +40,7 @@ function(ghost_add_executable module)
   ghost_parse_module_arguments()
   add_executable(ghost_${module} ${arg_SOURCES})
   add_executable(ghost::${module} ALIAS ghost_${module})
-  set_target_properties(ghost_${module} PROPERTIES GHOST_LEVEL ${arg_LEVEL})
+  set_property(TARGET ghost_${module} PROPERTY GHOST_LEVEL ${arg_LEVEL})
   target_include_directories(ghost_${module} PRIVATE src)
   target_link_libraries(ghost_${module} PRIVATE ghost::build_options)
 endfunction()
@@ -53,7 +53,7 @@ function(ghost_check_level target)
     # 単体テストの実行ファイルは段を持たない。
     # ほかから依存されず、循環の原因にならない。
     # ライブラリに段がないと、それを挟んだ循環を見逃す
-    get_target_property(type ${target} TYPE)
+    get_property(type TARGET ${target} PROPERTY TYPE)
     if(NOT type MATCHES "^(EXECUTABLE|UTILITY)$")
       message(SEND_ERROR "${target} に段がない。cmake/GhostModule.cmake の関数で作る")
     endif()
@@ -112,8 +112,8 @@ function(ghost_check_targets)
     list(APPEND directories ${children})
     get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS targets)
-      get_target_property(type ${target} TYPE)
-      get_target_property(libraries ${target} LINK_LIBRARIES)
+      get_property(type TARGET ${target} PROPERTY TYPE)
+      get_property(libraries TARGET ${target} PROPERTY LINK_LIBRARIES)
       if(NOT type MATCHES "^(INTERFACE_LIBRARY|UTILITY)$"
          AND NOT "ghost::build_options" IN_LIST libraries)
         message(SEND_ERROR "${target} が ghost::build_options をリンクしていない。"

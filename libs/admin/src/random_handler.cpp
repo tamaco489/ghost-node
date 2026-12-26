@@ -1,6 +1,7 @@
 #include "ghost/admin/random_handler.hpp"
 
 #include <cstdint>
+#include <optional>
 
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_body.hpp"

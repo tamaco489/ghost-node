@@ -1,6 +1,7 @@
 #include "ghost/quest/start.hpp"
 
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 

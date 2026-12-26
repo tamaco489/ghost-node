@@ -226,8 +226,7 @@ class TcpServer::Impl final : public IoHandler {
 
  private:
   Connection* find(WatchId id) {
-    const std::unordered_map<WatchId, std::shared_ptr<Connection>>::iterator
-      found = connections_.find(id);
+    const ConnectionMap::iterator found = connections_.find(id);
     return found == connections_.end() ? nullptr : found->second.get();
   }
   Connection* find(ConnectionId id) {
@@ -594,7 +593,9 @@ class TcpServer::Impl final : public IoHandler {
   Listener listener_;
   bool shutting_down_ = false;
 
-  std::unordered_map<WatchId, std::shared_ptr<Connection>> connections_;
+  using ConnectionMap =
+    std::unordered_map<WatchId, std::shared_ptr<Connection>>;
+  ConnectionMap connections_;
   // recv の読み込み先。すべての接続で使い回す
   std::vector<char> chunk_;
 

@@ -112,15 +112,14 @@ void Metrics::count_request(
 ) {
   assert(duration >= duration.zero());
   const std::tuple key(method_label(method), endpoint, status);
-  std::map<std::tuple<std::string, std::string, int>, Requests, std::less<>>::
-    iterator found = requests_.find(key);
+  RequestMap::iterator found = requests_.find(key);
   if (found == requests_.end()) {
     found = requests_.emplace(key, Requests{}).first;
   }
   auto& [buckets, sum] = found->second;
   static_assert(kBounds.size() + 1 == kBucketCount);
   // どの上限よりも長ければ、最後の +Inf に入る
-  const std::chrono::nanoseconds* const bound =
+  const decltype(kBounds)::const_iterator bound =
     std::ranges::lower_bound(kBounds, duration);
   ++buckets.at(static_cast<std::size_t>(bound - kBounds.begin()));
   sum += duration;
@@ -128,8 +127,7 @@ void Metrics::count_request(
 
 void Metrics::count_fault(std::string_view target, FaultKind kind) {
   const std::tuple key(target, kind);
-  std::map<std::tuple<std::string, FaultKind>, std::uint64_t, std::less<>>::
-    iterator found = faults_.find(key);
+  FaultMap::iterator found = faults_.find(key);
   if (found == faults_.end()) {
     found = faults_.emplace(key, 0U).first;
   }
