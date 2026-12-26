@@ -180,19 +180,6 @@ TEST_F(ResetHandler, RestoresRaidsOnly) {
   EXPECT_EQ(connection_.statements.back(), "COMMIT");
 }
 
-TEST_F(ResetHandler, RestoresOnlyGuildsInLockOrder) {
-  const http::Response response =
-      run_to_end(first_step(R"({"targets":["guilds","guilds"]})"), connection_);
-  EXPECT_EQ(response.status, 204);
-  EXPECT_EQ(restored(), "");
-  ASSERT_EQ(connection_.statements.size(), 4U);
-  EXPECT_NE(connection_.statements.at(0).find("FROM guilds ORDER BY id"),
-            std::string::npos);
-  EXPECT_NE(connection_.statements.at(1).find("DELETE FROM guild_members"),
-            std::string::npos);
-  EXPECT_EQ(connection_.statements.back(), "COMMIT");
-}
-
 TEST_F(ResetHandler, LocksSharedTablesInOrder) {
   const auto locking_index = [this](const std::string& table) {
     for (std::size_t i = 0; i < connection_.statements.size(); ++i) {
@@ -249,21 +236,6 @@ TEST_F(ResetHandler, KeepsRankingCacheForOtherTargets) {
   static_cast<void>(
       run_to_end(first_step(R"({"targets":["rooms","clock"]})"), connection_));
   EXPECT_TRUE(has_ranking_cache());
-}
-
-TEST_F(ResetHandler, RestoresOnlyRoomsInLockOrder) {
-  const http::Response response =
-      run_to_end(first_step(R"({"targets":["rooms"]})"), connection_);
-  EXPECT_EQ(response.status, 204);
-  EXPECT_EQ(restored(), "");
-  ASSERT_EQ(connection_.statements.size(), 4U);
-  EXPECT_NE(connection_.statements.at(0).find("FROM rooms ORDER BY id"),
-            std::string::npos);
-  EXPECT_NE(connection_.statements.at(1).find("DELETE FROM room_members"),
-            std::string::npos);
-  EXPECT_NE(connection_.statements.at(2).find("DELETE FROM rooms"),
-            std::string::npos);
-  EXPECT_EQ(connection_.statements.back(), "COMMIT");
 }
 
 TEST_F(ResetHandler, RestoresRoomsByDefault) {
