@@ -161,7 +161,8 @@ jobs:
       # 編集
       #   - 許可は 6 つのディレクトリだけにする。
       #     Edit の規則は、Write など編集する道具すべてに効く
-      #     - .github/、.claude/、CLAUDE.md、直下のファイルは禁止にも重ねて書く
+      #     - .github/、.claude/、just/、CLAUDE.md、直下のファイルは、
+      #       禁止にも重ねて書く
       #     - /*.* は、直下の名前に . を含むものに当たる。
       #       例は、CMakeLists.txt と compose.yaml。
       #       拡張子のないものは名前で書く
@@ -211,7 +212,7 @@ jobs:
             --allowedTools "Bash(gh pr create --draft --base main --body-file ${{ runner.temp }}/claude-pr/body.md *)"
             --allowedTools "Bash(git push origin feature/issue-${{ github.event.issue.number }}/*),Bash(git push origin fix/issue-${{ github.event.issue.number }}/*),Bash(git push origin docs/issue-${{ github.event.issue.number }}/*),Bash(git push origin refactor/issue-${{ github.event.issue.number }}/*),Bash(git push origin chore/issue-${{ github.event.issue.number }}/*),Bash(git push origin add/issue-${{ github.event.issue.number }}/*),Bash(git push origin remove/issue-${{ github.event.issue.number }}/*),Bash(git push origin test/issue-${{ github.event.issue.number }}/*),Bash(git push origin ci/issue-${{ github.event.issue.number }}/*)"
             --disallowedTools "Edit(/.github/**),Edit(/**/.claude/**),Edit(/**/CLAUDE.md),Edit(/.git/**)"
-            --disallowedTools "Edit(/*.*),Edit(/Dockerfile),Edit(/justfile),Edit(/LICENSE)"
+            --disallowedTools "Edit(/*.*),Edit(/Dockerfile),Edit(/justfile),Edit(/just/**),Edit(/LICENSE)"
             --disallowedTools "Read(/.git/config)"
             --disallowedTools "Bash(gh pr create *--draft*--draft*),Bash(gh pr create *--base*--base*),Bash(gh pr create *--body-file*--body-file*),Bash(gh pr create *--repo*)"
             --disallowedTools "Bash(gh pr create * -d*),Bash(gh pr create * -e*),Bash(gh pr create * -f*),Bash(gh pr create * -w*),Bash(gh pr create * -B*),Bash(gh pr create * -F*),Bash(gh pr create * -R*)"

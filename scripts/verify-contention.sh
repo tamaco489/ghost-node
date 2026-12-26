@@ -31,7 +31,7 @@
 # 1 件ごとの値とまとめ (summary.md) を残す。
 # 場所は tmp/logs/verify-contention/<日時>/。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを測る。
-# verify.just の verify-contention から呼ぶ。
+# just/verify.just の verify-contention から呼ぶ。
 # 環境変数 VERIFY_CONTENTION_ROUNDS で繰り返しの回数を変えられる。
 # このスクリプトの動きを見るためのもの。
 # 変えたときは合格にせず、必ず 1 で終わる。

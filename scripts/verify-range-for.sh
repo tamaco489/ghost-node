@@ -6,7 +6,7 @@
 # - scripts/tidy-run.sh が、誤り、条件の構文の誤り、コンパイルの誤りで失敗する
 # - scripts/tidy-run.sh の組に、漏れと重なりがない
 # 検査を動かす引数が抜けても、clang-tidy は成功するため、CI で毎回動かす。
-# justfile の verify-range-for から、ビルドの道具が入ったコンテナの中で呼ぶ。
+# just/cpp.just の verify-range-for から、ビルドの道具が入ったコンテナの中で呼ぶ。
 # 使い方: scripts/verify-range-for.sh
 set -euo pipefail
 

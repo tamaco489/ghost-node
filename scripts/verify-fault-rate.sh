@@ -25,7 +25,7 @@
 # 記録 (summary.md と生の値) は tmp/logs/verify-fault-rate/<日時>/ に残す。
 # Mac で動かす。
 # SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
-# verify.just の verify-fault-rate から呼ぶ。
+# just/verify.just の verify-fault-rate から呼ぶ。
 # 使い方: scripts/verify-fault-rate.sh
 set -euo pipefail
 

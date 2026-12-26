@@ -22,7 +22,7 @@
 # 場所は tmp/logs/verify-db-load/<日時>/。
 # 1 つでも合わなければ 1 で終わる。
 # 終わったら、ここで作ったコンテナ、ボリューム、写しだけを消す。
-# Mac で動かす。verify.just の verify-db-load から呼ぶ。
+# Mac で動かす。just/verify.just の verify-db-load から呼ぶ。
 # 使い方: scripts/verify-db-load.sh
 set -euo pipefail
 

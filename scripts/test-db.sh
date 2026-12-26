@@ -6,7 +6,7 @@
 # 失敗したら PostgreSQL のログを出す。
 # 成功でも失敗でも、終わったら、作ったコンテナとネットワークを消す。
 # ここで作ったもの以外は消さない。
-# justfile の test-db から呼ぶ。
+# just/test.just の test-db から呼ぶ。
 # モジュールを渡すと、それを使う結合テストだけを動かす。
 # 使い方: scripts/test-db.sh <プリセット> ["<モジュール> ..."]
 set -euo pipefail

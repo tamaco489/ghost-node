@@ -33,7 +33,7 @@
 # 起動と投入を含めて 14 分ほどかかる見込み。
 # Mac で動かす。
 # SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
-# verify.just の verify-default-latency から呼ぶ。
+# just/verify.just の verify-default-latency から呼ぶ。
 # 使い方: scripts/verify-default-latency.sh
 set -euo pipefail
 

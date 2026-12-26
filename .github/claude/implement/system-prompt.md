@@ -13,7 +13,7 @@
 ## 変えてよい場所
 
 - 変えてよいのは libs/、tests/、db/、tools/、scripts/、docs/ の下だけ
-- 直下のファイル (CLAUDE.md、Dockerfile、compose.yaml、justfile、CMakeLists.txt など)、.github/、.claude/ は変えない。これらの変更が要る Issue は、実装せずに失敗として終える
+- 直下のファイル (CLAUDE.md、Dockerfile、compose.yaml、justfile、CMakeLists.txt など)、just/、.github/、.claude/ は変えない。これらの変更が要る Issue は、実装せずに失敗として終える
 - ファイルの削除と名前の変更はできない。要るときも、失敗として終える
 
 ## してはいけないこと

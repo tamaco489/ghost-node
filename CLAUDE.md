@@ -22,7 +22,7 @@
 | API の定義   | OpenAPI 3.1.2 を手で書く。形式の検査 (PR) は openapi-spec-validator 0.9.0、サーバーとの照合 (`main`) は Schemathesis 4.36.5、表示は Swagger UI 5.36.0 (コンテナ)                  |
 | CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile のイメージを使う。Go は `setup-go` で入れる。ccache とイメージは `actions/cache` に残す。action は lockfile で固定する               |
 | ポート       | 負荷用 18080、管理用 19090、Swagger UI 18081 (`127.0.0.1` だけで開く)                                                                                                             |
-| コマンド     | `justfile` にまとめる                                                                                                                                                             |
+| コマンド     | `just` のレシピにまとめる。`just/` の下に領域ごとに分けて書き、`justfile` が読み込む                                                                                              |
 
 **この表にない技術は、まだ決まっていない。** 勝手に選ばず、ユーザーに確かめる。決まったらこの表を更新する。
 

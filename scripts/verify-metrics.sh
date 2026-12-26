@@ -30,7 +30,7 @@
 # 場所は tmp/logs/verify-metrics/<日時>/。
 # Mac で動かす。先に just db-load all でデータを入れておく。
 # user-1 がルームにいると、5 が不合格になる。
-# verify.just の verify-metrics から呼ぶ。
+# just/verify.just の verify-metrics から呼ぶ。
 # 使い方: scripts/verify-metrics.sh
 # jq の式の中の $ は、jq が展開する
 # shellcheck disable=SC2016

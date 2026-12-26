@@ -4,7 +4,7 @@
 # FetchContent で取ったコードは除く。
 # ファイルを渡すと、そのファイルだけを検査する。
 # --shard を付けると、分けた組のうちの 1 つだけを検査する。
-# local.just の tidy と scripts/ci-tidy.sh から呼ぶ。
+# just/local.just の tidy と scripts/ci-tidy.sh から呼ぶ。
 # ビルドの道具が入ったコンテナの中で動かす。
 # 使い方: scripts/tidy.sh [--shard <組>/<組の数>] [リポジトリの直下からの .cpp のパス ...]
 set -euo pipefail

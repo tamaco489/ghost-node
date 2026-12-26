@@ -37,7 +37,7 @@
 # 生の値、サーバーのログ、まとめ (summary.md) を残す。
 # 場所は tmp/logs/verify-expected-values/<日時>/。
 # Mac で動かす。先に just db-load all でデータを入れておく。
-# verify.just の verify-expected-values から呼ぶ。
+# just/verify.just の verify-expected-values から呼ぶ。
 # 使い方: scripts/verify-expected-values.sh
 # jq の式の中の $ は、jq が展開する
 # shellcheck disable=SC2016

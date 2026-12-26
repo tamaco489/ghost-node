@@ -28,7 +28,7 @@
 # 起動と投入を含めて 30 分ほどかかる。
 # Mac で動かす。
 # SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
-# verify.just の verify-per-unit-latency から呼ぶ。
+# just/verify.just の verify-per-unit-latency から呼ぶ。
 # 使い方: scripts/verify-per-unit-latency.sh
 set -euo pipefail
 

@@ -26,7 +26,7 @@
 # DB は変えない。
 # 結果とまとめ (summary.md) は tmp/logs/verify-connections/<日時>/ に残す。
 # Mac で動かす。直接呼ぶと、サーバーをビルドし直さず、動いているものを確かめる。
-# verify.just の verify-connections から呼ぶ。
+# just/verify.just の verify-connections から呼ぶ。
 # 使い方: scripts/verify-connections.sh
 set -euo pipefail
 

@@ -6,7 +6,7 @@
 # 入っていなければ、サーバーが出す理由と案内を見せて失敗する。
 # 失敗したときと、途中で止めたときは、ログを見られるようにコンテナを残す。
 # 残った DB は、次に成功しても止まらない。止めるときは just db-down を使う。
-# justfile の server-check から呼ぶ。
+# just/server.just の server-check から呼ぶ。
 # 使い方: scripts/server-check.sh
 set -euo pipefail
 

@@ -5,14 +5,20 @@
   - シェルのファイルなら、エディターと shellcheck でそのまま検査できるため
 - レシピの引数をコマンドに渡すときは `{{ quote(name) }}` のように `quote()` で囲む。囲まないと、引数の中の `;` より後ろがコマンドとして実行される
 - 重い処理 (`.claude/rules/common/working.md` の「手元で重い検証を流すとき」) のレシピやスクリプトを足すときは、レシピから `scripts/heavy.sh` を通して呼ぶ。続けて動かす重い処理は、依存に分けず、まとめて 1 つのロックで包む。分けると、間にほかの処理が入る
-- レシピを書く場所は、PR の CI が呼ぶかで分ける。`justfile` を変えると CI のすべてのジョブが動き、ほかの 2 つでは C++ と Go のジョブが動かない
-  - `justfile`: PR の CI が呼ぶもの
-  - `verify.just`: 検証用のもの (`verify-*`)。手動でだけ動く workflow が呼ぶものも、ここに置く
-  - `local.just`: 残りすべて。手元だけで使うものと、`main` への push で動く CI だけが呼ぶもの
-- 手元だけで使っていたレシピを PR の CI から呼ぶときは、`justfile` に移す。`justfile` のレシピは、ほかの 2 つのレシピに依存させず、本体からも `just <名前>` で呼ばない
+- レシピは `just/` の下のファイルに書き、`justfile` が `import` で読み込む。`justfile` に書くのは、`import` の一覧、設定、`default`、`up`、`down` だけにする
+  - `mod` は使わない。呼び方が `just db up` に変わり、動く場所もファイルのあるディレクトリになるため
+  - `import` は、`justfile` にだけ、1 行に 1 つずつ書く
+- レシピを書くファイルは、PR の CI が呼ぶかで分ける。領域のファイルを変えると CI のすべてのジョブが動き、ほかの 2 つでは C++ と Go のジョブが動かない
+  - `just/<領域>.just`: PR の CI が呼ぶもの。領域は `cpp`、`test`、`go`、`api`、`lint`、`db`、`server`
+  - `just/verify.just`: 検証用のもの (`verify-*`)。手動でだけ動く workflow が呼ぶものも、ここに置く
+  - `just/local.just`: 残りすべて。手元だけで使うものと、`main` への push で動く CI だけが呼ぶもの
+- 手元だけで使っていたレシピを PR の CI から呼ぶときは、領域のファイルに移す。領域のファイルのレシピは、`just/local.just`、`just/verify.just`、`justfile` のレシピに依存させず、本体からも `just <名前>` で呼ばない
+- `default`、`up`、`down` を PR の CI から呼ばない。`up` と `down` は `just/local.just` のレシピに依存するため
 - `set` と `export` は `justfile` にだけ書く。読み込んだファイルに書いても、すべてのレシピに効くため
-- この 2 つは、`just ci-changes-test` が確かめる
-- レシピの直前に、何をするかを 1 行のコメントで書く (`just` の一覧に表示される)
+- `just/` にファイルを足すか、名前を変えるときは、`justfile` の `import`、`scripts/ci-lib.sh` の `is_ci_runner`、`scripts/ci-changes-test.sh` の期待の表も直す。`is_ci_runner` にないファイルの変更では、すべてのテストが動く
+- レシピを置く場所と依存、設定、`import` の決まりは、`just ci-changes-test` が確かめる
+- レシピには `[group('<領域>')]` を付ける。`just` の一覧で、領域の見出しの下に表示される。領域は、置くファイルではなく、レシピの内容で選ぶ (`just/local.just` の `build` は `cpp`)。`default` と、名前が `_` で始まるレシピには付けない
+- レシピの直前 (属性があれば、その前) に、何をするかを 1 行のコメントで書く (`just` の一覧に表示される)
 
 ## シェルのファイルの書き方
 
@@ -36,5 +42,7 @@
 ## 公式ドキュメント
 
 - [Just Programmer's Manual](https://just.systems/man/en/): レシピの書き方と `quote()`
+- [Imports](https://just.systems/man/en/imports.html): レシピのファイルを分けるとき
+- [Groups](https://just.systems/man/en/groups.html): 一覧の見出しを変えるとき
 - [ShellCheck の SC2155](https://www.shellcheck.net/wiki/SC2155): 宣言と代入を分ける理由
 - [ShellCheck の SC2310](https://www.shellcheck.net/wiki/SC2310): 条件の中で `set -e` が効かない理由

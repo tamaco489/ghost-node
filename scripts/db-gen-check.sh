@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # db/generated/ の SQL を 2 回生成し、出力が同じになることを確かめる。
 # CSV に誤りがあるときも失敗する。
-# justfile の db-gen-check から呼ぶ。
+# just/db.just の db-gen-check から呼ぶ。
 # 使い方: scripts/db-gen-check.sh
 set -euo pipefail
 
