@@ -1,51 +1,30 @@
 #!/usr/bin/env bash
-# 生成したユーザー 5 万人のデータが、決めた人数と分布になっているかを、DB、管理 API、認証の結果で
-# 確かめる。使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、ポートで動かし、
-# 手元のサーバーと DB には触れない。
+# 生成したユーザー 5 万人のデータが、決めた人数と分布になっているかを確かめる。
+# DB、管理 API、認証の結果で見る。
+# 使い捨ての PostgreSQL とサーバーを、実行ごとに違う名前、ボリューム、
+# ポートで動かす。手元のサーバーと DB には触れない。
 #   1. データを入れ、人数と、残りのデータの分布を、DB で直接数える
-#   2. GET /admin/tokens の全ページが DB の行と同じで、重複も欠けもないことを確かめる
+#   2. GET /admin/tokens の全ページが DB の行と同じことを確かめる。
+#      重複も欠けもないことを見る
 #   3. GET /v1/users/me に、期限内の 100 人と、期限切れの全員のトークンを送る
 #   4. 時刻を 1 日進めたときと、2100 年にしたときの、期限内の人数を確かめる
-#   5. 期限切れの全員で POST /v1/auth/token/refresh を送る。期限を変えるので、最後に行う
-# 合わない値があっても最後まで確かめ、1 つでもあれば 1 で終わる。途中で動かせなくなったときも、
-# 0 以外で終わる。どちらでも、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
+#   5. 期限切れの全員で POST /v1/auth/token/refresh を送る。
+#      期限を変えるので、最後に行う
+# 合わない値があっても最後まで確かめ、1 つでもあれば 1 で終わる。
+# 途中で動かせなくなったときも、0 以外で終わる。
+# どちらでも、ここで作ったコンテナ、ネットワーク、ボリューム、イメージを消す。
 # 記録 (summary.md と生の値) は tmp/logs/verify-user-data/<日時>/ に残す。
 # SQL の生成は手元の Go で動き、just db-load と同じ db/generated/ に書く。
 # verify.just の verify-user-data から呼ぶ。
 # 使い方: scripts/verify-user-data.sh
 set -euo pipefail
 
-if [ "$#" -ne 0 ]; then
-  echo "使い方: scripts/verify-user-data.sh" >&2
-  exit 1
-fi
-
-cd "$(dirname "$0")/.."
-
 readonly page_size=10000
 # データの全ページより多い。応答が誤っていても、読み続けないようにする
 readonly max_pages=20
 
-project="ghost-node-verify-$(openssl rand -hex 6)"
-server="$project-server-run"
-# ここから後の docker compose と、scripts/db-*.sh を、すべて使い捨てのプロジェクトに向ける
-export COMPOSE_PROJECT_NAME="$project"
-export COMPOSE_FILE=compose.yaml
-# .env を読ませない
-export COMPOSE_ENV_FILES=/dev/null
-# この実行だけで使い捨てる値。プロセスの一覧に出ないように、環境変数で渡す
-POSTGRES_PASSWORD="$(openssl rand -hex 16)"
-export POSTGRES_PASSWORD
-
-dir="tmp/logs/verify-user-data/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$dir"
-# 1 行も書かないことがあるので、先に作る
-touch "$dir/conditions.md" "$dir/results.md" "$dir/failures.txt" "$dir/db-load.log"
-section=""
-finished=false
-
-# 測った条件を記録する。$1: 項目、$2: 値。値を得るコマンドが失敗しても止まらないので、
-# 空なら不合格にする
+# 測った条件を記録する。$1: 項目、$2: 値。
+# 値を得るコマンドが失敗しても止まらないので、空なら不合格にする
 condition() {
   if [ -z "$2" ]; then
     echo "条件: $1 を得られない" >> "$dir/failures.txt"
@@ -65,8 +44,8 @@ begin() {
   } | tee -a "$dir/results.md"
 }
 
-# 標準入力の「項目、下限、上限、実際の値」(タブ区切り) を判定する。下限と上限が同じなら、
-# その値だけを合格にする
+# 標準入力の「項目、下限、上限、実際の値」(タブ区切り) を判定する。
+# 下限と上限が同じなら、その値だけを合格にする
 record() {
   awk -F '\t' -v section="$section" -v failures="$dir/failures.txt" '
     {
@@ -90,9 +69,11 @@ query() {
     -h 127.0.0.1 -U ghost_node -d ghost_node -At -F $'\t' -c "$1" < /dev/null
 }
 
-# 標準入力の行を、使い捨ての DB の一時的な表 input ($1: 列の定義、$2: 読む列) に入れ、SQL $3 の
-# 結果を query と同じ形で出す。JSON を、道具を足さずに読むために使う。行はタブ区切りで、
-# JSON では制御文字が \u で書かれるので、本文の中にタブと引用符の代わりの文字は出ない
+# 標準入力の行を、使い捨ての DB の一時的な表 input に入れる。
+# SQL $3 の結果を query と同じ形で出す。$1: 列の定義、$2: 読む列。
+# JSON を、道具を足さずに読むために使う。行はタブ区切り。
+# JSON では制御文字が \u で書かれる。
+# そのため、本文の中に、タブと引用符の代わりの文字は出ない
 query_input() {
   docker compose exec -T db psql --no-psqlrc --quiet -v ON_ERROR_STOP=1 \
     -h 127.0.0.1 -U ghost_node -d ghost_node -At -F $'\t' \
@@ -129,9 +110,10 @@ dump_tokens() {
     FROM users WHERE $1 ORDER BY id" > "$2"
 }
 
-# GET /admin/tokens の status が $1 の全ページを、空のページまで読み、「番号、アクセストークンの
-# 期限、リフレッシュトークンの期限、トークンが番号と合うか」を $2.tsv に、ページごとの
-# total_count を $2.totals.txt に残す。トークンの値は残さない
+# GET /admin/tokens の status が $1 の全ページを、空のページまで読む。
+# $2.tsv に「番号、アクセストークンの期限、リフレッシュトークンの期限、
+# トークンが番号と合うか」を残す。
+# ページごとの total_count は $2.totals.txt に残す。トークンの値は残さない
 fetch_tokens() {
   local page rows
   : > "$2.tsv"
@@ -180,7 +162,8 @@ profile_config() {
     }'
 }
 
-# 標準入力のユーザーの番号ごとに、POST /v1/auth/token/refresh を送る curl の設定を出す
+# 標準入力のユーザーの番号ごとに、curl の設定を出す。
+# 送る先は POST /v1/auth/token/refresh
 refresh_config() {
   awk -v address="$load_address" '
     NR > 1 { print "next" }
@@ -192,9 +175,11 @@ refresh_config() {
     }'
 }
 
-# 標準入力の curl の設定にあるリクエストを、1 つのプロセスで順に送り、「番号、ステータス、
-# エラーの code、本文の id」を $1 に残す。code と id は、なければ - にする。1 つの接続を使い回す
-# ので、1 件ずつ起動するより速い。設定にはトークンが入るので、ファイルに書かずに渡す
+# 標準入力の curl の設定にあるリクエストを、1 つのプロセスで順に送る。
+# 「番号、ステータス、エラーの code、本文の id」を $1 に残す。
+# code と id は、なければ - にする。
+# 1 つの接続を使い回すので、1 件ずつ起動するより速い。
+# 設定にはトークンが入るので、ファイルに書かずに渡す
 send_all() {
   curl --disable --silent --show-error --fail-early --config - |
     query_input 'body text, status text, id text' 'body, status, id' "
@@ -214,12 +199,14 @@ set_clock() {
 
 # 使い捨ての DB にデータを入れる。裏で動かし、続けて wait で待つ
 start_load() {
-  # プロセスのグループを分け、Ctrl-C を直接届かせない。SQL を生成する Go が途中で止まると、
-  # db/generated/ に一時ファイルが残る。止めるのは cleanup が行う
+  # プロセスのグループを分け、Ctrl-C を直接届かせない。
+  # SQL を生成する Go が途中で止まると、db/generated/ に一時ファイルが残る。
+  # 止めるのは cleanup が行う
   set -m
   (
-    # 渡し漏れると、手元の DB の表を作り直してしまう。db-load.sh と同じ指定で見える DB が、
-    # ここで起動したものでなければ、投入しない
+    # 渡し漏れると、手元の DB の表を作り直してしまう。
+    # db-load.sh と同じ指定で見える DB が、ここで起動したものかを見る。
+    # 違えば、投入しない
     if ! target="$(docker compose ps --quiet db)" || [ -z "$target" ] ||
       ! owner="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$target")" ||
       [ "$owner" != "$project" ]; then
@@ -232,8 +219,8 @@ start_load() {
   set +m
 }
 
-# サーバーを空いているポートで起動し、応答するまで待つ。up は compose.yaml の固定のポートを
-# 開くので、使わない
+# サーバーを空いているポートで起動し、応答するまで待つ。
+# up は compose.yaml の固定のポートを開くので、使わない
 start_server() {
   local deadline running
   docker compose run --detach --no-deps --name "$server" \
@@ -347,7 +334,8 @@ SELECT name, low, coalesce(high, low), actual FROM (VALUES
 SQL
 }
 
-# 値が一様に散らばるかを数える SQL。範囲のすべての値の件数が、平均の 3/4〜5/4 に入るかを見る。
+# 値が一様に散らばるかを数える SQL。
+# 範囲のすべての値の件数が、平均の 3/4〜5/4 に入るかを見る。
 # 幅の広い値は、10 個の帯に分けて数える
 uniform_sql() {
   cat << 'SQL'
@@ -513,25 +501,42 @@ write_summary() {
   cat "$dir/results.md"
 }
 
-# 片付けの途中で、画面に 1 行出す。出せなくても続ける。サブシェルで出すのは、出せなかった行が
-# bash に残り、次に書くファイルに混ざるため
+# 片付けの途中で、画面に 1 行出す。出せなくても続ける。
+# 出せなかった行は bash に残り、次に書くファイルに混ざる。
+# サブシェルで出して、これを防ぐ
 show() {
   (echo "$1" 2> /dev/null) || true
 }
 
+# 判定を出す。上にあるものほど優先する。$1: 終了コード
+decide_verdict() {
+  if [ "$finished" = false ]; then
+    echo "途中で終わった (終了コード $1)。確かめていない項目がある"
+    return
+  fi
+  if [ -s "$dir/failures.txt" ]; then
+    echo 不合格
+    return
+  fi
+  echo 合格
+}
+
 cleanup() {
   local status=$? verdict pid left down_status=0 removed=true
-  # 片付けの途中で止められると、残りが消えない。出力を tee に渡していると、Ctrl-C で tee も終わり、
-  # 画面に出すだけで SIGPIPE が届くので、これも無視する
+  # 片付けの途中で止められると、残りが消えない。
+  # 出力を tee に渡していると、Ctrl-C で tee も終わる。
+  # すると、画面に出すだけで SIGPIPE が届くので、これも無視する
   trap '' INT TERM PIPE
-  # 止まる前に出せなかった行が bash に残っていると、次に書くファイルや $() に混ざるので、捨てる
+  # 止まる前に出せなかった行が、bash に残っていることがある。
+  # 次に書くファイルや $() に混ざるので、捨てる
   echo -n > /dev/null
   # 端末を閉じたときなど、途中で終わっても、終了コードが 0 のことがある
   if [ "$finished" = false ] && [ "$status" -eq 0 ]; then
     status=1
   fi
 
-  # 途中で止めたときは、投入がまだ動いている。SQL を生成する Go には送らず、書き終えさせる
+  # 途中で止めたときは、投入がまだ動いている。
+  # SQL を生成する Go には送らず、書き終えさせる
   for pid in $(jobs -pr); do
     pkill -TERM -P "$pid" || true
     kill -TERM "$pid" 2> /dev/null || true
@@ -540,7 +545,8 @@ cleanup() {
   rm -f "$dir/page.tsv"
 
   # 値が合わないだけのときと、途中で止めたときは出さない
-  # 出力はファイルに向ける。docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
+  # 出力はファイルに向ける。
+  # docker は、画面に書けないと、SIGPIPE を無視していても途中で終わる
   # DOC: https://pkg.go.dev/os/signal#hdr-SIGPIPE
   if [ "$finished" = false ] && [ "$status" -ne 0 ] && [ "$status" -ne 130 ] && [ "$status" -ne 143 ]; then
     show "サーバーと DB のログ:" >&2
@@ -549,9 +555,11 @@ cleanup() {
     cat "$dir/server.log" "$dir/db.log" >&2 2> /dev/null || true
   fi
 
-  # --rmi local: compose.yaml に名前のないイメージ (このプロジェクトのサーバー) だけを消す
+  # --rmi local: compose.yaml に名前のないイメージだけを消す。
+  # このプロジェクトのサーバーが当たる
   # --remove-orphans: 付けないと、docker compose run で起動したサーバーが残る
-  # docker は INT を自分で受けるので、ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
+  # docker は INT を自分で受ける。
+  # ここで無視しても、もう一度 Ctrl-C を押すと途中で終わる。
   # プロセスのグループを分け、届かせない
   set -m
   docker compose down --volumes --remove-orphans --rmi local --timeout 0 > "$dir/down.log" 2>&1 < /dev/null &
@@ -567,13 +575,7 @@ cleanup() {
     [ "$status" -ne 0 ] || status=1
   fi
 
-  if [ "$finished" = false ]; then
-    verdict="途中で終わった (終了コード $status)。確かめていない項目がある"
-  elif [ -s "$dir/failures.txt" ]; then
-    verdict=不合格
-  else
-    verdict=合格
-  fi
+  verdict="$(decide_verdict "$status")"
   if [ "$removed" = false ]; then
     verdict="$verdict (片付けに失敗した)"
   fi
@@ -588,120 +590,183 @@ cleanup() {
   show "記録: $dir/summary.md"
   exit "$status"
 }
-trap cleanup EXIT
-# 書かないと、Ctrl-C で止めたときに、終了コードが 0 になることがある
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
-condition 始めた日時 "$(date '+%Y-%m-%d %H:%M:%S %z')"
-write_conditions
-
-echo "使い捨ての DB を起動し、データを入れる (ログ: $dir/db-load.log)"
-scripts/db-up.sh
-start_load
-wait "$load" || {
-  status=$?
-  tail -n 30 "$dir/db-load.log" >&2
-  echo "使い捨ての DB への投入に失敗した。上に just db-load や just db-up の案内があっても、手元の DB 向けなので従わない" >&2
-  exit "$status"
+# 使い捨ての DB を起動し、データを入れる
+start_db() {
+  local status
+  echo "使い捨ての DB を起動し、データを入れる (ログ: $dir/db-load.log)"
+  scripts/db-up.sh
+  start_load
+  wait "$load" || {
+    status=$?
+    tail -n 30 "$dir/db-load.log" >&2
+    echo "使い捨ての DB への投入に失敗した。上に just db-load や just db-up の案内があっても、手元の DB 向けなので従わない" >&2
+    exit "$status"
+  }
+  condition "DB を起動し、投入を終えるまで" "$SECONDS 秒"
+  condition "投入した users.sql の SHA-256" "$(shasum -a 256 db/generated/users.sql | cut -d ' ' -f 1)"
+  condition "マスターのバージョンと投入の日時" "$(query "SELECT version || '、' || loaded_at FROM master_meta")"
+  condition PostgreSQL "$(query 'SHOW server_version')"
 }
-condition "DB を起動し、投入を終えるまで" "$SECONDS 秒"
-condition "投入した users.sql の SHA-256" "$(shasum -a 256 db/generated/users.sql | cut -d ' ' -f 1)"
-condition "マスターのバージョンと投入の日時" "$(query "SELECT version || '、' || loaded_at FROM master_meta")"
-condition PostgreSQL "$(query 'SHOW server_version')"
 
 # 1. DB を直接数える
-check_sql token_sql "DB: トークンの期限の人数"
-check_sql exact_sql "DB: ほかのデータの人数と件数"
-check_sql uniform_sql "DB: 値の散らばり (どの値も平均の 3/4〜5/4)"
-check_sql share_sql "DB: 種類の割合"
-condition "DB で数え終えるまで" "$SECONDS 秒"
-
-echo
-echo "サーバーをビルドして起動する (ログ: $dir/build.log)"
-docker compose build server > "$dir/build.log" 2>&1 || {
-  status=$?
-  tail -n 30 "$dir/build.log" >&2
-  exit "$status"
+verify_database() {
+  check_sql token_sql "DB: トークンの期限の人数"
+  check_sql exact_sql "DB: ほかのデータの人数と件数"
+  check_sql uniform_sql "DB: 値の散らばり (どの値も平均の 3/4〜5/4)"
+  check_sql share_sql "DB: 種類の割合"
+  condition "DB で数え終えるまで" "$SECONDS 秒"
 }
-start_server
-condition "サーバーのイメージ" "$(docker inspect --format '{{.Image}}' "$server")"
-condition "サーバーが応答するまで" "$SECONDS 秒"
 
-# 2. 管理 API と DB を比べる
-begin "管理 API: 全ページと DB の一致" \
-  "curl 'http://$admin_address/admin/tokens?status=<all|valid|expired>&page_size=$page_size&page=<1 から、空になるまで>'"
-dump_tokens true "$dir/db-all.tsv"
-dump_tokens 'access_token_expires_at > now()' "$dir/db-valid.tsv"
-dump_tokens 'access_token_expires_at <= now()' "$dir/db-expired.tsv"
-for entry in all:50000 valid:47500 expired:2500; do
-  name="${entry%%:*}"
-  fetch_tokens "$name" "$dir/api-$name"
-  check_token_counts "$name" "$dir/api-$name" "${entry#*:}"
-  differences="$(count_differences "$dir/db-$name.tsv" "$dir/api-$name.tsv" "$dir/diff-$name.txt")"
-  check "$name の、DB と違う行 (番号の順、期限、トークンの形)" 0 "$differences"
-done
+# サーバーをビルドして起動する
+start_built_server() {
+  local status
+  echo
+  echo "サーバーをビルドして起動する (ログ: $dir/build.log)"
+  docker compose build server > "$dir/build.log" 2>&1 || {
+    status=$?
+    tail -n 30 "$dir/build.log" >&2
+    exit "$status"
+  }
+  start_server
+  condition "サーバーのイメージ" "$(docker inspect --format '{{.Image}}' "$server")"
+  condition "サーバーが応答するまで" "$SECONDS 秒"
+}
 
-# 3. 認証の結果
-begin "認証: GET /v1/users/me" \
-  "curl --config - # http://$load_address/v1/users/me に、Authorization: Bearer user-<番号> を 1 人に 1 件"
-# 期限内の全体から、同じ間隔で 100 人を選ぶ
-awk 'NR % 475 == 1 && n++ < 100 { print $1 }' "$dir/db-valid.tsv" > "$dir/valid-100.txt"
-cut -f 1 "$dir/db-expired.tsv" > "$dir/expired.txt"
-profile_config < "$dir/valid-100.txt" | send_all "$dir/profile-valid.tsv"
-profile_config < "$dir/expired.txt" | send_all "$dir/profile-expired.tsv"
-check "期限内の人に送った件数" 100 "$(count_lines "$dir/profile-valid.tsv")"
-check "期限内の人の 200 で、本文の id が本人の件数" 100 \
-  "$(awk -F '\t' '$2 == 200 && $1 == $4 { n++ } END { print n + 0 }' "$dir/profile-valid.tsv")"
-check "期限切れの人に送った件数" 2500 "$(count_lines "$dir/profile-expired.tsv")"
-check "期限切れの人の 401 (token_expired)" 2500 \
-  "$(ids_with "$dir/profile-expired.tsv" 401 token_expired | awk 'END { print NR }')"
+# 2. 管理 API と DB を比べる。
+#    続きの確認が、ここで残す db-*.tsv と api-valid.tsv を使う
+verify_tokens() {
+  local entry name differences
+  begin "管理 API: 全ページと DB の一致" \
+    "curl 'http://$admin_address/admin/tokens?status=<all|valid|expired>&page_size=$page_size&page=<1 から、空になるまで>'"
+  dump_tokens true "$dir/db-all.tsv"
+  dump_tokens 'access_token_expires_at > now()' "$dir/db-valid.tsv"
+  dump_tokens 'access_token_expires_at <= now()' "$dir/db-expired.tsv"
+  for entry in all:50000 valid:47500 expired:2500; do
+    name="${entry%%:*}"
+    fetch_tokens "$name" "$dir/api-$name"
+    check_token_counts "$name" "$dir/api-$name" "${entry#*:}"
+    differences="$(count_differences "$dir/db-$name.tsv" "$dir/api-$name.tsv" "$dir/diff-$name.txt")"
+    check "$name の、DB と違う行 (番号の順、期限、トークンの形)" 0 "$differences"
+  done
+}
+
+# 3. 認証の結果。verify_refresh が、ここで残す expired.txt を使う
+verify_auth() {
+  begin "認証: GET /v1/users/me" \
+    "curl --config - # http://$load_address/v1/users/me に、Authorization: Bearer user-<番号> を 1 人に 1 件"
+  # 期限内の全体から、同じ間隔で 100 人を選ぶ
+  awk 'NR % 475 == 1 && n++ < 100 { print $1 }' "$dir/db-valid.tsv" > "$dir/valid-100.txt"
+  cut -f 1 "$dir/db-expired.tsv" > "$dir/expired.txt"
+  profile_config < "$dir/valid-100.txt" | send_all "$dir/profile-valid.tsv"
+  profile_config < "$dir/expired.txt" | send_all "$dir/profile-expired.tsv"
+  check "期限内の人に送った件数" 100 "$(count_lines "$dir/profile-valid.tsv")"
+  check "期限内の人の 200 で、本文の id が本人の件数" 100 \
+    "$(awk -F '\t' '$2 == 200 && $1 == $4 { n++ } END { print n + 0 }' "$dir/profile-valid.tsv")"
+  check "期限切れの人に送った件数" 2500 "$(count_lines "$dir/profile-expired.tsv")"
+  check "期限切れの人の 401 (token_expired)" 2500 \
+    "$(ids_with "$dir/profile-expired.tsv" 401 token_expired | awk 'END { print NR }')"
+}
 
 # 4. 時刻を変える
-begin "時刻: 1 日進める" \
-  "curl -X PUT -d '{\"mode\":\"offset\",\"advance_seconds\":86400}' http://$admin_address/admin/clock"
-set_clock '{"mode":"offset","advance_seconds":86400}'
-fetch_tokens valid "$dir/api-valid-next-day"
-check_token_counts "valid" "$dir/api-valid-next-day" 47500
-differences="$(count_differences "$dir/api-valid.tsv" "$dir/api-valid-next-day.tsv" "$dir/diff-valid-next-day.txt")"
-check "進める前と違う行" 0 "$differences"
-check "DB で数えた、1 日後に期限内の人" 47500 \
-  "$(query "SELECT count(*) FROM users WHERE access_token_expires_at > now() + interval '1 day'")"
+verify_clock() {
+  local differences
+  begin "時刻: 1 日進める" \
+    "curl -X PUT -d '{\"mode\":\"offset\",\"advance_seconds\":86400}' http://$admin_address/admin/clock"
+  set_clock '{"mode":"offset","advance_seconds":86400}'
+  fetch_tokens valid "$dir/api-valid-next-day"
+  check_token_counts "valid" "$dir/api-valid-next-day" 47500
+  differences="$(count_differences "$dir/api-valid.tsv" "$dir/api-valid-next-day.tsv" "$dir/diff-valid-next-day.txt")"
+  check "進める前と違う行" 0 "$differences"
+  check "DB で数えた、1 日後に期限内の人" 47500 \
+    "$(query "SELECT count(*) FROM users WHERE access_token_expires_at > now() + interval '1 day'")"
 
-begin "時刻: 2100 年にする" \
-  "curl -X PUT -d '{\"mode\":\"fixed\",\"now\":\"2100-01-01T00:00:00Z\"}' http://$admin_address/admin/clock"
-set_clock '{"mode":"fixed","now":"2100-01-01T00:00:00Z"}'
-fetch_tokens valid "$dir/api-valid-2100"
-check_token_counts "valid" "$dir/api-valid-2100" 0
-fetch_tokens expired "$dir/api-expired-2100"
-check_token_counts "expired" "$dir/api-expired-2100" 50000
-check "DB で数えた、2100 年に期限内の人" 0 \
-  "$(query "SELECT count(*) FROM users WHERE access_token_expires_at > '2100-01-01T00:00:00Z'")"
-set_clock '{"mode":"real"}'
+  begin "時刻: 2100 年にする" \
+    "curl -X PUT -d '{\"mode\":\"fixed\",\"now\":\"2100-01-01T00:00:00Z\"}' http://$admin_address/admin/clock"
+  set_clock '{"mode":"fixed","now":"2100-01-01T00:00:00Z"}'
+  fetch_tokens valid "$dir/api-valid-2100"
+  check_token_counts "valid" "$dir/api-valid-2100" 0
+  fetch_tokens expired "$dir/api-expired-2100"
+  check_token_counts "expired" "$dir/api-expired-2100" 50000
+  check "DB で数えた、2100 年に期限内の人" 0 \
+    "$(query "SELECT count(*) FROM users WHERE access_token_expires_at > '2100-01-01T00:00:00Z'")"
+  set_clock '{"mode":"real"}'
+}
 
-# 5. トークンを更新する
-begin "更新: POST /v1/auth/token/refresh" \
-  "curl --config - # http://$load_address/v1/auth/token/refresh に、期限切れの人の refresh_token を 1 人に 1 件"
-query 'SELECT id FROM users WHERE access_token_expires_at <= now() AND refresh_token_expires_at <= now() ORDER BY id' \
-  > "$dir/db-both-expired.txt"
-query 'SELECT id FROM users WHERE access_token_expires_at <= now() AND refresh_token_expires_at > now() ORDER BY id' \
-  > "$dir/db-refreshable.txt"
-refresh_config < "$dir/expired.txt" | send_all "$dir/refresh.tsv"
-ids_with "$dir/refresh.tsv" 401 refresh_token_expired > "$dir/refresh-401.txt"
-ids_with "$dir/refresh.tsv" 200 - > "$dir/refresh-200.txt"
-check "送った件数" 2500 "$(count_lines "$dir/refresh.tsv")"
-check "401 (refresh_token_expired)" 2000 "$(count_lines "$dir/refresh-401.txt")"
-check "200" 500 "$(count_lines "$dir/refresh-200.txt")"
-differences="$(count_differences "$dir/db-both-expired.txt" "$dir/refresh-401.txt" "$dir/diff-refresh-401.txt")"
-check "401 の人のうち、DB でリフレッシュトークンも切れている人と違う行" 0 "$differences"
-differences="$(count_differences "$dir/db-refreshable.txt" "$dir/refresh-200.txt" "$dir/diff-refresh-200.txt")"
-check "200 の人のうち、DB で更新できる人と違う行" 0 "$differences"
-check "DB で数えた、期限が今から 24 時間以内に延びた人" 500 \
-  "$(query "SELECT count(*) FROM users WHERE access_token_expires_at > now() AND access_token_expires_at <= now() + interval '24 hours'")"
-check "DB で数えた、期限切れのままの人" 2000 \
-  "$(query 'SELECT count(*) FROM users WHERE access_token_expires_at <= now()')"
+# 5. トークンを更新する。期限を変えるので、最後に呼ぶ
+verify_refresh() {
+  local differences
+  begin "更新: POST /v1/auth/token/refresh" \
+    "curl --config - # http://$load_address/v1/auth/token/refresh に、期限切れの人の refresh_token を 1 人に 1 件"
+  query 'SELECT id FROM users WHERE access_token_expires_at <= now() AND refresh_token_expires_at <= now() ORDER BY id' \
+    > "$dir/db-both-expired.txt"
+  query 'SELECT id FROM users WHERE access_token_expires_at <= now() AND refresh_token_expires_at > now() ORDER BY id' \
+    > "$dir/db-refreshable.txt"
+  refresh_config < "$dir/expired.txt" | send_all "$dir/refresh.tsv"
+  ids_with "$dir/refresh.tsv" 401 refresh_token_expired > "$dir/refresh-401.txt"
+  ids_with "$dir/refresh.tsv" 200 - > "$dir/refresh-200.txt"
+  check "送った件数" 2500 "$(count_lines "$dir/refresh.tsv")"
+  check "401 (refresh_token_expired)" 2000 "$(count_lines "$dir/refresh-401.txt")"
+  check "200" 500 "$(count_lines "$dir/refresh-200.txt")"
+  differences="$(count_differences "$dir/db-both-expired.txt" "$dir/refresh-401.txt" "$dir/diff-refresh-401.txt")"
+  check "401 の人のうち、DB でリフレッシュトークンも切れている人と違う行" 0 "$differences"
+  differences="$(count_differences "$dir/db-refreshable.txt" "$dir/refresh-200.txt" "$dir/diff-refresh-200.txt")"
+  check "200 の人のうち、DB で更新できる人と違う行" 0 "$differences"
+  check "DB で数えた、期限が今から 24 時間以内に延びた人" 500 \
+    "$(query "SELECT count(*) FROM users WHERE access_token_expires_at > now() AND access_token_expires_at <= now() + interval '24 hours'")"
+  check "DB で数えた、期限切れのままの人" 2000 \
+    "$(query 'SELECT count(*) FROM users WHERE access_token_expires_at <= now()')"
+}
 
-finished=true
-if [ -s "$dir/failures.txt" ]; then
-  exit 1
+main() {
+  if [ "$#" -ne 0 ]; then
+    echo "使い方: scripts/verify-user-data.sh" >&2
+    exit 1
+  fi
+
+  project="ghost-node-verify-$(openssl rand -hex 6)"
+  server="$project-server-run"
+  # ここから後の docker compose と、scripts/db-*.sh を、
+  # すべて使い捨てのプロジェクトに向ける
+  export COMPOSE_PROJECT_NAME="$project"
+  export COMPOSE_FILE=compose.yaml
+  # .env を読ませない
+  export COMPOSE_ENV_FILES=/dev/null
+  # この実行だけで使い捨てる値。プロセスの一覧に出ないように、環境変数で渡す
+  POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+  export POSTGRES_PASSWORD
+
+  dir="tmp/logs/verify-user-data/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$dir"
+  # 1 行も書かないことがあるので、先に作る
+  touch "$dir/conditions.md" "$dir/results.md" "$dir/failures.txt" "$dir/db-load.log"
+  section=""
+  finished=false
+
+  trap cleanup EXIT
+  # 書かないと、Ctrl-C で止めたときに、終了コードが 0 になることがある
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  condition 始めた日時 "$(date '+%Y-%m-%d %H:%M:%S %z')"
+  write_conditions
+  start_db
+  verify_database
+  start_built_server
+  verify_tokens
+  verify_auth
+  verify_clock
+  verify_refresh
+
+  finished=true
+  if [ -s "$dir/failures.txt" ]; then
+    exit 1
+  fi
+}
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# source で読むと、確かめずに関数だけを使える
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
 fi
