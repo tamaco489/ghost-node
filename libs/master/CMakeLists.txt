@@ -22,5 +22,6 @@ ghost_add_unit_test(
   LIBS
   ghost::metrics)
 
-ghost_add_integration_test(master SOURCES src/items.integration.test.cpp
-                           src/master.integration.test.cpp)
+ghost_add_integration_test(
+  master SOURCES src/items.integration.test.cpp src/master.integration.test.cpp
+  LIBS ghost::test_support)

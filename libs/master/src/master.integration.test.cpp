@@ -16,10 +16,13 @@
 #include "ghost/master/quests.hpp"
 #include "ghost/master/recipes.hpp"
 #include "ghost/master/version.hpp"
-#include "test_database.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::master {
 namespace {
+
+using test_support::connect;
+using test_support::run;
 
 class MasterListsDatabaseTest : public ::testing::Test {
  protected:

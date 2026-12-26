@@ -2,7 +2,6 @@
 
 #include <gtest/gtest.h>
 
-#include <cstdint>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -10,10 +9,13 @@
 #include <string>
 
 #include "ghost/db/connection.hpp"
-#include "test_database.hpp"
+#include "ghost/test_support/database.hpp"
 
 namespace ghost::master {
 namespace {
+
+using test_support::connect;
+using test_support::run;
 
 std::string load_failure(db::Connection& connection) {
   try {
