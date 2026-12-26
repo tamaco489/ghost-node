@@ -1,19 +1,12 @@
 #include "ghost/present/presents.hpp"
 
-#include <chrono>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
+#include "ghost/sim/truncate.hpp"
 #include "present_row.hpp"
 
 namespace ghost::present {
-namespace {
-
-sim::Clock::TimePoint to_milliseconds(db::Timestamp time) {
-  return std::chrono::floor<std::chrono::milliseconds>(time);
-}
-
-}  // namespace
 
 nlohmann::json to_json(const Present& present) {
   return {
@@ -32,14 +25,16 @@ Present to_present(const db::Row& row) {
     throw std::runtime_error("プレゼントの報酬の種類が分からない");
   }
   const auto expires_at = row.at(6).get_optional<db::Timestamp>();
-  return {.id = row.at(0).get<std::int64_t>(),
-          .reward = {.type = *type,
-                     .item_id = row.at(2).get_optional<std::int64_t>(),
-                     .quantity = row.at(3).get<std::int32_t>()},
-          .message = row.at(4).get<std::string>(),
-          .created_at = to_milliseconds(row.at(5).get<db::Timestamp>()),
-          .expires_at = expires_at ? std::optional(to_milliseconds(*expires_at))
-                                   : std::nullopt};
+  return {
+      .id = row.at(0).get<std::int64_t>(),
+      .reward = {.type = *type,
+                 .item_id = row.at(2).get_optional<std::int64_t>(),
+                 .quantity = row.at(3).get<std::int32_t>()},
+      .message = row.at(4).get<std::string>(),
+      .created_at = sim::floor_to_milliseconds(row.at(5).get<db::Timestamp>()),
+      .expires_at = expires_at
+                        ? std::optional(sim::floor_to_milliseconds(*expires_at))
+                        : std::nullopt};
 }
 
 std::int64_t count_unexpired(db::Transaction& transaction, std::int64_t user_id,
