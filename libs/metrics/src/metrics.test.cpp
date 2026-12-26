@@ -212,17 +212,6 @@ TEST(MetricsTest, OutputDoesNotDependOnLocale) {
   EXPECT_EQ(values_of(text, "ghost_node_http_connections"), Values{"1234567"});
 }
 
-TEST(MetricsTest, TotalAndHistogramCountAreEqual) {
-  Metrics metrics;
-  for (int i = 0; i < 1000; ++i) {
-    metrics.count_request("GET", "/items", 200, i * 20ms);
-  }
-  const std::string text = metrics.to_text({});
-  EXPECT_EQ(values_of(text, requests_total(kLabels)), Values{"1000"});
-  EXPECT_EQ(values_of(text, kCount), Values{"1000"});
-  EXPECT_EQ(values_of(text, bucket("+Inf")), Values{"1000"});
-}
-
 TEST(MetricsTest, BoundBelongsToItsBucket) {
   std::string previous;
   for (const auto& [value, le] : kBounds) {

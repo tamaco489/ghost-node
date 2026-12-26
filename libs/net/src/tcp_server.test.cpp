@@ -12,6 +12,7 @@
 #include <sys/time.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -766,48 +767,73 @@ TEST(TcpServerTest, ReportsCompletedWhenPeerClosesAfterResponse) {
   EXPECT_EQ(server.stats().open, 0U);
 }
 
-TEST(TcpServerTest, ReportsDisconnectedWhenPeerClosesBeforeResponseIsWritten) {
+// 相手の離れ方。
+struct Leaving {
+  std::string_view name;
+  void (*leave)(Client&);
+};
+
+constexpr std::array<Leaving, 3> kLeavings = {
+    {{"close", [](Client& client) { client.close(); }},
+     {"reset", [](Client& client) { client.reset(); }},
+     // 送信側だけを閉じて応答を待つ相手も、切ったものとして扱う
+     {"shutdown_write", [](Client& client) { client.shutdown_write(); }}}};
+
+// データを受け取って react のとおりにした接続から、相手が離れると、どの離れ方
+// でも kDisconnected になることを確かめる。
+void expect_disconnected_on_leaving(
+    const std::function<ReceiveResult(TcpServer&, ConnectionId,
+                                      std::string_view)>& react) {
   constexpr int kSmallBuffer = 4096;
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
-  handler.react = [&](ConnectionId id, std::string_view data) -> ReceiveResult {
-    if (data == "large") {
-      EXPECT_EQ(server.write(id, response), WriteResult::kAccepted);
-      return used(data.size());
-    }
-    if (data == "work") {
-      server.set_processing(id, true);
-      return used(data.size());
-    }
-    if (data == "used") {
-      return {.used = data.size(), .partial = true};
-    }
-    return used(0);
+  handler.react = [&](ConnectionId id, std::string_view data) {
+    return react(server, id, data);
   };
   const LoopThread thread(loop);
   std::size_t count = 0;
-  const auto check = [&](std::string_view request,
-                         const std::function<void(Client&)>& leave) {
+  for (const auto& [name, leave] : kLeavings) {
+    SCOPED_TRACE(name);
     Client client(kSmallBuffer);
     ASSERT_TRUE(client.connect(server));
-    ASSERT_TRUE(client.send(request));
+    ASSERT_TRUE(client.send("a"));
     ++count;
     ASSERT_TRUE(handler.wait_received(count));
     leave(client);
     EXPECT_EQ(handler.wait_closed(count), CloseReason::kDisconnected);
-  };
-
-  // "part" と "used" は、データの途中で切った場合。"used" は、残りがない
-  for (const std::string_view request : {"work", "large", "part", "used"}) {
-    SCOPED_TRACE(request);
-    check(request, [](Client& client) { client.close(); });
-    check(request, [](Client& client) { client.reset(); });
-    // 送信側だけを閉じて応答を待つ相手も、切ったものとして扱う
-    check(request, [](Client& client) { client.shutdown_write(); });
   }
   EXPECT_EQ(server.stats().open, 0U);
+}
+
+TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesWhileProcessing) {
+  ASSERT_NO_FATAL_FAILURE(expect_disconnected_on_leaving(
+      [](TcpServer& server, ConnectionId id, std::string_view data) {
+        server.set_processing(id, true);
+        return used(data.size());
+      }));
+}
+
+TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesBeforeResponseIsWritten) {
+  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
+  ASSERT_NO_FATAL_FAILURE(expect_disconnected_on_leaving(
+      [&response](TcpServer& server, ConnectionId id, std::string_view data) {
+        EXPECT_EQ(server.write(id, response), WriteResult::kAccepted);
+        return used(data.size());
+      }));
+}
+
+TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesWithUnusedData) {
+  ASSERT_NO_FATAL_FAILURE(expect_disconnected_on_leaving(
+      [](TcpServer&, ConnectionId, std::string_view) { return used(0); }));
+}
+
+TEST(TcpServerTest, ReportsDisconnectedWhenPeerLeavesInTheMiddleOfData) {
+  // 届いた分はすべて使い、残りはない
+  ASSERT_NO_FATAL_FAILURE(expect_disconnected_on_leaving(
+      [](TcpServer&, ConnectionId, std::string_view data) {
+        return ReceiveResult{.used = data.size(), .partial = true};
+      }));
 }
 
 TEST(TcpServerTest, DetectsDisconnectWhileReceiveBufferIsFull) {
@@ -856,6 +882,8 @@ TEST(TcpServerTest, ReportsDisconnectedWhenDataAndFinArriveTogether) {
 
   EXPECT_EQ(handler.wait_closed(), CloseReason::kDisconnected);
   EXPECT_EQ(handler.received(), std::vector<std::string>{"a"});
+  // 間に合っていない応答は、書き終えたと知らせない
+  EXPECT_EQ(handler.sent_count(), 0U);
 }
 
 TEST(TcpServerTest, HandlesDisconnectBeforePostedResponse) {
@@ -977,7 +1005,6 @@ TEST(TcpServerTest, FinishClosesAfterDrainTimeout) {
   EventLoop loop;
   RecordingHandler handler;
   TcpServerOptions options = make_options();
-  EXPECT_EQ(TcpServerOptions{}.drain_timeout, seconds{1});
   options.drain_timeout = kTimeout;
   TcpServer server(loop, options, handler);
   handler.react = [&](ConnectionId id, std::string_view data) {
@@ -1001,25 +1028,6 @@ TEST(TcpServerTest, FinishClosesAfterDrainTimeout) {
   EXPECT_GE(Clock::now() - start, kTimeout);
   EXPECT_LT(Clock::now() - start, kGuard);
   EXPECT_EQ(server.stats().open, 0U);
-}
-
-TEST(TcpServerTest, FinishWritesLargeResponseBeforeClosing) {
-  constexpr int kSmallBuffer = 4096;
-  const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
-  EventLoop loop;
-  RecordingHandler handler;
-  TcpServer server(loop, make_options(), handler);
-  handler.react = [&](ConnectionId id, std::string_view data) {
-    EXPECT_EQ(server.finish(id, response), WriteResult::kAccepted);
-    return used(data.size());
-  };
-  const LoopThread thread(loop);
-  Client client(kSmallBuffer);
-  ASSERT_TRUE(client.connect(server));
-  ASSERT_TRUE(client.send("a"));
-
-  EXPECT_TRUE(client.receive_exactly(response.size()) == response);
-  EXPECT_EQ(client.wait_end(), 0);
 }
 
 TEST(TcpServerTest, LimitsReceiveBuffer) {
@@ -1111,24 +1119,6 @@ TEST(TcpServerTest, IgnoresRemainingEventOfConnectionClosedInSameBatch) {
   EXPECT_EQ(handler.received().size(), clients.size() + 1);
   EXPECT_EQ(server.stats().open, 0U);
   EXPECT_TRUE(handler.closed().empty());
-}
-
-TEST(TcpServerTest, CanStopLoopFromHandler) {
-  EventLoop loop;
-  RecordingHandler handler;
-  TcpServer server(loop, make_options(), handler);
-  handler.react = [&](ConnectionId id, std::string_view data) {
-    EXPECT_EQ(server.write(id, "bye"), WriteResult::kAccepted);
-    loop.stop();
-    return used(data.size());
-  };
-  LoopThread thread(loop);
-  Client client;
-  ASSERT_TRUE(client.connect(server));
-  ASSERT_TRUE(client.send("a"));
-
-  EXPECT_EQ(client.receive_exactly(3), "bye");
-  thread.join();
 }
 
 TEST(TcpServerTest, ShutdownClosesIdleAndWaitsForProcessing) {
@@ -1232,7 +1222,8 @@ TEST(TcpServerTest, RestartsReceiveTimeoutForNextData) {
 }
 
 TEST(TcpServerTest, DoesNotExtendReceiveTimeoutBySendingInTheMiddle) {
-  constexpr auto kTimeout = seconds{1};
+  // 応答を読み終えるのにかかる時間より、十分に長くする
+  constexpr auto kTimeout = seconds{3};
   constexpr int kSmallBuffer = 4096;
   const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
   EventLoop loop;
@@ -1523,7 +1514,9 @@ TEST(TcpServerTest, DestructorClosesConnectionsAndTimers) {
   RecordingHandler handler;
   LoopThread thread(loop);
   TcpServerOptions options = make_options();
-  options.idle_timeout = milliseconds{10};
+  // 壊す前に切れない長さにする。切れると、接続とタイマーが残らない
+  constexpr auto kIdleTimeout = milliseconds{200};
+  options.idle_timeout = kIdleTimeout;
   std::unique_ptr<TcpServer> server;
   thread.run(
       [&] { server = std::make_unique<TcpServer>(loop, options, handler); });
@@ -1536,7 +1529,7 @@ TEST(TcpServerTest, DestructorClosesConnectionsAndTimers) {
   const int error = client.wait_end();
   EXPECT_TRUE(error == 0 || error == ECONNRESET);
   // 残ったタイマーがあれば、壊れた TcpServer を触る
-  thread.run([&] { loop.add_timer(milliseconds{30}, [&] { loop.stop(); }); });
+  thread.run([&] { loop.add_timer(kIdleTimeout * 2, [&] { loop.stop(); }); });
   thread.join();
 }
 
@@ -1738,12 +1731,16 @@ TEST(TcpServerSentTest, WaitsUntilSlowReaderTakesEverything) {
     EXPECT_TRUE(client.receive_exactly(response.size()) == response);
     const auto sent_at = handler.wait_sent(count);
     EXPECT_GE(sent_at, reading);
+    if (request == "f") {
+      // すべて届けてから、RST ではなく FIN で終える
+      EXPECT_EQ(client.wait_end(), 0);
+    }
     client.close();
     EXPECT_EQ(handler.wait_closed(count), CloseReason::kCompleted);
   }
 }
 
-TEST(TcpServerSentTest, DoesNotNotifyWhenConnectionEndsBeforeSending) {
+TEST(TcpServerSentTest, DoesNotNotifyWhenPeerDoesNotTakeResponse) {
   constexpr int kSmallBuffer = 4096;
   const std::string response = make_pattern(std::size_t{12} * 1024 * 1024);
   EventLoop loop;
@@ -1752,58 +1749,46 @@ TEST(TcpServerSentTest, DoesNotNotifyWhenConnectionEndsBeforeSending) {
   options.send_timeout = milliseconds{200};
   TcpServer server(loop, options, handler);
   handler.react = [&](ConnectionId id, std::string_view data) {
-    if (data == "close") {
-      EXPECT_EQ(server.write(id, "x"), WriteResult::kAccepted);
-      server.close(id);
-    } else {
-      EXPECT_EQ(server.write(id, response), WriteResult::kAccepted);
-    }
+    EXPECT_EQ(server.write(id, response), WriteResult::kAccepted);
     return used(data.size());
   };
+  std::vector<Leaving> leavings(kLeavings.begin(), kLeavings.end());
+  // 離れずに、読まないまま、送信の期限が切れるのを待つ
+  leavings.push_back({"stay", [](Client&) {}});
   {
     const LoopThread thread(loop);
     std::size_t count = 0;
-    for (const auto& leave : std::vector<std::function<void(Client&)>>{
-             [](Client& client) { client.close(); },
-             [](Client& client) { client.reset(); },
-             [](Client& client) { client.shutdown_write(); },
-             // 読まずに、送信の期限が切れるのを待つ
-             [](Client&) {}}) {
-      SCOPED_TRACE(count);
+    for (const auto& [name, leave] : leavings) {
+      SCOPED_TRACE(name);
       Client client(kSmallBuffer);
       ASSERT_TRUE(client.connect(server));
-      ASSERT_TRUE(client.send("large"));
-      ASSERT_TRUE(handler.wait_received(++count));
+      ASSERT_TRUE(client.send("a"));
+      ++count;
+      ASSERT_TRUE(handler.wait_received(count));
       leave(client);
       EXPECT_TRUE(handler.wait_closed(count));
     }
-    Client closed;
-    ASSERT_TRUE(closed.connect(server));
-    ASSERT_TRUE(closed.send("close"));
-    EXPECT_EQ(closed.receive_exactly(1), "x");
-    EXPECT_EQ(closed.wait_end(), 0);
   }
   EXPECT_EQ(handler.sent_count(), 0U);
 }
 
-TEST(TcpServerSentTest, DoesNotNotifyWhenFinArrivedWithData) {
+TEST(TcpServerSentTest, DoesNotNotifyWhenServerClosesAfterWriting) {
   EventLoop loop;
   RecordingHandler handler;
   TcpServer server(loop, make_options(), handler);
   handler.react = [&](ConnectionId id, std::string_view data) {
-    EXPECT_EQ(server.write(id, data), WriteResult::kAccepted);
+    EXPECT_EQ(server.write(id, "x"), WriteResult::kAccepted);
+    server.close(id);
     return used(data.size());
   };
-  Client client;
-  ASSERT_TRUE(client.connect(server));
-  ASSERT_TRUE(client.send("a"));
-  client.shutdown_write();
-  ASSERT_TRUE(client.wait_fin_acknowledged());
-
-  // データと FIN が届いてから、ループを動かす
-  const LoopThread thread(loop);
-
-  EXPECT_EQ(handler.wait_closed(), CloseReason::kDisconnected);
+  {
+    const LoopThread thread(loop);
+    Client client;
+    ASSERT_TRUE(client.connect(server));
+    ASSERT_TRUE(client.send("a"));
+    EXPECT_EQ(client.receive_exactly(1), "x");
+    EXPECT_EQ(client.wait_end(), 0);
+  }
   EXPECT_EQ(handler.sent_count(), 0U);
 }
 

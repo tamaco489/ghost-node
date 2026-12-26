@@ -22,14 +22,12 @@
 #include "ghost/sim/injection.hpp"
 #include "ghost/sim/random.hpp"
 #include "test_connection.hpp"
+#include "test_gate.hpp"
 
 // 単体テストと結合テストで使う、テストの中で動かすサーバーと、その相手側。
 namespace ghost::server {
 
 using Clock = std::chrono::steady_clock;
-
-// 待ちが終わらないときに、テストを失敗させるまでの時間
-inline constexpr std::chrono::seconds kGuard{20};
 
 struct Received {
   int status = 0;

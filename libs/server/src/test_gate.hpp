@@ -2,9 +2,39 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <semaphore>
 
 namespace ghost::server {
+
+// 待ちが終わらないときに、テストを失敗させるまでの時間
+inline constexpr std::chrono::seconds kGuard{20};
+
+// 決めた回数だけ count_down が呼ばれるのを、期限を付けて待つ。std::latch の
+// 待ちには期限を付けられず、来ないとテスト全体の期限まで止まる。
+class TimedLatch {
+ public:
+  explicit TimedLatch(int expected) : remaining_(expected) {}
+
+  void count_down() {
+    const std::scoped_lock lock(mutex_);
+    --remaining_;
+    // 待つ側が戻ってすぐに壊しても触らないように、ロックの中で起こす
+    changed_.notify_all();
+  }
+
+  // そろうのを待つ。期限までにそろわなければ false を返す。
+  [[nodiscard]] bool wait() {
+    std::unique_lock lock(mutex_);
+    return changed_.wait_for(lock, kGuard, [this] { return remaining_ <= 0; });
+  }
+
+ private:
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  int remaining_;
+};
 
 // テストで使う、開くまでワーカーの処理を止めておく門。
 class Gate {
@@ -17,10 +47,7 @@ class Gate {
   }
 
   // まだ待っていない 1 件が入るのを待つ。入らなければ false を返す。
-  [[nodiscard]] bool wait_entered() {
-    constexpr std::chrono::seconds kGuard{20};
-    return entered_.try_acquire_for(kGuard);
-  }
+  [[nodiscard]] bool wait_entered() { return entered_.try_acquire_for(kGuard); }
 
   // これまでに入った数。
   [[nodiscard]] int entered_count() const { return entered_count_; }

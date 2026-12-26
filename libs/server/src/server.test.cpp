@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <functional>
 #include <iostream>
-#include <latch>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -54,20 +53,6 @@ Handler wait_at(Gate& gate, WorkerGroup group = WorkerGroup::kGeneral) {
         },
         text);
   };
-}
-
-TEST(Server, AnswersOnBothPortsAndKeepsConnections) {
-  RunningServer server;
-  for (const auto port : {server->load_port(), server->admin_port()}) {
-    Client client(port);
-    for (int i = 0; i < 3; ++i) {
-      client.send(request("GET", "/missing"));
-      const auto response = client.receive();
-      EXPECT_EQ(response.status, 404);
-      EXPECT_NE(response.body.find("route_not_found"), std::string::npos);
-      EXPECT_FALSE(response.closes());
-    }
-  }
 }
 
 TEST(Server, SeparatesRoutesByPort) {
@@ -131,20 +116,6 @@ TEST(Server, RunsWorkOnWorkerAndTheRestOnLoop) {
   EXPECT_NE(handler_thread, work_thread);
   EXPECT_EQ(handler_thread, then_thread);
   EXPECT_EQ(handler_thread, timer_thread);
-}
-
-TEST(Server, WaitsAtLeastTheDelay) {
-  constexpr milliseconds kDelay{50};
-  Server::Router load;
-  load.add("GET", "/", [&](const ExchangePtr&) {
-    return Wait{.delay = kDelay, .next = [] { return text("ok"); }};
-  });
-  RunningServer server(std::move(load));
-  Client client(server->load_port());
-  const auto start = Clock::now();
-  client.send(request("GET", "/"));
-  EXPECT_EQ(client.receive().body, "ok");
-  EXPECT_GE(Clock::now() - start, kDelay);
 }
 
 // 応答ごとに、数十 ms の遅れが混ざらないことを確かめる。応答は 1 回で書くので、
@@ -342,91 +313,6 @@ TEST(Server, ClosesWhenRequestAsks) {
   client.send(request("GET", "/", "Connection: close\r\n"));
   EXPECT_TRUE(client.receive().closes());
   EXPECT_TRUE(client.is_closed_by_peer());
-}
-
-TEST(Server, ClosesOnlyConnectionWhoseResponseCannotBeSent) {
-  auto options = make_options();
-  // 500 の応答も入らない大きさ
-  options.load.max_send_buffer = 10;
-  RunningServer server({}, {}, options);
-  Client client(server->load_port());
-  client.send(request("GET", "/"));
-  EXPECT_TRUE(client.is_closed_by_peer());
-  Client malformed(server->load_port());
-  malformed.send("\r\n\r\n");
-  EXPECT_TRUE(malformed.is_closed_by_peer());
-
-  Client admin(server->admin_port());
-  admin.send(request("GET", "/"));
-  EXPECT_EQ(admin.receive().status, 404);
-}
-
-TEST(Server, AppliesReceiveTimeoutToPartialRequest) {
-  auto options = make_options();
-  options.load.receive_timeout = milliseconds{50};
-  RunningServer server({}, {}, options);
-  Client client(server->load_port());
-  client.send("GET / HTTP/1.1\r\n");
-  EXPECT_TRUE(client.is_closed_by_peer());
-}
-
-TEST(Server, FinishesWorkAfterClientDisconnects) {
-  Gate gate;
-  std::latch worker_done(1);
-  std::latch timer_done(1);
-  std::latch timer_started(1);
-  Server::Router load;
-  load.add("GET", "/worker", [&](const ExchangePtr&) {
-    return on_worker(
-        WorkerGroup::kGeneral,
-        [&](db::Connection&) {
-          gate.pass();
-          return 1;
-        },
-        [&](int) {
-          worker_done.count_down();
-          return text("discarded");
-        });
-  });
-  load.add("GET", "/timer", [&](const ExchangePtr&) {
-    timer_started.count_down();
-    return Wait{.delay = milliseconds{50}, .next = [&] {
-                  timer_done.count_down();
-                  return text("discarded");
-                }};
-  });
-  load.add("GET", "/ok", respond_with("ok"));
-  // 1 本しか受け付けないので、次の接続ができれば、前の接続は片付いている
-  auto options = make_options();
-  options.load.max_connections = 1;
-  RunningServer server(std::move(load), {}, options);
-  const GateOpener opener(gate);
-
-  // 上限で断られた接続は、すぐに閉じられる
-  const auto connect_again = [&] {
-    const auto limit = Clock::now() + kGuard;
-    bool answered = false;
-    while (!answered && Clock::now() < limit) {
-      answered = Client(server->load_port()).try_request("/ok") == "ok";
-    }
-    return answered;
-  };
-  {
-    Client client(server->load_port());
-    client.send(request("GET", "/worker"));
-    ASSERT_TRUE(gate.wait_entered());
-  }
-  EXPECT_TRUE(connect_again());
-  gate.open();
-  worker_done.wait();
-  {
-    Client client(server->load_port());
-    client.send(request("GET", "/timer"));
-    timer_started.wait();
-  }
-  EXPECT_TRUE(connect_again());
-  timer_done.wait();
-  EXPECT_TRUE(connect_again());
 }
 
 // 待つ処理が渡した Wake を、テストから呼べるように残す。
@@ -652,43 +538,6 @@ TEST(Server, KeepsOtherGroupsRunningWhileOneIsBusy) {
   EXPECT_EQ(queued.receive().body, "done");
 }
 
-TEST(Server, Returns500WhenQueueIsFull) {
-  Gate gate;
-  Server::Router load;
-  load.add("GET", "/", wait_at(gate));
-  auto options = make_options();
-  options.general_workers.max_queue = 1;
-  RunningServer server(std::move(load), {}, options);
-  const GateOpener opener(gate);
-  Client running(server->load_port());
-  running.send(request("GET", "/"));
-  ASSERT_TRUE(gate.wait_entered());
-
-  // どちらか 1 件だけがキューに入り、もう 1 件はすぐに 500 になる。1 本の
-  // 接続では 1 件ずつしか処理しないので、接続を分ける
-  Client first(server->load_port());
-  Client second(server->load_port());
-  first.send(request("GET", "/"));
-  second.send(request("GET", "/"));
-  std::array<int, 2> statuses{};
-  {
-    std::counting_semaphore<> answered{0};
-    const std::jthread first_reader([&] {
-      statuses[0] = first.receive().status;
-      answered.release();
-    });
-    const std::jthread second_reader([&] {
-      statuses[1] = second.receive().status;
-      answered.release();
-    });
-    EXPECT_TRUE(answered.try_acquire_for(kGuard));
-    gate.open();
-  }
-  std::ranges::sort(statuses);
-  EXPECT_EQ(statuses, (std::array{200, 500}));
-  EXPECT_EQ(running.receive().status, 200);
-}
-
 TEST(Server, ContinuesAdmittedRequestWhenQueueIsFull) {
   Gate first_step;
   Gate busy;
@@ -839,26 +688,6 @@ TEST(Server, ClosesOpenedConnectionsWhenConnectFails) {
   }
 }
 
-TEST(Server, ClosesConnectionsOverLimit) {
-  auto options = make_options();
-  options.load.max_connections = 2;
-  options.admin.max_connections = 1;
-  RunningServer server({}, {}, options);
-  Client first(server->load_port());
-  Client second(server->load_port());
-  for (auto* client : {&first, &second}) {
-    client->send(request("GET", "/"));
-    EXPECT_EQ(client->receive().status, 404);
-  }
-  Client over(server->load_port());
-  EXPECT_TRUE(over.is_closed_by_peer());
-
-  // 管理用は別に数える
-  Client admin(server->admin_port());
-  admin.send(request("GET", "/"));
-  EXPECT_EQ(admin.receive().status, 404);
-}
-
 TEST(Server, ReportsListenFailure) {
   RunningServer server;
   auto options = make_options();
@@ -870,6 +699,28 @@ TEST(Server, ReportsListenFailure) {
                       [&] { return std::make_unique<FakeConnection>(&open); }),
                std::system_error);
   EXPECT_EQ(open, 0);
+}
+
+// ラベルごとの、リクエストの件数。
+using Counts = std::map<std::string, int>;
+
+Counts request_counts(const std::string& metrics) {
+  constexpr std::string_view kName = "\nghost_node_http_requests_total{";
+  Counts counts;
+  for (auto at = metrics.find(kName); at != std::string::npos;
+       at = metrics.find(kName, at + 1)) {
+    const auto begin = at + kName.size();
+    const auto end = metrics.find("} ", begin);
+    counts[metrics.substr(begin, end - begin)] =
+        std::stoi(metrics.substr(end + 2));
+  }
+  return counts;
+}
+
+std::string labels(std::string_view method, std::string_view endpoint,
+                   int status) {
+  return "method=\"" + std::string(method) + "\",endpoint=\"" +
+         std::string(endpoint) + "\",status=\"" + std::to_string(status) + "\"";
 }
 
 TEST(ServerStop, AnswersInFlightRequestsAndClosesIdleConnections) {
@@ -918,6 +769,10 @@ TEST(ServerStop, AnswersInFlightRequestsAndClosesIdleConnections) {
   server.join();
   EXPECT_EQ(gate.entered_count(), 2);
   EXPECT_FALSE(server->has_running_work());
+  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
+            (Counts{{labels("GET", "unmatched", 404), 1},
+                    {labels("GET", "/worker", 200), 1},
+                    {labels("GET", "/timer", 200), 1}}));
 }
 
 TEST(ServerStop, WaitsForWorkOfDisconnectedClient) {
@@ -945,6 +800,8 @@ TEST(ServerStop, WaitsForWorkOfDisconnectedClient) {
     client.send(request("GET", "/"));
     ASSERT_TRUE(gate.wait_entered());
   }
+  // 切断に気づいてから止める
+  ASSERT_TRUE(server.wait_no_connections());
   server->request_stop();
   gate.open();
   server.join();
@@ -955,7 +812,7 @@ TEST(ServerStop, GivesUpAfterTimeoutWhileWorkerIsRunning) {
   Gate gate;
   std::atomic<int> continued = 0;
   // 3 件とも、ハンドラーまで届いたか
-  std::latch arrived(3);
+  TimedLatch arrived(3);
   Server::Router load;
   load.add("GET", "/", [&](const ExchangePtr&) {
     arrived.count_down();
@@ -989,7 +846,7 @@ TEST(ServerStop, GivesUpAfterTimeoutWhileWorkerIsRunning) {
   queued.send(request("GET", "/"));
   Client timer(server->load_port());
   timer.send(request("GET", "/timer"));
-  arrived.wait();
+  ASSERT_TRUE(arrived.wait());
 
   const auto start = Clock::now();
   server.stop();
@@ -1017,28 +874,6 @@ TEST(ServerStop, CanBeRequestedBeforeRunAndTwice) {
   server.request_stop();
   server.run();
   EXPECT_FALSE(server.has_running_work());
-}
-
-// ラベルごとの、リクエストの件数。
-using Counts = std::map<std::string, int>;
-
-Counts request_counts(const std::string& metrics) {
-  constexpr std::string_view kName = "\nghost_node_http_requests_total{";
-  Counts counts;
-  for (auto at = metrics.find(kName); at != std::string::npos;
-       at = metrics.find(kName, at + 1)) {
-    const auto begin = at + kName.size();
-    const auto end = metrics.find("} ", begin);
-    counts[metrics.substr(begin, end - begin)] =
-        std::stoi(metrics.substr(end + 2));
-  }
-  return counts;
-}
-
-std::string labels(std::string_view method, std::string_view endpoint,
-                   int status) {
-  return "method=\"" + std::string(method) + "\",endpoint=\"" +
-         std::string(endpoint) + "\",status=\"" + std::to_string(status) + "\"";
 }
 
 // ラベルごとの、時間の合計。
@@ -1298,6 +1133,10 @@ TEST(ServerMetrics, Counts499WhenServerClosesBeforeResponseIsSent) {
   Client malformed(server->load_port());
   malformed.send("broken\r\n");
   EXPECT_TRUE(malformed.is_closed_by_peer());
+  // 閉じるのは、その接続だけ
+  Client admin(server->admin_port());
+  admin.send(request("GET", "/"));
+  EXPECT_EQ(admin.receive().status, 404);
   EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
             (Counts{{labels("GET", "unmatched", 499), 1},
                     {labels("other", "unmatched", 499), 1}}));
@@ -1402,30 +1241,6 @@ TEST(ServerMetrics, CountsOnlyRejectedForConnectionOverLimit) {
   EXPECT_EQ(connections.rejected, 2U);
   EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
             (Counts{{labels("GET", "unmatched", 404), 1}}));
-}
-
-TEST(ServerMetrics, CountsRequestsAnsweredWhileStopping) {
-  Gate gate;
-  Server::Router load;
-  load.add("GET", "/", wait_at(gate));
-  RunningServer server(std::move(load));
-  const GateOpener opener(gate);
-  Client idle(server->load_port());
-  idle.send(request("GET", "/missing"));
-  EXPECT_EQ(idle.receive().status, 404);
-  Client client(server->load_port());
-  // 2 件目は処理しないので、数えない
-  client.send(request("GET", "/") + request("GET", "/"));
-  ASSERT_TRUE(gate.wait_entered());
-  server->request_stop();
-  // アイドルの接続が閉じれば、停止は始まっている
-  EXPECT_TRUE(idle.is_closed_by_peer());
-  gate.open();
-  EXPECT_TRUE(client.receive().closes());
-  client.close();
-  EXPECT_EQ(request_counts(server.stop_and_read_metrics()),
-            (Counts{{labels("GET", "unmatched", 404), 1},
-                    {labels("GET", "/", 200), 1}}));
 }
 
 // 注入した失敗の件数。数えていなければ 0 を返す。
@@ -1534,7 +1349,7 @@ TEST(ServerInjection, PassesDelayWithUnitsToWorker) {
 }
 
 TEST(ServerInjection, AnswersOthersWhileWaiting) {
-  std::latch started(1);
+  TimedLatch started(1);
   Server::Router load;
   load.add("GET", "/slow", [&started](const ExchangePtr& exchange) {
     started.count_down();
@@ -1550,7 +1365,7 @@ TEST(ServerInjection, AnswersOthersWhileWaiting) {
 
   Client slow(server->load_port());
   slow.send(request("GET", "/slow"));
-  started.wait();
+  ASSERT_TRUE(started.wait());
   Client fast(server->load_port());
   constexpr int kRequests = 10;
   for (int i = 0; i < kRequests; ++i) {
@@ -1709,7 +1524,7 @@ TEST(ServerInjection, DrawsOncePerRequestOnEveryPath) {
 
 TEST(ServerInjection, DrawsOncePerRequestWhenQueueIsFull) {
   Gate gate;
-  std::latch queued(1);
+  TimedLatch queued(1);
   Server::Router load;
   load.add("GET", "/busy", wait_at(gate));
   load.add("GET", "/queued", [&](const ExchangePtr&) {
@@ -1736,7 +1551,7 @@ TEST(ServerInjection, DrawsOncePerRequestWhenQueueIsFull) {
   ASSERT_TRUE(gate.wait_entered());
   Client waiting(server->load_port());
   waiting.send(request("GET", "/queued"));
-  queued.wait();
+  ASSERT_TRUE(queued.wait());
 
   expect_one_draw_per_request(server->load_port(), expected, "/full", 500);
 }

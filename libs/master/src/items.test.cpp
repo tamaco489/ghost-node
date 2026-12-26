@@ -149,12 +149,9 @@ TEST(Items, GroupsIdsByCategory) {
 
 TEST(Items, RejectsInvalidId) {
   const Items items = make_items();
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE("[" + id + "]");
-    ASSERT_NO_FATAL_FAILURE(
-        expect_error(first_step(items, id), 400, "invalid_parameter",
-                     "item_id must be an integer greater than or equal to 1"));
-  }
+  ASSERT_NO_FATAL_FAILURE(
+      expect_error(first_step(items, "0"), 400, "invalid_parameter",
+                   "item_id must be an integer greater than or equal to 1"));
 }
 
 TEST(Items, ReportsUnknownId) {
