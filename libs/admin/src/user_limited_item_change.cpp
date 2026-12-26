@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <set>
 
 namespace ghost::admin {
@@ -11,7 +12,7 @@ std::vector<LimitedItemInput> read_limited_items(http::JsonBody& body) {
   body.optional_objects(
     "limited_items", http::UnknownFields::kReject,
     [&inputs](http::JsonBody& fields) {
-      const auto id = fields.required_integer(
+      const std::int64_t id = fields.required_integer(
         "limited_item_id", 1, std::numeric_limits<std::int64_t>::max()
       );
       inputs.push_back(
@@ -30,7 +31,8 @@ std::variant<std::vector<limited_item::UserStatus>, http::Error> to_user_items(
   std::set<std::int64_t> ids;
   for (std::size_t i = 0; i < inputs.size(); ++i) {
     const LimitedItemInput& input = inputs.at(i);
-    const auto status = limited_item::parse_reservation_status(input.status);
+    const std::optional<limited_item::ReservationStatus> status =
+      limited_item::parse_reservation_status(input.status);
     if (!status) {
       return http::invalid_parameter(
         "limited_items[" + std::to_string(i) +

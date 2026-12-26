@@ -12,7 +12,7 @@ std::optional<QuestInput> read_quest(http::JsonBody& body) {
   const bool found = body.optional_nullable_object(
     "quest_in_progress", http::UnknownFields::kReject,
     [&input](http::JsonBody& fields) {
-      const auto quest_id = fields.required_integer(
+      const std::int64_t quest_id = fields.required_integer(
         "quest_id", 1, std::numeric_limits<std::int64_t>::max()
       );
       input.fields = QuestFields{
@@ -35,7 +35,7 @@ std::variant<std::optional<QuestChange>, http::Error> to_quest_change(
   if (!input->fields) {
     return std::optional(QuestChange{.progress = std::nullopt});
   }
-  auto started_at =
+  std::variant<sim::Clock::TimePoint, http::Error> started_at =
     parse_date_time("quest_in_progress: started_at", input->fields->started_at);
   if (auto* error = std::get_if<http::Error>(&started_at)) {
     return std::move(*error);

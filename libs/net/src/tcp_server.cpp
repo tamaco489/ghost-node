@@ -226,7 +226,7 @@ class TcpServer::Impl final : public IoHandler {
 
  private:
   Connection* find(WatchId id) {
-    const auto found = connections_.find(id);
+    const ConnectionMap::iterator found = connections_.find(id);
     return found == connections_.end() ? nullptr : found->second.get();
   }
   Connection* find(ConnectionId id) {
@@ -329,7 +329,7 @@ class TcpServer::Impl final : public IoHandler {
     if (!connection.sent_at || connection.read_after_fin) {
       return;
     }
-    const auto sent_at = *connection.sent_at;
+    const EventLoop::Clock::time_point sent_at = *connection.sent_at;
     connection.sent_at.reset();
     connection.notifying = true;
     handler_.on_sent(id_of(connection), sent_at);
@@ -386,9 +386,9 @@ class TcpServer::Impl final : public IoHandler {
     }
     connection.sent_at.reset();
     // 送信待ちがあれば、今は書かずに、その後ろに足す
-    const auto sent = connection.unsent_size() == 0
-                        ? send_some(connection.fd, data)
-                        : std::optional<std::size_t>{0};
+    const std::optional<std::size_t> sent = connection.unsent_size() == 0
+                                              ? send_some(connection.fd, data)
+                                              : std::optional<std::size_t>{0};
     if (!sent) {
       // 上の層の呼び出しの途中なので、閉じるのも知らせるのもあとにする
       connection.send_failed = true;
@@ -410,7 +410,7 @@ class TcpServer::Impl final : public IoHandler {
 
   // 覚えておいた分の続きを書く。続けられなければ false を返す。
   static bool flush(Connection& connection) {
-    const auto sent = send_some(
+    const std::optional<std::size_t> sent = send_some(
       connection.fd, std::string_view(connection.unsent).substr(connection.sent)
     );
     if (!sent) {
@@ -500,7 +500,7 @@ class TcpServer::Impl final : public IoHandler {
     }
     Duration delay = timeout_of(phase);
     if (phase == Phase::kReceiving) {
-      const auto now = EventLoop::Clock::now();
+      const EventLoop::Clock::time_point now = EventLoop::Clock::now();
       delay -= now - connection.receive_start.value_or(now);
       connection.receive_start = connection.receive_start.value_or(now);
     }
@@ -581,7 +581,8 @@ class TcpServer::Impl final : public IoHandler {
     loop_.unwatch(connection.fd, connection.watch);
     connection.fd.reset();
     open_.fetch_sub(1, std::memory_order_relaxed);
-    auto node = connections_.extract(connection.watch);
+    std::unordered_map<WatchId, std::shared_ptr<Connection>>::node_type node =
+      connections_.extract(connection.watch);
     loop_.release_later(std::move(node.mapped()));
   }
 
@@ -592,7 +593,9 @@ class TcpServer::Impl final : public IoHandler {
   Listener listener_;
   bool shutting_down_ = false;
 
-  std::unordered_map<WatchId, std::shared_ptr<Connection>> connections_;
+  using ConnectionMap =
+    std::unordered_map<WatchId, std::shared_ptr<Connection>>;
+  ConnectionMap connections_;
   // recv の読み込み先。すべての接続で使い回す
   std::vector<char> chunk_;
 

@@ -20,7 +20,8 @@ nlohmann::json to_json(const Present& present) {
 }
 
 Present to_present(const db::Row& row) {
-  const auto type = parse_reward_type(row.at(1).get<std::string>());
+  const std::optional<RewardType> type =
+    parse_reward_type(row.at(1).get<std::string>());
   if (!type) {
     // 表の制約で入らない
     throw std::runtime_error("プレゼントの報酬の種類が分からない");
@@ -81,9 +82,9 @@ void add_present(
   const NewPresent& present,
   sim::Clock::TimePoint now
 ) {
-  const auto expires_at = present.expires_at
-                            ? std::optional<db::Timestamp>(*present.expires_at)
-                            : std::nullopt;
+  const std::optional<db::Timestamp> expires_at =
+    present.expires_at ? std::optional<db::Timestamp>(*present.expires_at)
+                       : std::nullopt;
   transaction.execute(
     "INSERT INTO presents (user_id, reward_type, item_id, quantity, "
     "message, created_at, expires_at) "

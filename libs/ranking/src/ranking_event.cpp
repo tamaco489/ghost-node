@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 namespace ghost::ranking {
 namespace {
@@ -11,8 +12,8 @@ const master::Event* find_ranking_event(
   const master::Events& events,
   std::int64_t id
 ) {
-  const auto& all = events.events();
-  const auto found =
+  const std::vector<master::Event>& all = events.events();
+  const std::vector<master::Event>::const_iterator found =
     std::ranges::find_if(all, [id](const master::Event& event) {
       return event.id == id && event.type == "ranking";
     });

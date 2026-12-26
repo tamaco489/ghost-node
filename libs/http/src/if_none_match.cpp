@@ -1,5 +1,6 @@
 #include "ghost/http/if_none_match.hpp"
 
+#include <cstddef>
 #include <string_view>
 
 #include "syntax.hpp"
@@ -28,7 +29,7 @@ bool if_none_match_matches(
   // NOLINTEND(bugprone-easily-swappable-parameters)
   const std::string_view target = strip_weak_prefix(etag);
   while (true) {
-    const auto comma = header_value.find(',');
+    const std::size_t comma = header_value.find(',');
     const std::string_view element =
       trim_whitespace(header_value.substr(0, comma));
     if (element == "*") {

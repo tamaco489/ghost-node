@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <functional>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -24,13 +25,16 @@ struct AttackRequest {
 std::variant<AttackRequest, http::Error> parse_attack(
   const server::Exchange& exchange
 ) {
-  auto id = server::parse_path_id(exchange, "raid_id");
+  std::variant<std::int64_t, http::Error> id =
+    server::parse_path_id(exchange, "raid_id");
   if (auto* error = std::get_if<http::Error>(&id)) {
     return std::move(*error);
   }
   http::JsonBody body(exchange.request.body);
-  const auto damage = body.required_integer("damage", kMinDamage, kMaxDamage);
-  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
+  const std::int64_t damage =
+    body.required_integer("damage", kMinDamage, kMaxDamage);
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   return AttackRequest{.raid_id = std::get<std::int64_t>(id), .damage = damage};
@@ -90,7 +94,7 @@ std::variant<AttackResult, http::Error> attack(
     return not_found(id);
   }
   wait_in_lock();
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
 
   const std::int64_t hp = locked.rows.at(0).at(0).get<std::int64_t>();
   if (hp == 0) {

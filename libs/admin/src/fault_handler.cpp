@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -32,9 +33,9 @@ std::variant<FaultUpdate, http::Error> parse_update(const std::string& text) {
   body.optional_object(
     "latency_ms", http::UnknownFields::kReject,
     [&update, &is_reversed](http::JsonBody& latency) {
-      const auto min_ms =
+      const std::int64_t min_ms =
         latency.required_integer("min", 0, sim::kMaxDelay.count());
-      const auto max_ms =
+      const std::int64_t max_ms =
         latency.required_integer("max", 0, sim::kMaxDelay.count());
       is_reversed = min_ms > max_ms;
       update.change.min_delay = milliseconds{min_ms};
@@ -44,7 +45,8 @@ std::variant<FaultUpdate, http::Error> parse_update(const std::string& text) {
   update.change.error_rate = body.optional_number("error_rate", 0.0, 1.0);
   update.change.timeout_rate = body.optional_number("timeout_rate", 0.0, 1.0);
   update.change.fail_next = body.optional_integer("fail_next", 0, kMaxFailNext);
-  if (auto error = body.finish(http::UnknownFields::kReject)) {
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
   if (is_reversed) {
@@ -58,7 +60,8 @@ std::variant<FaultUpdate, http::Error> parse_update(const std::string& text) {
 // 一覧にある呼び出し先の名前を、`, ` でつなぐ。
 std::string join_targets(const sim::Injection& injection) {
   std::string names;
-  const auto settings = injection.settings();
+  const std::shared_ptr<const sim::InjectionSettings> settings =
+    injection.settings();
   for (const auto& [name, target] : settings->targets) {
     names += (names.empty() ? "" : ", ") + name;
   }
@@ -69,7 +72,8 @@ http::Response change_faults(
   sim::Injection& injection,
   const server::ExchangePtr& exchange
 ) {
-  const auto parsed = parse_update(exchange->request.body);
+  const std::variant<FaultUpdate, http::Error> parsed =
+    parse_update(exchange->request.body);
   if (const auto* error = std::get_if<http::Error>(&parsed)) {
     return http::error_response(*error);
   }

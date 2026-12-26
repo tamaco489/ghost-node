@@ -48,7 +48,8 @@ std::variant<Waiting, http::Error> check_receivable(
   const auth::Authenticated& caller
 ) {
   const State state = read_state(transaction, caller.user_id);
-  const auto next = next_consecutive_days(state, sim::japan_date(caller.now));
+  const std::optional<std::int32_t> next =
+    next_consecutive_days(state, sim::japan_date(caller.now));
   return Waiting{.user_id = caller.user_id, .receivable = next.has_value()};
 }
 
@@ -60,7 +61,8 @@ present::Reward reward_on(
   const std::size_t index = (static_cast<std::size_t>(consecutive_days) - 1) %
                             master::kLoginBonusCycleDays;
   const master::LoginBonusReward& reward = rewards.rewards().at(index);
-  const auto type = present::parse_reward_type(reward.type);
+  const std::optional<present::RewardType> type =
+    present::parse_reward_type(reward.type);
   if (!type) {
     // 表の制約で入らない
     throw std::runtime_error("ログインボーナスの報酬の種類が分からない");
@@ -100,10 +102,10 @@ std::variant<Received, http::Error> receive(
     return auth::unauthorized();
   }
   // ロックを待つ間にも日付が変わるので、ロックのあとに読む
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
   const std::chrono::sys_days today = sim::japan_date(now);
   const State state = read_state(transaction, user_id);
-  const auto next = next_consecutive_days(state, today);
+  const std::optional<std::int32_t> next = next_consecutive_days(state, today);
   if (!next) {
     return Received{
       .consecutive_days = state.consecutive_days, .reward = std::nullopt

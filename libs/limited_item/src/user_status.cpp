@@ -85,7 +85,7 @@ void write_change(
 std::optional<ReservationStatus> parse_reservation_status(
   std::string_view text
 ) {
-  for (const auto status :
+  for (const ReservationStatus status :
        {ReservationStatus::kNone, ReservationStatus::kReserved,
         ReservationStatus::kPurchased}) {
     if (text == to_text(status)) {

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -30,11 +31,13 @@ struct TopQuery {
 std::variant<TopQuery, http::Error> parse_top_query(
   const server::Exchange& exchange
 ) {
-  const auto id = server::parse_path_id(exchange, "event_id");
+  const std::variant<std::int64_t, http::Error> id =
+    server::parse_path_id(exchange, "event_id");
   if (const auto* error = std::get_if<http::Error>(&id)) {
     return *error;
   }
-  const auto parameters = http::parse_query(exchange.request.query);
+  const std::variant<http::QueryParameters, http::Error> parameters =
+    http::parse_query(exchange.request.query);
   if (const auto* error = std::get_if<http::Error>(&parameters)) {
     return *error;
   }
@@ -42,8 +45,9 @@ std::variant<TopQuery, http::Error> parse_top_query(
     .event_id = std::get<std::int64_t>(id), .limit = kMaxTopEntries
   };
   const auto& values = std::get<http::QueryParameters>(parameters);
-  if (const auto it = values.find("limit"); it != values.end()) {
-    const auto limit = http::parse_id(it->second);
+  if (const http::QueryParameters::const_iterator it = values.find("limit");
+      it != values.end()) {
+    const std::optional<std::int64_t> limit = http::parse_id(it->second);
     if (!limit || *limit > kMaxTopEntries) {
       return http::invalid_parameter(
         "limit must be an integer between 1 and " +
@@ -92,7 +96,8 @@ server::Step aggregate(
       return server::on_worker(
         server::WorkerGroup::kGeneral,
         [&clock, query](db::Connection& connection) {
-          const auto transaction = connection.begin();
+          const std::unique_ptr<db::Transaction> transaction =
+            connection.begin();
           auto top = std::make_shared<const Top>(
             read_top(*transaction, query.event_id, clock)
           );
@@ -178,7 +183,8 @@ server::Handler top_handler(
         db::Transaction& /*transaction*/, const auth::Authenticated& /*caller*/,
         const TopQuery& query
       ) -> std::variant<TopQuery, http::Error> {
-        const auto event = find_event(events, query.event_id);
+        const std::variant<const master::Event*, http::Error> event =
+          find_event(events, query.event_id);
         if (const auto* error = std::get_if<http::Error>(&event)) {
           return *error;
         }

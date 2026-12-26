@@ -21,7 +21,7 @@ std::variant<sim::Clock::TimePoint, http::Error> parse_date_time(
   std::string_view name,
   const std::string& text
 ) {
-  const auto time = sim::parse_rfc3339(text);
+  const std::optional<sim::Clock::TimePoint> time = sim::parse_rfc3339(text);
   if (!time) {
     return http::invalid_parameter(
       std::format(
@@ -47,7 +47,8 @@ parse_optional_date_time(
   if (!text) {
     return std::optional<sim::Clock::TimePoint>();
   }
-  auto result = parse_date_time(name, *text);
+  std::variant<sim::Clock::TimePoint, http::Error> result =
+    parse_date_time(name, *text);
   if (auto* error = std::get_if<http::Error>(&result)) {
     return std::move(*error);
   }
@@ -60,7 +61,8 @@ std::variant<std::chrono::sys_days, http::Error> parse_date(
 ) {
   using std::chrono::days;
   // 日付だけの文字列でなければ、時刻を足すと、日時として読めなくなる
-  const auto time = sim::parse_rfc3339(text + "T00:00:00Z");
+  const std::optional<sim::Clock::TimePoint> time =
+    sim::parse_rfc3339(text + "T00:00:00Z");
   if (!time) {
     return http::invalid_parameter(
       std::format("{} must be an existing date in the form YYYY-MM-DD", name)

@@ -1,6 +1,7 @@
 #include "ghost/guild/guild.hpp"
 
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -146,7 +147,7 @@ std::variant<Membership, http::Error> join(
     return not_found(id);
   }
   wait_in_lock();
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
 
   const db::Row& row = guilds.rows.at(0);
   const auto capacity = row.at(0).get<std::int32_t>();
@@ -303,13 +304,16 @@ server::Handler donate_handler(const sim::Clock& clock) {
       server::WorkerGroup::kContention, exchange, clock,
       [exchange](const auth::Authenticated& /*caller*/)
         -> std::variant<DonationRequest, http::Error> {
-        const auto id = server::parse_path_id(*exchange, "guild_id");
+        const std::variant<std::int64_t, http::Error> id =
+          server::parse_path_id(*exchange, "guild_id");
         if (const auto* error = std::get_if<http::Error>(&id)) {
           return *error;
         }
         http::JsonBody body(exchange->request.body);
-        const auto coins = body.required_integer("coins", 1, kMaxDonationCoins);
-        if (const auto error = body.finish(http::UnknownFields::kIgnore)) {
+        const std::int64_t coins =
+          body.required_integer("coins", 1, kMaxDonationCoins);
+        if (const std::optional<http::Error> error =
+              body.finish(http::UnknownFields::kIgnore)) {
           return *error;
         }
         return DonationRequest{

@@ -48,7 +48,8 @@ std::variant<Receipt, http::Error> parse_receipt(
   http::JsonBody fields(body);
   std::string store = fields.required_string("store");
   std::string receipt = fields.required_string("receipt");
-  if (auto error = fields.finish(http::UnknownFields::kIgnore)) {
+  if (std::optional<http::Error> error =
+        fields.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   if (store != "apple" && store != "google") {
@@ -65,7 +66,8 @@ std::variant<Receipt, http::Error> parse_receipt(
     return invalid_receipt();
   }
   std::string product_id = receipt.substr(0, colon);
-  const auto paid_gems = products.find_paid_gems(product_id);
+  const std::optional<std::int64_t> paid_gems =
+    products.find_paid_gems(product_id);
   if (!paid_gems) {
     return invalid_receipt();
   }

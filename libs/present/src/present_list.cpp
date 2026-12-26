@@ -27,7 +27,8 @@ constexpr http::PageLimits kPageLimits{
 std::variant<http::PageRequest, http::Error> parse_page(
   const std::string& query
 ) {
-  const auto parameters = http::parse_query(query);
+  const std::variant<http::QueryParameters, http::Error> parameters =
+    http::parse_query(query);
   if (const auto* error = std::get_if<http::Error>(&parameters)) {
     return *error;
   }

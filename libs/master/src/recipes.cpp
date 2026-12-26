@@ -1,5 +1,7 @@
 #include "ghost/master/recipes.hpp"
 
+#include <memory>
+
 #include "ghost/db/loaded_table.hpp"
 
 namespace ghost::master {
@@ -12,7 +14,7 @@ struct Rows {
 
 // 2 つの表を同じトランザクションで読み、途中の入れ直しを見ないようにする。
 Rows read_rows(db::Connection& connection) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   Rows rows{
     .recipes = db::execute_on_loaded_table(
       *transaction,
@@ -52,7 +54,8 @@ Recipes::Recipes(db::Connection& connection) {
     );
   }
   for (const db::Row& row : rows.materials.rows) {
-    const auto found = recipes_.find(row.at(0).get<std::int64_t>());
+    const std::unordered_map<std::int64_t, Recipe>::iterator found =
+      recipes_.find(row.at(0).get<std::int64_t>());
     if (found == recipes_.end()) {
       // 親のない素材は、SQL を生成するときに弾かれている。読み飛ばす
       continue;
@@ -65,7 +68,8 @@ Recipes::Recipes(db::Connection& connection) {
 }
 
 const Recipe* Recipes::find(std::int64_t id) const {
-  const auto found = recipes_.find(id);
+  const std::unordered_map<std::int64_t, Recipe>::const_iterator found =
+    recipes_.find(id);
   return found == recipes_.end() ? nullptr : &found->second;
 }
 

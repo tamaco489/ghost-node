@@ -122,7 +122,7 @@ std::vector<Reward> give(
     const master::Item& item =
       items.get(item_id, "プレゼントのアイテムが items のマスターにない");
     // 合計してから上限で切っても、1 件ずつ加えたときと同じ数になる
-    const auto added =
+    const std::int64_t added =
       inventory::grant_item(transaction, user_id, item_id, item, quantity, now)
         .added;
     if (added > 0) {
@@ -188,7 +188,7 @@ std::variant<Received, http::Error> receive_all(
     return auth::unauthorized();
   }
   // ロックを待つ間にも期限が切れるので、ロックのあとに読む
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
   const db::Result rows = transaction.execute(
     "SELECT id, reward_type, item_id, quantity, message, created_at, "
     "expires_at FROM presents WHERE user_id = $1 "

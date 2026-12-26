@@ -123,7 +123,7 @@ std::variant<Room, http::Error> join(
     return not_found(id);
   }
   wait_in_lock();
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
 
   const db::Row& row = rooms.rows.at(0);
   const auto capacity = row.at(0).get<std::int32_t>();

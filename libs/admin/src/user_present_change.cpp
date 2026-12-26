@@ -13,14 +13,15 @@ constexpr std::int64_t kMaxQuantity = 1'000'000'000;
 // 1 個ずつ別の枠になるアイテムは、受け取ると、数と同じだけ行を書く
 constexpr std::int64_t kMaxSeparateQuantity = 100;
 
-constexpr auto kDefaultMessage = "テスト用のプレゼント";
+constexpr const char* kDefaultMessage = "テスト用のプレゼント";
 
 std::variant<present::Reward, http::Error> to_reward(
   const std::string& label,
   const PresentInput& input,
   const master::Items& items
 ) {
-  const auto type = present::parse_reward_type(input.reward_type);
+  const std::optional<present::RewardType> type =
+    present::parse_reward_type(input.reward_type);
   if (!type) {
     return http::invalid_parameter(
       label + R"(: type must be "item", "free_gems", or "coins")"
@@ -51,7 +52,8 @@ std::variant<present::NewPresent, http::Error> to_new_present(
   const PresentInput& input,
   const master::Items& items
 ) {
-  auto reward = to_reward(label + ": reward", input, items);
+  std::variant<present::Reward, http::Error> reward =
+    to_reward(label + ": reward", input, items);
   if (auto* error = std::get_if<http::Error>(&reward)) {
     return std::move(*error);
   }
@@ -60,12 +62,12 @@ std::variant<present::NewPresent, http::Error> to_new_present(
   if (message.find('\0') != std::string::npos) {
     return http::invalid_parameter(label + ": message must not contain a NUL");
   }
-  auto created_at =
+  std::variant<std::optional<sim::Clock::TimePoint>, http::Error> created_at =
     parse_optional_date_time(label + ": created_at", input.created_at);
   if (auto* error = std::get_if<http::Error>(&created_at)) {
     return std::move(*error);
   }
-  auto expires_at =
+  std::variant<std::optional<sim::Clock::TimePoint>, http::Error> expires_at =
     parse_optional_date_time(label + ": expires_at", input.expires_at);
   if (auto* error = std::get_if<http::Error>(&expires_at)) {
     return std::move(*error);
@@ -115,7 +117,7 @@ std::variant<std::vector<present::NewPresent>, http::Error> to_new_presents(
   std::vector<present::NewPresent> presents;
   presents.reserve(inputs.size());
   for (std::size_t i = 0; i < inputs.size(); ++i) {
-    auto present = to_new_present(
+    std::variant<present::NewPresent, http::Error> present = to_new_present(
       "presents[" + std::to_string(i) + "]", inputs.at(i), items
     );
     if (auto* error = std::get_if<http::Error>(&present)) {

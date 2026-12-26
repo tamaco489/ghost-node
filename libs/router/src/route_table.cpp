@@ -24,7 +24,7 @@ bool is_standard_method(std::string_view method) {
 // `/` で始まるパスから、次の `/` の手前までを取り出し、path を続きに進める。
 std::string_view take_segment(std::string_view& path) {
   path.remove_prefix(1);
-  const auto segment = path.substr(0, path.find('/'));
+  const std::string_view segment = path.substr(0, path.find('/'));
   path.remove_prefix(segment.size());
   return segment;
 }
@@ -35,7 +35,7 @@ void RouteTable::add(std::string_view method, std::string_view pattern) {
   if (!is_standard_method(method)) {
     throw std::invalid_argument("route method is not a standard method");
   }
-  auto segments = parse_pattern(pattern);
+  std::vector<Segment> segments = parse_pattern(pattern);
   const bool is_duplicate =
     std::ranges::any_of(routes_, [&](const Route& route) {
       return route.method == method && is_same_shape(route.segments, segments);
@@ -90,8 +90,8 @@ std::variant<RouteTable::Match, RouteError> RouteTable::match(
     }
 
     PathParameters parameters;
-    auto value = values.begin();
-    for (const auto& segment : route.segments) {
+    std::vector<std::string_view>::iterator value = values.begin();
+    for (const Segment& segment : route.segments) {
       if (segment.is_variable) {
         // 壊れた `%` がないことは、パスの全体で確かめてある
         parameters.emplace(
@@ -111,7 +111,7 @@ std::variant<RouteTable::Match, RouteError> RouteTable::match(
     };
   }
   std::string allow;
-  for (const auto allowed : allowed_methods) {
+  for (const std::string_view allowed : allowed_methods) {
     allow.append(allow.empty() ? "" : ", ").append(allowed);
   }
   return RouteError{
@@ -147,7 +147,7 @@ std::vector<RouteTable::Segment> RouteTable::parse_pattern(
   }
   std::vector<Segment> segments;
   while (!pattern.empty()) {
-    auto text = take_segment(pattern);
+    std::string_view text = take_segment(pattern);
     const bool is_variable =
       text.size() > 2 && text.starts_with('{') && text.ends_with('}');
     if (is_variable) {
@@ -184,12 +184,12 @@ bool RouteTable::match_path(
   std::vector<std::string_view>& values
 ) {
   values.clear();
-  for (const auto& segment : segments) {
+  for (const Segment& segment : segments) {
     // OPTIONS の `*` も、ここで外れる
     if (!path.starts_with('/')) {
       return false;
     }
-    const auto text = take_segment(path);
+    const std::string_view text = take_segment(path);
     if (!segment.is_variable) {
       if (text != segment.text) {
         return false;

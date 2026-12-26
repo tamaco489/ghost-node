@@ -5,6 +5,7 @@
 #include <exception>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <system_error>
 #include <thread>
@@ -126,7 +127,8 @@ struct Master {
 
 // ワーカーの接続とは別の接続で読み、読み終えたら閉じる。
 Master load_master(const ghost::db::ConnectionOptions& database) {
-  const auto connection = ghost::db::connect(database);
+  const std::unique_ptr<ghost::db::Connection> connection =
+    ghost::db::connect(database);
   return {
     .version = ghost::master::Version(*connection),
     .items = ghost::master::Items(*connection),
@@ -332,7 +334,7 @@ ghost::server::Server::Router admin_routes(
 int main() {
   try {
     const sigset_t signals = block_stop_signals();
-    const auto database =
+    const ghost::db::ConnectionOptions database =
       ghost::db::connection_options_from([](const char* name) {
         // NOLINTNEXTLINE(concurrency-mt-unsafe): スレッドを作る前に読む
         return std::getenv(name);
@@ -354,8 +356,9 @@ int main() {
     // 処理が動くのは run の中だけなので、そのときには必ず入っている
     std::optional<ghost::server::Server> server;
 
-    auto load = load_routes(master, clock, random, ranking_cache);
-    auto admin = admin_routes(
+    ghost::server::Server::Router load =
+      load_routes(master, clock, random, ranking_cache);
+    ghost::server::Server::Router admin = admin_routes(
       master, clock, random, injection, ranking_cache, metrics,
       [&server] { return server->load_connections(); }
     );

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <concepts>
+#include <cstddef>
 #include <optional>
 #include <string_view>
 #include <system_error>
@@ -61,8 +62,8 @@ template <std::integral T>
 template <typename Function>
 void for_each_element(std::string_view list, Function function) {
   while (!list.empty()) {
-    const auto comma = std::min(list.find(','), list.size());
-    const auto element = trim_whitespace(list.substr(0, comma));
+    const std::size_t comma = std::min(list.find(','), list.size());
+    const std::string_view element = trim_whitespace(list.substr(0, comma));
     if (!element.empty()) {
       function(element);
     }

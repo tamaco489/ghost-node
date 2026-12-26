@@ -21,7 +21,7 @@ Stamina stamina_at(const StoredStamina& stored, sim::Clock::TimePoint now) {
       .current = current, .next_recover_at = std::nullopt, .updated_at = now
     };
   }
-  const auto updated_at =
+  const sim::Clock::TimePoint updated_at =
     stored.updated_at + recovered * kStaminaRecoverInterval;
   return {
     .current = current,

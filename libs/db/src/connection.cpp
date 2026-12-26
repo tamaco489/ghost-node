@@ -104,7 +104,8 @@ ConnectionPtr open_connection(const ConnectionOptions& options) {
     " connect_timeout=" + std::to_string(options.connect_timeout.count()) +
     " options=" + quote(kSessionSettings) + kFixedSettings;
 
-  const auto start = std::chrono::steady_clock::now();
+  const std::chrono::steady_clock::time_point start =
+    std::chrono::steady_clock::now();
   ConnectionPtr connection(PQconnectdb(settings.c_str()));
   if (!connection) {
     throw std::bad_alloc();
@@ -287,7 +288,9 @@ class Session {
       key += '\0';
       key += std::to_string(type);
     }
-    if (const auto found = statements_.find(key); found != statements_.end()) {
+    if (const std::unordered_map<std::string, std::string>::iterator found =
+          statements_.find(key);
+        found != statements_.end()) {
       return found->second;
     }
 

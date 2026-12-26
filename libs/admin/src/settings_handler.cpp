@@ -1,6 +1,9 @@
 #include "ghost/admin/settings_handler.hpp"
 
+#include <memory>
 #include <nlohmann/json.hpp>
+#include <string>
+#include <utility>
 
 #include "ghost/http/json_response.hpp"
 #include "settings_json.hpp"
@@ -15,9 +18,11 @@ http::Response read_settings(
 ) {
   // 障害と遅延は、同じ塊から読む。
   // fail_next だけは塊の外にあり、読む間に減ることがある
-  const auto settings = injection.settings();
+  const std::shared_ptr<const sim::InjectionSettings> settings =
+    injection.settings();
   nlohmann::json faults = nlohmann::json::array();
-  for (const auto& target : settings->targets) {
+  for (const std::pair<const std::string, sim::TargetSettings>& target :
+       settings->targets) {
     faults.push_back(fault_json(injection, *settings, target.first));
   }
   nlohmann::json latencies = nlohmann::json::array();

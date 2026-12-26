@@ -46,7 +46,8 @@ class Reader {
       return {};
     }
     rest_.remove_prefix(1);
-    const auto end = std::ranges::find_if_not(rest_, is_digit);
+    const std::string_view::iterator end =
+      std::ranges::find_if_not(rest_, is_digit);
     const auto length = static_cast<std::size_t>(end - rest_.begin());
     failed_ = failed_ || length == 0;
     int value = 0;

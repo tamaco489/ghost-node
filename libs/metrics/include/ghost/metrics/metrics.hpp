@@ -70,11 +70,14 @@ class Metrics {
   // std::less<> にして、std::string を作らずに std::string_view で探す
 
   // method、endpoint、status の組
-  std::map<std::tuple<std::string, std::string, int>, Requests, std::less<>>
-    requests_;
+  using RequestMap =
+    std::map<std::tuple<std::string, std::string, int>, Requests, std::less<>>;
   // target、kind の組
-  std::map<std::tuple<std::string, FaultKind>, std::uint64_t, std::less<>>
-    faults_;
+  using FaultMap =
+    std::map<std::tuple<std::string, FaultKind>, std::uint64_t, std::less<>>;
+
+  RequestMap requests_;
+  FaultMap faults_;
 };
 
 }  // namespace ghost::metrics

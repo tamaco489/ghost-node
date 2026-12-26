@@ -1,5 +1,7 @@
 #include "ghost/master/gachas.hpp"
 
+#include <memory>
+
 #include "ghost/db/loaded_table.hpp"
 #include "ghost/sim/truncate.hpp"
 
@@ -13,7 +15,7 @@ struct Rows {
 
 // 2 つの表を同じトランザクションで読む。
 Rows read_rows(db::Connection& connection) {
-  const auto transaction = connection.begin();
+  const std::unique_ptr<db::Transaction> transaction = connection.begin();
   // 同じ乱数から同じアイテムが出るように、中身の順を決める
   Rows rows{
     .gachas = db::execute_on_loaded_table(
@@ -56,7 +58,8 @@ Gachas::Gachas(db::Connection& connection) {
     );
   }
   for (const db::Row& row : rows.items.rows) {
-    const auto found = gachas_.find(row.at(0).get<std::int64_t>());
+    const std::unordered_map<std::int64_t, Gacha>::iterator found =
+      gachas_.find(row.at(0).get<std::int64_t>());
     if (found == gachas_.end()) {
       // 親のない中身は、SQL を生成するときに弾かれている。読み飛ばす
       continue;
@@ -80,7 +83,8 @@ Gachas::Gachas(db::Connection& connection) {
 }
 
 const Gacha* Gachas::find(std::int64_t id) const {
-  const auto found = gachas_.find(id);
+  const std::unordered_map<std::int64_t, Gacha>::const_iterator found =
+    gachas_.find(id);
   return found == gachas_.end() ? nullptr : &found->second;
 }
 

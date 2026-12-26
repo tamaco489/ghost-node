@@ -25,21 +25,27 @@ std::variant<limited_item::StockChange, http::Error> parse_change(
   const std::string& text
 ) {
   http::JsonBody body(text);
-  const auto stock_total =
+  const std::optional<std::int64_t> stock_total =
     body.optional_integer("stock_total", 0, kMaxStockTotal);
-  const auto price_paid_gems =
+  const std::optional<std::int64_t> price_paid_gems =
     body.optional_integer("price_paid_gems", 0, kMaxPricePaidGems);
-  const auto starts_at_text = body.optional_string("sale_starts_at");
-  const auto ends_at_text = body.optional_string("sale_ends_at");
-  const auto clear_records = body.optional_boolean("clear_records");
-  if (auto error = body.finish(http::UnknownFields::kReject)) {
+  const std::optional<std::string> starts_at_text =
+    body.optional_string("sale_starts_at");
+  const std::optional<std::string> ends_at_text =
+    body.optional_string("sale_ends_at");
+  const std::optional<bool> clear_records =
+    body.optional_boolean("clear_records");
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kReject)) {
     return *std::move(error);
   }
-  auto starts_at = parse_optional_date_time("sale_starts_at", starts_at_text);
+  std::variant<std::optional<sim::Clock::TimePoint>, http::Error> starts_at =
+    parse_optional_date_time("sale_starts_at", starts_at_text);
   if (auto* error = std::get_if<http::Error>(&starts_at)) {
     return std::move(*error);
   }
-  auto ends_at = parse_optional_date_time("sale_ends_at", ends_at_text);
+  std::variant<std::optional<sim::Clock::TimePoint>, http::Error> ends_at =
+    parse_optional_date_time("sale_ends_at", ends_at_text);
   if (auto* error = std::get_if<http::Error>(&ends_at)) {
     return std::move(*error);
   }
@@ -57,11 +63,13 @@ std::variant<limited_item::StockChange, http::Error> parse_change(
 }
 
 server::Step change_limited_item(const server::ExchangePtr& exchange) {
-  const auto id = server::parse_path_id(*exchange, "limited_item_id");
+  const std::variant<std::int64_t, http::Error> id =
+    server::parse_path_id(*exchange, "limited_item_id");
   if (const auto* error = std::get_if<http::Error>(&id)) {
     return http::error_response(*error);
   }
-  const auto change = parse_change(exchange->request.body);
+  const std::variant<limited_item::StockChange, http::Error> change =
+    parse_change(exchange->request.body);
   if (const auto* error = std::get_if<http::Error>(&change)) {
     return http::error_response(*error);
   }

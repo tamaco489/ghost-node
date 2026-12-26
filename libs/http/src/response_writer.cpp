@@ -84,7 +84,7 @@ std::string format_date(std::chrono::sys_seconds time) {
                                                         "Apr", "May", "Jun",
                                                         "Jul", "Aug", "Sep",
                                                         "Oct", "Nov", "Dec"};
-  const auto day = std::chrono::floor<std::chrono::days>(time);
+  const std::chrono::sys_days day = std::chrono::floor<std::chrono::days>(time);
   const std::chrono::year_month_day date{day};
   const std::chrono::weekday weekday{day};
   const std::chrono::hh_mm_ss clock{time - day};
@@ -118,7 +118,8 @@ std::string ResponseWriter::serialize(
   if (response.status < 200 || response.status > 599) {
     throw std::invalid_argument("invalid response status");
   }
-  const auto second = std::chrono::floor<std::chrono::seconds>(now);
+  const std::chrono::sys_seconds second =
+    std::chrono::floor<std::chrono::seconds>(now);
   if (date_second_ != second) {
     date_ = format_date(second);
     date_second_ = second;

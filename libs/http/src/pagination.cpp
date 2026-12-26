@@ -26,15 +26,19 @@ std::variant<PageRequest, Error> parse_page_request(
 ) {
   PageRequest request{.page = 1, .page_size = limits.default_page_size};
 
-  if (const auto it = parameters.find("page"); it != parameters.end()) {
-    const auto value = parse_digits<std::int64_t>(it->second);
+  if (const QueryParameters::const_iterator it = parameters.find("page");
+      it != parameters.end()) {
+    const std::optional<std::int64_t> value =
+      parse_digits<std::int64_t>(it->second);
     if (!value || *value < 1) {
       return out_of_range("page", std::numeric_limits<std::int64_t>::max());
     }
     request.page = *value;
   }
-  if (const auto it = parameters.find("page_size"); it != parameters.end()) {
-    const auto value = parse_digits<std::int64_t>(it->second);
+  if (const QueryParameters::const_iterator it = parameters.find("page_size");
+      it != parameters.end()) {
+    const std::optional<std::int64_t> value =
+      parse_digits<std::int64_t>(it->second);
     if (!value || *value < 1 || *value > limits.max_page_size) {
       return out_of_range("page_size", limits.max_page_size);
     }

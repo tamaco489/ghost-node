@@ -33,8 +33,9 @@ enum class UnknownFields : std::uint8_t { kReject, kIgnore };
 // 必ず、読んだ値を使う前に finish() を呼ぶ。
 //
 //   http::JsonBody body(exchange->request.body);
-//   const auto count = body.required_integer("count", 1, 99);
-//   if (const auto error = body.finish(http::UnknownFields::kIgnore)) {
+//   const std::int64_t count = body.required_integer("count", 1, 99);
+//   if (const std::optional<http::Error> error =
+//         body.finish(http::UnknownFields::kIgnore)) {
 //     return http::error_response(*error);
 //   }
 //   use(count);

@@ -63,7 +63,8 @@ void EventLoop::Impl::run() {
         armed_ = Clock::time_point::max();
         continue;
       }
-      const auto found = handlers_.find(id);
+      const std::unordered_map<WatchId, IoHandler*>::iterator found =
+        handlers_.find(id);
       if (found != handlers_.end()) {
         found->second->on_io(id, event.events);
       }
@@ -98,8 +99,8 @@ void EventLoop::Impl::post(Task task) {
 }
 
 TimerId EventLoop::Impl::add_timer(Clock::duration delay, Task task) {
-  const auto now = Clock::now();
-  const auto wait =
+  const Clock::time_point now = Clock::now();
+  const Clock::duration wait =
     std::clamp(delay, Clock::duration::zero(), Clock::time_point::max() - now);
   const TimerId id{.deadline = now + wait, .sequence = ++last_timer_};
   timers_.emplace(id, std::move(task));
@@ -141,14 +142,14 @@ int EventLoop::Impl::prepare_wait() {
   if (timers_.empty()) {
     return -1;
   }
-  const auto deadline = timers_.begin()->first.deadline;
+  const Clock::time_point deadline = timers_.begin()->first.deadline;
   // 過ぎた時刻は timerfd に渡さず、待たずに処理する
   if (deadline <= Clock::now()) {
     return 0;
   }
   // 早まるときだけ設定し直す。取り消しで遅くなった分は、起きてから直す
   if (deadline < armed_) {
-    const auto since_epoch = deadline.time_since_epoch();
+    const Clock::duration since_epoch = deadline.time_since_epoch();
     const auto seconds =
       std::chrono::duration_cast<std::chrono::seconds>(since_epoch);
     const auto nanoseconds =
@@ -181,10 +182,11 @@ void EventLoop::Impl::run_posted_tasks() {
 
 void EventLoop::Impl::run_expired_timers() {
   // 処理の中で足されたタイマーは、次の回に回す。通知の処理を止めないため
-  const auto now = Clock::now();
+  const Clock::time_point now = Clock::now();
   while (!timers_.empty() && timers_.begin()->first.deadline <= now) {
     // 処理の中で取り消されても壊れないように、先に取り出す
-    const auto timer = timers_.extract(timers_.begin());
+    const std::map<TimerId, Task>::node_type timer =
+      timers_.extract(timers_.begin());
     timer.mapped()();
   }
 }

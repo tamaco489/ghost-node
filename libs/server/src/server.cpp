@@ -20,8 +20,9 @@ void require_listed(
       "DB の障害が、注入の一覧にない: " + std::string(kDatabaseTarget)
     );
   }
-  const auto settings = injection.settings();
-  for (const auto& route : router.routes()) {
+  const std::shared_ptr<const sim::InjectionSettings> settings =
+    injection.settings();
+  for (const router::RouteTable::RouteName& route : router.routes()) {
     const std::string name = endpoint_name(route.method, route.pattern);
     if (!settings->endpoints.contains(name)) {
       throw std::invalid_argument(

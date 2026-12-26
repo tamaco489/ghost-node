@@ -7,7 +7,7 @@ namespace {
 
 bool is_expired(const Top& top, sim::Clock::TimePoint now) {
   // 時刻を戻したあとに、古い順位を残さないように、負も切れたとみなす
-  const auto elapsed = now - top.aggregated_at;
+  const std::chrono::milliseconds elapsed = now - top.aggregated_at;
   return elapsed < elapsed.zero() || elapsed >= kTopCacheLifetime;
 }
 

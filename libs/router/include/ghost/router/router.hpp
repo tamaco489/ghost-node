@@ -58,7 +58,7 @@ class Router {
   // 3. どのパスにも合わない: 404 の route_not_found
   // 4. パスは合うがメソッドが違う: 405 の method_not_allowed
   [[nodiscard]] RouteResult<Handler> match(const http::Request& request) const {
-    auto result = table_.match(request);
+    std::variant<RouteTable::Match, RouteError> result = table_.match(request);
     if (auto* error = std::get_if<RouteError>(&result)) {
       return std::move(*error);
     }

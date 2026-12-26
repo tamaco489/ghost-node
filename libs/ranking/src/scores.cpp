@@ -25,16 +25,19 @@ std::variant<ScoreRequest, http::Error> parse_score(
   const server::Exchange& exchange,
   const master::Events& events
 ) {
-  const auto id = server::parse_path_id(exchange, "event_id");
+  const std::variant<std::int64_t, http::Error> id =
+    server::parse_path_id(exchange, "event_id");
   if (const auto* error = std::get_if<http::Error>(&id)) {
     return *error;
   }
   http::JsonBody body(exchange.request.body);
-  const auto score = body.required_integer("score", 0, kMaxScore);
-  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
+  const std::int64_t score = body.required_integer("score", 0, kMaxScore);
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
-  const auto event = find_event(events, std::get<std::int64_t>(id));
+  const std::variant<const master::Event*, http::Error> event =
+    find_event(events, std::get<std::int64_t>(id));
   if (const auto* error = std::get_if<http::Error>(&event)) {
     return *error;
   }
@@ -47,7 +50,8 @@ std::variant<const master::Event*, http::Error> parse_event(
   const server::Exchange& exchange,
   const master::Events& events
 ) {
-  const auto id = server::parse_path_id(exchange, "event_id");
+  const std::variant<std::int64_t, http::Error> id =
+    server::parse_path_id(exchange, "event_id");
   if (const auto* error = std::get_if<http::Error>(&id)) {
     return *error;
   }
@@ -99,7 +103,7 @@ std::variant<ScoreSubmission, http::Error> submit_score(
     throw std::runtime_error("ランキングのイベントが ranking_events にない");
   }
   wait_in_lock();
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
   if (now < event.starts_at || now >= event.ends_at) {
     return http::Error{
       .status = 409,

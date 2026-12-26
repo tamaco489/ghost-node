@@ -2,6 +2,7 @@
 
 #include <limits>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -32,13 +33,16 @@ struct DelayedResult {
 std::variant<Request, http::Error> parse_request(
   const server::Exchange& exchange
 ) {
-  auto item_uid = server::parse_path_id(exchange, "item_uid");
+  std::variant<std::int64_t, http::Error> item_uid =
+    server::parse_path_id(exchange, "item_uid");
   if (auto* error = std::get_if<http::Error>(&item_uid)) {
     return std::move(*error);
   }
   http::JsonBody body(exchange.request.body);
-  const auto quantity = body.required_integer("quantity", 1, kMaxQuantity);
-  if (auto error = body.finish(http::UnknownFields::kIgnore)) {
+  const std::int64_t quantity =
+    body.required_integer("quantity", 1, kMaxQuantity);
+  if (std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kIgnore)) {
     return *std::move(error);
   }
   return Request{
@@ -87,9 +91,10 @@ std::variant<UsedItem, http::Error> use_item(
     throw std::runtime_error("アイテムを使うユーザーが users にいない");
   }
   // ロックを待つ間にも回復するので、ロックのあとに読む
-  const auto now = clock.now();
+  const sim::Clock::TimePoint now = clock.now();
 
-  const auto slot = inventory::find_slot(transaction, user_id, item_uid);
+  const std::optional<inventory::Slot> slot =
+    inventory::find_slot(transaction, user_id, item_uid);
   if (!slot) {
     return inventory::slot_not_found(item_uid);
   }

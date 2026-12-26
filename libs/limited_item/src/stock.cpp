@@ -69,7 +69,7 @@ std::variant<LimitedItem, http::Error> change_stock(
   std::int64_t id,
   const StockChange& change
 ) {
-  const auto current = lock_stock(transaction, id);
+  const std::optional<LimitedItem> current = lock_stock(transaction, id);
   if (!current) {
     return not_found(id);
   }

@@ -33,8 +33,8 @@ std::optional<std::string> percent_decode(std::string_view text) {
     if (text.size() - i < 3) {
       return std::nullopt;
     }
-    const auto high = hex_value(text[i + 1]);
-    const auto low = hex_value(text[i + 2]);
+    const std::optional<unsigned> high = hex_value(text[i + 1]);
+    const std::optional<unsigned> low = hex_value(text[i + 2]);
     if (!high || !low) {
       return std::nullopt;
     }

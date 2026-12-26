@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <variant>
 
@@ -20,11 +21,13 @@ constexpr std::int64_t kMaxAdvanceSeconds = 315'360'000;
 // 次の 3 つは、mode に合う項目を読んで、clock を変える。
 // 知らない項目があれば、変えない。
 http::Response set_fixed(sim::AdjustableClock& clock, http::JsonBody& body) {
-  const auto now = body.required_string("now");
-  if (const auto error = body.finish(http::UnknownFields::kReject)) {
+  const std::string now = body.required_string("now");
+  if (const std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kReject)) {
     return http::error_response(*error);
   }
-  const auto time = parse_date_time("now", now);
+  const std::variant<sim::Clock::TimePoint, http::Error> time =
+    parse_date_time("now", now);
   if (const auto* error = std::get_if<http::Error>(&time)) {
     return http::error_response(*error);
   }
@@ -36,7 +39,8 @@ http::Response advance(sim::AdjustableClock& clock, http::JsonBody& body) {
   const std::chrono::seconds seconds{
     body.required_integer("advance_seconds", 0, kMaxAdvanceSeconds)
   };
-  if (const auto error = body.finish(http::UnknownFields::kReject)) {
+  if (const std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kReject)) {
     return http::error_response(*error);
   }
   // 時刻を変える処理はループのスレッドだけで動く。
@@ -53,7 +57,8 @@ http::Response advance(sim::AdjustableClock& clock, http::JsonBody& body) {
 }
 
 http::Response use_real(sim::AdjustableClock& clock, http::JsonBody& body) {
-  if (const auto error = body.finish(http::UnknownFields::kReject)) {
+  if (const std::optional<http::Error> error =
+        body.finish(http::UnknownFields::kReject)) {
     return http::error_response(*error);
   }
   clock.use_real();
@@ -65,7 +70,7 @@ server::Step change_clock(
   const server::ExchangePtr& exchange
 ) {
   http::JsonBody body(exchange->request.body);
-  const auto mode = body.required_string("mode");
+  const std::string mode = body.required_string("mode");
   // mode に合わない項目は読まないので、知らない項目として断る
   if (mode == "fixed") {
     return set_fixed(clock, body);
@@ -77,7 +82,8 @@ server::Step change_clock(
     return use_real(clock, body);
   }
   // どの項目が要るか分からないので、知らない項目は断らない
-  const auto error = body.finish(http::UnknownFields::kIgnore);
+  const std::optional<http::Error> error =
+    body.finish(http::UnknownFields::kIgnore);
   return http::error_response(error.value_or(
     http::invalid_parameter(R"(mode must be "fixed", "offset", or "real")")
   ));

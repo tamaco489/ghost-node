@@ -39,19 +39,35 @@ paths:
 - ターゲットのプロパティは、`get_property(<変数> TARGET <ターゲット> PROPERTY <項目>)` と `set_property(TARGET <ターゲット> PROPERTY <項目> <値>)` で読み書きする。`get_target_property` と `set_target_properties` は使わない
 - `get_property` は、項目がないと変数を未定義にする。`<変数>-NOTFOUND` にはならない。項目がないかは `if("${<変数>}" STREQUAL "")` で判定する。引用符と `${}` を省くと変数名との比較になり、`if(NOT <変数>)` は値の `0` も項目なしと扱うため
 
+### 型の書き方
+
+- 右辺から型が見えない所では、`auto` を使わずに型を書く。範囲 for の変数と、引数も同じ。関数の宣言を開かずに、その行だけで読めるようにするため
+
+  ```cpp
+  const auto now = clock.now();                   // NG
+  const sim::Clock::TimePoint now = clock.now();  // OK
+  ```
+
+- `auto` を使ってよいのは、次のときだけにする
+  - 右辺に型が見える。`get<std::int64_t>()`、`std::get_if<http::Error>()`、`std::make_unique<T>()`、`static_cast<T>()`、`T{...}` など。同じ型を 2 回書かずに済む
+  - 型を書けない。分割代入、ラムダを入れる変数、どの型でも受けるラムダの引数、型が決まらないテンプレートの中
+- 書く型は、推測せず、関数の宣言で確かめる。違う型を書いても、エラーにならずに変換やコピーが起きることがある
+  - `std::map` の要素は `std::pair<const K, V>`。`const std::pair<K, V>&` で受けると、コピーになる。範囲 for では警告が出てビルドが失敗するが、ほかの所では出ない
+  - 参照を返す関数の結果を、参照の付かない型で受けると、コピーになる
+
 ### 寿命
 
 - `std::string_view` と `std::span` をメンバーに保存しない。受信バッファーや DB の結果を指す値を使い続けるときは、`std::string` にコピーする
 - 範囲 for の右側に、一時オブジェクトのメンバーを書かない。`foo()` が値を返すと C++20 では未定義動作になり、コンパイラーの警告も出ない
 
   ```cpp
-  for (const auto& x : foo().items()) {}  // NG: foo() の値はループの前に消える
+  for (const Item& x : foo().items()) {}  // NG: foo() の値はループの前に消える
 
-  const auto result = foo();              // OK
-  for (const auto& x : result.items()) {}
+  const Result result = foo();            // OK
+  for (const Item& x : result.items()) {}
   ```
 
-- この形は、`just tidy` の `clang-query` が `.clang-query` の条件で見つける。`const auto& x = foo().at(0);` のように参照の変数で受ける形、`->` を挟む形、一時オブジェクトを引数に取って参照を返す関数、4 段以上の呼び出し、参照を返す呼び出しの結果からメンバーを取る形 (`load().value().items`、`(*load()).items`)、波かっこで作った一時オブジェクトの `operator[]`、一時オブジェクトの `std::string` や `std::vector` から作った view を通して、切り出しや要素の取り出しをする形は見つからない
+- この形は、`just tidy` の `clang-query` が `.clang-query` の条件で見つける。`const Item& x = foo().at(0);` のように参照の変数で受ける形、`->` を挟む形、一時オブジェクトを引数に取って参照を返す関数、4 段以上の呼び出し、参照を返す呼び出しの結果からメンバーを取る形 (`load().value().items`、`(*load()).items`)、波かっこで作った一時オブジェクトの `operator[]`、一時オブジェクトの `std::string` や `std::vector` から作った view を通して、切り出しや要素の取り出しをする形は見つからない
 
 - 別のスレッドや、あとで動く処理に渡すラムダで、ローカル変数を参照でキャプチャしない
 
