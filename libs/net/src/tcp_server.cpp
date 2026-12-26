@@ -23,8 +23,8 @@ namespace {
 
 using Duration = EventLoop::Clock::duration;
 
-// 1 回に読む量と書く量の上限。1 つの相手にかかりきりにならない
-// ようにする。残りは、レベルトリガーなので次の回に続ける
+// 1 回に読む量と書く量の上限。1 つの相手にかかりきりにならないようにする。
+// 残りは、レベルトリガーなので次の回に続ける
 constexpr std::size_t kReadChunk = std::size_t{64} * 1024;
 constexpr std::size_t kWriteChunk = std::size_t{256} * 1024;
 
@@ -192,8 +192,8 @@ class TcpServer::Impl final : public IoHandler {
       connection->finishing = true;
       connection->processing = false;
       connection->partial = false;
-      // on_receive に渡したデータを指していることがあるので、消さずに
-      // 使い終えたことにする
+      // 消さずに、使い終えたことにする。
+      // on_receive に渡したデータを指していることがあるため
       connection->consumed = connection->received.size();
       settle(*connection);
     }
@@ -243,8 +243,8 @@ class TcpServer::Impl final : public IoHandler {
   }
 
   void handle_connection(Connection& connection, std::uint32_t events) {
-    // 前の回までに書き終えた分を先に知らせる。このあとで切断に気づいても、
-    // 書き終える前に切れたことにはならない
+    // 前の回までに書き終えた分を先に知らせる。
+    // このあとで切断に気づいても、書き終える前に切れたことにはならない
     notify_sent(connection);
     if (!connection.is_open()) {
       return;
@@ -310,8 +310,9 @@ class TcpServer::Impl final : public IoHandler {
   // 書き終えた分があれば知らせる。
   void notify_sent(Connection& connection) {
     // 書く前に FIN を受けていれば、間に合っていない。このあとの通知で閉じる。
-    // 送信側だけを閉じて応答を待つ相手には、わざと対応しない。続けて届いた
-    // リクエストがあっても、上の層は知らせを待ったままなので、次に進まない
+    // 送信側だけを閉じて応答を待つ相手には、わざと対応しない。
+    // 続けて届いたリクエストがあっても、次に進まない。
+    // 上の層が、知らせを待ったままになるため
     if (!connection.sent_at || connection.read_after_fin) {
       return;
     }
@@ -409,8 +410,8 @@ class TcpServer::Impl final : public IoHandler {
     return true;
   }
 
-  // 今書ける分を kWriteChunk まで書き、書いた量を返す。残りは、
-  // 書けるという通知を待って続ける。
+  // 今書ける分を kWriteChunk まで書き、書いた量を返す。
+  // 残りは、書けるという通知を待って続ける。
   // 続けられなければ nullopt を返す。
   static std::optional<std::size_t> send_some(const UniqueFd& fd,
                                               std::string_view data) {
@@ -555,8 +556,8 @@ class TcpServer::Impl final : public IoHandler {
     handler_.on_close(id, reason);
   }
 
-  // fd はすぐに閉じる。connection は、呼び出し元がまだ使うので、
-  // 今の回が終わってから解放する。
+  // fd はすぐに閉じる。
+  // connection は、呼び出し元がまだ使うので、今の回が終わってから解放する。
   void close_connection(Connection& connection) {
     loop_.cancel_timer(connection.deadline);
     loop_.cancel_timer(connection.advance);

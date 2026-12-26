@@ -19,8 +19,8 @@
 
 namespace ghost::server {
 
-// ワーカーの組。スレッドとキューを組ごとに分けるので、1 つの組がすべて
-// 待っていても、ほかの組の処理は進む。
+// ワーカーの組。スレッドとキューを組ごとに分ける。
+// 1 つの組がすべて待っていても、ほかの組の処理は進む。
 enum class WorkerGroup : std::uint8_t { kGeneral, kContention, kAdmin };
 
 // WorkerGroup の値の数。組を足したら、ここも変える。
@@ -33,35 +33,40 @@ class EndpointInjection;
 
 // 処理中のリクエスト。接続が先に閉じても、使っている間は残る。
 struct Exchange {
-  // このリクエストに選ばれた、注入する遅延を受け取る。待つのは呼んだ側で、
+  // このリクエストに選ばれた、注入する遅延を受け取る。待つのは呼んだ側。
   // ロックの外なら Wait に渡し、行ロックを持ったまま待つなら work の中で待つ。
   // 待たずに返すリクエストでは、呼ばなくてよい。
   //
   // units は、遅延に比例させる件数。使わないエンドポイントでは省略する。
-  // 呼べるのは、1 件につき 1 回だけ。2 回目は std::logic_error、units が負なら
-  // std::invalid_argument を投げる。
+  // 呼べるのは、1 件につき 1 回だけ。2 回目は std::logic_error を投げる。
+  // units が負なら std::invalid_argument を投げる。
   // 管理用のポートと、サーバーを使わないテストでは、いつも 0 を返す。
   [[nodiscard]] std::chrono::milliseconds take_delay(
       std::int64_t units = 0) const;
 
-  // このリクエストに掛ける、DB の障害を引く。引いた失敗は、応答を返すときに
-  // サーバーが数えるので、kSuccess でなければ、本来の処理をせずに 500 を返す。
+  // このリクエストに掛ける、DB の障害を引く。
+  // kSuccess でなければ、本来の処理をせずに 500 を返す。
+  // 引いた失敗は、応答を返すときにサーバーが数える。
   //
   // ふつうは直接呼ばず、auth::on_authenticated_worker に任せる。
   // 直接呼ぶのは、auth::on_authenticated_precheck のあとだけ。
-  // 本来の処理で DB を使うところまで進んだリクエストで、1 件につき 1 回だけ
-  // 呼ぶ。2 回目は std::logic_error を投げる。
-  // 管理用のポートと、サーバーを使わないテストでは、いつも遅延のない成功を返す。
+  // 本来の処理で DB を使うところまで進んだリクエストで呼ぶ。
+  // 呼べるのは、1 件につき 1 回だけ。2 回目は std::logic_error を投げる。
+  // 管理用のポートと、サーバーを使わないテストでは、いつも成功を返す。
+  // その成功には、遅延がない。
   [[nodiscard]] sim::CallDecision take_database_fault() const;
 
   // 外部の呼び出し先 target (room_allocator など) を 1 回呼んだ結果を引く。
-  // 待つのは呼んだ側で、ワーカーと接続を持たずに Wait に渡す。引いた失敗と
-  // タイムアウトは、応答を返すときにサーバーが target ごとに数える。
+  // 待つのは呼んだ側で、ワーカーと接続を持たずに Wait に渡す。
+  // 引いた失敗とタイムアウトは、サーバーが target ごとに数える。
+  // 数えるのは、応答を返すとき。
   //
-  // 呼べるのは、1 件につき target ごとに 1 回だけ。2 回目は std::logic_error、
-  // 注入の一覧にない target なら std::invalid_argument を投げる。DB は
-  // take_database_fault で引く。
-  // 管理用のポートと、サーバーを使わないテストでは、いつも遅延のない成功を返す。
+  // 呼べるのは、1 件につき target ごとに 1 回だけ。
+  // 2 回目は std::logic_error を投げる。
+  // 注入の一覧にない target なら std::invalid_argument を投げる。
+  // DB は take_database_fault で引く。
+  // 管理用のポートと、サーバーを使わないテストでは、いつも成功を返す。
+  // その成功には、遅延がない。
   [[nodiscard]] sim::CallDecision take_call(std::string_view target) const;
 
   http::Request request;
@@ -87,26 +92,28 @@ struct Wait {
   Next next;
 };
 
-// work を、そのワーカーの DB の接続を渡して 1 回だけ動かし、返った処理を
-// ループのスレッドで呼ぶ。ふつうは直接作らず、on_worker を使う。
+// work を、そのワーカーの DB の接続を渡して 1 回だけ動かす。
+// 返った処理は、ループのスレッドで呼ぶ。
+// ふつうは直接作らず、on_worker を使う。
 struct Offload {
   WorkerGroup group;
   std::function<Next(db::Connection&)> work;
 };
 
 // 待っている処理を起こす。どのスレッドからも呼べ、2 回目からは何もしない。
-// Server を壊したあとに呼んでも、何もしない。壊している間は、ワーカーの処理の
-// 中か、壊しているスレッドからだけ呼べる。
+// Server を壊したあとに呼んでも、何もしない。
+// 壊している間は、ワーカーの処理の中か、壊しているスレッドからだけ呼べる。
 using Wake = std::function<void()>;
 
 // ほかの処理が終わるのを、ワーカーも接続も持たずに待つ。
 //
-// start を、ループのスレッドで 1 回だけ呼び、Wake を渡す。start は、Wake を、
-// 起こす側が見つけられる所に残して、すぐに戻る。中で Wake を呼んでもよい。
+// start を、ループのスレッドで 1 回だけ呼び、Wake を渡す。
+// start は、起こす側が見つけられる所に Wake を残して、すぐに戻る。
+// 中で Wake を呼んでもよい。
 // Wake が呼ばれると、ループのスレッドで next を呼ぶ。
 //
-// 期限はないので、起こす側は、失敗したときも必ず Wake を呼ぶ。呼ばないと、
-// 応答が返らず、サーバーは止める期限まで終わらない。
+// 期限はないので、起こす側は、失敗したときも必ず Wake を呼ぶ。
+// 呼ばないと、応答が返らず、サーバーは止める期限まで終わらない。
 struct Suspend {
   std::function<void(Wake)> start;
   Next next;
@@ -114,8 +121,8 @@ struct Suspend {
 
 // 処理が次にすること。応答を返せば、そのリクエストの処理は終わる。
 //
-// 応答を戻り値で返すので、二重には返せない。応答も、続きの処理も返さない道は、
-// コンパイラーの警告で見つかる。
+// 応答を戻り値で返すので、二重には返せない。
+// 応答も、続きの処理も返さない道は、コンパイラーの警告で見つかる。
 class Step {
  public:
   using Action = std::variant<http::Response, Wait, Offload, Suspend>;
@@ -131,12 +138,12 @@ class Step {
 
 // ルートに登録する処理。ループのスレッドで呼ばれるので、中で待たない。
 //
-// 処理、work、続きの処理が例外を投げたときと、空の Next を返したときは、
-// 500 の internal_error になる。例外の what() は、応答には入れず、ログに
-// 出す。機密情報を入れない。
+// 処理、work、続きの処理が例外を投げると、500 の internal_error になる。
+// 空の Next を返したときも同じ。
+// 例外の what() は、応答には入れず、ログに出す。機密情報を入れない。
 //
-// 相手が切っても、注入した切断に当たっても、処理は最後まで進み、応答だけが
-// 捨てられる。
+// 相手が切っても、注入した切断に当たっても、処理は最後まで進む。
+// 捨てられるのは、応答だけ。
 //
 // 注入する遅延は、次のように待つ。
 //
@@ -165,12 +172,12 @@ class Step {
 //   }
 using Handler = std::function<Step(const ExchangePtr&)>;
 
-// work をワーカーで動かし、その戻り値を then に渡す。then は、応答か、次の
-// 待ちを返す。work は値を返す必要がある。
+// work をワーカーで動かし、その戻り値を then に渡す。
+// work は値を返す必要がある。then は、応答か、次の待ちを返す。
 //
-// work は、接続を使わないときも db::Connection& を受け取る。接続と、そこで
-// 始めたトランザクションは、work の中だけで使い、外に残さない。work を抜けた
-// あとは、同じ接続を次の処理が使う。
+// work は、接続を使わないときも db::Connection& を受け取る。
+// 接続と、そこで始めたトランザクションは、work の中だけで使い、外に残さない。
+// work を抜けたあとは、同じ接続を次の処理が使う。
 template <typename Work, typename Then>
 [[nodiscard]] Offload on_worker(WorkerGroup group, Work work, Then then) {
   using Result = std::decay_t<std::invoke_result_t<Work&, db::Connection&>>;

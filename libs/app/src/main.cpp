@@ -72,11 +72,11 @@
 
 namespace {
 
-// 止めるシグナルをブロックする。このあとで作るスレッドにも引き継がれるので、
-// スレッドを作る前に呼ぶ。
+// 止めるシグナルをブロックする。
+// このあとで作るスレッドにも引き継がれるので、スレッドを作る前に呼ぶ。
 //
-// コンテナの PID 1 には、ハンドラーのないシグナルが届かない。ブロックして
-// あれば保留になり、sigwait で受け取れる。
+// コンテナの PID 1 には、ハンドラーのないシグナルが届かない。
+// ブロックしてあれば保留になり、sigwait で受け取れる。
 // DOC: https://man7.org/linux/man-pages/man7/pid_namespaces.7.html
 sigset_t block_stop_signals() {
   sigset_t signals;
@@ -267,8 +267,8 @@ int main() {
         });
     // ルートの処理が参照するので、サーバーより先に作り、あとに壊す
     const Master master = load_master(database);
-    // このサーバーは、まだリクエストを受け付けていない。残っている処理中の
-    // 記録は、前のサーバーが途中で終わったもの
+    // このサーバーは、まだリクエストを受け付けていない。
+    // 残っている処理中の記録は、前のサーバーが途中で終わったもの
     ghost::idempotency::discard_unfinished(*ghost::db::connect(database));
     const ghost::sim::SystemClock system_clock;
     ghost::sim::AdjustableClock clock(system_clock);
@@ -286,15 +286,15 @@ int main() {
         admin_routes(master, clock, random, injection, ranking_cache, metrics,
                      [&server] { return server->load_connections(); });
 
-    // DB の接続をすべて開き終えるまで戻らない。マスターの読み込みからここまでに
-    // 届いた止めるシグナルは、開き終えてから効く
+    // DB の接続をすべて開き終えるまで戻らない。
+    // この前に届いた止めるシグナルは、開き終えてから効く
     server.emplace(ghost::server::ServerOptions{}, std::move(load),
                    std::move(admin), metrics, injection,
                    [&database] { return ghost::db::connect(database); });
     const int code = run_until_signal(*server, signals);
     if (server->has_running_work()) {
-      // 期限までに終わらなかった処理を打ち切る。server を壊すと、
-      // ワーカーのスレッドの join で待ち続ける
+      // 期限までに終わらなかった処理を打ち切る。
+      // server を壊すと、ワーカーのスレッドの join で待ち続ける
       std::_Exit(code);
     }
     return code;

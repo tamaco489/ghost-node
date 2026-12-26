@@ -27,16 +27,15 @@ namespace ghost::server {
 [[nodiscard]] std::string endpoint_name(std::string_view method,
                                         std::string_view pattern);
 
-// 1 つのポートの HTTP サーバー。接続ごとにリクエストを 1 件ずつ取り出し、
-// ルートの処理を進めて、応答を書く。
+// 1 つのポートの HTTP サーバー。
+// 接続ごとにリクエストを 1 件ずつ取り出し、処理を進めて、応答を書く。
 //
 // 関数はすべて、ループのスレッドか、ループが動いていないときに呼ぶ。
-// ループに残した処理とワーカーが this を指すので、ループが止まり、ワーカーが
-// すべて終わってから壊す。
+// ループが止まり、ワーカーがすべて終わってから壊す。
+// ループに残した処理とワーカーが、this を指すため。
 class HttpServer final : private net::ConnectionHandler {
  public:
-  // on_drained は、begin_shutdown のあとで is_drained が true になると
-  // 呼ばれる。
+  // on_drained は、begin_shutdown のあとで is_drained が true になると動く。
   // metrics は nullptr でもよい。そのときは、リクエストを数えない。
   // injection も nullptr でもよい。そのときは、遅延と切断を掛けない。
   HttpServer(net::EventLoop& loop, WorkerGroups& workers,
@@ -49,8 +48,8 @@ class HttpServer final : private net::ConnectionHandler {
   // 接続の数。どのスレッドからも読める。
   [[nodiscard]] metrics::ConnectionCounts connections() const;
 
-  // 受け付けを止め、アイドルの接続を閉じる。このあとの応答には、
-  // Connection: close を付ける。
+  // 受け付けを止め、アイドルの接続を閉じる。
+  // このあとの応答には、Connection: close を付ける。
   void begin_shutdown();
 
   // 止め始めたあとで、接続も、処理中のリクエストも残っていないか。
@@ -82,9 +81,9 @@ class HttpServer final : private net::ConnectionHandler {
     http::RequestParser parser;
     // 読みかけのリクエストの、最初のバイトを受け取った時刻。
     //
-    // 前のリクエストの残りと一緒に届いた分は、前の応答を書き終えたあとに
-    // 受け取ったものとする。届いた時刻から測ると、前のリクエストの処理の時間が、
-    // 次のリクエストのパスの時間に混ざる
+    // 前のリクエストの残りと一緒に届いた分は、届いた時刻を使わない。
+    // 前の応答を書き終えたあとに受け取ったものとする。
+    // 届いた時刻から測ると、前の処理の時間が、次のパスの時間に混ざる
     std::optional<TimePoint> received_at;
     std::optional<Sending> sending;
   };
@@ -116,8 +115,9 @@ class HttpServer final : private net::ConnectionHandler {
   static bool is_reset(const InFlight& in_flight);
   // 応答を書かずに接続を閉じ、注入した切断として数える。
   void reset(const InFlight& in_flight);
-  // 切断に当たらなかった応答は、すべてここを通る。相手がもう切れていれば、
-  // 応答を捨てる。書き終えると on_sent が呼ばれ、次のリクエストに進む。
+  // 切断に当たらなかった応答は、すべてここを通る。
+  // 相手がもう切れていれば、応答を捨てる。
+  // 書き終えると on_sent が呼ばれ、次のリクエストに進む。
   // どうしても送れない応答なら、接続を閉じる。
   void send_response(const InFlight& in_flight, http::Response response);
   // 送れない応答なら、1 バイトも送らずに false を返す。

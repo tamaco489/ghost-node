@@ -13,8 +13,8 @@ using std::chrono::milliseconds;
 namespace {
 
 // 行をロックしたまま待つ遅延の上限。
-// 16 本のワーカーが 1 つの行に並んでも、ロックを待つ上限 (lock_timeout) の
-// 5 秒に収まる長さにする
+// ロックを待つ上限 (lock_timeout) は 5 秒。
+// 16 本のワーカーが 1 つの行に並んでも、これに収まる長さにする
 constexpr milliseconds kRowLockDelayLimit{200};
 
 }  // namespace
@@ -84,8 +84,9 @@ sim::Injection::EndpointSpecs endpoint_specs() {
        {.defaults = {.min_delay = milliseconds{10},
                      .max_delay = milliseconds{10}},
         .delay_limit = kRowLockDelayLimit}},
-      // ギルドの行をロックしたまま待つ。多数のユーザーが共有のコインの 1 行を
-      // 取り合うので、加入より短い既定にする
+      // ギルドの行をロックしたまま待つ。
+      // 多数のユーザーが、共有のコインの 1 行を取り合う。
+      // そのため、加入より短い既定にする
       {"POST /v1/guilds/{guild_id}/donations",
        {.defaults = {.min_delay = milliseconds{5},
                      .max_delay = milliseconds{5}},

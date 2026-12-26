@@ -68,8 +68,8 @@ void Listener::accept_connections() {
       case EOPNOTSUPP:
       case ENETUNREACH:
         continue;
-      // EMFILE、ENFILE、ENOBUFS、ENOMEM など。接続が待ち行列に残り、
-      // レベルトリガーの通知が続くので、しばらく監視を外す
+      // EMFILE、ENFILE、ENOBUFS、ENOMEM など。
+      // 接続が待ち行列に残り、通知が続くので、しばらく監視を外す
       default:
         pause();
         return;

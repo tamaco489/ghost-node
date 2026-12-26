@@ -302,8 +302,9 @@ void HttpServer::suspend(const InFlight& in_flight, Suspend suspend) {
 
 void HttpServer::complete(const InFlight& in_flight, http::Response response) {
   --in_flight_;
-  // 応答を受け取った相手が /metrics を読むと、この失敗も入っているように、
-  // 応答を書く前に数える。切断にも当たったら、両方を数える
+  // 応答を書く前に数える。
+  // あとに数えると、相手が読む /metrics に、まだ入っていないことがある。
+  // 切断にも当たったら、両方を数える
   if (const auto& injection = in_flight.exchange->injection) {
     for (const FailedCall& failed : injection->failed_calls()) {
       count_fault(in_flight, failed.target,
@@ -350,8 +351,8 @@ bool HttpServer::is_reset(const InFlight& in_flight) {
 }
 
 void HttpServer::reset(const InFlight& in_flight) {
-  // 相手が先に切っていても数える。件数を「送った件数 × 率」で計算できる
-  // ようにするため
+  // 相手が先に切っていても数える。
+  // 件数を「送った件数 × 率」で計算できるようにするため
   count_fault(in_flight, kConnectionTarget, metrics::FaultKind::kReset);
   count(in_flight, kClosedBeforeSent, Clock::now());
   // 続けて届いていたリクエストも、一緒に捨てる
@@ -402,8 +403,8 @@ bool HttpServer::try_send(const InFlight& in_flight, http::Response response) {
     count(in_flight, kClosedBeforeSent, Clock::now());
     return true;
   }
-  // write と finish の中からは on_sent も on_close も呼ばれないので、ここで
-  // 覚えれば間に合う
+  // ここで覚えれば間に合う。
+  // write と finish の中からは、on_sent も on_close も呼ばれないため
   connections_.at(in_flight.connection).sending = {in_flight, response.status};
   return true;
 }
