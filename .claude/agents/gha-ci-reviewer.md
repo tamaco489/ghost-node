@@ -17,7 +17,7 @@ GitHub Actions の CI と、Claude を動かす workflow の変更をレビュ�
 - CI を直すとき: `.claude/rules/github-actions/ci.md` と、検査する領域の規約
 - `scripts/install-*.sh` を直すとき: `.claude/rules/code/justfile.md` と `.claude/rules/deps/update.md`
 - `scripts/ci-*.sh` を直すとき: `.claude/rules/code/justfile.md` と `.claude/rules/github-actions/ci.md`
-- `scripts/api-check*` を直すとき: `.claude/rules/code/justfile.md`、`.claude/rules/github-actions/ci.md`、`.claude/rules/deps/update.md`
+- `scripts/api-check*` と `scripts/yaml-lint*` を直すとき: `.claude/rules/code/justfile.md`、`.claude/rules/github-actions/ci.md`、`.claude/rules/deps/update.md`
 - Claude を動かす workflow を直すとき: `.claude/rules/github-actions/claude-action.md`
 
 そのあと、渡された目的と完了の条件、差分の全体、変わったコードの呼び出し元と呼び出し先を読む。

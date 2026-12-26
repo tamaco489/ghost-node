@@ -56,6 +56,7 @@ lint_ignores() {
     scripts/ci-changes-test.sh | scripts/ci-replay.sh) return 0 ;;
     scripts/api-check.sh | scripts/api-check-*.py | scripts/api-check-requirements.txt) return 0 ;;
     .github/workflows/ci-lint.yaml | scripts/install-lint-tools.sh) return 0 ;;
+    .yamllint.yaml | scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) return 0 ;;
   esac
   return 1
 }

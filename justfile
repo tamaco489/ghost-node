@@ -84,6 +84,10 @@ api-docs-up:
 api-docs-down:
     docker compose --file docs/api/compose.yaml down
 
+# YAML を yamllint で検査する (書式は見ない。まだコミットしていないファイルも含む)
+yaml-lint:
+    scripts/yaml-lint.sh
+
 # シェルのファイルを shellcheck で検査する (まだコミットしていないファイルも含む)
 shell-lint:
     shellcheck $(git ls-files --cached --others --exclude-standard '*.sh')
