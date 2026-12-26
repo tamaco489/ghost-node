@@ -102,8 +102,9 @@ paths:
 
 - シナリオテストは `just test-scenario` (ASan と UBSan) と `just test-scenario-tsan` (TSan) で流せるが、手元で流すことは求めず、`main` の CI で確かめる (`.claude/rules/github-actions/ci.md`)
 - `just test-unit "auth friend"` のようにモジュールを渡すと、それをリンクするテストだけをビルドして動かす。`auth:test` と書くと、`auth` 自身のテストだけにする。`test-unit-tsan` と `test-db` も同じ。省くと、すべてを動かす
+- 手元では、まず `just test-unit "auth:test"` のように、変えたモジュールのテストだけを動かす。公開ヘッダーや振る舞いを変え、使う側も確かめたいときだけ `:test` を外す。土台のモジュール (`http`、`db` など) で外すと、ほぼすべてをビルドするので、使う側は CI で確かめる
 - ビルドしていないテストは、ラベルのない `<ターゲット>_NOT_BUILT` になり、`ctest -L` では失敗せずに外れる。一部だけをビルドするときは、`scripts/test-labeled.sh` を使う
-- 渡したモジュールをリンクするテストがないときと、`:test` で自身のテストがないときは、何も動かさずに成功する。`app` は `just build` で確かめる
+- 渡したモジュールをリンクするテストがないときと、`:test` で自身のテストがないときは、何も動かさずに成功する。`app` は `just build app` で確かめる
 - 上を除き、テストが 0 件のときに失敗する設定にする。CTest は、既定では 0 件でも成功する
 
 ## 公式ドキュメント
