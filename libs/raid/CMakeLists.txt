@@ -9,4 +9,5 @@ target_link_libraries(
 
 ghost_add_unit_test(raid SOURCES src/attack.test.cpp src/state.test.cpp)
 
-ghost_add_integration_test(raid SOURCES src/raid.integration.test.cpp)
+ghost_add_integration_test(raid SOURCES src/raid.integration.test.cpp LIBS
+                           ghost::test_support)

@@ -5,14 +5,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <future>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -23,6 +21,8 @@
 #include "ghost/http/response_writer.hpp"
 #include "ghost/inventory/slots.hpp"
 #include "ghost/sim/adjustable_clock.hpp"
+#include "ghost/test_support/database.hpp"
+#include "ghost/test_support/steps.hpp"
 #include "ghost/wallet/balance.hpp"
 #include "rules.hpp"
 
@@ -30,6 +30,11 @@ namespace ghost::synthesis {
 namespace {
 
 using namespace std::chrono_literals;
+using test_support::backend_pid;
+using test_support::connect;
+using test_support::run;
+using test_support::run_steps;
+using test_support::wait_until_blocked;
 
 constexpr sim::Clock::TimePoint kNow = std::chrono::sys_days{2026y / 1 / 2};
 constexpr std::int64_t kUser = 9'000'000'000;
@@ -52,44 +57,6 @@ constexpr std::int64_t kHalfRecipe = 4;
 constexpr std::int64_t kBrokenRecipe = 5;
 // 必ず成功し、石 1 個から石 1 個を作る
 constexpr std::int64_t kStoneRecipe = 6;
-
-std::string environment(const char* name) {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): 環境変数を書き換える処理がない
-  const char* value = std::getenv(name);
-  if (value == nullptr) {
-    throw std::runtime_error(std::string(name) +
-                             " がない。just test-db で動かす");
-  }
-  return value;
-}
-
-std::unique_ptr<db::Connection> connect() {
-  return db::connect({.host = environment("GHOST_TEST_DB_HOST"),
-                      .user = environment("GHOST_TEST_DB_USER"),
-                      .password = environment("GHOST_TEST_DB_PASSWORD"),
-                      .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
-}
-
-// ロックを待っている接続が現れるまで待つ。期限までに現れなければ false を返す。
-bool wait_for_blocked(db::Connection& connection) {
-  const auto deadline = std::chrono::steady_clock::now() + 10s;
-  while (std::chrono::steady_clock::now() < deadline) {
-    const auto blocked = connection.begin()
-                             ->execute(
-                                 "SELECT count(*) FROM pg_stat_activity "
-                                 "WHERE datname = current_database() "
-                                 "AND wait_event_type = 'Lock'",
-                                 {})
-                             .rows.at(0)
-                             .at(0)
-                             .get<std::int64_t>();
-    if (blocked > 0) {
-      return true;
-    }
-    std::this_thread::sleep_for(1ms);
-  }
-  return false;
-}
 
 void expect_error(const http::Response& response, int status,
                   const std::string& code) {
@@ -116,25 +83,23 @@ class SynthesizeDatabaseTest : public ::testing::Test {
   };
 
   void SetUp() override {
-    run("TRUNCATE users, wallets, inventories, histories RESTART IDENTITY", {});
+    run(*connection_,
+        "TRUNCATE users, wallets, inventories, histories RESTART IDENTITY");
     for (const std::int64_t id : {kUser, kOther}) {
-      run("INSERT INTO users (id, name, level, created_at, "
+      run(*connection_,
+          "INSERT INTO users (id, name, level, created_at, "
           "access_token_expires_at, refresh_token_expires_at) "
           "VALUES ($1, 'test', 1, $2, $3, $3)",
           {id, kNow, kNow + 24h});
-      run("INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
+      run(*connection_,
+          "INSERT INTO wallets (user_id, paid_gems, free_gems, coins) "
           "VALUES ($1, 1, 2, 1000)",
           {id});
     }
     // add_slot で決める番号と重ならないようにする
-    run("ALTER TABLE inventories ALTER COLUMN item_uid RESTART WITH 100", {});
+    run(*connection_,
+        "ALTER TABLE inventories ALTER COLUMN item_uid RESTART WITH 100");
     clock_.set_fixed(kNow);
-  }
-
-  void run(const std::string& sql, const std::vector<db::Value>& params) {
-    const auto transaction = connection_->begin();
-    transaction->execute(sql, params);
-    transaction->commit();
   }
 
   struct NewSlot {
@@ -144,7 +109,8 @@ class SynthesizeDatabaseTest : public ::testing::Test {
     sim::Clock::TimePoint acquired_at = kNow - 1h;
   };
   void add_slot(const NewSlot& slot, std::int64_t user_id = kUser) {
-    run("INSERT INTO inventories "
+    run(*connection_,
+        "INSERT INTO inventories "
         "(item_uid, user_id, item_id, quantity, acquired_at) "
         "VALUES ($1, $2, $3, $4, $5)",
         {slot.item_uid, user_id, slot.item_id, slot.quantity,
@@ -176,21 +142,8 @@ class SynthesizeDatabaseTest : public ::testing::Test {
     return exchange;
   }
 
-  // 応答が出るまで進める。遅延は待たない。
-  static http::Response finish(server::Step step, db::Connection& connection) {
-    while (true) {
-      if (auto* offload = std::get_if<server::Offload>(&step.action)) {
-        step = offload->work(connection)();
-      } else if (auto* wait = std::get_if<server::Wait>(&step.action)) {
-        step = wait->next();
-      } else {
-        return std::get<http::Response>(step.action);
-      }
-    }
-  }
-
   http::Response single(std::int64_t recipe_id) {
-    return finish(
+    return run_steps(
         synthesis_handler(recipes_, items_, clock_, random_)(
             make_exchange(nlohmann::json({{"recipe_id", recipe_id}}).dump())),
         *connection_);
@@ -200,7 +153,7 @@ class SynthesizeDatabaseTest : public ::testing::Test {
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
   http::Response bulk(std::int64_t recipe_id, int count,
                       db::Connection& connection) {
-    return finish(
+    return run_steps(
         bulk_synthesis_handler(recipes_, items_, clock_, random_)(make_exchange(
             nlohmann::json({{"recipe_id", recipe_id}, {"count", count}})
                 .dump())),
@@ -226,27 +179,27 @@ class SynthesizeDatabaseTest : public ::testing::Test {
 
  private:
   master::Items make_items() {
-    run("TRUNCATE items", {});
-    run("INSERT INTO items "
+    run(*connection_, "TRUNCATE items");
+    run(*connection_,
+        "INSERT INTO items "
         "(id, name, category, rarity, max_stack, stamina_recovery) VALUES "
         "(1001, '鉄の剣', 'weapon', 3, 1, NULL), "
         "(3001, '鉄鉱石', 'material', 1, 999, NULL), "
         "(3002, '宝石', 'material', 2, 999, NULL), "
-        "(4001, '水薬', 'consumable', 1, 99, 10)",
-        {});
+        "(4001, '水薬', 'consumable', 1, 99, 10)");
     return master::Items(*connection_);
   }
 
   master::Recipes make_recipes() {
-    run("TRUNCATE recipes, recipe_materials", {});
-    run("INSERT INTO recipes (id, output_item_id, coins_cost, success_rate) "
+    run(*connection_, "TRUNCATE recipes, recipe_materials");
+    run(*connection_,
+        "INSERT INTO recipes (id, output_item_id, coins_cost, success_rate) "
         "VALUES (1, 1001, 100, 10000), (2, 4001, 0, 10000), (3, 4001, 10, 0), "
-        "(4, 4001, 1, 5000), (5, 9999, 0, 10000), (6, 3001, 0, 10000)",
-        {});
-    run("INSERT INTO recipe_materials (recipe_id, item_id, quantity) VALUES "
+        "(4, 4001, 1, 5000), (5, 9999, 0, 10000), (6, 3001, 0, 10000)");
+    run(*connection_,
+        "INSERT INTO recipe_materials (recipe_id, item_id, quantity) VALUES "
         "(1, 3002, 2), (1, 3001, 10), (2, 3001, 1), (3, 3001, 1), "
-        "(4, 3001, 1), (5, 3001, 1), (6, 3001, 1)",
-        {});
+        "(4, 3001, 1), (5, 3001, 1), (6, 3001, 1)");
     return master::Recipes(*connection_);
   }
 };
@@ -367,7 +320,8 @@ TEST_F(SynthesizeDatabaseTest, ReturnsSlotAfterEachSuccess) {
 TEST_F(SynthesizeDatabaseTest, GrantsSeparateSlotsForUnstackableItem) {
   add_slot({.item_uid = 1, .item_id = kStone, .quantity = 200});
   add_slot({.item_uid = 2, .item_id = kGem, .quantity = 40});
-  run("UPDATE wallets SET coins = 2000 WHERE user_id = $1", {kUser});
+  run(*connection_, "UPDATE wallets SET coins = 2000 WHERE user_id = $1",
+      {kUser});
   const nlohmann::json body = body_of(bulk(kSwordRecipe, 20));
   ASSERT_EQ(body["items"].size(), 20U);
   EXPECT_EQ(
@@ -395,7 +349,8 @@ TEST_F(SynthesizeDatabaseTest, ChangesNothingWhenShort) {
   expect_error(bulk(kSwordRecipe, 3), 422, "insufficient_materials");
   EXPECT_EQ(state(), before);
 
-  run("UPDATE wallets SET coins = 199 WHERE user_id = $1", {kUser});
+  run(*connection_, "UPDATE wallets SET coins = 199 WHERE user_id = $1",
+      {kUser});
   expect_error(bulk(kSwordRecipe, 2), 422, "insufficient_coins");
   expect_error(bulk(kSwordRecipe, 3), 422, "insufficient_materials");
   EXPECT_EQ(state().slots, before.slots);
@@ -431,16 +386,16 @@ TEST_F(SynthesizeDatabaseTest, FailureKeepsEverything) {
   EXPECT_EQ(state(), before);
 
   // 3 回目の履歴を書く所で失敗する
-  run("CREATE FUNCTION fail_third() RETURNS trigger LANGUAGE plpgsql AS "
+  run(*connection_,
+      "CREATE FUNCTION fail_third() RETURNS trigger LANGUAGE plpgsql AS "
       "'BEGIN IF (SELECT count(*) FROM histories) >= 2 THEN "
-      "RAISE EXCEPTION ''test''; END IF; RETURN NEW; END'",
-      {});
-  run("CREATE TRIGGER fail_third BEFORE INSERT ON histories "
-      "FOR EACH ROW EXECUTE FUNCTION fail_third()",
-      {});
+      "RAISE EXCEPTION ''test''; END IF; RETURN NEW; END'");
+  run(*connection_,
+      "CREATE TRIGGER fail_third BEFORE INSERT ON histories "
+      "FOR EACH ROW EXECUTE FUNCTION fail_third()");
   EXPECT_THROW(bulk(kHalfRecipe, 3), std::exception);
-  run("DROP TRIGGER fail_third ON histories", {});
-  run("DROP FUNCTION fail_third()", {});
+  run(*connection_, "DROP TRIGGER fail_third ON histories");
+  run(*connection_, "DROP FUNCTION fail_third()");
   EXPECT_EQ(state(), before);
 }
 
@@ -451,9 +406,10 @@ TEST_F(SynthesizeDatabaseTest, ReadsMaterialsAfterWaitingForLock) {
   ASSERT_TRUE(auth::lock_user(*locked, kUser));
   locked->execute("UPDATE inventories SET quantity = 2 WHERE item_uid = 1", {});
   const auto worker = connect();
+  const auto pid = backend_pid(*worker->begin());
   auto response = std::async(std::launch::async,
                              [&] { return bulk(kPotionRecipe, 3, *worker); });
-  EXPECT_TRUE(wait_for_blocked(*connection_));
+  EXPECT_TRUE(wait_until_blocked(pid));
   locked->commit();
   expect_error(response.get(), 422, "insufficient_materials");
   EXPECT_EQ(state().slots, (std::vector<SlotRow>{{1, kStone, 2}}));
@@ -463,8 +419,8 @@ TEST_F(SynthesizeDatabaseTest, ReturnsUnauthorizedWhenUserDisappears) {
   server::Step step = synthesis_handler(
       recipes_, items_, clock_, random_)(make_exchange(R"({"recipe_id":1})"));
   step = std::get<server::Offload>(step.action).work(*connection_)();
-  run("DELETE FROM users WHERE id = $1", {kUser});
-  expect_error(finish(std::move(step), *connection_), 401, "unauthorized");
+  run(*connection_, "DELETE FROM users WHERE id = $1", {kUser});
+  expect_error(run_steps(std::move(step), *connection_), 401, "unauthorized");
 }
 
 }  // namespace
