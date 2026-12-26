@@ -447,6 +447,8 @@ TEST_F(IdempotencyDatabaseTest, OnlyOneOfConcurrentRegistrationsProceeds) {
                          [&](db::Connection& connection, std::int64_t /*i*/) {
                            return outcome(start(connection, key));
                          });
+    // 接続の失敗も結果の文になるので、失敗の出力に出す
+    SCOPED_TRACE(::testing::PrintToString(outcomes));
     std::size_t registered = 0;
     std::size_t in_use = 0;
     for (const std::string& text : outcomes) {
