@@ -63,29 +63,44 @@ if [ -n "$image_id_file" ]; then
   echo "$image" > "$image_id_file"
 fi
 
-# 手元の Mac では、すべてのコアを使わないように、並列数を抑える。
-# ビルド、clang-tidy、clang-query に効く。
-# CI の Linux では渡さず、コアの数に任せる
+# コンパイルの結果は、ccache で build/.ccache に残す。
+# CI は、このディレクトリをキャッシュする。
+# 大きさの上限は、GitHub Actions のキャッシュの枠に合わせて小さくする
+# DOC: https://ccache.dev/manual/latest.html
+ccache_dir=/workspace/build/.ccache
+ccache_maxsize=500M
+
+# 手元の Mac だけの設定。CI の Linux では、コアの数に任せる。
+# cpus: すべてのコアを使わないように、コンテナの全体に上限を付ける。
+# 並列数の環境変数を読まない ninja の直接の実行にも効く。
+# 並列数: 上限にそろえる。ビルド、clang-tidy、clang-query が読む。
+# ccache: 保存先を、すべての作業用のコピーで共有する。
+# どのコピーも /workspace にマウントするので、パスが同じになり、使い回せる
+# DOC: https://docs.docker.com/engine/containers/resource_constraints/
 # DOC: https://cmake.org/cmake/help/latest/envvar/CMAKE_BUILD_PARALLEL_LEVEL.html
 if [ "$(uname -s)" = Darwin ]; then
-  options+=(--env CMAKE_BUILD_PARALLEL_LEVEL=6)
+  shared_ccache="$HOME/Library/Caches/ghost-node/ccache"
+  mkdir -p "$shared_ccache"
+  ccache_dir=/ccache
+  ccache_maxsize=5Gi
+  options+=(
+    --cpus 4
+    --env CMAKE_BUILD_PARALLEL_LEVEL=4
+    --mount "type=bind,source=$shared_ccache,target=$ccache_dir"
+  )
 fi
 
 # 手元のユーザーで動かし、build/ の持ち主が root になるのを防ぐ。
 # nofile: シナリオテストは 500 本の接続を同時に開く。
 # Docker の既定が 1024 のことがある
 # DOC: https://docs.docker.com/engine/release-notes/29/
-# ccache: コンパイルの結果を build/.ccache に残す。
-# CI は、このディレクトリをキャッシュする。
-# 大きさの上限は、GitHub Actions のキャッシュの枠に合わせて小さくする
 # DOC: https://cmake.org/cmake/help/v4.2/envvar/CMAKE_LANG_COMPILER_LAUNCHER.html
-# DOC: https://ccache.dev/manual/latest.html
 docker run "${options[@]}" \
   --ulimit nofile=8192:8192 \
   --user "$(id -u):$(id -g)" \
   --env HOME=/tmp \
   --env CMAKE_CXX_COMPILER_LAUNCHER=ccache \
-  --env CCACHE_DIR=/workspace/build/.ccache \
-  --env CCACHE_MAXSIZE=500M \
+  --env CCACHE_DIR="$ccache_dir" \
+  --env CCACHE_MAXSIZE="$ccache_maxsize" \
   --mount "type=bind,source=$root,target=/workspace" \
   "$image" "$@"

@@ -11,9 +11,9 @@ up: server-up
 # サーバー、PostgreSQL の順に止める (データは残る)
 down: server-down db-down
 
-# サーバーとテストをビルドする (サニタイザーなし)
-build:
-    scripts/heavy.sh scripts/toolchain-run.sh scripts/build.sh release
+# サーバーとテストをビルドする (サニタイザーなし。"auth friend" のように渡すと、そのモジュールと依存だけで、テストは含まない)
+build modules="":
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/build.sh release --modules {{ quote(modules) }}
 
 # 単体テストを ASan と UBSan 付きで動かす ("auth friend" のように渡すと、それを使うテストだけ)
 test-unit modules="":
