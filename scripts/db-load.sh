@@ -6,6 +6,7 @@
 # 確定することがある。もう一度流せばよい。
 # justfile の db-load から呼ぶ。
 # scripts/test-scenario.sh と scripts/test-api.sh も呼ぶ。
+# CI では scripts/ci-server-image.sh も呼ぶ。
 # 使い捨ての DB を使う scripts/verify-*.sh も呼ぶ。
 # 投入先は、次の環境変数で変わる。
 #   COMPOSE_PROJECT_NAME

@@ -101,7 +101,7 @@ cpp_lint_ignores() {
     db/* | tools/* | compose.yaml | tests/scenario/compose.yaml | tests/api/* | .dockerignore) return 0 ;;
     local.just | verify.just) return 0 ;;
     scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp) return 0 ;;
-    scripts/db-*.sh | scripts/server-check.sh) return 0 ;;
+    scripts/db-*.sh | scripts/server-check.sh | scripts/ci-server-image.sh) return 0 ;;
     scripts/build.sh | scripts/test-*.sh | scripts/install-golangci-lint.sh) return 0 ;;
     scripts/ci-changes.sh | scripts/ci-changes-test.sh | scripts/ci-replay.sh) return 0 ;;
     scripts/api-check.sh | scripts/api-check-*.py | scripts/api-check-requirements.txt) return 0 ;;
