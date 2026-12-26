@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# PR で変えた .cpp と、変えたヘッダーや CMakeLists.txt と同じモジュールの .cpp だけを clang-tidy で
-# 検査する。モジュールに割り当てられないファイルを変えたときと、PR の差分が分からないときは、
+# PR で変えた .cpp と、変えたヘッダーや CMakeLists.txt と同じモジュールの .cpp だけを clang-tidy と
+# clang-query で検査する。モジュールに割り当てられないファイルを変えたときと、PR の差分が分からないときは、
 # すべてを検査する。ヘッダーを読む、ほかのモジュールの .cpp は、main で検査する。ただし、同じモジュールの
 # .cpp が読まないヘッダーは、検査から漏れるので、実際に読む .cpp を検査する。
 # justfile の tidy-pr から呼ぶ。.github/workflows/ci-cpp.yaml が使う。

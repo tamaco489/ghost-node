@@ -51,7 +51,7 @@ fmt:
 fmt-check:
     scripts/toolchain-run.sh scripts/format.sh check
 
-# C++ のコードを clang-tidy で検査する
+# C++ のコードを clang-tidy と clang-query で検査する
 tidy:
     scripts/heavy.sh scripts/toolchain-run.sh scripts/tidy.sh
 

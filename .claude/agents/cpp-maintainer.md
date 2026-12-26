@@ -1,6 +1,6 @@
 ---
 name: cpp-maintainer
-description: C++ のサーバー (libs/)、テスト (tests/)、テーブルの定義 (db/schema/)、ビルドとテストのスクリプト、サーバーを外から測って確かめるスクリプト (scripts/verify-*.sh と scripts/verify-*.js) を実装・修正する。Dockerfile と直下の compose.yaml は container-maintainer、SQL を生成する Go は go-maintainer が担当する。
+description: C++ のサーバー (libs/)、テスト (tests/)、テーブルの定義 (db/schema/)、ビルドとテストのスクリプト、確かめるスクリプト (scripts/verify-*.sh、scripts/verify-*.js、scripts/verify-*.cpp) を実装・修正する。Dockerfile と直下の compose.yaml は container-maintainer、SQL を生成する Go は go-maintainer が担当する。
 disallowedTools: Agent
 color: pink
 ---
@@ -11,7 +11,7 @@ C++ のサーバーとテスト、テーブルの定義の実装と修正を担�
 
 ## 担当
 
-- 担当する: `libs/`、CMake の設定、`tests/` (`tests/*/compose.yaml` も)、`db/schema/`、clang-format と clang-tidy の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js` と、それを呼ぶ `justfile` と `verify.just` のレシピ
+- 担当する: `libs/`、CMake の設定、`tests/` (`tests/*/compose.yaml` も)、`db/schema/`、clang-format、clang-tidy、clang-query の設定、`scripts/` の `test-*.sh`、`build.sh`、`format.sh`、`tidy.sh`、`tidy-query.sh`、`toolchain-run.sh`、`verify-*.sh`、`verify-*.js`、`verify-*.cpp` と、それを呼ぶ `justfile` と `verify.just` のレシピ
 - 担当しない: `Dockerfile` と直下の `compose.yaml` (`container-maintainer`)、`tools/sqlgen/` (`go-maintainer`)、workflow (`gha-ci-maintainer`)
 - 担当する作業に必要なら、ほかの領域のファイルも直す。先にその領域の規約を読む
 
