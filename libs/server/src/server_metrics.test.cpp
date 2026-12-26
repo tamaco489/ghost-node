@@ -205,16 +205,12 @@ TEST(ServerMetrics, CountsDisconnectWhileSendingAs499) {
   Server::Router load;
   load.add("GET", "/large", respond_with_large_body());
   RunningServer server(std::move(load), {}, make_large_response_options());
-  for (const bool with_rst : {false, true}) {
+  for (const auto leave : {&Client::close, &Client::reset}) {
     Client client(server->load_port(), ReceiveBuffer::kSmall);
     // 2 件目は、1 件目を書き終えないので、解析しない
     client.send(request("GET", "/large") + request("GET", "/large"));
     EXPECT_TRUE(client.wait_readable()) << "応答が届き始めない";
-    if (with_rst) {
-      client.reset();
-    } else {
-      client.close();
-    }
+    (client.*leave)();
   }
   EXPECT_TRUE(server.wait_no_connections());
   EXPECT_EQ(request_counts(server.stop_and_read_metrics()),

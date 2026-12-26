@@ -218,7 +218,8 @@ TEST_F(IdempotencyDatabaseTest, OldAttemptCannotTouchNewRegistration) {
     const Attempt old_attempt = attempt_of(start(*connection_, "k"));
     if (expired) {
       complete(old_attempt);
-    } else {
+    }
+    if (!expired) {
       run(*connection_, "DELETE FROM idempotency_keys");
     }
     const Attempt new_attempt =

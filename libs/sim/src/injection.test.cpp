@@ -208,7 +208,8 @@ TEST(InjectionTest, OneDrawIsSplitBetweenErrorAndTimeout) {
     ASSERT_EQ(decision.result, expected);
     if (expected == CallResult::kTimeout) {
       ASSERT_EQ(decision.delay, 3s);
-    } else {
+    }
+    if (expected != CallResult::kTimeout) {
       ASSERT_LE(decision.delay, 100ms);
     }
     ++counts.at(static_cast<std::size_t>(expected));

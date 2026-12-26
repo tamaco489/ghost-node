@@ -215,11 +215,11 @@ int expect_one_draw_per_request(std::uint16_t port, TestInjection& expected,
     if (client->wait_readable()) {
       actual_order += '.';
       EXPECT_EQ(client->receive().status, status);
-    } else {
-      actual_order += 'x';
-      ++resets;
-      client = std::make_unique<Client>(port);
+      continue;
     }
+    actual_order += 'x';
+    ++resets;
+    client = std::make_unique<Client>(port);
   }
   EXPECT_EQ(actual_order, expected_order);
   return resets;

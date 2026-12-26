@@ -151,12 +151,12 @@ TEST(TopCache, GivesOneAggregationToConcurrentThreads) {
           ready.arrive_and_wait();
           given.at(i) = cache.find(1, kNow).aggregation;
           looked.arrive_and_wait();
-          if (given.at(i)) {
-            given.at(i).reset();
-            ++woken;
-          } else {
+          if (!given.at(i)) {
             cache.wait(1, [&woken] { ++woken; });
+            return;
           }
+          given.at(i).reset();
+          ++woken;
         });
       }
     }

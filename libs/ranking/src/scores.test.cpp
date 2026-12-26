@@ -151,8 +151,9 @@ SubmitResult run_submit(const State& state, std::int64_t score,
   SubmitResult submitted{.code = "", .submission = std::nullopt, .calls = {}};
   if (const auto* error = std::get_if<http::Error>(&result)) {
     submitted.code = error->code;
-  } else {
-    submitted.submission = std::get<ScoreSubmission>(result);
+  }
+  if (const auto* submission = std::get_if<ScoreSubmission>(&result)) {
+    submitted.submission = *submission;
   }
   submitted.calls = std::move(calls);
   return submitted;

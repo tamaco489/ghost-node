@@ -48,21 +48,23 @@ class Receiver {
       if (const auto* request = std::get_if<Request>(&result)) {
         EXPECT_FALSE(parser_.in_progress());
         results_.push_back(describe(*request));
-      } else if (const auto* expect = std::get_if<ExpectContinue>(&result)) {
+        continue;
+      }
+      if (const auto* expect = std::get_if<ExpectContinue>(&result)) {
         EXPECT_TRUE(parser_.in_progress());
         results_.push_back("continue|" + describe(expect->head));
-      } else {
-        // 受信側に残らない
-        EXPECT_EQ(unused_, "");
-        if (const auto* error = std::get_if<ParseError>(&result)) {
-          EXPECT_FALSE(parser_.in_progress());
-          const auto text = describe(*error);
-          if (results_.empty() || results_.back() != text) {
-            results_.push_back(text);
-          }
-        }
-        return;
+        continue;
       }
+      // 受信側に残らない
+      EXPECT_EQ(unused_, "");
+      if (const auto* error = std::get_if<ParseError>(&result)) {
+        EXPECT_FALSE(parser_.in_progress());
+        const auto text = describe(*error);
+        if (results_.empty() || results_.back() != text) {
+          results_.push_back(text);
+        }
+      }
+      return;
     }
   }
 
