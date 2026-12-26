@@ -33,8 +33,8 @@ class Histories : public ScenarioTest {
              {"Authorization", "Bearer user-" + std::to_string(user_id)}}});
   }
 
-  // 全ページを順に読み、行を返った順に並べる。どのページの件数も、total と
-  // 同じになることを確かめる。
+  // 全ページを順に読み、行を返った順に並べる。
+  // どのページの件数も、total と同じになることを確かめる。
   nlohmann::json read_all(const std::string& filter, std::int64_t page_size,
                           std::int64_t total) {
     nlohmann::json rows = nlohmann::json::array();
@@ -106,8 +106,8 @@ TEST_F(Histories, DelaysInProportionToPageNumber) {
             100);
   EXPECT_GE(elapsed(1), milliseconds{150});
   EXPECT_GE(elapsed(4), milliseconds{450});
-  // 比例する分は 500 ミリ秒で止まる。止まらなければ、クライアントの時間切れに
-  // なる
+  // 比例する分は 500 ミリ秒で止まる。
+  // 止まらなければ、クライアントの時間切れになる
   EXPECT_GE(elapsed(1'000'000), milliseconds{550});
 }
 

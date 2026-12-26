@@ -76,8 +76,8 @@ struct HandlerResult {
   Events events;
 };
 
-// ワーカーの処理が終わった、次の段まで進める。injection を渡すと、DB の障害を
-// 掛ける。
+// ワーカーの処理が終わった、次の段まで進める。
+// injection を渡すと、DB の障害を掛ける。
 HandlerResult run_worker(std::int64_t user_id, const std::string& id,
                          sim::Injection* injection = nullptr) {
   const FixedClock clock;

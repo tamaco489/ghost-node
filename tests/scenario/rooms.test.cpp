@@ -330,8 +330,9 @@ TEST_F(RoomScenario, DoesNotWaitBeforeAllocationOrForDatabaseFault) {
   EXPECT_LT(failed.elapsed, 2000ms);
 }
 
-// 時間ではなく順番で確かめる。ワーカーの数より多くの作成が割り当てを待って
-// いる間に、DB を使うほかの処理が終わるか
+// 時間ではなく順番で確かめる。
+// ワーカーの数より多くの作成が割り当てを待っている間に、
+// DB を使うほかの処理が終わるか
 TEST_F(RoomScenario, WaitsForAllocationWithoutHoldingWorkers) {
   const std::string id = create(kUser, 4);
   ASSERT_FALSE(id.empty());

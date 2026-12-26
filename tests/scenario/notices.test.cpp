@@ -11,8 +11,8 @@
 namespace ghost::scenario {
 namespace {
 
-// db/master/notices.csv の 21 の公開時刻と、その 1 秒前。1〜20 は公開済みで、
-// 22 はまだ公開前になる
+// db/master/notices.csv の 21 の公開時刻と、その 1 秒前。
+// 1〜20 は公開済みで、22 はまだ公開前になる
 const std::string kJustBefore = "2098-12-31T23:59:59Z";
 const std::string kPublished = "2099-01-01T00:00:00Z";
 

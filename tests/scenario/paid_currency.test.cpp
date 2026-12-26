@@ -230,8 +230,8 @@ TEST_F(PaidCurrency, CanBeSentAgainAfterGrantFails) {
 }
 
 TEST_F(PaidCurrency, GrantsOnceWhenSentTogether) {
-  // どのリクエストも、最初の購入が終わる前に届く長さにする。終わったあとに
-  // 届くと、保存した応答の 200 が返り、下の件数が合わない
+  // どのリクエストも、最初の購入が終わる前に届く長さにする。
+  // 終わったあとに届くと、保存した応答の 200 が返り、下の件数が合わない
   ASSERT_NO_FATAL_FAILURE(
       change_target("payment", {{"latency_ms", {{"min", 500}, {"max", 500}}}}));
   for (int round = 0; round < kConcurrentRounds; ++round) {

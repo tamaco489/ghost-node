@@ -200,8 +200,9 @@ struct HandlerResult {
   Events events;
 };
 
-// 処理を応答まで進める。ループのタイマーで待つ所は wait:<ミリ秒>、ワーカーに
-// 渡す所は worker:<組> として記録する。
+// 処理を応答まで進める。
+// ループのタイマーで待つ所は wait:<ミリ秒>、
+// ワーカーに渡す所は worker:<組> として記録する。
 http::Response run_steps(server::Step step, db::Connection& connection,
                          Events& events) {
   while (true) {
@@ -228,8 +229,8 @@ http::Response run_steps(server::Step step, db::Connection& connection,
 }
 
 // 注入の一覧。割り当ての遅延を 30ms、DB の障害の遅延を 20ms に固定する。
-// エンドポイントの遅延は endpoint_delay にする。参加の処理は、この遅延を実際に
-// 待つので、0 のままにする。
+// エンドポイントの遅延は endpoint_delay にする。
+// 参加の処理は、この遅延を実際に待つので、0 のままにする。
 struct TestInjection {
   explicit TestInjection(std::chrono::milliseconds endpoint_delay = 0ms)
       : injection(random,
@@ -278,8 +279,8 @@ TEST_F(CreateHandler, WaitsForAllocationOutsideTransaction) {
   TestInjection injection(10ms);
   const auto result = create({}, R"({"capacity":2})", &injection.injection);
   EXPECT_EQ(result.response.status, 201);
-  // 割り当てと DB の障害は、どちらもトランザクションを終えてから、
-  // ループのタイマーで待つ
+  // 割り当てと DB の障害は、どちらもトランザクションを終えてから待つ。
+  // 待つのはループのタイマー
   EXPECT_EQ(
       result.events,
       Events({"worker:general", "begin", "authenticate", "find", "commit",
@@ -343,8 +344,8 @@ TEST_F(CreateHandler, ReturnsUnavailableWithoutCreatingWhenAllocationFails) {
   EXPECT_EQ(failed.response.status, 503);
   EXPECT_EQ(nlohmann::json::parse(failed.response.body)["error"]["code"],
             "room_server_unavailable");
-  // 失敗でも、割り当てとエンドポイントの遅延は待つ。DB の障害は引かず、
-  // ルームも足さない
+  // 失敗でも、割り当てとエンドポイントの遅延は待つ。
+  // DB の障害は引かず、ルームも足さない
   EXPECT_EQ(failed.events, Events({"worker:general", "begin", "authenticate",
                                    "find", "commit", "wait:30", "wait:10"}));
   EXPECT_EQ(injection.injection.fail_next(server::kDatabaseTarget), 1);

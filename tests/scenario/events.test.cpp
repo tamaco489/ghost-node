@@ -52,8 +52,8 @@ TEST_F(Events, ReturnsEventFields) {
   EXPECT_EQ(body.at("data").at(2).at("type"), "limited_sale");
 }
 
-// 期間は db/master/events.csv の値。2 は 2099 年に始まり、3 は 2000
-// 年に終わる。
+// 期間は db/master/events.csv の値。
+// 2 は 2099 年に始まり、3 は 2000 年に終わる。
 TEST_F(Events, ChangesAtStartAndEnd) {
   struct Case {
     std::string now;

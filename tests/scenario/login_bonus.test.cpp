@@ -44,8 +44,8 @@ nlohmann::json received_body(int consecutive_days,
 
 class LoginBonus : public ScenarioTest {
  protected:
-  // 日本時間の 2030-01-01 が終わる 1 ミリ秒前で時刻を止める。まだ受け取った
-  // ことがなく、プレゼントもない状態にする
+  // 日本時間の 2030-01-01 が終わる 1 ミリ秒前で時刻を止める。
+  // まだ受け取ったことがなく、プレゼントもない状態にする
   void SetUp() override {
     ASSERT_NO_FATAL_FAILURE(ScenarioTest::SetUp());
     ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-01T23:59:59.999+09:00"));

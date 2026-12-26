@@ -228,8 +228,8 @@ TEST_F(ReservationScenario, AcceptsOneOfTwoRequestsFromSameUser) {
   }
 }
 
-// 時間ではなく順番で確かめる。予約がすべて行のロックを待っている間に、ほかの
-// 処理が終わるか
+// 時間ではなく順番で確かめる。
+// 予約がすべて行のロックを待っている間に、ほかの処理が終わるか
 TEST_F(ReservationScenario, DoesNotBlockOtherEndpoints) {
   Database holder;
   holder.execute("BEGIN");

@@ -61,8 +61,8 @@ class DonationScenario : public ScenarioTest {
     prepare_donors();
   }
 
-  // 範囲のユーザーのコインを揃え、ギルド 1 に加入させる。どのギルドにも
-  // 加入していない状態で呼ぶ
+  // 範囲のユーザーのコインを揃え、ギルド 1 に加入させる。
+  // どのギルドにも加入していない状態で呼ぶ
   void prepare_donors() {
     database_.execute(
         "UPDATE wallets SET coins = " + std::to_string(kInitialCoins) +

@@ -91,8 +91,8 @@ class RaidDatabaseTest : public ::testing::Test {
     return result;
   }
 
-  // 1 行目の bigint の列を読む。bigint の sum() は numeric になるので、
-  // bigint に変えてから渡す
+  // 1 行目の bigint の列を読む。
+  // bigint の sum() は numeric になるので、bigint に変えてから渡す
   std::int64_t integer(const std::string& sql) {
     return run(sql, {}).rows.at(0).at(0).get<std::int64_t>();
   }
@@ -186,7 +186,7 @@ TEST_F(RaidDatabaseTest, RestoresInitialValues) {
             2);
 }
 
-// 攻撃が行のロックを待っている間に、管理 API の変更が先に確定したときは、
+// 攻撃が行のロックを待っている間に、管理 API の変更が先に確定する場合。
 // 変更したあとの値から減らすか
 TEST_F(RaidDatabaseTest, AttacksValueSetWhileWaitingForLock) {
   const auto holder = connection_->begin();

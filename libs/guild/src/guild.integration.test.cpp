@@ -32,8 +32,9 @@ constexpr sim::Clock::TimePoint kStart = std::chrono::sys_days{2026y / 1 / 1};
 constexpr sim::Clock::TimePoint kEnd = std::chrono::sys_days{2027y / 1 / 1};
 
 constexpr std::int64_t kUsers = 100;
-// 同時に加入するスレッドの数。1 本ずつ接続するので、PostgreSQL の既定の
-// max_connections (100) より少なくする
+// 同時に加入するスレッドの数。
+// 1 本ずつ接続するので、
+// PostgreSQL の既定の max_connections (100) より少なくする
 constexpr std::int64_t kJoiners = 50;
 
 class FixedClock final : public sim::Clock {
@@ -82,8 +83,8 @@ std::vector<std::string> run_concurrently(
         } catch (const std::exception& error) {
           result = error.what();
         }
-        // 失敗しても数え、ほかのスレッドが待ち続けないようにする。数えるのは
-        // ここの 1 回だけにする
+        // 失敗しても数え、ほかのスレッドが待ち続けないようにする。
+        // 数えるのはここの 1 回だけにする
         ready.arrive_and_wait();
         if (connection == nullptr) {
           return;
@@ -140,8 +141,8 @@ class GuildDatabaseTest : public ::testing::Test {
     return join_guild(*connection_, id, user_id);
   }
 
-  // 1 行目の bigint の列を読む。int の列と sum() の結果は、
-  // bigint に変えてから渡す
+  // 1 行目の bigint の列を読む。
+  // int の列と sum() の結果は、bigint に変えてから渡す
   std::int64_t integer(const std::string& sql,
                        const std::vector<db::Value>& params) {
     return run(sql, params).rows.at(0).at(0).get<std::int64_t>();
@@ -323,7 +324,7 @@ TEST_F(GuildDatabaseTest, ReadsConsistentSnapshotWhileJoining) {
 
 // 1 人が 2 つのギルドに同時に加入しても、成功は 1 つだけか
 TEST_F(GuildDatabaseTest, JoinsOnlyOneGuildWhenJoinedConcurrently) {
-  // 定員に達すると guild_full になり、確かめたいことと分けられないので、
+  // 定員に達すると guild_full になり、確かめたいことと分けられない。
   // ギルド 2 にも全員が入れるようにする
   run("UPDATE guilds SET capacity = 30 WHERE id = 2", {});
   for (std::int64_t user_id = 1; user_id <= 20; ++user_id) {

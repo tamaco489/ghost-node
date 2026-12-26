@@ -32,8 +32,8 @@ class Inventory : public ScenarioTest {
              {"Authorization", "Bearer user-" + std::to_string(user_id)}}});
   }
 
-  // 全ページを順に読み、枠を返った順に並べる。どのページの件数も、total と
-  // 同じになることを確かめる。
+  // 全ページを順に読み、枠を返った順に並べる。
+  // どのページの件数も、total と同じになることを確かめる。
   nlohmann::json read_all(const std::string& filter, std::int64_t page_size,
                           std::int64_t total) {
     nlohmann::json rows = nlohmann::json::array();

@@ -391,8 +391,8 @@ TEST_F(RankingScenario, OnlyOneAggregatesWhenCacheExpires) {
             OutcomeCounts({{"200", 39}, {"500 internal_error", 1}}));
 }
 
-// 待つ件数を一般用のワーカーの 16 本より多くし、ワーカーを持たないことも
-// 確かめる
+// 待つ件数を一般用のワーカーの 16 本より多くする。
+// ワーカーを持たないことも確かめる
 TEST_F(RankingScenario, WaitersContinueAfterOneAggregationFails) {
   ASSERT_EQ(put_database_fault({{"latency_ms", {{"min", 300}, {"max", 300}}},
                                 {"fail_next", 1}}),
