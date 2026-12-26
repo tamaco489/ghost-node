@@ -18,7 +18,7 @@ namespace ghost::server {
 inline constexpr std::uint16_t kLoadPort = 18080;
 inline constexpr std::uint16_t kAdminPort = 19090;
 
-// 上限と期限は、どれも仮の値。負荷をかけて測ってから見直す。
+// 上限と期限は、この値のまま使う。負荷をかけて、最適かを確かめた値ではない
 inline constexpr std::size_t kMaxLoadConnections = 4096;
 inline constexpr std::size_t kMaxAdminConnections = 64;
 inline constexpr std::size_t kMaxReceiveBuffer = std::size_t{64} * 1024;
