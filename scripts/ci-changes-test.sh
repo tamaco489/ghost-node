@@ -8,6 +8,7 @@
 # なければ失敗にする。
 # レシピのファイルについて、次のことも確かめる。
 #   PR の CI が呼ぶレシピが、just/ の領域のファイルだけで動く
+#   領域のファイルに、PR の CI が呼ばないレシピがない
 #   justfile には、import の一覧、設定、default、up、down だけがある
 #   just/ のすべてのファイルを justfile が読み込み、設定は justfile だけにある
 # just/lint.just の ci-changes-test から呼ぶ。
@@ -639,9 +640,17 @@ fi
 # import と mod も、直下を見れば構成が分かるように、justfile にだけ書く
 while IFS= read -r path; do
   total=$((total + 1))
-  if grep -E '^(set|export|unexport|import\??|mod\??)[[:space:]]' "$source_dir/$path" > "$work/log"; then
+  if grep -E '^(set|export|unexport|mod\??)[[:space:]]|^import\??([[:space:]"]|'"'"')' "$source_dir/$path" > "$work/log"; then
     failed=$((failed + 1))
     echo "NG: $path に設定か import がある。justfile に書く" >&2
+    cat "$work/log" >&2
+  fi
+  # 同じ名前があると、justfile を読めない。
+  # 重複を許す設定では、直下のレシピが優先され、下の写しと違う動きになる
+  total=$((total + 1))
+  if grep -E '^(@|alias[[:space:]]+)?(default|up|down)([[:space:]].*)?:' "$source_dir/$path" > "$work/log"; then
+    failed=$((failed + 1))
+    echo "NG: $path に、justfile のレシピと同じ名前がある" >&2
     cat "$work/log" >&2
   fi
   case "$path" in
@@ -686,6 +695,22 @@ for recipe in $recipes; do
     cat "$work/log" >&2
   fi
 done
+
+# 領域のファイルに、PR の CI が呼ばないレシピがないこと。
+# 手元用のレシピを直しただけで、重いジョブが動くため。
+# ほかのレシピの依存先は、呼ばれるものとみなす。
+# recipes が空なら、上で失敗にしている
+if [ -n "${recipes//$'\n'/}" ]; then
+  just --justfile "$pull_request/justfile" --dump --dump-format json > "$work/dump.json"
+  names="$(jq -r '(.recipes | keys) - [.recipes[].dependencies[].recipe] | .[]' "$work/dump.json")"
+  for recipe in $names; do
+    total=$((total + 1))
+    if ! grep --quiet --line-regexp --fixed-strings -e "$recipe" <<< "$recipes"; then
+      failed=$((failed + 1))
+      echo "NG: 領域のファイルの $recipe を、PR の CI が呼ばない。just/local.just に書く" >&2
+    fi
+  done
+fi
 
 if [ "$failed" -ne 0 ]; then
   echo "$total 件のうち $failed 件が、期待と違う" >&2

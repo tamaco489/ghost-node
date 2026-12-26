@@ -4,7 +4,7 @@
 # 最後の VACUUM だけが失敗したときは、データは入っている。
 # Ctrl-C などで途中で止めると、コンテナの中の psql が動き続ける。
 # 確定することがある。もう一度流せばよい。
-# just/db.just の db-load から呼ぶ。
+# just/local.just の db-load から呼ぶ。
 # scripts/test-scenario.sh と scripts/test-api.sh も呼ぶ。
 # CI では scripts/ci-server-image.sh も呼ぶ。
 # 使い捨ての DB を使う scripts/verify-*.sh も呼ぶ。

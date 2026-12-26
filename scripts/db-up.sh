@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PostgreSQL だけを起動し、接続できるまで待つ。
-# just/db.just の db-up と、scripts/server-check.sh から呼ぶ。
+# just/local.just の db-up と、scripts/server-check.sh から呼ぶ。
 # CI では scripts/ci-server-image.sh も呼ぶ。
 # PostgreSQL を使う scripts/verify-*.sh の多くも呼ぶ。
 # 使い方: scripts/db-up.sh

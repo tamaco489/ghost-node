@@ -50,6 +50,16 @@ api-docs-down:
 db-gen:
     scripts/heavy.sh scripts/db-gen.sh
 
+# テーブルを作り直し、SQL を生成してデータを入れる。最初は all を使う (サーバーは止めておく): master、users、all
+[group('db')]
+db-load target="":
+    scripts/heavy.sh scripts/db-load.sh {{ quote(target) }}
+
+# PostgreSQL だけを起動し、接続できるまで待つ
+[group('db')]
+db-up:
+    scripts/db-up.sh
+
 # PostgreSQL を止めて、コンテナを消す (データは残る)
 [group('db')]
 db-down:
