@@ -100,8 +100,8 @@ function(ghost_add_integration_test module)
 endfunction()
 
 # シナリオテストの実行ファイル ghost_scenario_test を作る。
-# このテストは、動いているサーバーに HTTP で送る。
 # CTest のラベル scenario で登録する。tests/scenario/ から 1 回だけ呼ぶ。
+# このテストは、動いているサーバーに HTTP でリクエストを送る。
 # SOURCES には、main と共通の部品も書く。scripts/test-scenario.sh が動かす。
 # 使い方:
 #   ghost_add_scenario_test(SOURCES <ソース>... [LIBS <ターゲット>...])
