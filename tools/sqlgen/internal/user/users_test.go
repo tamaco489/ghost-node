@@ -11,8 +11,10 @@ import (
 	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/testutil"
 )
 
-// 全員分は大きいので、500 人おきと、期限切れの範囲の境目の前後と、期限切れの一部だけを比べる。
-// 項目ごとに 1 つの乱数の列を順に使うので、途中の値が変われば、あとの人の値も変わる。
+// 全員分は大きいので、500 人おきと、期限切れの範囲の境目の前後と、
+// 期限切れの一部だけを比べる。
+// 項目ごとに 1 つの乱数の列を順に使う。
+// そのため、途中の値が変われば、あとの人の値も変わる。
 func TestWriteUsers(t *testing.T) {
 	var rows []schema.Row
 	for _, r := range generateUsers() {

@@ -15,10 +15,12 @@ const (
 	raidStatusActive = "active"
 )
 
-// sharedOutputTable は、CSV の行から作る表。table の列の順番は db/schema/shared.sql と同じにする。
+// sharedOutputTable は、CSV の行から作る表。
+// table の列の順番は db/schema/shared.sql と同じにする。
 type sharedOutputTable struct {
-	table   schema.Table
-	initial func(src schema.Row) map[string]any // CSV の行から、CSV にない列の初期値を作る
+	table schema.Table
+	// CSV の行から、CSV にない列の初期値を作る
+	initial func(src schema.Row) map[string]any
 }
 
 var sharedOutputTables = []sharedOutputTable{

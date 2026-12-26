@@ -25,11 +25,13 @@ func TestGenerateは3つのファイルを出す(t *testing.T) {
 	}
 }
 
-// 誤りを見つける場所が、CSV の読み込みでもユーザーのデータの組み立てでも、前に生成したファイルは残る。
+// 誤りを見つける場所が、CSV の読み込みでも、
+// ユーザーのデータの組み立てでも、前に生成したファイルは残る。
 func TestGenerateは誤りがあればどれも書き換えない(t *testing.T) {
 	cases := map[string]struct {
 		edit testutil.Edit
-		want string // 誤りに含まれる文。意図した経路で失敗したことを確かめる
+		// 誤りに含まれる文。意図した経路で失敗したことを確かめる
+		want string
 	}{
 		"CSV の誤り": {
 			edit: testutil.Edit{File: "quests.csv", Old: "森,1", New: "森,0"},

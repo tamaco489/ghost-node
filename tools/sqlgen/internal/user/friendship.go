@@ -10,7 +10,8 @@ import (
 
 const (
 	// 1 人に決めるフレンドの人数の上限 (0 からこの値まで)。
-	// サーバーの上限 (kFriendLimit の 50) に届かないようにして、申請を受け取れる余地を残す
+	// サーバーの上限 (kFriendLimit の 50) に届かないようにして、
+	// 申請を受け取れる余地を残す
 	maxFriendCount = 20
 
 	// フレンドが、ちょうど上限の数いる人。人数は kFriendLimit (50) と同じ
@@ -42,7 +43,9 @@ func friendshipsTable() userTable {
 
 // generateFriendships は、フレンドの関係を、両方向そろえて、主キーの順に返す。
 //
-// 1 人ずつ人数を決め、フレンドの数を決めた人の相手を先に選び、残りの人数を組にする。
+// 1 人ずつ人数を決める。
+// フレンドの数を決めた人の相手を先に選ぶ。
+// 残りの人数を組にする。
 func generateFriendships() []friendship {
 	remaining := randomFriendCounts()
 	friendships := fullUserFriendships(remaining)
@@ -54,7 +57,8 @@ func generateFriendships() []friendship {
 	return slices.Compact(friendships)
 }
 
-// randomFriendCounts は、1 人ずつのフレンドの人数を、番号で引けるように返す。0 番は使わない。
+// randomFriendCounts は、1 人ずつのフレンドの人数を、番号で引けるように返す。
+// 0 番は使わない。
 func randomFriendCounts() []int64 {
 	counts := random.New(streamFriendCount)
 	remaining := make([]int64, userCount+1)
@@ -69,9 +73,12 @@ func bothDirections(a, b int64) []friendship {
 	return []friendship{{a, b}, {b, a}}
 }
 
-// fullUserFriendships は、フレンドが上限の数いる人の関係を返し、使った分を remaining から引く。
+// fullUserFriendships は、フレンドが上限の数いる人の関係を返す。
+// 使った分を remaining から引く。
 func fullUserFriendships(remaining []int64) []friendship {
-	// 相手の札を 1 枚ずつ先に使う。相手をテストに使う人から選ぶと、その人からの申請が「すでにフレンド」になる
+	// 相手の札を 1 枚ずつ先に使う。
+	// 相手をテストに使う人から選ぶと、
+	// その人からの申請が「すでにフレンド」になる
 	remaining[fullFriendUserID] = 0
 	var friendships []friendship
 	friendCount := 0
@@ -90,7 +97,9 @@ func fullUserFriendships(remaining []int64) []friendship {
 }
 
 // pairedFriendships は、残りの人数の分の札を配り、混ぜた札を 2 枚ずつ組にする。
-// 自分どうしの組は捨てる。同じ相手との 2 組目は呼び出し側で消すので、人数は決めた数より少なくなることがあるが、多くはならない。
+// 自分どうしの組は捨てる。
+// 同じ相手との 2 組目は呼び出し側で消す。
+// そのため、人数は決めた数より少なくなることがあるが、多くはならない。
 func pairedFriendships(remaining []int64) []friendship {
 	var cards []int64
 	for id, count := range remaining {

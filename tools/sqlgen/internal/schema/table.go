@@ -5,7 +5,8 @@ import (
 	"slices"
 )
 
-// Table は、DB の表の形と、CSV から読む表 (マスターと共有の表) ならその CSV の形と、1 つの表の中で確かめる条件。
+// Table は、DB の表の形と、1 つの表の中で確かめる条件を持つ。
+// CSV から読む表 (マスターと共有の表) なら、その CSV の形も持つ。
 type Table struct {
 	Name       string
 	Columns    []Column
@@ -16,9 +17,11 @@ type Table struct {
 
 // Column は、表の 1 つの列。
 type Column struct {
-	Name     string
-	Parse    Parser
-	Nullable bool // true の列だけ、空欄を NULL とする。ほかの列の空欄は誤りにする
+	Name  string
+	Parse Parser
+	// true の列だけ、空欄を NULL とする。
+	// ほかの列の空欄は誤りにする
+	Nullable bool
 }
 
 // Reference は、Column の値が、Target の表の id にあることを求める。
