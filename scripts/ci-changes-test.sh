@@ -27,7 +27,7 @@ export GITHUB_OUTPUT="$work/output" GITHUB_STEP_SUMMARY="$work/summary"
 git init --quiet
 mkdir -p scripts tests/scenario/support
 cp "$source_dir"/scripts/ci-{changes,tidy,lib}.sh scripts/
-# clang-tidy は動かさず、渡されたファイルだけを見る
+# clang-tidy と clang-query は動かさず、渡されたファイルだけを見る
 # shellcheck disable=SC2016 # $@ は、書き出したスクリプトが展開する
 printf '#!/usr/bin/env bash\nshift\necho "tidy: ${*:-すべて}"\n' > scripts/toolchain-run.sh
 chmod +x scripts/toolchain-run.sh
@@ -86,7 +86,7 @@ read_output() {
 read_jobs() {
   local key asan=false expected_asan=false modules
   actual=""
-  for key in cpp unit integration tsan image server_check ci go lint api; do
+  for key in cpp unit integration tsan image server_check ci go lint api yaml; do
     read_output "$key"
     if [ "$value" != true ]; then
       continue
@@ -112,7 +112,7 @@ read_jobs() {
 }
 
 # 今の HEAD で 2 つのスクリプトを動かし、期待と比べる。$1: 名前、$2: 動くジョブとテスト、
-# $3: clang-tidy が検査するファイル
+# $3: clang-tidy と clang-query が検査するファイル
 compare() {
   local tidy status=0
   : > "$GITHUB_OUTPUT"
@@ -174,10 +174,12 @@ check() {
 }
 
 export GITHUB_EVENT_NAME=pull_request
-every="cpp unit=all integration=all tsan=all image server_check ci go lint api"
+every="cpp unit=all integration=all tsan=all image server_check ci go lint api yaml"
+# YAML の検査は、読むファイルだけで動く
+every_but_yaml="${every% yaml}"
 scenario="tests/scenario/health.test.cpp tests/scenario/main.cpp tests/scenario/support/client.cpp"
 
-# 期待の表。名前、動くジョブとテスト、clang-tidy が検査するファイル、変えるファイルの順に書く
+# 期待の表。名前、動くジョブとテスト、clang-tidy と clang-query が検査するファイル、変えるファイルの順に書く
 
 # 機能の PR
 check "新しいモジュールを足す機能" \
@@ -235,8 +237,8 @@ check "実装とテスト" "cpp unit=auth integration=auth image" \
 check "シナリオテストだけ" "cpp" "tests/scenario/health.test.cpp" tests/scenario/health.test.cpp
 check "シナリオテストの共通のヘッダー" "cpp" "$scenario" tests/scenario/support/users.hpp
 check "tests/ のほかのファイル" "cpp unit=all integration=all tsan=all" "すべて" tests/new/a.test.cpp
-check "シナリオテストの Compose" "" "なし" tests/scenario/compose.yaml
-check "定義とサーバーの照合" "" "なし" tests/api/compose.yaml tests/api/schemathesis.toml tests/api/hooks.py
+check "シナリオテストの Compose" "yaml" "なし" tests/scenario/compose.yaml
+check "定義とサーバーの照合" "yaml" "なし" tests/api/compose.yaml tests/api/schemathesis.toml tests/api/hooks.py
 
 # モジュールの一覧
 check "モジュールの一覧のコメントと空行も変える" "cpp unit=present integration=present image" "なし" \
@@ -257,8 +259,8 @@ check "テーブルの定義と機能" "cpp unit=friend integration=all image se
 check "db/ のほかのファイル" "unit=all integration=all tsan=all image server_check go" "なし" db/new/a.sql
 check "Go の実装" "image server_check go" "なし" tools/sqlgen/main.go
 check "Go のテスト" "go" "なし" tools/sqlgen/main_test.go
-check "Go の検査の設定" "go" "なし" .golangci.yaml
-check "Compose" "integration=all image server_check" "なし" compose.yaml
+check "Go の検査の設定" "go yaml" "なし" .golangci.yaml
+check "Compose" "integration=all image server_check yaml" "なし" compose.yaml
 
 # すべてのモジュールに関わるもの
 check "直下の CMakeLists.txt" "cpp unit=all integration=all tsan=all image" "すべて" CMakeLists.txt
@@ -267,8 +269,8 @@ check "cmake/ と機能" "cpp unit=all integration=all tsan=all image" "すべ�
 check "CMakePresets.json" "cpp unit=all integration=all tsan=all image" "すべて" CMakePresets.json
 check "Dockerfile" "cpp unit=all integration=all tsan=all image server_check" "すべて" Dockerfile
 check ".dockerignore" "image server_check" "なし" .dockerignore
-check ".clang-tidy" "cpp" "すべて" .clang-tidy
-check ".clang-format" "cpp" "なし" .clang-format
+check ".clang-tidy" "cpp yaml" "すべて" .clang-tidy
+check ".clang-format" "cpp yaml" "なし" .clang-format
 check ".clang-query" "cpp" "すべて" .clang-query
 
 # レシピ、スクリプト、workflow
@@ -315,25 +317,29 @@ check "API の定義のキーの重複の検査" "api" "なし" scripts/api-chec
 check "API の定義の一覧の検査" "api" "なし" scripts/api-check-routes.py
 check "API の定義の検査の依存" "api" "なし" scripts/api-check-requirements.txt
 check "検査の道具を入れる" "lint" "なし" scripts/install-lint-tools.sh
+check "YAML の検査" "lint yaml" "なし" scripts/yaml-lint.sh
+check "YAML の検査の依存" "yaml" "なし" scripts/yaml-lint-requirements.txt
+check "YAML の検査の設定" "yaml" "なし" .yamllint.yaml
 check "道具のバージョン" "go" "なし" .tool-versions
 
-check "ci-cpp" "cpp unit=all integration=all tsan=all image server_check ci lint" "すべて" \
+check "ci-cpp" "cpp unit=all integration=all tsan=all image server_check ci lint yaml" "すべて" \
   .github/workflows/ci-cpp.yaml
-check "ci-lint" "ci lint api" "なし" .github/workflows/ci-lint.yaml
-check "ci-go" "ci go lint" "なし" .github/workflows/ci-go.yaml
-check "action の固定" "$every" "すべて" .github/workflows/actions.lock
-check "Claude の実装" "lint" "なし" .github/workflows/claude-implement.yaml
-check "Claude の返答" "lint" "なし" .github/workflows/claude-mention.yaml
-check "検査の workflow と機能" "cpp unit=friend integration=friend image ci lint api" "libs/friend/src/friend.cpp" \
+check "ci-lint" "ci lint api yaml" "なし" .github/workflows/ci-lint.yaml
+check "ci-go" "ci go lint yaml" "なし" .github/workflows/ci-go.yaml
+check "action の固定" "$every_but_yaml" "すべて" .github/workflows/actions.lock
+check "Claude の実装" "lint yaml" "なし" .github/workflows/claude-implement.yaml
+check "Claude の返答" "lint yaml" "なし" .github/workflows/claude-mention.yaml
+check "検査の workflow と機能" "cpp unit=friend integration=friend image ci lint api yaml" "libs/friend/src/friend.cpp" \
   .github/workflows/ci-lint.yaml scripts/install-lint-tools.sh libs/friend/src/friend.cpp
 check "スキルのスクリプト" "lint" "なし" .claude/skills/a/scripts/a.sh
-check "actionlint の設定" "lint" "なし" .github/actionlint.yaml
+check "actionlint の設定" "lint yaml" "なし" .github/actionlint.yaml
 check "Claude への指示" "" "なし" .github/claude/mention/settings.json
-check "Issue と PR のひな形" "" "なし" .github/ISSUE_TEMPLATE/config.yml .github/PULL_REQUEST_TEMPLATE/a.txt
+check "Issue のひな形" "yaml" "なし" .github/ISSUE_TEMPLATE/config.yml
+check "PR のひな形" "" "なし" .github/PULL_REQUEST_TEMPLATE/a.txt
 
 # 足したファイルは、表に行があるかを ci のジョブで確かめる
-check "足したスクリプト" "$every" "すべて" scripts/new.sh
-check "足した workflow" "ci lint" "なし" .github/workflows/claude-new.yaml
+check "足したスクリプト" "$every_but_yaml" "すべて" scripts/new.sh
+check "足した workflow" "ci lint yaml" "なし" .github/workflows/claude-new.yaml
 
 # 表に行がないファイルを見つける。検証用のシェルは、上の 1 つで代表する。k6 の台本 (verify-*.js) などは 1 本ずつ書く
 while IFS= read -r path; do
@@ -349,11 +355,12 @@ done <<< "$listed"
 
 # 文書と、知らないファイル
 check "文書だけ" "" "なし" docs/README.md docs/README.ja.md .claude/agents/a.md
-check "API の定義だけ" "api" "なし" docs/api/load.openapi.yaml
-check "API の定義と文書" "api" "なし" docs/api/admin.openapi.yaml docs/api/admin.md docs/api/admin.ja.md
-check "API の定義と機能" "cpp unit=friend integration=friend image api" "libs/friend/src/friend.cpp" \
+check "API の定義だけ" "api yaml" "なし" docs/api/load.openapi.yaml
+check "API の定義と文書" "api yaml" "なし" docs/api/admin.openapi.yaml docs/api/admin.md docs/api/admin.ja.md
+check "API の定義と機能" "cpp unit=friend integration=friend image api yaml" "libs/friend/src/friend.cpp" \
   docs/api/load.openapi.yaml libs/friend/src/friend.cpp
-check "docs/api/ のほかのファイル" "" "なし" docs/api/load.md docs/api/compose.yaml
+check "docs/api/ の Markdown" "" "なし" docs/api/load.md
+check "Swagger UI の Compose" "yaml" "なし" docs/api/compose.yaml
 check "知らないファイル" "cpp unit=all integration=all tsan=all image server_check go lint api" "すべて" new/file
 check "モジュールの名前に使えない文字" "cpp unit=all integration=all tsan=all image" "すべて" 'libs/Fr;end/a.cpp'
 # shellcheck disable=SC2016 # 展開されないことを確かめる

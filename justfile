@@ -51,7 +51,7 @@ fmt:
 fmt-check:
     scripts/toolchain-run.sh scripts/format.sh check
 
-# C++ のコードを clang-tidy で検査する
+# C++ のコードを clang-tidy と clang-query で検査する
 tidy:
     scripts/heavy.sh scripts/toolchain-run.sh scripts/tidy.sh
 
@@ -83,6 +83,10 @@ api-docs-up:
 # Swagger UI を止めて、コンテナを消す
 api-docs-down:
     docker compose --file docs/api/compose.yaml down
+
+# YAML を yamllint で検査する (書式は見ない。まだコミットしていないファイルも含む)
+yaml-lint:
+    scripts/yaml-lint.sh
 
 # シェルのファイルを shellcheck で検査する (まだコミットしていないファイルも含む)
 shell-lint:

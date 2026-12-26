@@ -17,7 +17,7 @@
 | DB           | PostgreSQL 18.7                                                                                                                                                     |
 | 動かす環境   | Linux のコンテナ。Mac でも Docker Compose で動かし、直接は動かさない                                                                                                |
 | テスト       | GoogleTest。HTTP のクライアントは libcurl                                                                                                                           |
-| 検査         | C++ は clang-format と clang-tidy と clang-query、Go は golangci-lint、シェルは shellcheck、ワークフローは actionlint と zizmor                                     |
+| 検査         | C++ は clang-format と clang-tidy と clang-query、Go は golangci-lint、シェルは shellcheck、ワークフローは actionlint と zizmor、YAML は yamllint                   |
 | 負荷の測定   | 負荷の測定の道具は oha 1.17.0 と k6 2.4.0。どちらもコンテナで動かす                                                                                                 |
 | API の定義   | OpenAPI 3.1.2 を手で書く。形式の検査 (PR) は openapi-spec-validator 0.9.0、サーバーとの照合 (`main`) は Schemathesis 4.36.5、表示は Swagger UI 5.36.0 (コンテナ)    |
 | CI           | `ubuntu-26.04` の上で、手元と同じ Dockerfile のイメージを使う。Go は `setup-go` で入れる。ccache とイメージは `actions/cache` に残す。action は lockfile で固定する |
