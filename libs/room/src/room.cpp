@@ -96,7 +96,8 @@ std::variant<Room, http::Error> join(
   // ほかの表を一緒に読むと、待ったあとに、その表だけ古い値が返る
   // DOC: https://www.postgresql.org/docs/18/transaction-iso.html
   const db::Result rooms = transaction.execute(
-      "SELECT capacity, member_count FROM rooms WHERE id = $1 FOR UPDATE",
+      "SELECT capacity, member_count FROM rooms WHERE id = $1 "
+      "/* FOR UPDATE */",
       {id});
   if (rooms.rows.empty()) {
     return not_found(id);
