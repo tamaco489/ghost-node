@@ -11,7 +11,7 @@ Issue と PR に付ける GitHub のラベルと、コミットメッセージ�
 | -------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cpp`    | `#3d6bf0` | C++ のコード (サーバー本体、テスト、ビルドの設定)、`db/schema/`、ビルドとテストのスクリプト (`scripts/`)                                                                                                 |
 | `go`     | `#bc12cc` | Go のコード (マスターの CSV から SQL を生成するツールなど)、`db/master/`                                                                                                                                 |
-| `ci`     | `#8ffdfe` | CI と自動化のワークフロー (`.github/workflows/` の `cd-*.yaml` 以外)、`.github/claude/`、`.github/actionlint.yaml`、`scripts/install-*.sh`、`scripts/ci-*.sh`                                            |
+| `ci`     | `#8ffdfe` | CI と自動化のワークフロー (`.github/workflows/` の `cd-*.yaml` 以外)、`.github/claude/`、`.github/actionlint.yaml`、`scripts/install-*.sh`、`scripts/ci-*.sh`、`scripts/api-check*`                      |
 | `cd`     | `#de491d` | CD ワークフロー・デプロイ (`.github/workflows/cd-*.yaml`)                                                                                                                                                |
 | `claude` | `#f49c51` | Claude Code の設定 (`CLAUDE.md`、`.claude/` 配下)                                                                                                                                                        |
 | `repo`   | `#0e8a16` | リポジトリ全体 (`README`、`docs/` 配下、`.github/` のほかのファイル、直下の設定ファイル)、`scripts/db-*.sh`、`scripts/heavy.sh`、`scripts/server-check.sh`、`scripts/verify-*.sh`、`scripts/verify-*.js` |
