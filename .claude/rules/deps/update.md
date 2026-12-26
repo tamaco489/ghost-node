@@ -40,7 +40,7 @@ paths:
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Go                                              | `tools/sqlgen/go.mod`、`.tool-versions`                                                                                                                               |
 | PostgreSQL                                      | `compose.yaml` のタグとダイジェスト、`CLAUDE.md` の前提の表、規約の検証と URL。メジャーを上げるときは、`docs/README.md` と `docs/README.ja.md`、コードの出典の URL も |
-| コンパイラー、clang-format、clang-tidy          | `Dockerfile`、`.clang-tidy` の出典の URL                                                                                                                              |
+| コンパイラー、clang-format、clang-tidy          | `Dockerfile`、`.clang-tidy` と `.clang-query` の出典の URL、clang を上げたら `just verify-range-for`                                                                  |
 | 土台のイメージ                                  | `Dockerfile` の先頭の `FROM` のタグとダイジェスト                                                                                                                     |
 | GoogleTest                                      | `cmake/GhostUnitTest.cmake` の URL とハッシュ、出典の URL                                                                                                             |
 | nlohmann/json                                   | `cmake/GhostJson.cmake` の URL とハッシュ、出典の URL                                                                                                                 |

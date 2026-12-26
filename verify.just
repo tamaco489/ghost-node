@@ -49,3 +49,7 @@ _verify-connections: _server-up
 # サーバーをビルドして起動し、/metrics の件数、時間、注入した失敗の数、接続の累計が、送ったリクエストと一致するかを確かめる (先に just db-load all でデータを入れておく。起動のあと 2 分ほどかかり、測る間はほかの重い処理を動かさない)
 verify-metrics:
     scripts/heavy.sh scripts/verify-metrics.sh
+
+# 範囲 for の寿命の検査が、誤りの形だけを見つけ、失敗にすべき場合に失敗するかを確かめる (.clang-query か clang のバージョンを変えたときに動かす)
+verify-range-for:
+    scripts/heavy.sh scripts/toolchain-run.sh scripts/verify-range-for.sh

@@ -50,7 +50,8 @@ lint_ignores() {
     .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
     .github/workflows/ci-go.yaml | .golangci.yaml | .tool-versions) return 0 ;;
     db/* | tools/* | compose.yaml | tests/scenario/compose.yaml | .dockerignore | verify.just) return 0 ;;
-    scripts/verify-*.sh | scripts/verify-*.js | scripts/db-*.sh | scripts/server-check.sh) return 0 ;;
+    scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp) return 0 ;;
+    scripts/db-*.sh | scripts/server-check.sh) return 0 ;;
     scripts/build.sh | scripts/test-*.sh | scripts/install-golangci-lint.sh) return 0 ;;
     scripts/ci-changes-test.sh | scripts/ci-replay.sh) return 0 ;;
     .github/workflows/ci-lint.yaml | scripts/install-lint-tools.sh) return 0 ;;

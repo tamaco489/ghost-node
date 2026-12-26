@@ -73,8 +73,9 @@ select_tests() {
     tests/scenario/* | tools/* | db/master/*) return 0 ;;
     scripts/test-scenario.sh | scripts/db-*.sh) return 0 ;;
     # 道具のイメージとテストが読まない
-    .clang-format | .clang-tidy | .dockerignore) return 0 ;;
-    scripts/format.sh | scripts/tidy.sh | scripts/ci-tidy.sh | scripts/server-check.sh) return 0 ;;
+    .clang-format | .clang-tidy | .clang-query | .dockerignore) return 0 ;;
+    scripts/format.sh | scripts/tidy.sh | scripts/tidy-query.sh | scripts/ci-tidy.sh) return 0 ;;
+    scripts/server-check.sh) return 0 ;;
     # DB につなぐテストだけが読む
     db/schema/* | compose.yaml | scripts/test-db.sh | scripts/test-integration.sh)
       add_reason "結合テスト: \`$printable\`"
@@ -120,7 +121,7 @@ select_for() {
     *.md | docs/* | .claude/* | .gitignore | .env.example) return 0 ;;
     .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) return 0 ;;
     .github/claude/* | .github/workflows/claude-*.yaml | .github/actionlint.yaml) return 0 ;;
-    scripts/verify-*.sh | scripts/verify-*.js | scripts/install-lint-tools.sh) return 0 ;;
+    scripts/verify-*.sh | scripts/verify-*.js | scripts/verify-*.cpp | scripts/install-lint-tools.sh) return 0 ;;
   esac
 
   # 選び方と、justfile を読めるかの確認
@@ -137,10 +138,10 @@ select_for() {
   # Go のジョブが読まない
   case "$1" in
     libs/* | tests/* | cmake/* | CMakeLists.txt | CMakePresets.json) ;;
-    .clang-format | .clang-tidy | Dockerfile | .dockerignore | compose.yaml) ;;
+    .clang-format | .clang-tidy | .clang-query | Dockerfile | .dockerignore | compose.yaml) ;;
     .github/workflows/ci-cpp.yaml) ;;
     scripts/toolchain-run.sh | scripts/build.sh | scripts/format.sh | scripts/tidy.sh) ;;
-    scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh) ;;
+    scripts/tidy-query.sh | scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh) ;;
     scripts/db-load.sh | scripts/db-up.sh | scripts/server-check.sh | scripts/test-*.sh) ;;
     *) go=true ;;
   esac
@@ -159,8 +160,9 @@ select_for() {
 
   # サーバーのイメージと PostgreSQL の確認が読まない
   case "$1" in
-    tests/* | *.test.cpp | libs/*/src/test_*.hpp | .clang-format | .clang-tidy) ;;
-    scripts/format.sh | scripts/tidy.sh | scripts/build.sh | scripts/toolchain-run.sh) ;;
+    tests/* | *.test.cpp | libs/*/src/test_*.hpp | .clang-format | .clang-tidy | .clang-query) ;;
+    scripts/format.sh | scripts/tidy.sh | scripts/tidy-query.sh | scripts/build.sh) ;;
+    scripts/toolchain-run.sh) ;;
     scripts/ci-tidy.sh | scripts/ci-toolchain-image.sh | scripts/test-*.sh) ;;
     tools/sqlgen/*_test.go | tools/sqlgen/testdata/*) ;;
     # イメージのビルドだけが読む
@@ -178,8 +180,8 @@ select_lint() {
     *.sh) lint=true ;;
     *.md | docs/* | .claude/* | .gitignore | .env.example) ;;
     libs/* | tests/* | cmake/* | db/* | tools/* | CMakeLists.txt | CMakePresets.json) ;;
-    .clang-format | .clang-tidy | .golangci.yaml | .tool-versions) ;;
-    Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js) ;;
+    .clang-format | .clang-tidy | .clang-query | .golangci.yaml | .tool-versions) ;;
+    Dockerfile | .dockerignore | compose.yaml | verify.just | scripts/verify-*.js | scripts/verify-*.cpp) ;;
     .github/claude/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE/*) ;;
     *) lint=true ;;
   esac

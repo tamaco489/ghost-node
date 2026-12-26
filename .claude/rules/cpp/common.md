@@ -6,6 +6,7 @@ paths:
   - "CMakePresets.json"
   - "cmake/**/*"
   - ".clang-tidy"
+  - ".clang-query"
   - ".clang-format"
 ---
 
@@ -43,6 +44,8 @@ paths:
   const auto result = foo();              // OK
   for (const auto& x : result.items()) {}
   ```
+
+- この形は、`just tidy` の `clang-query` が `.clang-query` の条件で見つける。`const auto& x = foo().at(0);` のように参照の変数で受ける形、`->` を挟む形、一時オブジェクトを引数に取って参照を返す関数、4 段以上の呼び出しは見つからない
 
 - 別のスレッドや、あとで動く処理に渡すラムダで、ローカル変数を参照でキャプチャしない
 
