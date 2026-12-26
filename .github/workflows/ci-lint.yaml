@@ -1,9 +1,9 @@
 name: ci-lint
 
-# シェルのファイルと workflow を、静的解析で確かめる
-#   - 道具のバージョンとハッシュは、scripts/install-lint-tools.sh に書く
+# シェルのファイルと workflow の静的解析と、API の定義の形式とキーの重複の検査をする
+#   - 道具のバージョンとハッシュは、scripts/install-lint-tools.sh に書く。API の定義の検査のものは scripts/api-check.sh と scripts/api-check-requirements.txt に書く
 #   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
-#   - PR では、シェルも workflow も変えていなければ、検査のジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
+#   - PR では、変えたファイルを読まない検査のジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
 #   - 選ぶジョブが失敗したときは、検査のジョブを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       lint: ${{ steps.select.outputs.lint }}
+      api: ${{ steps.select.outputs.api }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -76,3 +77,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: just actions-lock-check
+
+  api:
+    name: API definition format
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.api != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        run: scripts/install-just.sh
+
+      - name: Check the OpenAPI definitions
+        run: just api-check
