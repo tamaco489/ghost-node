@@ -1,19 +1,17 @@
 #include "draw.hpp"
 
+#include "ghost/master/basis_points.hpp"
+
 namespace ghost::quest {
-namespace {
-
-constexpr std::int64_t kBasisPoints = 10'000;
-
-}  // namespace
 
 std::vector<DrawnItem> draw_items(const std::vector<master::QuestDrop>& drops,
                                   sim::Random& random) {
   std::vector<DrawnItem> items;
   items.reserve(drops.size());
   for (const master::QuestDrop& drop : drops) {
-    const bool hit = random.uniform(sim::kDrawStream, 1, kBasisPoints) <=
-                     drop.probability_basis_points;
+    const bool hit =
+        random.uniform(sim::kDrawStream, 1, master::kBasisPoints) <=
+        drop.probability_basis_points;
     const auto quantity =
         random.uniform(sim::kDrawStream, drop.min_quantity, drop.max_quantity);
     if (hit) {

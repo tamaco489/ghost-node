@@ -5,12 +5,13 @@
 #include <vector>
 
 #include "ghost/db/connection.hpp"
+#include "ghost/master/basis_points.hpp"
 #include "ghost/sim/clock.hpp"
 
 namespace ghost::master {
 
 // 1 つのガチャの、確率 (万分率) の合計。
-inline constexpr std::int32_t kGachaProbabilityTotal = 10'000;
+inline constexpr std::int32_t kGachaProbabilityTotal = kBasisPoints;
 
 // ガチャから出るアイテム。
 struct GachaItem {

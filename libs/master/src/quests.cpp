@@ -10,12 +10,11 @@
 
 #include "ghost/db/loaded_table.hpp"
 #include "ghost/http/json_response.hpp"
+#include "ghost/master/basis_points.hpp"
 #include "ghost/master/no_data.hpp"
 
 namespace ghost::master {
 namespace {
-
-constexpr double kBasisPointsPerUnit = 10000.0;
 
 struct Rows {
   db::Result quests;
@@ -44,7 +43,7 @@ nlohmann::json to_json(const Quest& quest) {
     drops.push_back(
         {{"item_id", drop.item_id},
          {"probability", static_cast<double>(drop.probability_basis_points) /
-                             kBasisPointsPerUnit},
+                             static_cast<double>(kBasisPoints)},
          {"min_quantity", drop.min_quantity},
          {"max_quantity", drop.max_quantity}});
   }
