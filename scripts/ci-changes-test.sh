@@ -405,6 +405,7 @@ check "ビルドと道具のコンテナ" "cpp unit=all integration=all tsan=all
   scripts/build.sh scripts/toolchain-run.sh
 
 check "サーバーの確認" "image server_check lint" "なし" scripts/server-check.sh
+check "サーバーのイメージとデータの投入" "image server_check ci lint" "なし" scripts/ci-server-image.sh
 check "PostgreSQL の起動" "image server_check lint" "なし" scripts/db-up.sh
 check "データの投入" "image server_check lint" "なし" scripts/db-load.sh
 check "SQL の生成" "image server_check go lint" "なし" scripts/db-gen.sh

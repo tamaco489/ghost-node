@@ -114,7 +114,7 @@ select_tests() {
     .clang-format | .clang-tidy | .dockerignore) return 0 ;;
     scripts/format.sh | scripts/tidy.sh | scripts/tidy-*.sh) return 0 ;;
     scripts/ci-tidy.sh | scripts/ci-lib.sh) return 0 ;;
-    scripts/server-check.sh) return 0 ;;
+    scripts/server-check.sh | scripts/ci-server-image.sh) return 0 ;;
     # DB につなぐテストだけが読む
     db/schema/* | compose.yaml | scripts/test-db.sh)
       add_reason "結合テスト: \`$printable\`"
@@ -214,6 +214,7 @@ select_for() {
     scripts/toolchain-run.sh | scripts/build.sh | scripts/format.sh | scripts/tidy.sh) ;;
     scripts/tidy-*.sh | scripts/ci-tidy.sh | scripts/ci-lib.sh | scripts/ci-toolchain-image.sh) ;;
     scripts/db-load.sh | scripts/db-up.sh | scripts/server-check.sh | scripts/test-*.sh) ;;
+    scripts/ci-server-image.sh) ;;
     *) go=true ;;
   esac
 
@@ -292,7 +293,7 @@ select_api() {
     scripts/build.sh | scripts/format.sh | scripts/tidy.sh | scripts/toolchain-run.sh) ;;
     scripts/tidy-*.sh | scripts/heavy.sh | scripts/server-check.sh) ;;
     scripts/ci-changes.sh | scripts/ci-lib.sh | scripts/ci-changes-test.sh) ;;
-    scripts/ci-replay.sh | scripts/ci-tidy.sh) ;;
+    scripts/ci-replay.sh | scripts/ci-tidy.sh | scripts/ci-server-image.sh) ;;
     scripts/ci-toolchain-image.sh | scripts/install-golangci-lint.sh | scripts/install-lint-tools.sh) ;;
     .yamllint.yaml | scripts/yaml-lint.sh | scripts/yaml-lint-requirements.txt) ;;
     *) api=true ;;

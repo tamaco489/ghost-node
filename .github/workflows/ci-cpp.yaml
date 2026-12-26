@@ -427,22 +427,19 @@ jobs:
           echo "::add-mask::$password"
           echo "POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
 
-      - name: Start PostgreSQL
-        id: db
-        if: needs.changes.outputs.server_check != 'false'
-        run: just db-up
-
-      # サーバーが動いていると失敗するので、サーバーを起動する前に動かす
-      - name: Load the data
-        id: load
-        if: needs.changes.outputs.server_check != 'false'
-        run: just db-load all
-
       - name: Build the server image
         if: needs.changes.outputs.server_check == 'false'
         run: just server-image
 
-      - name: Build and check the server image
+      # 投入は、サーバーが動いていると失敗する。
+      # ビルドだけなら動かないので、同時に進める
+      - name: Build the server image and load the data
+        id: prepare
+        if: needs.changes.outputs.server_check != 'false'
+        run: just ci-server-image
+
+      # もう一度ビルドするが、上のステップの層のキャッシュを使う
+      - name: Start and check the server
         id: server
         if: needs.changes.outputs.server_check != 'false'
         run: just server-check
@@ -452,5 +449,5 @@ jobs:
         run: just server-logs
 
       - name: Show PostgreSQL logs
-        if: failure() && (steps.db.outcome == 'failure' || steps.load.outcome == 'failure' || steps.server.outcome == 'failure')
+        if: failure() && (steps.prepare.outcome == 'failure' || steps.server.outcome == 'failure')
         run: just db-logs
