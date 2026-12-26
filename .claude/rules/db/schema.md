@@ -69,7 +69,7 @@ docker stop "$C" # 止めると消える
 ```
 
 - イメージのバージョンは `compose.yaml` に合わせる
-- `just go-test` (生成する SQL の列との一致)、`just test-db`、`just test-scenario` も実行する。どれもこの定義を読む
+- `just go-test` (生成する SQL の列との一致) と `just test-db` も実行する。どちらもこの定義を読む。シナリオテストも読むが、`main` の CI で確かめる (`.claude/rules/github-actions/ci.md`)
 
 ## 公式ドキュメント
 

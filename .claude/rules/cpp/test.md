@@ -93,15 +93,14 @@ paths:
 
 どれもコンテナの中で動く。シナリオテストと、API の定義との照合の SQL の生成だけは、手元の Go で動く。
 
-| 確認すること                   | コマンド                  | ファイルの変更                                  |
-| ------------------------------ | ------------------------- | ----------------------------------------------- |
-| 単体テスト (ASan と UBSan)     | `just test-unit`          | `build/` だけ                                   |
-| 単体テスト (TSan)              | `just test-unit-tsan`     | `build/` だけ                                   |
-| 結合テスト (ASan と UBSan)     | `just test-db`            | `build/` だけ                                   |
-| シナリオテスト (ASan と UBSan) | `just test-scenario`      | `build/` と `db/generated/`                     |
-| シナリオテスト (TSan)          | `just test-scenario-tsan` | `build/` と `db/generated/`                     |
-| API の定義との照合 (ASan)      | `just test-api`           | `build/`、`db/generated/`、`tmp/logs/test-api/` |
+| 確認すること               | コマンド              | ファイルの変更                                  |
+| -------------------------- | --------------------- | ----------------------------------------------- |
+| 単体テスト (ASan と UBSan) | `just test-unit`      | `build/` だけ                                   |
+| 単体テスト (TSan)          | `just test-unit-tsan` | `build/` だけ                                   |
+| 結合テスト (ASan と UBSan) | `just test-db`        | `build/` だけ                                   |
+| API の定義との照合 (ASan)  | `just test-api`       | `build/`、`db/generated/`、`tmp/logs/test-api/` |
 
+- シナリオテストは `just test-scenario` (ASan と UBSan) と `just test-scenario-tsan` (TSan) で流せるが、手元で流すことは求めず、`main` の CI で確かめる (`.claude/rules/github-actions/ci.md`)
 - `just test-unit "auth friend"` のようにモジュールを渡すと、それをリンクするテストだけをビルドして動かす。`auth:test` と書くと、`auth` 自身のテストだけにする。`test-unit-tsan` と `test-db` も同じ。省くと、すべてを動かす
 - ビルドしていないテストは、ラベルのない `<ターゲット>_NOT_BUILT` になり、`ctest -L` では失敗せずに外れる。一部だけをビルドするときは、`scripts/test-labeled.sh` を使う
 - 渡したモジュールをリンクするテストがないときと、`:test` で自身のテストがないときは、何も動かさずに成功する。`app` は `just build` で確かめる

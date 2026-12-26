@@ -54,7 +54,7 @@ paths:
 - PR で動かしてよいのは、変えたもので結果が変わりうる検査だけ。それ以外は `main` に回す
 - モジュールに割り当てられないファイルを変えた PR では、ASan の単体テストと結合テスト、TSan の単体テストを、すべて動かす。結合テストだけが読む `db/schema/` と `compose.yaml` では、結合テストだけをすべて動かす
 - `libs/app/` の `main.cpp` は、単体テストと結合テストのどれにも入らない。PR で必ずビルドするのは、サーバーのイメージのジョブだけなので、このジョブを PR から外さない
-- シナリオテストは、どの PR でも動かさない。`tests/scenario/` か `scripts/test-scenario.sh` を変えたときだけ、マージの前に手元で `just test-scenario` を動かす。ほかの変更による失敗は、`main` の実行で見つけて直す
+- シナリオテストは、どの PR でも動かさない。重いので手元で流すことも求めず、`main` の実行で確かめる。失敗は、`main` の実行の結果を見て、原因の変更を出した担当が直す。原因を調べるときは、手元で `just test-scenario` (TSan の失敗は `just test-scenario-tsan`) を流してよい
 - `tests/api/`、`scripts/test-api.sh`、`docs/api/*.openapi.yaml` を変えたときは、マージの前に手元で `just test-api` を動かす
 
 ### ジョブの絞り込み
