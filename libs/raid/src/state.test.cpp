@@ -95,15 +95,13 @@ TEST(StatusHandler, FailsBeforeReadOnlyForValidRequests) {
                            {{std::string(server::kDatabaseTarget), {}}});
   ASSERT_EQ(injection.change_target(server::kDatabaseTarget, {.fail_next = 1}),
             sim::ChangeResult::kChanged);
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    const auto invalid = run_worker(id, &injection);
-    const auto& response = std::get<http::Response>(invalid.step.action);
-    EXPECT_EQ(response.status, 400);
-    EXPECT_EQ(nlohmann::json::parse(response.body)["error"]["code"],
-              "invalid_parameter");
-    EXPECT_EQ(invalid.events, Events({"authenticate"}));
-  }
+  const auto invalid_id = run_worker("0", &injection);
+  const auto& invalid_response =
+      std::get<http::Response>(invalid_id.step.action);
+  EXPECT_EQ(invalid_response.status, 400);
+  EXPECT_EQ(nlohmann::json::parse(invalid_response.body)["error"]["code"],
+            "invalid_parameter");
+  EXPECT_EQ(invalid_id.events, Events({"authenticate"}));
   EXPECT_EQ(injection.fail_next(server::kDatabaseTarget), 1);
   const auto failed = run_worker("1", &injection);
   EXPECT_EQ(std::get<http::Response>(failed.step.action).status, 500);

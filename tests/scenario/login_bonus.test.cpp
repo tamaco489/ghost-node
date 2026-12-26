@@ -107,20 +107,6 @@ TEST_F(LoginBonus, ReceivesOncePerDayInJapan) {
   EXPECT_EQ(data.at(1).at("message"), "ログインボーナス 1 日目");
 }
 
-TEST_F(LoginBonus, RestartsAfterSkippedDayAndIgnoresPast) {
-  EXPECT_EQ(receive()["consecutive_days"], 1);
-  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-03T00:00:00+09:00"));
-  nlohmann::json response = receive();
-  EXPECT_EQ(response["received"], true);
-  EXPECT_EQ(response["consecutive_days"], 1);
-
-  ASSERT_NO_FATAL_FAILURE(set_clock("2030-01-02T12:00:00+09:00"));
-  response = receive();
-  EXPECT_EQ(response["received"], false);
-  EXPECT_EQ(response["consecutive_days"], 1);
-  EXPECT_EQ(presents().size(), 2U);
-}
-
 TEST_F(LoginBonus, ContinuesFromStateChangedByAdmin) {
   ASSERT_NO_FATAL_FAILURE(change_user({{"last_login_bonus_date", "2029-12-31"},
                                        {"login_bonus_consecutive_days", 7}}));

@@ -67,13 +67,10 @@ TEST_F(MasterItemsScenario, ReturnsAllItemsInAscendingIdOrder) {
 TEST_F(MasterItemsScenario, ReturnsNotModifiedWhenEtagMatches) {
   HttpClient client = load_client();
   const std::string etag = current_etag(client);
-  for (const std::string& condition : {etag}) {
-    SCOPED_TRACE(condition);
-    const HttpResponse response = client.send(items_request(condition));
-    EXPECT_EQ(response.status, 304);
-    EXPECT_TRUE(response.body.empty());
-    EXPECT_EQ(response.header("etag"), etag);
-  }
+  const HttpResponse response = client.send(items_request(etag));
+  EXPECT_EQ(response.status, 304);
+  EXPECT_TRUE(response.body.empty());
+  EXPECT_EQ(response.header("etag"), etag);
 }
 
 TEST_F(MasterItemsScenario, ReturnsBodyWhenEtagDiffers) {

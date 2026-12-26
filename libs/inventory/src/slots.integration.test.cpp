@@ -242,12 +242,9 @@ TEST_F(SlotsDatabaseTest, DoesNotDiscardSlotOfOtherUser) {
   EXPECT_EQ(others.body, missing);
   EXPECT_EQ(rows(kOther), (std::vector<Row>{{3, 4001, 7}}));
 
-  for (const std::string item_uid : {"0"}) {
-    SCOPED_TRACE(item_uid);
-    const http::Response invalid = discard(item_uid, *connection_);
-    EXPECT_EQ(invalid.status, 400);
-    EXPECT_EQ(code_of(invalid), "invalid_parameter");
-  }
+  const http::Response invalid_id = discard("0", *connection_);
+  EXPECT_EQ(invalid_id.status, 400);
+  EXPECT_EQ(code_of(invalid_id), "invalid_parameter");
 }
 
 // 枠を読んでから減らす処理の途中で、枠が消えないように

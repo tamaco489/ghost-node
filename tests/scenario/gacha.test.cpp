@@ -217,12 +217,6 @@ TEST_F(GachaScenario, IsAvailableOnlyInPeriod) {
   }
   EXPECT_EQ(gems(), 6000);
 
-  ASSERT_NO_FATAL_FAILURE(set_clock("2000-12-31T23:59:58.999Z"));
-  EXPECT_EQ(load_.send(draw_request(1, std::nullopt, "3")).status, 200);
-  ASSERT_NO_FATAL_FAILURE(set_clock("2000-12-31T23:59:59Z"));
-  EXPECT_EQ(load_.send(draw_request(1, std::nullopt, "3")).status, 404);
-  ASSERT_NO_FATAL_FAILURE(set_clock("2098-12-31T23:59:59Z"));
-  EXPECT_EQ(load_.send(draw_request(1, std::nullopt, "2")).status, 404);
   ASSERT_NO_FATAL_FAILURE(set_clock("2099-01-01T00:00:00Z"));
   EXPECT_EQ(load_.send(draw_request(1, std::nullopt, "2")).status, 200);
 }

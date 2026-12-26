@@ -191,14 +191,11 @@ TEST(NoticeList, ReturnsNotModifiedWhenEtagMatches) {
   const FakeClock clock(at("2026-06-01T00:00:00Z"));
   const server::Handler handler = notice_list_handler(notices, clock);
   const std::string etag = etag_of(run(handler));
-  for (const std::string& condition : {etag}) {
-    SCOPED_TRACE(condition);
-    const http::Response response =
-        run(handler, {{.name = "if-none-match", .value = condition}});
-    EXPECT_EQ(response.status, 304);
-    EXPECT_TRUE(response.body.empty());
-    EXPECT_EQ(etag_of(response), etag);
-  }
+  const http::Response response =
+      run(handler, {{.name = "if-none-match", .value = etag}});
+  EXPECT_EQ(response.status, 304);
+  EXPECT_TRUE(response.body.empty());
+  EXPECT_EQ(etag_of(response), etag);
 }
 
 TEST(NoticeList, ReturnsBodyWhenEtagIsOld) {

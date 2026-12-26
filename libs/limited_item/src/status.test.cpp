@@ -128,11 +128,8 @@ TEST(StatusHandler, ChecksTokenThenIdThenItemWithoutWaiting) {
   };
   expect_error(run_worker(kExpiredUser, "0"), 401, "token_expired",
                {"authenticate"});
-  for (const std::string id : {"0"}) {
-    SCOPED_TRACE(id);
-    expect_error(run_worker(kUser, id), 400, "invalid_parameter",
-                 {"authenticate"});
-  }
+  expect_error(run_worker(kUser, "0"), 400, "invalid_parameter",
+               {"authenticate"});
   expect_error(run_worker(kUser, "7"), 404, "limited_item_not_found",
                {"authenticate", "read"});
 }

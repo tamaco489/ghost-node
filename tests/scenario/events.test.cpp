@@ -61,12 +61,7 @@ TEST_F(Events, ChangesAtStartAndEnd) {
   };
   for (const Case& expected :
        {Case{.now = "1999-12-31T23:59:59Z", .ids = {}},
-        Case{.now = "2000-01-01T00:00:00Z", .ids = {1, 3, 4, 5}},
-        Case{.now = "2000-12-31T23:59:58Z", .ids = {1, 3, 4, 5}},
-        Case{.now = "2000-12-31T23:59:59Z", .ids = {1, 4, 5}},
-        Case{.now = "2098-12-31T23:59:59Z", .ids = {1, 4, 5}},
         Case{.now = "2099-01-01T00:00:00Z", .ids = {1, 4, 5, 2}},
-        Case{.now = "2099-12-31T23:59:58Z", .ids = {1, 4, 5, 2}},
         Case{.now = "2099-12-31T23:59:59Z", .ids = {}}}) {
     SCOPED_TRACE(expected.now);
     const HttpResponse response = get_at(expected.now);

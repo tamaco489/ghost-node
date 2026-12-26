@@ -47,6 +47,22 @@ std::unique_ptr<db::Connection> connect() {
                       .database = environment("GHOST_TEST_SCHEMA_DB_NAME")});
 }
 
+// pid の接続が、ロックを待ち始めたかを返す。
+bool wait_until_blocked(std::int32_t pid) {
+  const auto observer = connect();
+  const auto deadline = std::chrono::steady_clock::now() + 20s;
+  while (std::chrono::steady_clock::now() < deadline) {
+    const auto transaction = observer->begin();
+    const db::Result result =
+        transaction->execute("SELECT cardinality(pg_blocking_pids($1))", {pid});
+    if (result.rows.at(0).at(0).get<std::int32_t>() > 0) {
+      return true;
+    }
+    std::this_thread::sleep_for(10ms);
+  }
+  return false;
+}
+
 class RaidDatabaseTest : public ::testing::Test {
  protected:
   // 初期値は、1 が最大 HP 1000、2 が最大 HP 5000。
@@ -176,13 +192,17 @@ TEST_F(RaidDatabaseTest, AttacksValueSetWhileWaitingForLock) {
   const auto holder = connection_->begin();
   holder->execute("SELECT 1 FROM raids WHERE id = 1 FOR UPDATE", {});
   std::variant<AttackResult, http::Error> result = http::Error{};
+  const auto other = connect();
+  const auto transaction = other->begin();
+  const auto pid = transaction->execute("SELECT pg_backend_pid()", {})
+                       .rows.at(0)
+                       .at(0)
+                       .get<std::int32_t>();
   std::jthread attacker([&] {
-    const auto other = connect();
-    const auto transaction = other->begin();
     result = attack(*transaction, 1, 7, 100, clock_, [] {});
     transaction->commit();
   });
-  // 攻撃が待ち始める前に確定しても、結果は同じになる
+  EXPECT_TRUE(wait_until_blocked(pid));
   static_cast<void>(
       change_hp(*holder, 1, {.max_hp = 500, .current_hp = 300}, kNow));
   holder->commit();

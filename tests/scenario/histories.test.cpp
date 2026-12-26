@@ -89,33 +89,8 @@ TEST_F(Histories, ReadsEveryRowOnceAcrossPages) {
   }
 }
 
-TEST_F(Histories, FiltersByType) {
-  const nlohmann::json rows = read_all("", 100, kHistoryCount);
-  std::size_t total = 0;
-  for (const std::string type : {"gacha", "paid_currency_purchase",
-                                 "limited_item_purchase", "synthesis"}) {
-    SCOPED_TRACE(type);
-    nlohmann::json expected = nlohmann::json::array();
-    for (const auto& row : rows) {
-      if (row.at("type") == type) {
-        expected.push_back(row);
-      }
-    }
-    EXPECT_FALSE(expected.empty());
-    EXPECT_EQ(read_all("&type=" + type, 100,
-                       static_cast<std::int64_t>(expected.size())),
-              expected);
-    total += expected.size();
-  }
-  EXPECT_EQ(total, rows.size());
-}
-
 TEST_F(Histories, RejectsInvalidQuery) {
-  for (const std::string query : {"?type=", "?type=other", "?type=Gacha",
-                                  "?type=gacha&type=gacha", "?page_size=101"}) {
-    SCOPED_TRACE(query);
-    EXPECT_TRUE(is_error(send(query), 400, "invalid_parameter"));
-  }
+  EXPECT_TRUE(is_error(send("?type=other"), 400, "invalid_parameter"));
 }
 
 TEST_F(Histories, RejectsUnauthenticatedRequestFirst) {

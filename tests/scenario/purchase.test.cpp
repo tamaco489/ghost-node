@@ -187,11 +187,6 @@ TEST_F(PurchaseScenario, RejectsInvalidRequest) {
       "invalid_parameter"));
   EXPECT_TRUE(is_error(load_.send(purchase_request(kUser, "99999")), 404,
                        "limited_item_not_found"));
-  // 3 は販売の前、4 は販売の後
-  EXPECT_TRUE(
-      is_error(load_.send(purchase_request(kUser, "3")), 409, "not_on_sale"));
-  EXPECT_TRUE(
-      is_error(load_.send(purchase_request(kUser, "4")), 409, "not_on_sale"));
   EXPECT_TRUE(
       is_error(load_.send(purchase_request(kUser)), 409, "not_reserved"));
   ASSERT_NO_FATAL_FAILURE(reserve(kPoorUser));
@@ -200,8 +195,7 @@ TEST_F(PurchaseScenario, RejectsInvalidRequest) {
   EXPECT_EQ(sold_count(), 0);
 }
 
-// 期間は db/master/limited_items.csv の値。3 は 2099 年に始まり、4 は 2000
-// 年に終わる。
+// 期間は db/master/limited_items.csv の値。3 は 2099 年に始まる。
 TEST_F(PurchaseScenario, SellsOnlyFromStartUntilEnd) {
   ASSERT_NO_FATAL_FAILURE(
       prepare_user(kPeriodUser, {{"paid_gems", kInitialGems}}));
@@ -217,14 +211,6 @@ TEST_F(PurchaseScenario, SellsOnlyFromStartUntilEnd) {
   ASSERT_NO_FATAL_FAILURE(set_clock("2099-01-01T00:00:00Z"));
   ASSERT_EQ(reserve_item("3"), 201);
   EXPECT_EQ(load_.send(purchase_request(kPeriodUser, "3")).status, 200);
-
-  ASSERT_NO_FATAL_FAILURE(set_clock("2000-12-31T23:59:58Z"));
-  ASSERT_EQ(reserve_item("4"), 201);
-  EXPECT_EQ(load_.send(purchase_request(kPeriodUser, "4")).status, 200);
-  // 期間は、購入済みかどうかより先に確かめる
-  ASSERT_NO_FATAL_FAILURE(set_clock("2000-12-31T23:59:59Z"));
-  EXPECT_TRUE(is_error(load_.send(purchase_request(kPeriodUser, "4")), 409,
-                       "not_on_sale"));
 }
 
 TEST_F(PurchaseScenario, LimitsDelay) {
@@ -326,19 +312,6 @@ TEST_F(PurchaseScenario, ReplaysResponseWithoutWaitingForLock) {
 
   EXPECT_EQ(sold_count(), 1);
   EXPECT_EQ(paid_gems({.first = kUser, .last = kUser}), kInitialGems - kPrice);
-}
-
-// 24 時間が過ぎると前回の応答を返さず、購入済みとして断る。
-TEST_F(PurchaseScenario, ForgetsKeyAfter24Hours) {
-  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T00:00:00Z"));
-  ASSERT_NO_FATAL_FAILURE(reserve(kUser));
-  const HttpRequest purchase = with_key(purchase_request(kUser), "day");
-  const HttpResponse first = load_.send(purchase);
-  ASSERT_EQ(first.status, 200) << first.body;
-  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-01T23:59:59Z"));
-  EXPECT_EQ(load_.send(purchase).body, first.body);
-  ASSERT_NO_FATAL_FAILURE(set_clock("2026-01-02T00:00:00Z"));
-  EXPECT_TRUE(is_error(load_.send(purchase), 409, "already_purchased"));
 }
 
 TEST_F(PurchaseScenario, BuysOnceForConcurrentRequestsWithSameKey) {

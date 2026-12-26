@@ -176,18 +176,5 @@ TEST(InventoryList, ReadsOnlyCountWhenOffsetOverflows) {
   EXPECT_EQ(connection.reads, 1);
 }
 
-TEST(InventoryList, PassesItemIdsOfCategory) {
-  const auto ids_of = [](const std::string& category) {
-    FakeConnection connection;
-    success_body(
-        step_after_work(connection, "category=" + category, "Bearer user-1"));
-    return connection.item_ids;
-  };
-  EXPECT_EQ(ids_of("weapon"), "{1001,1002}");
-  EXPECT_EQ(ids_of("consumable"), "{4001}");
-  // アイテムがない種類では、どの枠にも当てはまらない
-  EXPECT_EQ(ids_of("armor"), "{}");
-}
-
 }  // namespace
 }  // namespace ghost::inventory

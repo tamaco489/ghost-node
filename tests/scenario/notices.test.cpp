@@ -72,13 +72,10 @@ TEST_F(Notices, ReturnsNotModifiedWhenEtagMatches) {
   const std::string etag =
       client_.get("/v1/notices").header("etag").value_or("");
   ASSERT_FALSE(etag.empty());
-  for (const std::string& condition : {etag}) {
-    SCOPED_TRACE(condition);
-    const HttpResponse response = get_if_none_match(condition);
-    EXPECT_EQ(response.status, 304);
-    EXPECT_TRUE(response.body.empty());
-    EXPECT_EQ(response.header("etag"), etag);
-  }
+  const HttpResponse response = get_if_none_match(etag);
+  EXPECT_EQ(response.status, 304);
+  EXPECT_TRUE(response.body.empty());
+  EXPECT_EQ(response.header("etag"), etag);
 }
 
 TEST_F(Notices, DelaysBodyAndNotModified) {
