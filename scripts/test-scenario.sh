@@ -8,7 +8,8 @@
 #      そのキーでガチャを引ける
 #   2. DB を止めると、サーバーは、DB を使うユーザー、通貨、スタミナ、履歴、所持品の API に
 #      500 と internal_error の本文を返し、DB を使わない GET /v1/health と、アイテムのマスターの
-#      1 件などに 200 を返し続ける
+#      1 件などに 200 を返し続ける。障害を注入できないトークンの更新と、DB を使う管理用の API も、
+#      500 と internal_error の本文を返す
 #   3. サーバーは SIGTERM で終了コード 0 で終わり、ログにサニタイザーの報告がない
 #   4. DB が止まったまま起動したサーバーは、理由を出して 0 以外で終わる
 #   5. データを入れていない DB で起動したサーバーは、just db-load all を案内して 0 以外で終わる
@@ -147,10 +148,10 @@ check_admin() {
   fi
 }
 
-# DB を止めたサーバーの負荷用のポートに、メソッドとパス $1 を送り、500 と internal_error の
-# 本文を返すかを確かめる
+# DB を止めたサーバーに、メソッドとパス $1、本文 $2 を送り、500 と internal_error の本文を
+# 返すかを確かめる。$3 はポートで、省くと負荷用。認証の要らない API にも、同じトークンを送る
 check_internal_error_without_db() {
-  check_admin "$1" "" 500 18080 $'Authorization: Bearer user-123\r\n'
+  check_admin "$1" "${2:-}" 500 "${3:-18080}" $'Authorization: Bearer user-123\r\n'
   if [ "$admin_body" != '{"error":{"code":"internal_error","message":"internal server error"}}' ]; then
     fail "DB を止めたあとの $1 が internal_error の本文を返さない: ${admin_body:-本文なし}"
   fi
@@ -337,6 +338,12 @@ check_internal_error_without_db "GET /v1/users/me/stamina"
 check_internal_error_without_db "GET /v1/users/me/histories"
 check_internal_error_without_db "GET /v1/users/me/inventory"
 check_internal_error_without_db "DELETE /v1/users/me/inventory/1"
+check_internal_error_without_db "POST /v1/auth/token/refresh" '{"refresh_token":"refresh-123"}'
+check_internal_error_without_db "GET /admin/tokens" "" 19090
+check_internal_error_without_db "PUT /admin/users/1" '{}' 19090
+check_internal_error_without_db "PUT /admin/limited-items/1" '{}' 19090
+check_internal_error_without_db "PUT /admin/raids/1" '{"max_hp":1,"current_hp":1}' 19090
+check_internal_error_without_db "POST /admin/reset" "" 19090
 check_status_without_db /v1/health 200
 check_status_without_db /v1/master/items/1001 200
 check_status_without_db /v1/master/version 200
