@@ -38,8 +38,8 @@ inline std::string error_message(const http::Response& response) {
   return nlohmann::json::parse(response.body).at("error").at("message");
 }
 
-// 処理の 1 歩目が、DB を使わずに 400 を返したことを確かめ、エラーの message を
-// 返す。
+// 処理の 1 歩目が、DB を使わずに 400 を返したことを確かめる。
+// エラーの message を返す。
 inline std::string expect_rejected(const server::Step& step) {
   const auto* response = std::get_if<http::Response>(&step.action);
   if (response == nullptr) {

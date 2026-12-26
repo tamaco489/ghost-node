@@ -779,8 +779,8 @@ constexpr std::array<Leaving, 3> kLeavings = {
      // 送信側だけを閉じて応答を待つ相手も、切ったものとして扱う
      {"shutdown_write", [](Client& client) { client.shutdown_write(); }}}};
 
-// データを受け取って react のとおりにした接続から、相手が離れると、どの離れ方
-// でも kDisconnected になることを確かめる。
+// データを受け取るたびに react を呼ぶ接続から、相手が離れる場合を確かめる。
+// どの離れ方でも、kDisconnected になる。
 void expect_disconnected_on_leaving(
     const std::function<ReceiveResult(TcpServer&, ConnectionId,
                                       std::string_view)>& react) {

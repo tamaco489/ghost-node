@@ -113,9 +113,6 @@ class Client {
     }
   }
 
-  // GET を 1 回送り、応答の本文を返す。相手が閉じていたら空を返す。
-  std::string try_request(std::string_view path);
-
   // 応答を 1 件読む。HEAD への応答では has_body を false にする。
   Received receive(bool has_body = true) {
     Received received;
@@ -188,15 +185,6 @@ inline std::string request(std::string_view method, std::string_view path,
       .append(" HTTP/1.1\r\nHost: test\r\n")
       .append(headers)
       .append("\r\n");
-}
-
-inline std::string Client::try_request(std::string_view path) {
-  const auto bytes = request("GET", path);
-  if (::send(fd_, bytes.data(), bytes.size(), MSG_NOSIGNAL) < 0 ||
-      !receive_some()) {
-    return "";
-  }
-  return receive().body;
 }
 
 // ポートを OS に選ばせ、ワーカーを 1 本ずつにした設定。

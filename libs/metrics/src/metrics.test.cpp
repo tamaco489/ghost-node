@@ -50,8 +50,6 @@ std::string bucket(const std::string& le) {
 
 const std::string kSum =
     "ghost_node_http_request_duration_seconds_sum{" + kLabels + "}";
-const std::string kCount =
-    "ghost_node_http_request_duration_seconds_count{" + kLabels + "}";
 
 struct Bound {
   std::chrono::nanoseconds value;

@@ -11,8 +11,9 @@ namespace ghost::server {
 // 待ちが終わらないときに、テストを失敗させるまでの時間
 inline constexpr std::chrono::seconds kGuard{20};
 
-// 決めた回数だけ count_down が呼ばれるのを、期限を付けて待つ。std::latch の
-// 待ちには期限を付けられず、来ないとテスト全体の期限まで止まる。
+// 決めた回数だけ count_down が呼ばれるのを、期限を付けて待つ。
+// std::latch の待ちには、期限を付けられない。
+// 来ないと、テスト全体の期限まで止まる。
 class TimedLatch {
  public:
   explicit TimedLatch(int expected) : remaining_(expected) {}
