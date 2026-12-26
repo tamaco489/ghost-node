@@ -19,7 +19,6 @@ KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}",
 FILE_COMMANDS = {"rm", "rmdir", "mv", "touch", "mkdir", "chmod", "chown", "truncate", "tee", "patch"}
 COPY_COMMANDS = {"cp", "ln", "install", "rsync"}
 GIT_WRITES = {
-    "merge-base",
     "add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull", "rebase",
     "reset", "restore", "revert", "rm", "switch", "update-index", "update-ref",
 }
