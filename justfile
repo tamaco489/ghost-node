@@ -63,7 +63,7 @@ tidy:
 tidy-pr shard="":
     scripts/heavy.sh scripts/ci-tidy.sh {{ quote(shard) }}
 
-# 範囲 for の寿命の検査が、誤りの形だけを見つけ、失敗にすべき場合に失敗するかを確かめる (.clang-tidy か clang のバージョンを変えたときに動かす)
+# 範囲 for の寿命の検査が、誤りの形だけを見つけ、失敗にすべき場合に失敗するかを確かめる (.clang-tidy、scripts/tidy-*.sh、clang のバージョンを変えたときに動かす)
 verify-range-for:
     scripts/heavy.sh scripts/toolchain-run.sh scripts/verify-range-for.sh
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# 次の 3 つを確かめる。
+# 次の 4 つを確かめる。
 # - .clang-tidy の custom-range-for-lifetime が、
 #   scripts/verify-range-for.cpp の誤りの行だけを見つける
+# - ヘッダーの中の誤りも見つける
 # - scripts/tidy-run.sh が、誤り、条件の構文の誤り、コンパイルの誤りで失敗する
 # - scripts/tidy-run.sh の組に、漏れと重なりがない
 # 検査を動かす引数が抜けても、clang-tidy は成功するため、CI で毎回動かす。
@@ -36,13 +37,26 @@ write_database() {
 }
 
 # clang-tidy は、検査するファイルに近い .clang-tidy を読む
-mkdir "$work/broken-query" "$work/shards"
+mkdir "$work/broken-query" "$work/libs" "$work/shards"
 cp .clang-tidy "$work/.clang-tidy"
 sed 's/match cxxForRangeStmt(/match cxxForRangeStmt((/' .clang-tidy > "$work/broken-query/.clang-tidy"
 echo 'int main() { return 0; }' > "$work/ok.cpp"
 echo 'int main() { return 0; }' > "$work/broken-query/ok.cpp"
 echo 'int main() { return missing; }' > "$work/broken.cpp"
-write_database "$work" "$cases" "$work/ok.cpp" "$work/broken.cpp" "$work/broken-query/ok.cpp"
+# .clang-tidy の HeaderFilterRegex に当たる場所に、誤りのあるヘッダーを置く
+cat > "$work/libs/probe.hpp" <<'EOF'
+#include <vector>
+struct Probe {
+  const std::vector<int>& values() const;
+};
+Probe make_probe();
+inline void probe() {
+  for (const int& x : make_probe().values()) {
+  }
+}
+EOF
+echo '#include "libs/probe.hpp"' > "$work/probe.cpp"
+write_database "$work" "$cases" "$work/ok.cpp" "$work/broken.cpp" "$work/broken-query/ok.cpp" "$work/probe.cpp"
 
 failed=0
 
@@ -71,6 +85,7 @@ if [ "$actual" != "$expected" ]; then
 fi
 
 expect "誤りがなければ成功する" success "組 1/1 の 1 個" 1/1 "$work/ok.cpp"
+expect "ヘッダーの中の誤りで失敗する" failure "libs/probe.hpp:7:" 1/1 "$work/probe.cpp"
 expect "条件の構文の誤りで失敗する" failure "[clang-tidy-config" 1/1 "$work/broken-query/ok.cpp"
 expect "コンパイルの誤りで失敗する" failure "clang-diagnostic-error" 1/1 "$work/broken.cpp"
 expect "当たるファイルがなければ失敗する" failure "検査するファイルがない" 1/1 "$work/none.cpp"

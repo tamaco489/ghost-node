@@ -6,6 +6,7 @@
 # 結果は、次のようにする。
 #   正規表現に当たるファイルが 1 つもない: 失敗 (選び損ね)
 #   ファイルが組の数より少なく、この組が空: 成功
+#   run-clang-tidy が検査した件数が、組の件数と違う: 失敗
 # --list を付けると、検査せずに、この組のファイルを表示する。
 # scripts/tidy.sh と scripts/verify-range-for.sh から呼ぶ。
 # ビルドの道具が入ったコンテナの中で動かす。
@@ -69,7 +70,23 @@ while IFS= read -r target; do
   targets+=("$target")
 done <<< "$escaped"
 
+# run-clang-tidy は、1 件も当たらなくても成功する。
+# 検査した件数を確かめるために、出力を表示しながらファイルにも残す
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+
 # ビルドと同じ並列数にする。0 は、コアの数に任せる
-exec run-clang-tidy -quiet -j "${CMAKE_BUILD_PARALLEL_LEVEL:-0}" \
+status=0
+run-clang-tidy -quiet -j "${CMAKE_BUILD_PARALLEL_LEVEL:-0}" \
   -clang-tidy-binary "$(cd "$(dirname "$0")" && pwd)/tidy-clang.sh" \
-  -p "$database" "${targets[@]}"
+  -p "$database" "${targets[@]}" | tee "$log" || status=$?
+if [ "$status" -ne 0 ]; then
+  exit "$status"
+fi
+
+# 件数を読めなければ checked が空になり、失敗にする
+checked="$(sed -n 's/^Running clang-tidy in [0-9]* threads for \([0-9]*\) files .*$/\1/p' "$log")"
+if [ "$checked" != "${#targets[@]}" ]; then
+  echo "clang-tidy: 検査した件数が違う (組: ${#targets[@]} 個、run-clang-tidy: ${checked:-読めない})" >&2
+  exit 1
+fi

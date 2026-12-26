@@ -13,7 +13,6 @@ RUN apt-get update \
     clang-21 \
     clang-format-21 \
     clang-tidy-22 \
-    clang-tools-22 \
     cmake \
     git \
     libclang-rt-21-dev \
