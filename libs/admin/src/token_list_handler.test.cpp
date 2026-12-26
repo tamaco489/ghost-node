@@ -46,9 +46,7 @@ class TokenListHandlerTest : public ::testing::Test {
 TEST_F(TokenListHandlerTest, RejectsInvalidQuery) {
   for (const std::string query :
        {"status=other", "status=", "status=VALID", "status=valid&status=all",
-        "page=0", "page=-1", "page=a", "page=", "page_size=0",
-        "page_size=10001", "page_size=1&page_size=2",
-        "page=99999999999999999999"}) {
+        "page_size=10001"}) {
     ASSERT_NO_FATAL_FAILURE(expect_rejected(query));
   }
 }

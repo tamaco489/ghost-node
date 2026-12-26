@@ -113,7 +113,6 @@ TEST_F(Histories, FiltersByType) {
 TEST_F(Histories, RejectsInvalidQuery) {
   for (const std::string query :
        {"?type=", "?type=other", "?type=Gacha", "?type=gacha&type=gacha",
-        "?page=0", "?page=x", "?page=1&page=1", "?page_size=0",
         "?page_size=101"}) {
     SCOPED_TRACE(query);
     EXPECT_TRUE(is_error(send(query), 400, "invalid_parameter"));

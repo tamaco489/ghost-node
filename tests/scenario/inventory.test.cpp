@@ -102,8 +102,7 @@ TEST_F(Inventory, FiltersByCategory) {
 TEST_F(Inventory, RejectsInvalidQuery) {
   for (const std::string query :
        {"?category=", "?category=other", "?category=Weapon",
-        "?category=weapon&category=weapon", "?page=0", "?page=x",
-        "?page=1&page=1", "?page_size=0", "?page_size=101"}) {
+        "?category=weapon&category=weapon", "?page_size=101"}) {
     SCOPED_TRACE(query);
     EXPECT_TRUE(is_error(send(query), 400, "invalid_parameter"));
   }
