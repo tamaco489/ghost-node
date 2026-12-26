@@ -8,6 +8,15 @@ How the endpoints served on the load port behave, with example requests.
 
 The paths, fields, ranges, and status codes are in the OpenAPI definition, [load.openapi.yaml](./load.openapi.yaml). The descriptions in the definition are in Japanese.
 
+You can read the definition in a browser with Swagger UI, together with the one for the [Administration API](./admin.md). It needs only Docker and [just](https://just.systems/). The server does not have to be running.
+
+```sh
+just api-docs-up    # start Swagger UI
+just api-docs-down  # stop it
+```
+
+After it starts, open <http://127.0.0.1:18081> and switch between `load` and `admin` in the list at the top. After editing a definition, reload the page. The page has no button for sending requests, because the server does not return CORS headers and the browser could not read the responses.
+
 Paths and methods that are not in the definition return 404, 405, or 501 as in the table below. In the metrics, a request whose connection closed before the response was fully written is counted with `status="499"`.
 
 The body of an error response has the form `{"error":{"code":"...","message":"..."}}`. The errors common to all endpoints are as follows, and they are the same on the administration port.
