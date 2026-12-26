@@ -2,19 +2,10 @@
 
 #include <string_view>
 
+#include "syntax.hpp"
+
 namespace ghost::http {
 namespace {
-
-constexpr std::string_view kWhitespace = " \t";
-
-std::string_view trim(std::string_view text) {
-  const auto begin = text.find_first_not_of(kWhitespace);
-  if (begin == std::string_view::npos) {
-    return {};
-  }
-  const auto end = text.find_last_not_of(kWhitespace);
-  return text.substr(begin, end - begin + 1);
-}
 
 std::string_view strip_weak_prefix(std::string_view tag) {
   return tag.starts_with("W/") ? tag.substr(2) : tag;
@@ -35,7 +26,8 @@ bool if_none_match_matches(std::string_view header_value,
   const std::string_view target = strip_weak_prefix(etag);
   while (true) {
     const auto comma = header_value.find(',');
-    const std::string_view element = trim(header_value.substr(0, comma));
+    const std::string_view element =
+        trim_whitespace(header_value.substr(0, comma));
     if (element == "*") {
       return true;
     }
