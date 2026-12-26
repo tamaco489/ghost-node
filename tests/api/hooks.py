@@ -229,7 +229,8 @@ def before_call(context, case, kwargs):
     # エンドポイントの最初の 1 件。
     # 前のリクエストが状態を変えたかもしれないとき。
     # 変わったまま送ると、定義に合わない値を誤って受け取ることがある。
-    # そのときも、前の成功のせいで 404、409、422 になり、断ったものとみなされる。
+    # そのときも、前の成功のせいで 404、409、422 になる。
+    # その結果、断ったものとみなされる。
     # 知らないクエリを付けたものや、Content-Type だけを変えたものも、
     # 成功して状態を変えることがある。
     # そのため、定義に合う値かどうかでは決めない
@@ -238,7 +239,8 @@ def before_call(context, case, kwargs):
         current_ids.clear()
         current_ids.update(prepare_load(label) if " /v1/" in label else prepare_admin(label, is_first))
         prepared_label = label
-    # 応答がないと after_call は呼ばれないので、先に印を付け、断られたときに消す。
+    # 応答がないと after_call は呼ばれない。
+    # 先に印を付け、断られたときに消す。
     # 405 を見るために、エンドポイントと違うメソッドで送ることもある。
     # そのため、送るメソッドで決める
     state_changed = case.method.upper() != "GET"

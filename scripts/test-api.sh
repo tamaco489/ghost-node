@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# サーバーをビルドし、使い捨ての PostgreSQL に負荷のときと同じデータを入れて起動する。
-# そのあと Schemathesis で、応答が API の定義 (docs/api/*.openapi.yaml) と合うかを確かめる。
+# サーバーをビルドする。
+# 使い捨ての PostgreSQL に負荷のときと同じデータを入れて、サーバーを起動する。
+# そのあと Schemathesis で、応答が API の定義と合うかを確かめる。
+# API の定義は docs/api/*.openapi.yaml。
 # 負荷用の API を先に、管理用の API をあとに流す。
 # 送るものは定義と tests/api/schemathesis.toml で決まり、毎回同じになる。
 # 終わりに、サーバーが SIGTERM で終了コード 0 で終わることを確かめる。

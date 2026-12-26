@@ -2,7 +2,8 @@
 # libs/ と tests/ の C++ のコードを clang-tidy と clang-query で検査する。
 # FetchContent で取ったコードは除く。
 # ファイルを渡すと、そのファイルだけを検査する。
-# justfile の tidy と scripts/ci-tidy.sh から、ビルドの道具が入ったコンテナの中で呼ぶ。
+# justfile の tidy と scripts/ci-tidy.sh から呼ぶ。
+# ビルドの道具が入ったコンテナの中で動かす。
 # 使い方: scripts/tidy.sh [リポジトリの直下からの .cpp のパス ...]
 set -euo pipefail
 

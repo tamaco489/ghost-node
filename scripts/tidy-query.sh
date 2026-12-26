@@ -4,7 +4,8 @@
 #   条件に当たる所があるとき
 #   条件を読めないとき
 #   ファイルを解析できないとき
-# scripts/tidy.sh と scripts/verify-range-for.sh から、ビルドの道具が入ったコンテナの中で呼ぶ。
+# scripts/tidy.sh と scripts/verify-range-for.sh から呼ぶ。
+# ビルドの道具が入ったコンテナの中で動かす。
 # 使い方: scripts/tidy-query.sh <compile_commands.json のディレクトリ> <条件のファイル> <パスの正規表現> ...
 set -euo pipefail
 
