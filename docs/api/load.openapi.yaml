@@ -1,0 +1,1934 @@
+openapi: 3.1.2
+info:
+  title: ghost-node 負荷用の API
+  version: 1.0.0
+  description: |
+    負荷テストの標的にする HTTP サーバーの、負荷用のポート (18080) で受けるエンドポイントです。
+    競合の作り方、遅延の掛かり方、既定の遅延、どのエンドポイントにも共通のエラーは load.ja.md にあります。
+
+    エラーの応答の本文は、すべて `Error` の形です。
+
+    **リクエストの読み方**
+
+    - 認証の要るエンドポイントでは、パス、クエリ、本文の値より先に認証を確かめます。値が正しくなくても、認証に失敗すれば 401 です。
+    - 本文は、`Content-Type` を見ずに JSON として読みます。`Content-Type` がなくても、違う値でも断りません。
+    - 本文の知らない項目と、知らないクエリは無視します。
+    - 本文の整数は、JSON の整数の書き方だけを受け取ります。`1.0` や `1e3` は、この定義の `integer` には合いますが、400 を返します。
+    - パスの ID と `limit` は、先頭に `0` を付けると 400 を返します。`page` と `page_size` は、`01` のように付けても受け取ります。
+    - 同じ名前のクエリを 2 回書くか、クエリの `%` の形が壊れていると、クエリを読むエンドポイントでは 400 (`invalid_parameter`) を返します。
+    - 400 の `bad_request` は、リクエストの形か、パスの `%` の形の誤りです。値の誤りは `invalid_parameter` です。
+    - 応答の日時は、UTC のミリ秒までです。
+    - 定義に本文がないエンドポイントは、本文を送っても中身を確かめません。
+
+    **500**
+
+    PostgreSQL の失敗のほかに、まだ始まっていない処理の待ち行列がいっぱいのときも、500 (`internal_error`) を返します。
+servers:
+  - url: http://127.0.0.1:18080
+# 認証の要るエンドポイントは security を継ぎ、要らないものは security: [] を書く
+security:
+  - accessToken: []
+paths:
+  /v1/health:
+    get:
+      summary: 生存の確認
+      security: []
+      responses:
+        "200":
+          description: 動いている
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { const: ok }
+  /v1/master/version:
+    get:
+      summary: マスターのバージョン
+      description: 起動のときに読んだものを返し、PostgreSQL は使いません。
+      security: []
+      responses:
+        "200":
+          description: バージョンと、投入した時刻
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [version, updated_at]
+                properties:
+                  version: { type: string, minLength: 12, maxLength: 12 }
+                  updated_at: { $ref: "#/components/schemas/DateTime" }
+  /v1/master/items:
+    get:
+      summary: アイテムのマスターの一覧
+      description: |
+        全件を ID の昇順で返し、ページングはしません。`ETag` はマスターのバージョンを引用符で囲んだ値です。
+        起動のときに読んだものを返し、PostgreSQL は使いません。
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: 全件
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Item" }
+        "304": { $ref: "#/components/responses/NotModified" }
+  /v1/master/items/{item_id}:
+    get:
+      summary: アイテムのマスターの 1 件
+      description: 起動のときに読んだものを返し、PostgreSQL は使いません。
+      security: []
+      parameters:
+        - name: item_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Id" }
+          example: 1001
+      responses:
+        "200":
+          description: アイテム
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "404":
+          description: アイテムがない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [item_not_found] }
+  /v1/master/quests:
+    get:
+      summary: クエストのマスターの一覧
+      description: 全件を ID の昇順で返し、`ETag` は付けません。起動のときに読んだものを返し、PostgreSQL は使いません。
+      security: []
+      responses:
+        "200":
+          description: 全件
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Quest" }
+  /v1/notices:
+    get:
+      summary: 公開中のお知らせの一覧
+      description: |
+        公開時刻がサーバーの現在時刻以前のものを、公開時刻の新しい順 (同じなら ID の降順) で返します。ページングはしません。
+        `ETag` は応答の本文の SHA-256 の先頭 12 桁を引用符で囲んだ値です。起動のときに読んだものを返し、PostgreSQL は使いません。
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: 公開中のお知らせ
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, title, body, published_at]
+                      properties:
+                        id: { $ref: "#/components/schemas/Id" }
+                        title: { type: string }
+                        body: { type: string }
+                        published_at: { $ref: "#/components/schemas/DateTime" }
+        "304": { $ref: "#/components/responses/NotModified" }
+  /v1/events:
+    get:
+      summary: 開催中のイベントの一覧
+      description: |
+        サーバーの現在時刻が `starts_at` 以後で `ends_at` より前のものを、開始時刻の昇順 (同じなら ID の昇順) で返します。
+        なければ `data` は空です。`ETag` は付けず、ページングはしません。起動のときに読んだものを返し、PostgreSQL は使いません。
+      security: []
+      responses:
+        "200":
+          description: 開催中のイベント
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, name, type, starts_at, ends_at]
+                      properties:
+                        id: { $ref: "#/components/schemas/Id" }
+                        name: { type: string }
+                        type: { enum: [ranking, raid, limited_sale] }
+                        starts_at: { $ref: "#/components/schemas/DateTime" }
+                        ends_at: { $ref: "#/components/schemas/DateTime" }
+  /v1/users/me:
+    get:
+      summary: 自分のプロフィール
+      responses:
+        "200":
+          description: プロフィール
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, name, level, created_at]
+                properties:
+                  id: { $ref: "#/components/schemas/Id" }
+                  name: { type: string }
+                  level: { type: integer, minimum: 1 }
+                  created_at: { $ref: "#/components/schemas/DateTime" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/users/me/wallet:
+    get:
+      summary: 自分の通貨
+      responses:
+        "200":
+          description: 通貨の残高
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wallet" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/users/me/stamina:
+    get:
+      summary: 自分のスタミナ
+      description: |
+        `current` は、サーバーの現在時刻までの回復を計算した値です。`recover_interval_seconds` ごとに 1 回復し、
+        時間では `max` を超えません。`next_recover_at` は次に 1 回復する時刻で、`current` が `max` 以上なら `null` です。
+      responses:
+        "200":
+          description: スタミナ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stamina" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/users/me/histories:
+    get:
+      summary: 自分の履歴
+      description: |
+        新しい順に返します。最後のページを超えると、空の `data` で 200 を返します。
+        知らない `type`、範囲外の値、同じ引数の重複には 400 を返します。待つ時間は、ページ番号に比例する分だけ長くなります。
+      parameters:
+        - name: type
+          in: query
+          description: 省くとすべて
+          schema: { $ref: "#/components/schemas/HistoryType" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 1 ページ
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, type, summary, created_at]
+                      properties:
+                        id: { $ref: "#/components/schemas/Id" }
+                        type: { $ref: "#/components/schemas/HistoryType" }
+                        summary: { type: string }
+                        created_at: { $ref: "#/components/schemas/DateTime" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/users/me/inventory:
+    get:
+      summary: 自分の所持品
+      description: |
+        `item_id`、`item_uid` の昇順に返します。最後のページを超えると、空の `data` で 200 を返します。
+        知らない `category`、範囲外の値、同じ引数の重複には 400 を返します。
+      parameters:
+        - name: category
+          in: query
+          description: 省くとすべて
+          schema: { $ref: "#/components/schemas/ItemCategory" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 1 ページ
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/InventorySlot" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/users/me/inventory/{item_uid}:
+    delete:
+      summary: 所持品の破棄
+      description: |
+        所持品 1 つを、`quantity` ごと消します。
+      parameters:
+        - $ref: "#/components/parameters/ItemUid"
+      responses:
+        "204": { description: 消した }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/InventorySlotNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/items/{item_uid}/use:
+    post:
+      summary: アイテムの使用
+      description: |
+        所持品を `quantity` の数だけ使い、スタミナを回復します。スタミナは、使うと `max` を超えられます。残りが 0 になった所持品は消えます。
+        `item_not_found`、`item_not_usable`、`insufficient_quantity` は、この順に確かめます。
+      parameters:
+        - $ref: "#/components/parameters/ItemUid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantity]
+              properties:
+                quantity: { type: integer, minimum: 1, maximum: 99 }
+            example: { quantity: 1 }
+      responses:
+        "200":
+          description: 使ったあとの状態
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [item_uid, remaining_quantity, stamina]
+                properties:
+                  item_uid: { $ref: "#/components/schemas/Id" }
+                  remaining_quantity: { type: integer, minimum: 0 }
+                  stamina: { $ref: "#/components/schemas/Stamina" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/InventorySlotNotFound" }
+        "422":
+          description: "消費アイテム (`consumable`) でないか、数が足りない"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [item_not_usable, insufficient_quantity] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/users/me/presents:
+    get:
+      summary: 受け取っていないプレゼントの一覧
+      description: |
+        新しい順 (同じ時刻なら ID の降順) に返します。期限が切れたものは返しません。
+        最後のページを超えると、空の `data` で 200 を返します。範囲外の値と、同じ引数の重複には 400 を返します。
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 1 ページ
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, reward, message, created_at, expires_at]
+                      properties:
+                        id: { $ref: "#/components/schemas/Id" }
+                        reward: { $ref: "#/components/schemas/Reward" }
+                        message: { type: string }
+                        created_at: { $ref: "#/components/schemas/DateTime" }
+                        expires_at:
+                          $ref: "#/components/schemas/NullableDateTime"
+                          description: 期限がなければ `null`
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/presents/receive-all:
+    post:
+      summary: プレゼントの一括受取
+      description: |
+        古い順に最大 100 件を受け取り、所持品と通貨に加えます。受け取れるものがなくても 200 を返します。本文は読みません。
+      responses:
+        "200":
+          description: 受け取った結果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [received_count, remaining_count, rewards]
+                properties:
+                  received_count: { type: integer, minimum: 0, maximum: 100 }
+                  remaining_count:
+                    type: integer
+                    minimum: 0
+                    description: まだ受け取っていない件数。期限が切れたものは含まない
+                  rewards:
+                    type: array
+                    description: |
+                      実際に加えた数を、種類と `item_id` ごとに合計したもの。`max_stack` を超えて切り捨てた分は含まない
+                    items: { $ref: "#/components/schemas/Reward" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/synthesis:
+    post:
+      summary: 合成
+      description: |
+        レシピの成功率で抽選し、1 回合成します。失敗しても、素材とコインは減ります。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipe_id]
+              properties:
+                recipe_id: { $ref: "#/components/schemas/Id" }
+            example: { recipe_id: 1 }
+      responses:
+        "200":
+          description: 合成の結果。失敗の抽選でも 200
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [recipe_id, success, item, consumed, coins]
+                properties:
+                  recipe_id: { $ref: "#/components/schemas/Id" }
+                  success: { type: boolean }
+                  item:
+                    description: 付与した直後の所持品の状態。失敗なら `null`
+                    oneOf:
+                      - $ref: "#/components/schemas/InventorySlot"
+                      - type: "null"
+                  consumed: { $ref: "#/components/schemas/ConsumedMaterials" }
+                  coins:
+                    {
+                      type: integer,
+                      minimum: 0,
+                      description: 使ったあとのコイン,
+                    }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: レシピがない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [recipe_not_found] }
+        "422":
+          description: 全回分の素材かコインが足りない。この順に確かめ、1 回も合成しない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code:
+                        { enum: [insufficient_materials, insufficient_coins] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/synthesis/bulk:
+    post:
+      summary: まとめて合成
+      description: |
+        同じレシピで `count` 回合成し、1 回ごとに抽選します。失敗しても、素材とコインは減ります。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipe_id, count]
+              properties:
+                recipe_id: { $ref: "#/components/schemas/Id" }
+                count: { type: integer, minimum: 1, maximum: 20 }
+            example: { recipe_id: 1, count: 3 }
+      responses:
+        "200":
+          description: 合成の結果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  [
+                    recipe_id,
+                    success_count,
+                    failure_count,
+                    items,
+                    consumed,
+                    coins,
+                  ]
+                properties:
+                  recipe_id: { $ref: "#/components/schemas/Id" }
+                  success_count: { type: integer, minimum: 0, maximum: 20 }
+                  failure_count: { type: integer, minimum: 0, maximum: 20 }
+                  items:
+                    type: array
+                    maxItems: 20
+                    description: 成功した回だけの、付与した直後の所持品の状態。合成した順
+                    items: { $ref: "#/components/schemas/InventorySlot" }
+                  consumed: { $ref: "#/components/schemas/ConsumedMaterials" }
+                  coins:
+                    {
+                      type: integer,
+                      minimum: 0,
+                      description: 使ったあとのコイン,
+                    }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: レシピがない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [recipe_not_found] }
+        "422":
+          description: 全回分の素材かコインが足りない。この順に確かめ、1 回も合成しない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code:
+                        { enum: [insufficient_materials, insufficient_coins] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/gacha/{gacha_id}/draws:
+    post:
+      summary: ガチャを引く
+      description: |
+        ジェムを使い、`count` 回引きます。無償のジェムから先に使い、足りない分を有償のジェムから使います。合計が足りなければ、何も変えません。
+        `Idempotency-Key` を付けると、パスと本文が同じ再送には、引かずに前回の応答を返します。
+      parameters:
+        - name: gacha_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Id" }
+          example: 1
+        - $ref: "#/components/parameters/OptionalIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [count]
+              properties:
+                count: { type: integer, enum: [1, 10] }
+            example: { count: 10 }
+      responses:
+        "200":
+          description: 引いた結果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [gacha_id, items, wallet]
+                properties:
+                  gacha_id: { $ref: "#/components/schemas/Id" }
+                  items:
+                    type: array
+                    minItems: 1
+                    maxItems: 10
+                    description: 引いた順
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [item_id, rarity, item_uid]
+                      properties:
+                        item_id: { $ref: "#/components/schemas/Id" }
+                        rarity: { type: integer, minimum: 1, maximum: 5 }
+                        item_uid:
+                          $ref: "#/components/schemas/Id"
+                          description: 付与した所持品
+                  wallet:
+                    $ref: "#/components/schemas/Wallet"
+                    description: 引いたあとの通貨
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: ガチャがないか、開催の期間の外
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [gacha_not_found] }
+        "409":
+          description: 同じ `Idempotency-Key` のリクエストを処理している
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [idempotency_key_in_use] }
+        "422":
+          description: "`Idempotency-Key` を違うリクエストに使ったか、ジェムが足りない"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code:
+                        { enum: [idempotency_key_mismatch, insufficient_gems] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/login-bonus:
+    post:
+      summary: ログインボーナスの受取
+      description: |
+        日本時間 (UTC+9) のその日の分を受け取り、報酬をプレゼントに入れます。その日の初回だけ、報酬を 1 つ入れます。2 回目からも 200 を返します。本文は読みません。
+      responses:
+        "200":
+          description: 受け取った結果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [received, consecutive_days, rewards]
+                properties:
+                  received:
+                    { type: boolean, description: このリクエストで受け取ったか }
+                  consecutive_days: { type: integer, minimum: 0 }
+                  rewards:
+                    type: array
+                    maxItems: 1
+                    description: "`received` が `false` なら空"
+                    items: { $ref: "#/components/schemas/Reward" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/users/me/quests:
+    get:
+      summary: 進行中のクエスト
+      description: |
+        1 人が同時に進められるのは 1 つだけです。なければ `data` は空です。
+      responses:
+        "200":
+          description: 進行中のクエスト
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 1
+                    items: { $ref: "#/components/schemas/QuestProgress" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/quests/{quest_id}/start:
+    post:
+      summary: クエストの開始
+      description: |
+        スタミナを、クエストの `stamina_cost` だけ使います。
+        `quest_in_progress`、`insufficient_stamina` は、この順に確かめます。本文は読みません。
+      parameters:
+        - $ref: "#/components/parameters/QuestId"
+      responses:
+        "200":
+          description: 開始した。`stamina` は使ったあとの値
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [quest_id, started_at, stamina]
+                properties:
+                  quest_id: { $ref: "#/components/schemas/Id" }
+                  started_at: { $ref: "#/components/schemas/DateTime" }
+                  stamina: { $ref: "#/components/schemas/Stamina" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/QuestNotFound" }
+        "409":
+          description: 進行中のクエストがある
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [quest_in_progress] }
+        "422":
+          description: 時間で回復した分を含めても、スタミナが足りない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [insufficient_stamina] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/quests/{quest_id}/finish:
+    post:
+      summary: クエストの完了
+      description: |
+        進行中のクエストを終え、抽選した素材を所持品に加えます。本文は読みません。
+      parameters:
+        - $ref: "#/components/parameters/QuestId"
+      responses:
+        "200":
+          description: 完了した
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [quest_id, drops]
+                properties:
+                  quest_id: { $ref: "#/components/schemas/Id" }
+                  drops:
+                    type: array
+                    description: |
+                      実際に加えた素材。`max_stack` を超えて切り捨てた分は含まず、0 個なら入れない
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [item_id, quantity]
+                      properties:
+                        item_id: { $ref: "#/components/schemas/Id" }
+                        quantity: { type: integer, minimum: 1 }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/QuestNotFound" }
+        "409":
+          description: 開始していないか、別のクエストが進行中
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [quest_not_started] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/auth/token/refresh:
+    post:
+      summary: アクセストークンの更新
+      description: |
+        アクセストークンの期限を、サーバーの現在時刻の 24 時間後にします。`Authorization` は付けず、本文でリフレッシュトークンを送ります。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+            example: { refresh_token: refresh-124 }
+      responses:
+        "200":
+          description: 新しい期限
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [access_token, expires_at]
+                properties:
+                  access_token: { type: string, pattern: "^user-[1-9][0-9]*$" }
+                  expires_at: { $ref: "#/components/schemas/DateTime" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401":
+          description: 形式が違うかユーザーがいない (`unauthorized`)、期限切れ (`refresh_token_expired`)
+          headers:
+            WWW-Authenticate: { $ref: "#/components/headers/WWWAuthenticate" }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [unauthorized, refresh_token_expired] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/limited-items/{limited_item_id}:
+    get:
+      summary: 限定アイテムの状態
+      description: 販売期間の外でも返します。
+      parameters:
+        - $ref: "#/components/parameters/LimitedItemId"
+      responses:
+        "200":
+          description: 限定アイテムと、自分の状態
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LimitedItem" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/LimitedItemNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/limited-items/{limited_item_id}/reservations:
+    post:
+      summary: 限定アイテムの予約
+      description: |
+        1 つ予約します。予約は 1 人 1 つまでで、取り消せません。
+        `not_on_sale`、`already_reserved`、`out_of_stock` は、この順に確かめます。本文は読みません。
+      parameters:
+        - $ref: "#/components/parameters/LimitedItemId"
+      responses:
+        "201":
+          description: 予約した
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [reservation_id, limited_item_id, reserved_at]
+                properties:
+                  reservation_id: { $ref: "#/components/schemas/Id" }
+                  limited_item_id: { $ref: "#/components/schemas/Id" }
+                  reserved_at: { $ref: "#/components/schemas/DateTime" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/LimitedItemNotFound" }
+        "409":
+          description: 予約できない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code:
+                        { enum: [not_on_sale, already_reserved, out_of_stock] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/limited-items/{limited_item_id}/purchases:
+    post:
+      summary: 限定アイテムの購入
+      description: |
+        予約した限定アイテムを、有償のジェム (`paid_gems`) で買います。
+        `not_on_sale`、`not_reserved`、`already_purchased`、`insufficient_gems` は、この順に確かめます。
+        本文は使いませんが、`Idempotency-Key` を付けたときは、同じリクエストかを見分けるのに使います。本文だけを変えた再送は 422 (`idempotency_key_mismatch`) です。
+      parameters:
+        - $ref: "#/components/parameters/LimitedItemId"
+        - $ref: "#/components/parameters/OptionalIdempotencyKey"
+      responses:
+        "200":
+          description: 購入した
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [limited_item_id, item, wallet]
+                properties:
+                  limited_item_id: { $ref: "#/components/schemas/Id" }
+                  item:
+                    $ref: "#/components/schemas/InventorySlot"
+                    description: 加えた所持品
+                  wallet:
+                    $ref: "#/components/schemas/Wallet"
+                    description: 支払ったあとの残高
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/LimitedItemNotFound" }
+        "409":
+          description: 購入できないか、同じ `Idempotency-Key` のリクエストを処理している
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code:
+                        enum:
+                          - not_on_sale
+                          - not_reserved
+                          - already_purchased
+                          - idempotency_key_in_use
+        "422":
+          description: 有償のジェムが足りないか、`Idempotency-Key` を違うリクエストに使った
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code:
+                        { enum: [insufficient_gems, idempotency_key_mismatch] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/guilds/{guild_id}:
+    get:
+      summary: ギルドの状態
+      description: "`members` は `joined_at`、`user_id` の昇順で、先頭の 100 人までです。"
+      parameters:
+        - $ref: "#/components/parameters/GuildId"
+      responses:
+        "200":
+          description: ギルド
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  [id, name, capacity, member_count, members, shared_coins]
+                properties:
+                  id: { $ref: "#/components/schemas/Id" }
+                  name: { type: string }
+                  capacity: { type: integer, minimum: 1 }
+                  member_count: { type: integer, minimum: 0 }
+                  members:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/Member" }
+                  shared_coins: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/GuildNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/guilds/{guild_id}/join:
+    post:
+      summary: ギルドへの加入
+      description: |
+        1 人が入れるギルドは 1 つで、抜けられません。`already_in_guild`、`guild_full` は、この順に確かめます。本文は読みません。
+      parameters:
+        - $ref: "#/components/parameters/GuildId"
+      responses:
+        "200":
+          description: 加入した
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [guild_id, member_count, capacity, joined_at]
+                properties:
+                  guild_id: { $ref: "#/components/schemas/Id" }
+                  member_count: { type: integer, minimum: 1 }
+                  capacity: { type: integer, minimum: 1 }
+                  joined_at: { $ref: "#/components/schemas/DateTime" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/GuildNotFound" }
+        "409":
+          description: 加入できない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [already_in_guild, guild_full] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/guilds/{guild_id}/donations:
+    post:
+      summary: ギルドへの寄付
+      description: 自分のコインをギルドの共有のコインに移します。`not_a_member`、`insufficient_coins` は、この順に確かめます。
+      parameters:
+        - $ref: "#/components/parameters/GuildId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [coins]
+              properties:
+                coins: { type: integer, minimum: 1, maximum: 1000000 }
+            example: { coins: 1 }
+      responses:
+        "200":
+          description: 寄付した。`shared_coins` と `coins` は寄付したあとの値
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [guild_id, donated_coins, shared_coins, coins]
+                properties:
+                  guild_id: { $ref: "#/components/schemas/Id" }
+                  donated_coins: { type: integer, minimum: 1 }
+                  shared_coins: { type: integer, minimum: 0 }
+                  coins: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/GuildNotFound" }
+        "409":
+          description: メンバーでない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [not_a_member] }
+        "422":
+          description: コインが足りない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [insufficient_coins] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/friends/requests:
+    post:
+      summary: フレンド申請
+      description: |
+        自分を指定すると 400 を返します。`user_not_found`、`already_friends`、`already_requested`、`friend_limit_reached`
+        (相手のフレンドと受け取った申請の合計が 50 以上) は、この順に確かめます。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_user_id]
+              properties:
+                target_user_id: { $ref: "#/components/schemas/Id" }
+            example: { target_user_id: 456 }
+      responses:
+        "201":
+          description: 申請した
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [request_id, target_user_id, status, created_at]
+                properties:
+                  request_id: { $ref: "#/components/schemas/Id" }
+                  target_user_id: { $ref: "#/components/schemas/Id" }
+                  status: { const: pending }
+                  created_at: { $ref: "#/components/schemas/DateTime" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: 相手がいない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [user_not_found] }
+        "409":
+          description: すでにフレンドか、申請している
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [already_friends, already_requested] }
+        "422":
+          description: 相手が上限に達している
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [friend_limit_reached] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/raids/{raid_id}:
+    get:
+      summary: レイドの状態
+      description: 行はロックしません。
+      parameters:
+        - $ref: "#/components/parameters/RaidId"
+      responses:
+        "200":
+          description: レイド
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Raid" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/RaidNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/raids/{raid_id}/attacks:
+    post:
+      summary: レイドへの攻撃
+      description: 残り HP を超えるダメージは、残り HP に切り捨てます。
+      parameters:
+        - $ref: "#/components/parameters/RaidId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [damage]
+              properties:
+                damage: { type: integer, minimum: 1, maximum: 100000 }
+            example: { damage: 100 }
+      responses:
+        "200":
+          description: 攻撃の結果。`defeated` はこの攻撃で討伐したか
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [raid_id, damage_dealt, current_hp, defeated]
+                properties:
+                  raid_id: { $ref: "#/components/schemas/Id" }
+                  damage_dealt: { type: integer, minimum: 1 }
+                  current_hp: { type: integer, minimum: 0 }
+                  defeated: { type: boolean }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/RaidNotFound" }
+        "409":
+          description: 討伐済み
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [raid_defeated] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/rankings/{event_id}/scores:
+    post:
+      summary: スコアの送信
+      description: |
+        自己ベストより高いときだけ、自己ベストと達成した時刻を変えます。初めてのスコアは 0 点でも登録します。
+        開催の期間 (開始から終了の直前まで) の外は 409 を返します。
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score: { type: integer, minimum: 0, maximum: 999999999 }
+            example: { score: 1500 }
+      responses:
+        "200":
+          description: 自己ベストと、更新したか
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [event_id, best_score, updated]
+                properties:
+                  event_id: { $ref: "#/components/schemas/Id" }
+                  best_score: { type: integer, minimum: 0 }
+                  updated: { type: boolean }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/EventNotFound" }
+        "409":
+          description: 開催の期間の外
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [event_not_active] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/rankings/{event_id}:
+    get:
+      summary: ランキングの上位
+      description: |
+        並び順は、スコアの高い順、達成した時刻の早い順、`user_id` の小さい順です。結果は 30 秒キャッシュします。
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - name: limit
+          in: query
+          description: 先頭に `0` を付けると 400
+          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
+      responses:
+        "200":
+          description: 上位の一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [event_id, aggregated_at, entries]
+                properties:
+                  event_id: { $ref: "#/components/schemas/Id" }
+                  aggregated_at:
+                    $ref: "#/components/schemas/DateTime"
+                    description: 集計した時刻
+                  entries:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [rank, user_id, name, score]
+                      properties:
+                        rank: { type: integer, minimum: 1, maximum: 100 }
+                        user_id: { $ref: "#/components/schemas/Id" }
+                        name: { type: string }
+                        score: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/EventNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/rankings/{event_id}/me:
+    get:
+      summary: 自分の順位
+      description: |
+        順位は毎回数え、スコアの高い順、達成した時刻の早い順、`user_id` の小さい順で、自分より上の人数に 1 を足した値です。
+        スコアを送っていなければ、`rank` と `score` は `null` です。
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: 順位
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [event_id, rank, score, total_participants]
+                properties:
+                  event_id: { $ref: "#/components/schemas/Id" }
+                  rank: { type: [integer, "null"], minimum: 1 }
+                  score: { type: [integer, "null"], minimum: 0 }
+                  total_participants: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/EventNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/rooms:
+    post:
+      summary: ルームの作成
+      description: |
+        自分が作成者になり、自動で参加します。空の本文は `{}` と同じです。
+        `server_address` は `game-07.example.internal:7777` の形です。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                capacity: { type: integer, minimum: 2, maximum: 8, default: 4 }
+            example: { capacity: 2 }
+      responses:
+        "201":
+          description: 作ったルーム
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: すでにルームにいる
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [already_in_room] }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503":
+          description: ルームの割り当てに失敗した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [room_server_unavailable] }
+  /v1/rooms/{room_id}:
+    get:
+      summary: ルームの状態
+      description: "`members` は `joined_at`、`user_id` の昇順です。"
+      parameters:
+        - $ref: "#/components/parameters/RoomId"
+      responses:
+        "200":
+          description: ルーム
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/RoomNotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/rooms/{room_id}/join:
+    post:
+      summary: ルームへの参加
+      description: |
+        1 人が入れるルームは 1 つで、抜けられません。`already_in_room`、`room_full` は、この順に確かめます。本文は読みません。
+      parameters:
+        - $ref: "#/components/parameters/RoomId"
+      responses:
+        "200":
+          description: 参加したあとのルーム
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/RoomNotFound" }
+        "409":
+          description: 参加できない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [already_in_room, room_full] }
+        "500": { $ref: "#/components/responses/InternalError" }
+  /v1/shop/paid-currency/purchases:
+    post:
+      summary: 有償ジェムの購入
+      description: |
+        外部の決済代行の応答を模擬して待ってから、有償ジェムを付与し、購入を履歴に書きます。
+        同じ `Idempotency-Key` の再送には、本文も同じなら、前回の応答を返します。`Idempotency-Key`、商品の順に確かめます。
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id]
+              properties:
+                product_id: { type: string }
+            example: { product_id: gems_1200 }
+      responses:
+        "200":
+          description: 購入した
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [purchase_id, product_id, granted_paid_gems, wallet]
+                properties:
+                  purchase_id: { $ref: "#/components/schemas/Id" }
+                  product_id: { type: string }
+                  granted_paid_gems: { type: integer, minimum: 1 }
+                  wallet:
+                    $ref: "#/components/schemas/Wallet"
+                    description: 付与したあとの残高
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: 商品がない
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [product_not_found] }
+        "409":
+          description: 同じ `Idempotency-Key` のリクエストを処理している
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [idempotency_key_in_use] }
+        "422":
+          description: "`Idempotency-Key` を、本文の違うリクエストに使った"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [idempotency_key_mismatch] }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "502":
+          description: 決済代行が失敗した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [payment_gateway_error] }
+        "504":
+          description: 決済代行が 3 秒以内に応答しなかった
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [payment_gateway_timeout] }
+  /v1/shop/receipts/verify:
+    post:
+      summary: レシートの検証
+      description: |
+        外部のストアの応答を模擬して待ってから、有償ジェムを付与します。1 つのレシートは、`store` ごとに 1 回だけ使えます。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store, receipt]
+              properties:
+                store: { enum: [apple, google] }
+                receipt:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+                  pattern: "^[!-~]+$"
+                  description: |
+                    `{product_id}:{一意な文字列}` の形。最初の `:` の前を `product_id` とする。空白を除く ASCII の印字文字だけを使える
+            example: { store: apple, receipt: "gems_1200:receipt-1" }
+      responses:
+        "200":
+          description: 付与した
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [product_id, granted_paid_gems, wallet]
+                properties:
+                  product_id: { type: string }
+                  granted_paid_gems: { type: integer, minimum: 1 }
+                  wallet:
+                    $ref: "#/components/schemas/Wallet"
+                    description: 付与したあとの残高
+        "400": { $ref: "#/components/responses/InvalidParameter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: レシートを使用済み
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [receipt_already_used] }
+        "422":
+          description: "`:` がないか、`:` の後ろが空か、商品がない"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [invalid_receipt] }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503":
+          description: ストアが失敗した
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+                properties:
+                  error:
+                    properties:
+                      code: { enum: [store_unavailable] }
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      description: トークンは `user-{user_id}` です。
+  parameters:
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      description: 複数の値のどれか 1 つ、または `*` が `ETag` に一致すれば 304
+      schema: { type: string }
+    Page:
+      name: page
+      in: query
+      description: 先頭に `0` を付けても受け取る
+      schema:
+        { type: integer, minimum: 1, maximum: 9223372036854775807, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      description: 先頭に `0` を付けても受け取る
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    ItemUid:
+      name: item_uid
+      in: path
+      required: true
+      description: 所持品の `item_uid`
+      schema: { $ref: "#/components/schemas/Id" }
+      example: 1
+    QuestId:
+      name: quest_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+      example: 10
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        再送を見分けるキー。空白を除く ASCII の印字文字で、ユーザーごとに 24 時間覚える
+      schema: { $ref: "#/components/schemas/IdempotencyKey" }
+      example: purchase-1
+    OptionalIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: |
+        再送を見分けるキー。省ける。空白を除く ASCII の印字文字で、ユーザーごとに 24 時間覚える
+      schema: { $ref: "#/components/schemas/IdempotencyKey" }
+    LimitedItemId:
+      name: limited_item_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+      example: 1
+    GuildId:
+      name: guild_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+      example: 1
+    RaidId:
+      name: raid_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+      example: 1
+    EventId:
+      name: event_id
+      in: path
+      required: true
+      description: 種類が `ranking` のイベント
+      schema: { $ref: "#/components/schemas/Id" }
+      example: 1
+    RoomId:
+      name: room_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+      example: 1
+  headers:
+    ETag:
+      required: true
+      schema: { type: string }
+    WWWAuthenticate:
+      required: true
+      schema: { const: Bearer }
+  responses:
+    NotModified:
+      description: "`If-None-Match` が一致した。本文はない"
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+    InvalidParameter:
+      description: パス、引数、本文の値が正しくない
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [invalid_parameter, bad_request] }
+    Unauthorized:
+      description: |
+        ヘッダーがない、形式が違う、ユーザーがいない (`unauthorized`)、期限切れ (`token_expired`)
+      headers:
+        WWW-Authenticate: { $ref: "#/components/headers/WWWAuthenticate" }
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [unauthorized, token_expired] }
+    InternalError:
+      description: |
+        サーバーの中の失敗。`database` の障害を注入したとき (トークンの更新を除く) と、処理の待ち行列がいっぱいのときも、これを返す
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [internal_error] }
+    InventorySlotNotFound:
+      description: 所持品がないか、ほかのユーザーのもの
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [item_not_found] }
+    QuestNotFound:
+      description: マスターにクエストがない
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [quest_not_found] }
+    LimitedItemNotFound:
+      description: 限定アイテムがない
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [limited_item_not_found] }
+    GuildNotFound:
+      description: ギルドがない
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [guild_not_found] }
+    RaidNotFound:
+      description: レイドがない
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [raid_not_found] }
+    EventNotFound:
+      description: 種類が `ranking` のイベントがない
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [event_not_found] }
+    RoomNotFound:
+      description: ルームがない
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+            properties:
+              error:
+                properties:
+                  code: { enum: [room_not_found] }
+  schemas:
+    Id:
+      type: integer
+      minimum: 1
+      maximum: 9223372036854775807
+    DateTime:
+      type: string
+      format: date-time
+    NullableDateTime:
+      type: [string, "null"]
+      format: date-time
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    Pagination:
+      type: object
+      additionalProperties: false
+      required: [page, page_size, total_count]
+      properties:
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1 }
+        total_count:
+          type: integer
+          minimum: 0
+          description: 絞り込んだあとの件数。期限が切れたプレゼントは含まない
+    ItemCategory:
+      enum: [weapon, armor, material, consumable]
+    HistoryType:
+      enum: [gacha, paid_currency_purchase, limited_item_purchase, synthesis]
+    Item:
+      type: object
+      additionalProperties: false
+      required: [id, name, category, rarity, max_stack, stamina_recovery]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        category: { $ref: "#/components/schemas/ItemCategory" }
+        rarity: { type: integer, minimum: 1, maximum: 5 }
+        max_stack: { type: integer, minimum: 1 }
+        stamina_recovery:
+          type: [integer, "null"]
+          minimum: 1
+          description: "`category` が `consumable` のほかは `null`"
+    Quest:
+      type: object
+      additionalProperties: false
+      required: [id, name, stamina_cost, drops]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        stamina_cost: { type: integer, minimum: 1 }
+        drops:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [item_id, probability, min_quantity, max_quantity]
+            properties:
+              item_id: { $ref: "#/components/schemas/Id" }
+              probability: { type: number, minimum: 0, maximum: 1 }
+              min_quantity: { type: integer, minimum: 1 }
+              max_quantity: { type: integer, minimum: 1 }
+    Wallet:
+      type: object
+      additionalProperties: false
+      required: [paid_gems, free_gems, coins]
+      properties:
+        paid_gems: { type: integer, minimum: 0 }
+        free_gems: { type: integer, minimum: 0 }
+        coins: { type: integer, minimum: 0 }
+    IdempotencyKey:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: "^[!-~]+$"
+    Stamina:
+      type: object
+      additionalProperties: false
+      required: [current, max, recover_interval_seconds, next_recover_at]
+      properties:
+        current: { type: integer, minimum: 0 }
+        max: { const: 100 }
+        recover_interval_seconds: { const: 300 }
+        next_recover_at: { $ref: "#/components/schemas/NullableDateTime" }
+    InventorySlot:
+      type: object
+      additionalProperties: false
+      required: [item_uid, item_id, quantity, acquired_at]
+      properties:
+        item_uid: { $ref: "#/components/schemas/Id" }
+        item_id: { $ref: "#/components/schemas/Id" }
+        quantity: { type: integer, minimum: 1 }
+        acquired_at: { $ref: "#/components/schemas/DateTime" }
+    Reward:
+      type: object
+      additionalProperties: false
+      required: [type, item_id, quantity]
+      properties:
+        type: { enum: [item, free_gems, coins] }
+        item_id:
+          type: [integer, "null"]
+          minimum: 1
+          description: "`type` が `item` のほかは `null`"
+        quantity: { type: integer, minimum: 1 }
+    ConsumedMaterials:
+      type: array
+      description: 使った素材。`quantity` は全回分の合計で、`item_id` の昇順
+      items:
+        type: object
+        additionalProperties: false
+        required: [item_id, quantity]
+        properties:
+          item_id: { $ref: "#/components/schemas/Id" }
+          quantity: { type: integer, minimum: 1 }
+    QuestProgress:
+      type: object
+      additionalProperties: false
+      required: [quest_id, started_at]
+      properties:
+        quest_id: { $ref: "#/components/schemas/Id" }
+        started_at: { $ref: "#/components/schemas/DateTime" }
+    LimitedItem:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          item_id,
+          price_paid_gems,
+          stock_total,
+          reserved_count,
+          sold_count,
+          remaining,
+          sale_starts_at,
+          sale_ends_at,
+          my_status,
+        ]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        item_id: { $ref: "#/components/schemas/Id" }
+        price_paid_gems: { type: integer, minimum: 0 }
+        stock_total: { type: integer, minimum: 0 }
+        reserved_count:
+          { type: integer, minimum: 0, description: 購入済みを含む }
+        sold_count: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0, description: 在庫 − 予約数 }
+        sale_starts_at: { $ref: "#/components/schemas/DateTime" }
+        sale_ends_at: { $ref: "#/components/schemas/DateTime" }
+        my_status: { enum: [none, reserved, purchased] }
+    Member:
+      type: object
+      additionalProperties: false
+      required: [user_id, name, joined_at]
+      properties:
+        user_id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        joined_at: { $ref: "#/components/schemas/DateTime" }
+    Raid:
+      type: object
+      additionalProperties: false
+      required:
+        [id, name, max_hp, current_hp, status, defeated_at, defeated_by_user_id]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        max_hp: { type: integer, minimum: 1 }
+        current_hp: { type: integer, minimum: 0 }
+        status: { enum: [active, defeated] }
+        defeated_at: { $ref: "#/components/schemas/NullableDateTime" }
+        defeated_by_user_id:
+          type: [integer, "null"]
+          minimum: 1
+          description: |
+            討伐していなければ `null`。管理用の API で残り HP を 0 にしたときは、`defeated` でも `null`
+    Room:
+      type: object
+      additionalProperties: false
+      required:
+        [id, owner_user_id, capacity, members, server_address, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        owner_user_id: { $ref: "#/components/schemas/Id" }
+        capacity: { type: integer, minimum: 2, maximum: 8 }
+        members:
+          type: array
+          items: { $ref: "#/components/schemas/Member" }
+        server_address:
+          type: string
+          pattern: "^game-[0-9]{2}\\.example\\.internal:7777$"
+        created_at: { $ref: "#/components/schemas/DateTime" }

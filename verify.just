@@ -38,6 +38,10 @@ verify-payment-timeout:
 _verify-payment-timeout: _server-up
     scripts/verify-payment-timeout.sh
 
+# 使い捨ての PostgreSQL とサーバーを起動し、件数に比例する遅延が設定した式のとおりに伸びるかを確かめる (手元の Go も使う。全体で 30 分ほどかかり、測る間はほかの重い処理を動かさない)
+verify-per-unit-latency:
+    scripts/heavy.sh scripts/verify-per-unit-latency.sh
+
 # サーバーをビルドして起動し、接続の使い回し、切断、上限、期限の動きと /metrics の接続の数を確かめる (先に just db-load all でデータを入れておく。2 分半ほどかかり、その間はほかの重い処理を動かさず、負荷用のポートにつながない)
 verify-connections:
     scripts/heavy.sh just _verify-connections
@@ -45,6 +49,10 @@ verify-connections:
 # verify-connections の中身。起動と確認の間にほかの処理が入ると、別のサーバーを確かめるので、1 つのロックで包む
 _verify-connections: _server-up
     scripts/verify-connections.sh
+
+# サーバーをビルドして起動し、/metrics の件数、時間、注入した失敗の数、接続の累計が、送ったリクエストと一致するかを確かめる (先に just db-load all でデータを入れておく。起動のあと 2 分ほどかかり、測る間はほかの重い処理を動かさない)
+verify-metrics:
+    scripts/heavy.sh scripts/verify-metrics.sh
 
 # 使い捨ての PostgreSQL とサーバーを起動し、シードと時刻を固定して同じ順に送ると、抽選の結果が同じになるかを確かめる (手元の Go も使う。既定の遅延で送るのは 6 回のうち 1 回だけで、残りは短い遅延にする)
 verify-same-seed:
