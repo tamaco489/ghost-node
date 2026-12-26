@@ -53,27 +53,29 @@ http::Response to_response(const DelayedResult& delayed) {
 }
 
 // user_id のユーザーの進行中の quest を消し、抽選した素材を所持品に加える。
-// 渡されたトランザクションの中で SQL を流すだけで、確定しない。履歴には
-// 書かない。
+// 渡されたトランザクションの中で SQL を流すだけで、確定しない。
+// 履歴には書かない。
 //
-// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。clock は、
-// ロックを取ったあとに 1 回だけ読む。
+// 先にユーザーの行をロックし、トランザクションが終わるまで持つ。
+// clock は、ロックを取ったあとに 1 回だけ読む。
 //
-// quest が進行中でなければ (別のクエストが進行中のときを含む)、何も変えずに
-// 409 の quest_not_started を返す。
+// quest が進行中でなければ (別のクエストが進行中のときを含む)、
+// 何も変えずに 409 の quest_not_started を返す。
 //
 // 抽選は、進行中のクエストを消せたあとに、すべての候補の分をまとめて引く。
-// 断ったリクエストと、そこまでに失敗したリクエストは乱数を引かないので、
-// やり直しても、同じシードなら、失敗がなかったときと同じ結果になる。
-// 引いたあとの付与か確定で失敗したときは、乱数の列を戻さない。やり直すと列の
-// 続きを引く。引く回数は当たり外れで変わらないので、1 件ずつ終えるなら、この
-// 場合も、結果はシードと抽選した順番だけで決まる。
+// 断ったリクエストと、そこまでに失敗したリクエストは、乱数を引かない。
+// なので、やり直しても、同じシードなら、失敗がなかったときと同じ結果になる。
+// 引いたあとの付与か確定で失敗したときは、乱数の列を戻さない。
+// やり直すと列の続きを引く。
+// 引く回数は当たり外れで変わらない。
+// そのため、1 件ずつ終えるなら、この場合も、
+// 結果はシードと抽選した順番だけで決まる。
 //
 // 同時に終えると、1 件の分の途中にほかの分が混ざることがある。
 // どの分がどの結果になるかだけでなく、素材の合計も変わりうる。
 //
-// ユーザーがいないか、素材がアイテムのマスターになければ std::runtime_error を
-// 投げる。
+// ユーザーがいないか、
+// 素材がアイテムのマスターになければ std::runtime_error を投げる。
 [[nodiscard]] std::variant<Finished, http::Error> finish_quest(
     db::Transaction& transaction, const master::Items& items,
     std::int64_t user_id, const master::Quest& quest, const sim::Clock& clock,
@@ -88,8 +90,8 @@ http::Response to_response(const DelayedResult& delayed) {
                        .message = "quest " + std::to_string(quest.id) +
                                   " has not been started"};
   }
-  // ここより前では引かない。断ったリクエストが、ほかの抽選をずらさないように
-  // するため
+  // ここより前では引かない。
+  // 断ったリクエストが、ほかの抽選をずらさないようにするため
   const std::vector<DrawnItem> drawn = draw_items(random, quest.drops);
   Finished finished{.quest_id = quest.id, .drops = {}};
   finished.drops.reserve(drawn.size());

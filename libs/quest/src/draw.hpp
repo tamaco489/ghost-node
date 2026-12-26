@@ -14,10 +14,11 @@ struct DrawnItem {
   std::int32_t quantity;
 };
 
-// drops の候補を順に抽選し、当たったものだけを同じ順に返す。数は、
-// min_quantity から max_quantity までを同じ割合で選ぶ。
+// drops の候補を順に抽選し、当たったものだけを同じ順に返す。
+// 数は、min_quantity から max_quantity までを同じ割合で選ぶ。
 //
-// 外れた候補でも、当たりと数の 2 回を必ず引く。当たり外れや確率によって、
+// 外れた候補でも、当たりと数の 2 回を必ず引く。
+// 当たり外れや確率によって、
 // 後ろの候補と次の抽選の結果がずれないようにするため。
 [[nodiscard]] std::vector<DrawnItem> draw_items(
     sim::Random& random, const std::vector<master::QuestDrop>& drops);
