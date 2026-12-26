@@ -25,7 +25,7 @@
 # shellcheck disable=SC2016
 set -euo pipefail
 
-# scripts/verify-capacity.sh、scripts/verify-metrics.sh と同じものを使う。タグとダイジェストは一緒に変える
+# scripts/verify-metrics.sh と同じものを使う。タグとダイジェストは一緒に変える
 # ダイジェストは、複数の CPU をまとめた索引のもの
 readonly oha_image=ghcr.io/hatoo/oha:1.17.0@sha256:9e8cd7468794d692acda410de42738aa1d2fa0268a5c56d1d58581874ee2b0eb
 
