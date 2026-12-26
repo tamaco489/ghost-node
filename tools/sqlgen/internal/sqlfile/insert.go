@@ -13,14 +13,17 @@ import (
 // 1 文に入れる行の上限
 const rowsPerInsert = 1000
 
-// WriteInserts は、rows を主キーの順に並べて、INSERT の文にする。行がなければ何も書かない。
+// WriteInserts は、rows を主キーの順に並べて、INSERT の文にする。
+// 行がなければ何も書かない。
 func WriteInserts(w io.Writer, t schema.Table, rows []schema.Row) error {
 	_, err := WriteOrderedInserts(w, t, slices.Values(schema.SortedByKey(t, rows)))
 	return err
 }
 
-// WriteOrderedInserts は、主キーの順に並んでいる rows を、受け取った順に INSERT の文にし、最後の行を返す。
-// 全部の行をメモリに載せなくて済む。並べ直さないので、主キーが前の行より大きくなければ誤りにする。
+// WriteOrderedInserts は、主キーの順に並んでいる rows を、
+// 受け取った順に INSERT の文にし、最後の行を返す。
+// 全部の行をメモリに載せなくて済む。
+// 並べ直さないので、主キーが前の行より大きくなければ誤りにする。
 func WriteOrderedInserts(w io.Writer, t schema.Table, rows iter.Seq[schema.Row]) (schema.Row, error) {
 	names := t.ColumnNames()
 	lines := make([]string, 0, rowsPerInsert)

@@ -16,7 +16,8 @@ const (
 	maxLowLevel       = 20
 	maxLevel          = 100
 
-	// アクセストークンとリフレッシュトークンの両方が切れている人と、アクセストークンだけが切れている人
+	// アクセストークンとリフレッシュトークンの両方が切れている人と、
+	// アクセストークンだけが切れている人
 	bothExpiredUserCount   = 2000
 	accessExpiredUserCount = 500
 )

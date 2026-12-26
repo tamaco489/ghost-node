@@ -6,8 +6,10 @@ import (
 	"strings"
 )
 
-// check は、1 行で分かる条件。型に直せなかった列か、NULL が needs にあれば確かめない。
-// NULL は、DB の CHECK と同じように通す。NULL かどうかを見る条件は、nullable に書く。
+// check は、1 行で分かる条件。
+// 型に直せなかった列か、NULL が needs にあれば確かめない。
+// NULL は、DB の CHECK と同じように通す。
+// NULL かどうかを見る条件は、nullable に書く。
 type check struct {
 	column   string   // 誤りの場所として報告する列
 	needs    []string // 条件に使う列
@@ -90,7 +92,8 @@ func after(column, start string) check {
 	}
 }
 
-// valueOnlyWhen は、other が want の行だけに値があり、ほかの行は NULL であることを確かめる。
+// valueOnlyWhen は、other が want の行だけに値があり、
+// ほかの行は NULL であることを確かめる。
 func valueOnlyWhen(column, other, want string) check {
 	return check{
 		column:   column,

@@ -26,8 +26,8 @@ struct Status {
     db::Transaction& transaction, std::int64_t id, std::int64_t user_id);
 
 // 限定アイテムの現在の値と、トークンのユーザーの状態を返す処理を作る。
-// 販売期間の外でも返す。注入した遅延を待つのは、200 を返すときだけ。待つ間は、
-// ワーカーと DB の接続を使わない。
+// 販売期間の外でも返す。注入した遅延を待つのは、200 を返すときだけ。
+// 待つ間は、ワーカーと DB の接続を使わない。
 //
 // clock は参照を持ち続けるので、処理を登録した Server より長く生かす。
 [[nodiscard]] server::Handler status_handler(const sim::Clock& clock);

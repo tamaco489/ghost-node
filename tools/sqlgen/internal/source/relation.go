@@ -12,7 +12,8 @@ const (
 	bulkRecipeCount = 20
 )
 
-// checkRelations は、複数の表を見比べて分かる条件を確かめる。読めなかった表を使う条件は確かめない。
+// checkRelations は、複数の表を見比べて分かる条件を確かめる。
+// 読めなかった表を使う条件は確かめない。
 func checkRelations(d schema.Dataset) []error {
 	var errs []error
 	for _, t := range schema.SourceTables {
@@ -47,7 +48,8 @@ func checkReference(d schema.Dataset, name string, ref schema.Reference) []error
 	return errs
 }
 
-// checkHasChildren は、parent のどの行にも、child の行が 1 つ以上あることを確かめる。
+// checkHasChildren は、parent のどの行にも、
+// child の行が 1 つ以上あることを確かめる。
 func checkHasChildren(d schema.Dataset, parent, child, column, label string) []error {
 	if !hasTables(d, parent, child) {
 		return nil
@@ -98,8 +100,11 @@ func checkGachaProbabilities(d schema.Dataset) []error {
 	return errs
 }
 
-// checkLoginBonusDays は、ログインボーナスの報酬に、最初の日から最後の日までの行がそろっていることを確かめる。
-// 欠けた日の報酬が決まらないため。day を読めない行か範囲の外の行があれば、1 つの書き誤りで誤りが 2 つ出ないよう確かめない。
+// checkLoginBonusDays は、ログインボーナスの報酬に、
+// 最初の日から最後の日までの行がそろっていることを確かめる。
+// 欠けた日の報酬が決まらないため。
+// day を読めない行か範囲の外の行があれば、確かめない。
+// 1 つの書き誤りで誤りが 2 つ出ないようにするため。
 func checkLoginBonusDays(d schema.Dataset) []error {
 	if !hasTables(d, schema.TableLoginBonusRewards) {
 		return nil
@@ -124,7 +129,8 @@ func checkLoginBonusDays(d schema.Dataset) []error {
 	return errs
 }
 
-// checkNotStackable は、ジェムを払って手に入るアイテムの max_stack が 1 であることを確かめる。
+// checkNotStackable は、ジェムを払って手に入るアイテムの
+// max_stack が 1 であることを確かめる。
 // 2 以上だと、上限まで持つ人が、ジェムだけ減って何ももらえない。
 func checkNotStackable(d schema.Dataset, name string) []error {
 	if !hasTables(d, name, schema.TableItems) {

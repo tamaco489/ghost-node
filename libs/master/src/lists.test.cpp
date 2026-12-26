@@ -203,27 +203,21 @@ TEST(MasterItemList, ReturnsNotModifiedWhenEtagMatches) {
   const Items items = make_items();
   const Version version = make_version();
   const server::Handler handler = item_list_handler(items, version);
-  for (const std::string condition : {"\"0123456789ab\""}) {
-    SCOPED_TRACE(condition);
-    const http::Response response =
-        run(handler, {{.name = "if-none-match", .value = condition}});
-    EXPECT_EQ(response.status, 304);
-    EXPECT_TRUE(response.body.empty());
-    EXPECT_EQ(header_of(response, "ETag"), "\"0123456789ab\"");
-  }
+  const http::Response response =
+      run(handler, {{.name = "if-none-match", .value = "\"0123456789ab\""}});
+  EXPECT_EQ(response.status, 304);
+  EXPECT_TRUE(response.body.empty());
+  EXPECT_EQ(header_of(response, "ETag"), "\"0123456789ab\"");
 }
 
 TEST(MasterItemList, ReturnsBodyWhenEtagDiffers) {
   const Items items = make_items();
   const Version version = make_version();
   const server::Handler handler = item_list_handler(items, version);
-  for (const std::string condition : {"\"zzzzzzzzzzzz\""}) {
-    SCOPED_TRACE(condition);
-    const http::Response response =
-        run(handler, {{.name = "If-None-Match", .value = condition}});
-    EXPECT_EQ(response.status, 200);
-    EXPECT_FALSE(response.body.empty());
-  }
+  const http::Response response =
+      run(handler, {{.name = "If-None-Match", .value = "\"zzzzzzzzzzzz\""}});
+  EXPECT_EQ(response.status, 200);
+  EXPECT_FALSE(response.body.empty());
 }
 
 TEST(MasterQuests, ReturnsQuestsWithDrops) {

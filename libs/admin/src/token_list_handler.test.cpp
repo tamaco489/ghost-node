@@ -7,7 +7,6 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <variant>
 
 #include "ghost/sim/adjustable_clock.hpp"
 #include "test_request.hpp"
@@ -29,16 +28,6 @@ class TokenListHandlerTest : public ::testing::Test {
     return token_list_handler(clock_)(exchange);
   }
 
-  void expect_rejected(const std::string& query) {
-    SCOPED_TRACE(query);
-    const server::Step step = first_step(query);
-    // DB を使わずに返す
-    const auto* response = std::get_if<http::Response>(&step.action);
-    ASSERT_NE(response, nullptr);
-    EXPECT_EQ(response->status, 400);
-    EXPECT_EQ(error_code(*response), "invalid_parameter");
-  }
-
   sim::SystemClock system_clock_;
   sim::AdjustableClock clock_{system_clock_};
 };
@@ -47,7 +36,8 @@ TEST_F(TokenListHandlerTest, RejectsInvalidQuery) {
   for (const std::string query :
        {"status=other", "status=", "status=VALID", "status=valid&status=all",
         "page_size=10001"}) {
-    ASSERT_NO_FATAL_FAILURE(expect_rejected(query));
+    SCOPED_TRACE(query);
+    expect_rejected(first_step(query));
   }
 }
 

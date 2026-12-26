@@ -55,16 +55,21 @@ void EventLoop::Impl::run() {
       if (id == kWakeWatch) {
         drain_counter(wake_fd_);
         woken = true;
-      } else if (id == kTimerWatch) {
+        continue;
+      }
+      if (id == kTimerWatch) {
         drain_counter(timer_fd_);
         armed_ = Clock::time_point::max();
-      } else if (const auto found = handlers_.find(id);
-                 found != handlers_.end()) {
+        continue;
+      }
+      const auto found = handlers_.find(id);
+      if (found != handlers_.end()) {
         found->second->on_io(id, event.events);
       }
     }
-    // fd の通知を先に処理する。相手が切ったあとに、渡された処理やタイマーが
-    // 応答を書いて、書き終えたものとして扱うことを減らすため
+    // fd の通知を先に処理し、相手が切ったことに早く気づくようにする。
+    // 渡された処理やタイマーは、応答を書くことがある。
+    // 切れたあとに書いて、書き終えたものとして扱うことを減らすため
     if (woken) {
       run_posted_tasks();
     }

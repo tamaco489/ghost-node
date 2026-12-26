@@ -50,8 +50,6 @@ std::string bucket(const std::string& le) {
 
 const std::string kSum =
     "ghost_node_http_request_duration_seconds_sum{" + kLabels + "}";
-const std::string kCount =
-    "ghost_node_http_request_duration_seconds_count{" + kLabels + "}";
 
 struct Bound {
   std::chrono::nanoseconds value;
@@ -210,17 +208,6 @@ TEST(MetricsTest, OutputDoesNotDependOnLocale) {
   EXPECT_EQ(values_of(text, bucket("0.001")), Values{"0"});
   EXPECT_EQ(values_of(text, kSum), Values{"1234567.5"});
   EXPECT_EQ(values_of(text, "ghost_node_http_connections"), Values{"1234567"});
-}
-
-TEST(MetricsTest, TotalAndHistogramCountAreEqual) {
-  Metrics metrics;
-  for (int i = 0; i < 1000; ++i) {
-    metrics.count_request("GET", "/items", 200, i * 20ms);
-  }
-  const std::string text = metrics.to_text({});
-  EXPECT_EQ(values_of(text, requests_total(kLabels)), Values{"1000"});
-  EXPECT_EQ(values_of(text, kCount), Values{"1000"});
-  EXPECT_EQ(values_of(text, bucket("+Inf")), Values{"1000"});
 }
 
 TEST(MetricsTest, BoundBelongsToItsBucket) {

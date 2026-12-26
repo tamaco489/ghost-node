@@ -11,7 +11,8 @@ import (
 	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/testutil"
 )
 
-// 出力の形を読めるように、2 人分だけを比べる。全員分の値は、TestWriteUserTablesの全員分のハッシュ が比べる。
+// 出力の形を読めるように、2 人分だけを比べる。
+// 全員分の値は、TestWriteUserTablesの全員分のハッシュ が比べる。
 func TestWriteUserTables(t *testing.T) {
 	var tables []userTable
 	for _, u := range userTables(testCatalog(t))[1:] {
@@ -25,7 +26,9 @@ func TestWriteUserTables(t *testing.T) {
 	testutil.AssertGolden(t, "testdata/user_tables.golden.sql", b.String())
 }
 
-// 2 人分の比較では、2 人が当たらない項目 (進行中のクエストなど) の変化に気づけないので、全員分を表ごとのハッシュで比べる。
+// 2 人分の比較では、2 人が当たらない項目の変化に気づけない。
+// 当たらない項目は、進行中のクエストなど。
+// そのため、全員分を表ごとのハッシュで比べる。
 func TestWriteUserTablesの全員分のハッシュ(t *testing.T) {
 	c := testCatalog(t)
 	// testdata のクエストは 1 件で、どの乱数でも同じ番号になるので増やす

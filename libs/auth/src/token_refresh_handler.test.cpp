@@ -110,19 +110,15 @@ TEST_F(TokenRefreshHandlerTest, RejectsInvalidBodyWithoutWorker) {
     const server::Step step = start(body);
     const auto* response = std::get_if<http::Response>(&step.action);
     ASSERT_NE(response, nullptr);
-    expect_error(*response, 400, "invalid_parameter");
+    ASSERT_NO_FATAL_FAILURE(expect_error(*response, 400, "invalid_parameter"));
   }
 }
 
 TEST_F(TokenRefreshHandlerTest, RejectsMalformedTokenWithoutWorker) {
-  for (const std::string token : {"refresh-0"}) {
-    SCOPED_TRACE(token);
-    const server::Step step =
-        start(nlohmann::json({{"refresh_token", token}}).dump());
-    const auto* response = std::get_if<http::Response>(&step.action);
-    ASSERT_NE(response, nullptr);
-    ASSERT_NO_FATAL_FAILURE(expect_error(*response, 401, "unauthorized"));
-  }
+  const server::Step step = start(R"({"refresh_token":"refresh-0"})");
+  const auto* response = std::get_if<http::Response>(&step.action);
+  ASSERT_NE(response, nullptr);
+  ASSERT_NO_FATAL_FAILURE(expect_error(*response, 401, "unauthorized"));
 }
 
 TEST_F(TokenRefreshHandlerTest, WaitsAfterCommit) {

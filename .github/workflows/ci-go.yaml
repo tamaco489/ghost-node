@@ -1,9 +1,13 @@
 name: ci-go
 
-# SQL を生成する Go のツールの書式、静的解析、テストと、コミットされた CSV から SQL を生成できることを確かめる
-#   - Go のバージョンは go.mod、golangci-lint のバージョンは .tool-versions から読む
-#   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
-#   - PR では、変えたファイルを読まないジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
+# SQL を生成する Go のツールの書式、静的解析、テストを動かす。
+# コミットされた CSV から SQL を生成できることも確かめる
+#   - Go のバージョンは go.mod から読む。
+#     golangci-lint のバージョンは .tool-versions から読む
+#   - paths を付けない。
+#     必須のチェックにすると、飛ばされたときに待ちのまま残るため
+#   - PR では、変えたファイルを読まないジョブを if で飛ばす。
+#     飛ばしたジョブは、必須のチェックでは成功の扱いになる
 #   - 選ぶジョブが失敗したときは、すべてのジョブを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
@@ -14,7 +18,8 @@ on:
 permissions:
   contents: read
 
-# 古い実行を取り消すのは PR だけ。main で取り消すと、どのコミットで壊れたか分からなくなる
+# 古い実行を取り消すのは PR だけ。
+# main で取り消すと、どのコミットで壊れたか分からなくなる
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -23,7 +28,8 @@ defaults:
   run:
     shell: bash
 
-# ジョブの name は、必須のチェックの名前になる。ほかの workflow のジョブと同じ名前にしない
+# ジョブの name は、必須のチェックの名前になる。
+# ほかの workflow のジョブと同じ名前にしない
 jobs:
   changes:
     name: Select Go jobs

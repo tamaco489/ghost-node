@@ -68,8 +68,9 @@ class RankingDatabaseTest : public ::testing::Test {
         {event_id, user_id, score, achieved_at});
   }
 
-  // 別の接続のスレッドで action を動かす。ロックを待ち始めたら release を呼び、
-  // action を確定するまで待つ。待ち始めたかを返す。
+  // 別の接続のスレッドで action を動かす。
+  // ロックを待ち始めたら release を呼び、action を確定するまで待つ。
+  // 待ち始めたかを返す。
   static bool blocks_until(const std::function<void(db::Transaction&)>& action,
                            const std::function<void()>& release) {
     const auto waiting = connect();

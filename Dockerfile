@@ -3,7 +3,8 @@
 # 土台のイメージ。タグとダイジェストは一緒に変える
 FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS base
 
-# C++ のビルド、テスト、検査に使う道具。ソースは入れず、実行するときにマウントする
+# C++ のビルド、テスト、検査に使う道具。
+# ソースは入れず、実行するときにマウントする
 FROM base AS toolchain
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
@@ -26,8 +27,10 @@ RUN apt-get update \
   && rm -f /var/lib/apt/lists/*_* \
   && ln -s /usr/bin/run-clang-tidy-22 /usr/local/bin/run-clang-tidy \
   && ln -s /usr/bin/clang-query-22 /usr/local/bin/clang-query
-# バージョンの付かない名前 (clang++、clang-format、llvm-symbolizer など) で呼べるようにする。
-# clang-tidy と clang-query だけは 22 を使う。22 の clang-tidy はシステムヘッダーを解析しないので速い。
+# バージョンの付かない名前で呼べるようにする。
+# 例は、clang++、clang-format、llvm-symbolizer。
+# clang-tidy と clang-query だけは 22 を使う。
+# 22 の clang-tidy はシステムヘッダーを解析しないので速い。
 # clang-query も 22 にするのは、clang-tidy とバージョンをそろえるため。
 # 依存で 22 のコンパイラーも入るが、使わない。
 # scripts/ が呼ぶ run-clang-tidy と clang-query は、上で 22 のものにつないでいる
