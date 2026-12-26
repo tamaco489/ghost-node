@@ -54,7 +54,8 @@ paths:
 | OpenAPI                                         | `docs/api/*.openapi.yaml` の `openapi`、`scripts/api-check.sh` の `--schema`、`CLAUDE.md` の前提の表                                                                  |
 | openapi-spec-validator                          | `scripts/api-check-requirements.txt` のバージョンとハッシュ (依存するものも。PyYAML は `scripts/api-check-keys.py` も使う)、`CLAUDE.md` の前提の表                    |
 | Python                                          | `scripts/api-check.sh` のタグとダイジェスト、`CLAUDE.md` の前提の表                                                                                                   |
-| Schemathesis、Swagger UI                        | `CLAUDE.md` の前提の表                                                                                                                                                |
+| Swagger UI                                      | `docs/api/compose.yaml` のタグとダイジェスト、出典の URL、`CLAUDE.md` の前提の表                                                                                      |
+| Schemathesis                                    | `CLAUDE.md` の前提の表                                                                                                                                                |
 | CI のランナー                                   | すべての workflow の `runs-on`、`.github/actionlint.yaml`、`CLAUDE.md` の前提の表、GitHub Actions の規約                                                              |
 
 ### 上げ方
@@ -92,4 +93,5 @@ paths:
 - [GoogleTest のリリース](https://github.com/google/googletest/releases) と [curl の脆弱性の一覧](https://curl.se/docs/security.html): テストのライブラリを上げるとき
 - [nlohmann/json のリリース](https://github.com/nlohmann/json/releases): JSON のライブラリを上げるとき
 - [openapi-spec-validator のリリース](https://github.com/python-openapi/openapi-spec-validator/releases) と [pip-tools](https://github.com/jazzband/pip-tools): API の定義の検査の道具を上げるとき
+- [Swagger UI のリリース](https://github.com/swagger-api/swagger-ui/releases): Swagger UI を上げるとき
 - [GitHub Advisory Database](https://github.com/advisories): 脆弱性に対応するとき

@@ -6,7 +6,7 @@ How the endpoints served on the administration port and their settings behave, w
 
 ## Endpoints
 
-The paths, fields, ranges, and status codes are in the OpenAPI definition, [admin.openapi.yaml](./admin.openapi.yaml). The descriptions in the definition are in Japanese.
+The paths, fields, ranges, and status codes are in the OpenAPI definition, [admin.openapi.yaml](./admin.openapi.yaml). The descriptions in the definition are in Japanese. See the [Load API](./load.md#endpoints) for how to read it in a browser.
 
 ## Settings and responses
 

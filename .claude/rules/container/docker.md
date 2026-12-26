@@ -67,12 +67,13 @@ paths:
 
 ## 検証
 
-| 確認すること           | コマンド                                         | ファイルの変更 |
-| ---------------------- | ------------------------------------------------ | -------------- |
-| Dockerfile の検査      | `docker build --check -f <Dockerfile> .`         | なし           |
-| 書き方の安全性         | `trivy config --misconfig-scanners dockerfile .` | なし           |
-| Compose の構文         | `docker compose config --quiet`                  | なし           |
-| 起動、応答、終了コード | `just server-check`                              | なし           |
+| 確認すること           | コマンド                                                     | ファイルの変更 |
+| ---------------------- | ------------------------------------------------------------ | -------------- |
+| Dockerfile の検査      | `docker build --check -f <Dockerfile> .`                     | なし           |
+| 書き方の安全性         | `trivy config --misconfig-scanners dockerfile .`             | なし           |
+| Compose の構文         | `docker compose config --quiet`                              | なし           |
+| Swagger UI の Compose  | `docker compose --file docs/api/compose.yaml config --quiet` | なし           |
+| 起動、応答、終了コード | `just server-check`                                          | なし           |
 
 - `compose.yaml` の `db` か `tests/scenario/compose.yaml` を変えたら、`just test-scenario` も実行する。後者は前者の `db` を引き継ぐ
 - `--quiet` を外すと、`.env` の値を展開して表示する。ログに残る場所では必ず付ける

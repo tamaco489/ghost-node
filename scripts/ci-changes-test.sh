@@ -346,7 +346,7 @@ check "API の定義だけ" "api" "なし" docs/api/load.openapi.yaml
 check "API の定義と文書" "api" "なし" docs/api/admin.openapi.yaml docs/api/admin.md docs/api/admin.ja.md
 check "API の定義と機能" "cpp unit=friend integration=friend image api" "libs/friend/src/friend.cpp" \
   docs/api/load.openapi.yaml libs/friend/src/friend.cpp
-check "docs/api/ のほかのファイル" "" "なし" docs/api/load.md
+check "docs/api/ のほかのファイル" "" "なし" docs/api/load.md docs/api/compose.yaml
 check "知らないファイル" "cpp unit=all integration=all tsan=all image server_check go lint api" "すべて" new/file
 check "モジュールの名前に使えない文字" "cpp unit=all integration=all tsan=all image" "すべて" 'libs/Fr;end/a.cpp'
 # shellcheck disable=SC2016 # 展開されないことを確かめる

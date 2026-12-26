@@ -72,6 +72,14 @@ go-mod-check:
 api-check:
     scripts/api-check.sh
 
+# API の定義を読む Swagger UI を起動する (http://127.0.0.1:18081)
+api-docs-up:
+    docker compose --file docs/api/compose.yaml up --wait
+
+# Swagger UI を止めて、コンテナを消す
+api-docs-down:
+    docker compose --file docs/api/compose.yaml down
+
 # シェルのファイルを shellcheck で検査する (まだコミットしていないファイルも含む)
 shell-lint:
     shellcheck $(git ls-files --cached --others --exclude-standard '*.sh')

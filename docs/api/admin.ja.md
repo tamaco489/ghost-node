@@ -6,7 +6,7 @@
 
 ## エンドポイント
 
-パス、項目、範囲、ステータスコードは、OpenAPI の定義の [admin.openapi.yaml](./admin.openapi.yaml) にあります。
+パス、項目、範囲、ステータスコードは、OpenAPI の定義の [admin.openapi.yaml](./admin.openapi.yaml) にあります。ブラウザーで読む手順は、[負荷用の API](./load.ja.md#エンドポイント) にあります。
 
 ## 設定と応答
 
