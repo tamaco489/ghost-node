@@ -38,6 +38,10 @@ verify-payment-timeout:
 _verify-payment-timeout: _server-up
     scripts/verify-payment-timeout.sh
 
+# 使い捨ての PostgreSQL とサーバーを起動し、件数に比例する遅延が設定した式のとおりに伸びるかを確かめる (手元の Go も使う。全体で 30 分ほどかかり、測る間はほかの重い処理を動かさない)
+verify-per-unit-latency:
+    scripts/heavy.sh scripts/verify-per-unit-latency.sh
+
 # 使い捨ての PostgreSQL とサーバーを起動し、負荷用の 12 の API の既定の遅延が仕様の範囲に出るかを確かめる (手元の Go も使う。全体で 14 分ほどかかる見込みで、測る間はほかの重い処理を動かさない)
 verify-default-latency:
     scripts/heavy.sh scripts/verify-default-latency.sh
@@ -49,3 +53,7 @@ verify-connections:
 # verify-connections の中身。起動と確認の間にほかの処理が入ると、別のサーバーを確かめるので、1 つのロックで包む
 _verify-connections: _server-up
     scripts/verify-connections.sh
+
+# サーバーをビルドして起動し、/metrics の件数、時間、注入した失敗の数、接続の累計が、送ったリクエストと一致するかを確かめる (先に just db-load all でデータを入れておく。起動のあと 2 分ほどかかり、測る間はほかの重い処理を動かさない)
+verify-metrics:
+    scripts/heavy.sh scripts/verify-metrics.sh
