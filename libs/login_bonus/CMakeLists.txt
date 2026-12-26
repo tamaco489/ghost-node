@@ -1,8 +1,13 @@
 ghost_add_library(login_bonus LEVEL 6 SOURCES src/receive.cpp src/state.cpp)
 target_link_libraries(
   ghost_login_bonus
-  PUBLIC ghost::db ghost::master ghost::present ghost::server ghost::sim
-  PRIVATE ghost::auth ghost::http)
+  PUBLIC ghost::db
+         ghost::master
+         ghost::present
+         ghost::server
+         ghost::sim
+  PRIVATE ghost::auth
+          ghost::http)
 
 ghost_add_unit_test(login_bonus SOURCES src/state.test.cpp)
 

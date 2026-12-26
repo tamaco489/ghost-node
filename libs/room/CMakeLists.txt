@@ -1,7 +1,10 @@
 ghost_add_library(room LEVEL 6 SOURCES src/room.cpp)
 target_link_libraries(
   ghost_room
-  PUBLIC ghost::db ghost::http ghost::server ghost::sim
+  PUBLIC ghost::db
+         ghost::http
+         ghost::server
+         ghost::sim
   PRIVATE ghost::auth)
 
 ghost_add_unit_test(room SOURCES src/room.test.cpp)

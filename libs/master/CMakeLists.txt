@@ -1,8 +1,12 @@
 ghost_add_library(master LEVEL 3 SOURCES src/events.cpp src/gachas.cpp
                   src/items.cpp src/login_bonus_rewards.cpp src/quests.cpp
                   src/recipes.cpp src/version.cpp)
-target_link_libraries(ghost_master PUBLIC ghost::db ghost::http ghost::server
-                                          ghost::sim)
+target_link_libraries(
+  ghost_master
+  PUBLIC ghost::db
+         ghost::http
+         ghost::server
+         ghost::sim)
 
 ghost_add_unit_test(
   master
