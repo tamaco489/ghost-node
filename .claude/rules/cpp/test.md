@@ -27,7 +27,7 @@ paths:
 ### GoogleTest
 
 - 単体テストは、実装の隣に `<名前>.test.cpp` で置き、`ghost_add_unit_test` で登録する。`tests/scenario/` には、サーバーと DB が要るテストだけを置く
-- 1 つの実装のテストが大きくなったら、責務ごとに `<名前>_<責務>.test.cpp` に分けてよい。結合テストは `<名前>_<責務>.integration.test.cpp` にする
+- 1 つの実装のテストが大きくなったら、責務ごとに `<名前>_<責務>.test.cpp` に分けてよい。結合テストは `<名前>_<責務>.integration.test.cpp` にする。同じディレクトリにあるほかの実装の名前と、同じにならないようにする
 - テストだけが使うヘッダーは、`src/` に `test_` で始まる名前で置く。CI は、この名前のヘッダーだけの変更では、依存するモジュールのテストを動かさない。製品のコードから読むと、configure が失敗する
 - DB だけが要る結合テストは、実装の隣に `<名前>.integration.test.cpp` で置き、`ghost_add_integration_test` で登録する。接続先は、`scripts/test-db.sh` が渡す環境変数から読む
 - `db/schema/` の表を使う結合テストは `GHOST_TEST_SCHEMA_DB_NAME` の DB につなぎ、表を作り直さない。使う表は、テストの始めに `TRUNCATE` で空にする。同じ表を消し合うので、結合テストは並列に動かさない。`GHOST_TEST_DB_NAME` は、自分で表を作るテスト (`libs/db` と `libs/server`) だけが使う
