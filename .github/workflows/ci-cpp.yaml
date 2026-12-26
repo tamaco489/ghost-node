@@ -1,13 +1,21 @@
 name: ci-cpp
 
-# C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテスト、API の定義とサーバーの照合、Release のビルドと、PostgreSQL のコンテナにデータを入れられ、サーバーのコンテナが動くことを確かめる
-#   - コンパイラーなどの道具は、just のレシピが Dockerfile から作るコンテナの中のものを使う
-#   - 道具のイメージと ccache は、main の実行だけがキャッシュに保存し、PR は読むだけにする
-#   - 必須のチェックにすると、飛ばされたときに待ちのまま残るので、paths を付けない
-#   - PR では、変えたファイルを読まないジョブを if で飛ばす。飛ばしたジョブは、必須のチェックでは成功の扱いになる
-#   - PR のテストは、変えたモジュールと、それに依存するモジュールのものだけにする
+# C++ の書式、静的解析、単体テスト、DB の結合テスト、シナリオテストを動かす。
+# API の定義とサーバーの照合と、Release のビルドもする。
+# PostgreSQL のコンテナにデータを入れられることも確かめる。
+# サーバーのコンテナが動くことも確かめる
+#   - コンパイラーなどの道具は、コンテナの中のものを使う。
+#     コンテナは、just のレシピが Dockerfile から作る
+#   - 道具のイメージと ccache をキャッシュに保存するのは、main の実行だけ。
+#     PR は読むだけにする
+#   - paths を付けない。
+#     必須のチェックにすると、飛ばされたときに待ちのまま残るため
+#   - PR では、変えたファイルを読まないジョブを if で飛ばす。
+#     飛ばしたジョブは、必須のチェックでは成功の扱いになる
+#   - PR のテストは、変えたモジュールと、それに依存するモジュールだけにする
 #   - 選んだものと、すべてを動かす原因は、Select C++ jobs の概要に出る
-#   - シナリオテスト、API の定義とサーバーの照合、Release のビルドは、main だけで動かす
+#   - シナリオテストと Release のビルドは、main だけで動かす。
+#     API の定義とサーバーの照合も、main だけで動かす
 #   - 選ぶジョブが失敗したときは、PR で動かすすべてのジョブとテストを動かす
 # DOC: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
 on:
@@ -18,7 +26,8 @@ on:
 permissions:
   contents: read
 
-# 古い実行を取り消すのは PR だけ。main で取り消すと、どのコミットで壊れたか分からなくなる
+# 古い実行を取り消すのは PR だけ。
+# main で取り消すと、どのコミットで壊れたか分からなくなる
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -57,7 +66,8 @@ jobs:
         id: select
         run: scripts/ci-changes.sh
 
-  # 選ぶジョブが失敗すると、すべてのジョブが動くので、選び方の確認は別のジョブにする
+  # 選び方の確認は別のジョブにする。
+  # 選ぶジョブが失敗すると、すべてのジョブが動くため
   selection:
     name: CI job selection
     needs: changes
@@ -93,7 +103,8 @@ jobs:
       - name: Install just
         run: scripts/install-just.sh
 
-      # apt のパッケージが古いまま残らないように、道具のイメージのキーに週を入れる
+      # 道具のイメージのキーに週を入れる。
+      # apt のパッケージが古いまま残らないようにするため
       - name: Get the current week
         id: week
         run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
@@ -139,7 +150,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # シナリオテストと、API の定義との照合が投入する SQL は、コンテナではなく、ランナーの Go で生成する
+      # 投入する SQL は、コンテナではなく、ランナーの Go で生成する。
+      # 投入するのは、シナリオテストと、API の定義との照合
       - name: Set up Go
         if: github.event_name == 'push'
         uses: actions/setup-go@v7.1.0
@@ -150,7 +162,8 @@ jobs:
       - name: Install just
         run: scripts/install-just.sh
 
-      # apt のパッケージが古いまま残らないように、道具のイメージのキーに週を入れる
+      # 道具のイメージのキーに週を入れる。
+      # apt のパッケージが古いまま残らないようにするため
       - name: Get the current week
         id: week
         run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
@@ -214,7 +227,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # シナリオテストが投入する SQL は、コンテナではなく、ランナーの Go で生成する
+      # 投入する SQL は、コンテナではなく、ランナーの Go で生成する。
+      # 投入するのは、シナリオテスト
       - name: Set up Go
         if: github.event_name == 'push'
         uses: actions/setup-go@v7.1.0
@@ -225,7 +239,8 @@ jobs:
       - name: Install just
         run: scripts/install-just.sh
 
-      # apt のパッケージが古いまま残らないように、道具のイメージのキーに週を入れる
+      # 道具のイメージのキーに週を入れる。
+      # apt のパッケージが古いまま残らないようにするため
       - name: Get the current week
         id: week
         run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
@@ -279,7 +294,8 @@ jobs:
       - name: Install just
         run: scripts/install-just.sh
 
-      # apt のパッケージが古いまま残らないように、道具のイメージのキーに週を入れる
+      # 道具のイメージのキーに週を入れる。
+      # apt のパッケージが古いまま残らないようにするため
       - name: Get the current week
         id: week
         run: echo "week=$(date -u +%G-%V)" >>"$GITHUB_OUTPUT"
@@ -321,7 +337,8 @@ jobs:
       - name: Install just
         run: scripts/install-just.sh
 
-      # この実行だけで使い捨てる値。PostgreSQL と、そこに接続するサーバーが使う。
+      # この実行だけで使い捨てる値。
+      # PostgreSQL と、そこに接続するサーバーが使う。
       # compose.yaml が値を求めるので、イメージのビルドだけでも要る
       - name: Generate a PostgreSQL password
         run: |

@@ -2,7 +2,8 @@ name: ci-same-seed
 
 # シードと時刻を固定すると、抽選の結果が x64 でも毎回同じになるかを確かめる
 #   - 時間がかかるので、手動でだけ動かす。PR と main への push では動かさない
-#   - 合格したら、artifact の result.tsv を、arm64 の手元で動かした result.tsv と cmp で比べる。この workflow は比べない
+#   - 合格したら、artifact の result.tsv を、手元の result.tsv と cmp で比べる。
+#     手元のものは、arm64 で動かした結果。この workflow は比べない
 # DOC: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch
 on:
   workflow_dispatch:
@@ -39,7 +40,8 @@ jobs:
         id: verify
         run: just verify-same-seed
 
-      # 不合格のときは result.tsv がないので、理由を書いた summary.md だけを残す。
+      # 不合格のときは result.tsv がないので、summary.md だけを残す。
+      # summary.md には、不合格の理由を書く。
       # 時間切れと取り消しでは何も残らないので、ログを見る
       # DOC: https://github.com/actions/upload-artifact/tree/v7.0.2
       - name: Upload the results

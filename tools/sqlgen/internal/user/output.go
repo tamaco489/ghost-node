@@ -13,7 +13,8 @@ import (
 // FileName は、ユーザーの SQL のファイル名。
 const FileName = "users.sql"
 
-// Output は、data のアイテムやクエストを指すユーザーの SQL を返す。指せる行が data に足りなければ、誤りを返す。
+// Output は、data のアイテムやクエストを指すユーザーの SQL を返す。
+// 指せる行が data に足りなければ、誤りを返す。
 func Output(data schema.Dataset, outputDir string) (sqlfile.File, error) {
 	c, err := newCatalog(data)
 	if err != nil {
@@ -37,7 +38,8 @@ func writeUserTables(w io.Writer, tables []userTable) error {
 		if t.identity == "" || last.Values == nil {
 			continue
 		}
-		// 番号を指定して入れても、自動で振る番号は進まない。次に足す行が重複しないように進める
+		// 番号を指定して入れても、自動で振る番号は進まない。
+		// 次に足す行が重複しないように進める
 		_, err = fmt.Fprintf(w, "\nSELECT setval(pg_get_serial_sequence('%s', '%s'), %d);\n", t.table.Name, t.identity, last.Integer(t.identity))
 		if err != nil {
 			return fmt.Errorf("%s の続きの番号を書けない: %w", t.table.Name, err)

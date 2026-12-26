@@ -1,11 +1,16 @@
-# yamllint の設定。誤りにつながるものだけを見て、書式は Prettier に任せる。scripts/yaml-lint.sh が読む。
-# extends は使わない。使うと、下に並べていない書式のルールも動く。並べたルールは、すべてエラーになる。
+# yamllint の設定。scripts/yaml-lint.sh が読む。
+# 誤りにつながるものだけを見て、書式は Prettier に任せる。
+# extends は使わない。使うと、下に並べていない書式のルールも動く。
+# 並べたルールは、すべてエラーになる。
 # 構文の誤りは、ルールに関わらず、いつも失敗になる。
 #
 # 外したルール
-#   - Prettier が決める書式か、書き方の好み: braces、brackets、colons、commas、comments、comments-indentation、
-#     document-end、document-start、empty-lines、hyphens、indentation、line-length、new-line-at-end-of-file、
-#     new-lines、quoted-strings、trailing-spaces。braces の既定は、Prettier が { a } の内側に入れる空白を断る
+#   - Prettier が決める書式か、書き方の好み。
+#     braces の既定は、Prettier が { a } の内側に入れる空白を断る
+#     - braces、brackets、colons、commas、comments、comments-indentation
+#     - document-end、document-start、empty-lines、hyphens、indentation
+#     - line-length、new-line-at-end-of-file、new-lines、quoted-strings
+#     - trailing-spaces
 #   - key-ordering: キーは、意味のまとまりで並べる
 # DOC: https://yamllint.readthedocs.io/en/v1.38.0/rules.html
 # DOC: https://yamllint.readthedocs.io/en/v1.38.0/configuration.html
@@ -13,7 +18,8 @@ rules:
   # 同じキーを 2 回書くと、読む道具によって、後の値で黙って上書きされる
   key-duplicates:
     forbid-duplicated-merge-keys: true
-  # 参照先のないエイリアス、同じ名前の付け直し、使われないアンカーは、名前の書き誤りのことが多い
+  # 参照先のないエイリアス、同じ名前の付け直し、使われないアンカーを見る。
+  # どれも、名前の書き誤りのことが多い
   anchors:
     forbid-undeclared-aliases: true
     forbid-duplicated-anchors: true
@@ -22,12 +28,14 @@ rules:
   octal-values:
     forbid-implicit-octal: true
     forbid-explicit-octal: true
-  # 1e3 は、YAML 1.1 では文字列、1.2 では数になる。ほかの項目は書き方の好みなので、見ない
+  # 1e3 は、YAML 1.1 では文字列、1.2 では数になる。
+  # ほかの項目は書き方の好みなので、見ない
   float-values:
     forbid-scientific-notation: true
   # { a: } や、値のない「-」は、書き忘れのことが多い
   empty-values:
-    # workflow の「pull_request:」と、Compose のボリュームの「名前:」は、空で書くのが正しい
+    # workflow の「pull_request:」は、空で書くのが正しい。
+    # Compose のボリュームの「名前:」も、空で書くのが正しい
     forbid-in-block-mappings: false
     forbid-in-flow-mappings: true
     forbid-in-block-sequences: true

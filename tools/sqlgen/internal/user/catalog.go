@@ -9,7 +9,8 @@ import (
 	"github.com/tamaco489/ghost-node/tools/sqlgen/internal/schema"
 )
 
-// ランキングの初期のスコアを作るイベント。負荷をかけるイベントと同じにする。
+// ランキングの初期のスコアを作るイベント。
+// 負荷をかけるイベントと同じにする。
 const rankingEventID = 1
 
 type catalogItem struct {
@@ -17,7 +18,8 @@ type catalogItem struct {
 	maxStack int64
 }
 
-// catalog は、ユーザーのデータが指すマスターの行。どれも空ではなく、主キーの順に並ぶ。
+// catalog は、ユーザーのデータが指すマスターの行。
+// どれも空ではなく、主キーの順に並ぶ。
 type catalog struct {
 	items       []catalogItem
 	singleItems []catalogItem // items のうち、1 つずつ別の枠で持つもの
@@ -29,7 +31,8 @@ type catalog struct {
 	openLimitedItemIDs []int64
 }
 
-// newCatalog は、検査の済んだ data から、ユーザーのデータが指す行を集める。足りないものがあれば、すべての誤りを返す。
+// newCatalog は、検査の済んだ data から、ユーザーのデータが指す行を集める。
+// 足りないものがあれば、すべての誤りを返す。
 func newCatalog(data schema.Dataset) (catalog, error) {
 	var c catalog
 	for _, r := range sortedRows(data, schema.TableItems) {

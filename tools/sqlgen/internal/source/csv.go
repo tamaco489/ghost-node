@@ -14,7 +14,8 @@ import (
 )
 
 // parseTable は、CSV を読み、列ごとに型に直す。
-// 誤りがあっても、読めた行は返す。ほかの行と、ほかの表の誤りも、続けて探すため。
+// 誤りがあっても、読めた行は返す。
+// ほかの行と、ほかの表の誤りも、続けて探すため。
 // ヘッダーまでに誤りがあれば、行を読めないので nil を返す。
 func parseTable(t schema.Table, data []byte) ([]schema.Row, []error) {
 	file := t.FileName()
@@ -80,7 +81,8 @@ func parseCell(c schema.Column, s string) (any, error) {
 }
 
 // checkBlankLines は、行の始まりの位置 offset から続く空行を探す。
-// encoding/csv は空行を黙って読み飛ばすので、1 行を読む前に毎回確かめる。引用符の中の空行は、値なので対象にならない。
+// encoding/csv は空行を黙って読み飛ばすので、1 行を読む前に毎回確かめる。
+// 引用符の中の空行は、値なので対象にならない。
 func checkBlankLines(file string, data []byte, offset int64) []error {
 	var errs []error
 	for i := offset; i < int64(len(data)) && data[i] == '\n'; i++ {
