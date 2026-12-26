@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # docs/api/ の OpenAPI の定義の形式を、openapi-spec-validator で確かめる。キーの重複は、
-# scripts/api-check-keys.py で確かめる。サーバーは起動しない。
+# scripts/api-check-keys.py で、パスとメソッドがサーバーの登録と一致するかは、
+# scripts/api-check-routes.py で確かめる。サーバーは起動しない。
 # 使い捨ての Python のコンテナに、ハッシュで固定した依存を毎回入れるので、ネットワークが要る。
 # 固定したものの変え方は .claude/rules/deps/update.md にある。
 # justfile の api-check から呼ぶ。.github/workflows/ci-lint.yaml が使う。
@@ -35,6 +36,8 @@ docker run --rm \
   --mount "type=bind,source=$PWD/docs/api,target=/api,readonly" \
   --mount "type=bind,source=$PWD/scripts/api-check-requirements.txt,target=/check/requirements.txt,readonly" \
   --mount "type=bind,source=$PWD/scripts/api-check-keys.py,target=/check/keys.py,readonly" \
+  --mount "type=bind,source=$PWD/scripts/api-check-routes.py,target=/check/routes.py,readonly" \
+  --mount "type=bind,source=$PWD/libs/app/src/main.cpp,target=/check/main.cpp,readonly" \
   --workdir /api \
   "$image" \
   sh -c '
@@ -45,5 +48,6 @@ docker run --rm \
     for file in "$@"; do
       openapi-spec-validator --schema 3.1 --validation-errors all "$file" || status=1
     done
+    python /check/routes.py /check/main.cpp ./load.openapi.yaml ./admin.openapi.yaml || status=1
     exit "$status"
   ' sh "${files[@]}"

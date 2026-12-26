@@ -53,3 +53,19 @@ _verify-connections: _server-up
 # サーバーをビルドして起動し、/metrics の件数、時間、注入した失敗の数、接続の累計が、送ったリクエストと一致するかを確かめる (先に just db-load all でデータを入れておく。起動のあと 2 分ほどかかり、測る間はほかの重い処理を動かさない)
 verify-metrics:
     scripts/heavy.sh scripts/verify-metrics.sh
+
+# サーバーをビルドして起動し、oha で測った百分位と待ち時間の数え落としが、設定した遅延と /metrics の平均の時間から計算した期待値と合うかを確かめる (先に just db-load all でデータを入れておく。起動のあと 6 分半ほど、測り直すと最大で 9 分ほどかかり、測る間はほかの重い処理を動かさない)
+verify-expected-values:
+    scripts/heavy.sh scripts/verify-expected-values.sh
+
+# サーバーをビルドして起動し、1 つの行を取り合う API に同時に送ると、遅延が順番待ちで積み上がるかを確かめる (先に just db-load all でデータを入れておく。13 分ほどかかり、測る間はほかの重い処理を動かさない。限定アイテムの予約、購入、在庫、価格、販売期間、ランキングのスコア、レイドの HP と攻撃、討伐の記録、時刻、乱数、遅延、障害の設定は、初期状態に戻る)
+verify-contention:
+    scripts/heavy.sh just _verify-contention
+
+# verify-contention の中身。verify-latency と同じ理由で、1 つのロックで包む
+_verify-contention: _server-up
+    scripts/verify-contention.sh
+
+# 使い捨ての PostgreSQL とサーバーを起動し、シードと時刻を固定して同じ順に送ると、抽選の結果が同じになるかを確かめる (手元の Go も使う。既定の遅延で送るのは 6 回のうち 1 回だけで、残りは短い遅延にする)
+verify-same-seed:
+    scripts/heavy.sh scripts/verify-same-seed.sh
