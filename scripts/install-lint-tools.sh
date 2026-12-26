@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # GitHub Actions の x64 のランナーに、次の道具を入れる。
-#   shellcheck
-#   actionlint
-#   zizmor
-#   gh actions-lock
+#   - shellcheck
+#   - actionlint
+#   - zizmor
+#   - gh actions-lock
 # 続くステップで使えるようにする。
 # .github/workflows/ci-lint.yaml から呼ぶ。
 # 手元では使わない。
