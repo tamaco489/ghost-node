@@ -12,8 +12,8 @@
 
 #include "ghost/auth/auth.hpp"
 #include "ghost/auth/authenticated_worker.hpp"
+#include "ghost/db/array_text.hpp"
 #include "ghost/db/connection.hpp"
-#include "ghost/db/id_array.hpp"
 #include "ghost/http/error.hpp"
 #include "ghost/http/json_response.hpp"
 #include "ghost/inventory/slots.hpp"

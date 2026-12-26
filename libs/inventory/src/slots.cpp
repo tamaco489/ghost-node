@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-#include "ghost/db/id_array.hpp"
+#include "ghost/db/array_text.hpp"
 #include "slot_row.hpp"
 
 namespace ghost::inventory {
